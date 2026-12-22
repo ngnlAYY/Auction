@@ -64,8 +64,8 @@ export function usePublicQueryState(): PublicQueryState {
   if (initial !== null) {
     initialSearchByState.set(query.state, initial);
   }
-  // 共享 QueryState 的写回使用 URLSearchParams；公开端契约要求与 Rust form_urlencoded
-  // 的百分号编码保持一致，状态句柄的三个写入口复用本模块的编码器，避免两套序列化漂移。
+  // 状态句柄的三个写入口不用共享 QueryState 自带的写回：公开端经本模块提交，保留透传参数与
+  // 锚点、保持滚动位置，地址栏拒写时不提交状态。
   const result: PublicQueryState = {
     state: query.state,
     set(value, mode) {

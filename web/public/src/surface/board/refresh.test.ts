@@ -50,6 +50,7 @@ import {
   PublicRefreshGenerationContext,
   planBidRefresh,
   refreshPublicReads,
+  useBidRefresh,
 } from "./refresh";
 
 const {
@@ -79,6 +80,7 @@ const AUCTION: CurrentAuctionItemResponse = {
 const NEXT_AUCTION = { ...AUCTION, id: "00000000-0000-4000-8000-000000000004", number: 2 };
 const FIRST_USER = "00000000-0000-4000-8000-000000000002";
 const SECOND_USER = "00000000-0000-4000-8000-000000000003";
+const LOT_ID = "00000000-0000-4000-8000-000000000005";
 const EMPTY_CATEGORY_COUNTS = {
   all: 0,
   ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
@@ -92,6 +94,34 @@ function authenticated(userId: string): PublicSessionResult {
     expires_at: null,
     absolute_expires_at: null,
   });
+}
+
+/** 目录首页的唯一拍品；竞价补读只针对快照里列出的拍品。 */
+function liveLot(auctionId: string) {
+  return {
+    id: LOT_ID,
+    auction_id: auctionId,
+    lot_number: 1,
+    status: "live",
+    start_price: 1000,
+    current_price: 1500,
+    next_bid: 2000,
+    has_leader: true,
+    leader_name: "Leader",
+    seller_name: "Seller",
+    effective_end_at: "2037-12-31T08:00:00Z",
+    state_version: 3,
+    equipment: {
+      name: "Legendary Cotton Robe",
+      category: "Cloth",
+      equipment_group: "rare",
+      game_equipment_url: "https://hentaiverse.org/equip/123456/0123456789",
+      level: 450,
+      primary_attribute_initials: "IW",
+      avg_roll: 70,
+      attributes: { quality: "Legendary" },
+    },
+  };
 }
 
 function provide<T>(context: Context<T>, value: T) {
@@ -123,6 +153,7 @@ function interceptLots(): LotRequest[] {
         const { promise, resolve, reject } = Promise.withResolvers<Response>();
         const abort = () => reject(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
+        const listed = category === null;
         requests.push({
           auctionId: auction.id,
           page,
@@ -142,11 +173,13 @@ function interceptLots(): LotRequest[] {
                   bidding_open: auction.bidding_open,
                   opens_at: auction.opens_at,
                   preview_revision: auction.preview_revision,
-                  lots: [],
+                  lots: listed && page === 1 ? [liveLot(auction.id)] : [],
                   page,
                   page_size: Number(url.searchParams.get("page_size")),
-                  total: 0,
-                  category_counts: EMPTY_CATEGORY_COUNTS,
+                  total: listed ? 1 : 0,
+                  category_counts: listed
+                    ? { ...EMPTY_CATEGORY_COUNTS, all: 1, clo: 1 }
+                    : EMPTY_CATEGORY_COUNTS,
                 },
               }),
             );
@@ -185,7 +218,7 @@ function mountCatalog(initialQuery = publicBoardQueryDefault()) {
     const query = createCell({ ...initialQuery, pageSize: 100 });
     const notify = () => {
       invalidateAll();
-      bidRefresh.notify(auction.peek().id);
+      bidRefresh.notify(auction.peek().id, [LOT_ID]);
     };
     const providers = [
       provide(RouterContext, {
@@ -421,6 +454,72 @@ test("隐藏看板不因待处理或新到的竞价通知重读，恢复可见�
     if (original === undefined) Reflect.deleteProperty(globalThis, "document");
     else Object.defineProperty(globalThis, "document", original);
   }
+});
+
+/** 只装配补读钩子与一个手动完成的资源。 */
+function mountBidRefresh(visibleLots: () => readonly string[] | null) {
+  const bidRefresh = createPublicBidRefresh();
+  const pending: (() => void)[] = [];
+  let reads = 0;
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const mount = provide(
+      PublicBidRefreshContext,
+      bidRefresh,
+    )(() => {
+      const resource = createTaskResource(
+        () => null,
+        async () => {
+          reads += 1;
+          const { promise, resolve } = Promise.withResolvers<void>();
+          pending.push(resolve);
+          await promise;
+          return reads;
+        },
+      );
+      useBidRefresh(
+        resource,
+        () => true,
+        () => "auction",
+        visibleLots,
+      );
+      return null;
+    });
+    createEffect(children(mount), () => {});
+  });
+  return { bidRefresh, reads: () => reads, finish: () => pending.shift()?.() };
+}
+
+test("竞价补读跳过快照外的拍品，在途期间与读取失败时照常补读", async () => {
+  jest.useFakeTimers();
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+  let visible: readonly string[] | null = ["lot-a"];
+  const hook = mountBidRefresh(() => visible);
+  const elapse = async () => {
+    await settleCatalog();
+    jest.advanceTimersByTime(BID_REFRESH_COALESCE_MILLIS + BID_REFRESH_JITTER_MILLIS);
+    await settleCatalog();
+  };
+  const notify = async (lotId: string) => {
+    hook.bidRefresh.notify("auction", [lotId]);
+    flush();
+    await elapse();
+  };
+  await notify("lot-a");
+  expect(hook.reads()).toBe(1);
+  hook.finish();
+  await elapse();
+  expect(hook.reads()).toBe(2);
+  hook.finish();
+  await settleCatalog();
+  await notify("lot-b");
+  expect(hook.reads()).toBe(2);
+  // 读取失败时快照列不出拍品，下一次任何出价都重试。
+  visible = null;
+  await notify("lot-b");
+  expect(hook.reads()).toBe(3);
 });
 
 /** 用“窗口从首条通知开始、不因后续通知延长”的同一规则模拟一个资源的重读次数。

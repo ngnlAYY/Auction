@@ -113,8 +113,9 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
     if (consumeConfirmedLogout(revisions.confirmed)) {
       resource.clear();
     }
-    if (reason === "refresh" && readKind.peek() !== "refresh" && resource.state() === "pending") {
-      // 当前进行中的权威读取已经承担此次对账；早退前已消费最新确认退出修订。
+    if (reason === "refresh" && resource.state() === "pending") {
+      // 当前进行中的权威读取已经承担此次对账：切回标签页同时触发可见性与聚焦两个事件，重启会
+      // 白白中止刚发出的读取（其中可能带着持久期同步）。早退前已消费最新确认退出修订。
       return;
     }
     restart(reason === "refresh" || reason === "cookie_changed" ? reason : "reconcile");

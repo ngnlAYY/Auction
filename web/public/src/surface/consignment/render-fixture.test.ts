@@ -49,6 +49,7 @@ const load = solidRenderer({
     "../presentation/index.tsx",
     "../presentation/console.tsx",
     "../presentation/mobile.tsx",
+    "../presentation/nav-groups.tsx",
     "../router/route.ts",
     "../../../../shared/src/router/index.tsx",
     "../../../../shared/src/router/link.tsx",

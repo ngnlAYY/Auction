@@ -38,33 +38,10 @@ export function publicQueryString(query: PublicBoardQuery): string {
   return `?${queryPairsString(pairs)}`;
 }
 
-/** 与 Rust `form_urlencoded::Serializer` 的默认字符集一致：空格写成 `+`，`* - . 0-9 A-Z _ a-z`
- * 以外的字节按 UTF-8 百分号编码；`~` 也编码为 `%7E`。 */
+/** 与 Rust `form_urlencoded::Serializer` 同一套规则（WHATWG urlencoded）：空格写成 `+`，
+ * `* - . 0-9 A-Z _ a-z` 以外的字节按 UTF-8 百分号编码；`~` 也编码为 `%7E`。 */
 export function queryPairsString(pairs: readonly (readonly [string, string])[]): string {
-  return pairs.map(([key, value]) => `${queryComponent(key)}=${queryComponent(value)}`).join("&");
-}
-
-function queryComponent(value: string): string {
-  const bytes = new TextEncoder().encode(value);
-  let encoded = "";
-  for (const byte of bytes) {
-    if (byte === 0x20) {
-      encoded += "+";
-    } else if (
-      (byte >= 0x30 && byte <= 0x39) ||
-      (byte >= 0x41 && byte <= 0x5a) ||
-      (byte >= 0x61 && byte <= 0x7a) ||
-      byte === 0x2a ||
-      byte === 0x2d ||
-      byte === 0x2e ||
-      byte === 0x5f
-    ) {
-      encoded += String.fromCharCode(byte);
-    } else {
-      encoded += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
-    }
-  }
-  return encoded;
+  return new URLSearchParams(pairs.map(([key, value]) => [key, value])).toString();
 }
 
 /** 序列化公开端查询状态；数量即使为 10 也显式保留，防止本地偏好改变分享及历史语义。 */

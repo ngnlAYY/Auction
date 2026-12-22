@@ -4,8 +4,8 @@
 import { parseQuerySearch } from "@auction/web-shared/net/query";
 import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
-import { MAX_FULFILLMENT_PAGE_SIZE } from "../../api/fulfillment";
 import { DEFAULT_PAGE_SIZE, parsePublicPageSize } from "../pagination";
+import { MAX_FULFILLMENT_PAGE_SIZE } from "../pagination/constants";
 import { publicOffsetLastPage, readPublicPageParameters } from "../pagination/parameters";
 import { parseAuctionParameter } from "./auction";
 import { normalizeWorldQuery, type PublicBoardQuery, publicBoardQueryDefault } from "./board";

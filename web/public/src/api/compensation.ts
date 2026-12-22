@@ -7,11 +7,9 @@ import type {
   PublicCompensationRoundResponse,
 } from "@auction/contracts/dto/public/catalog/compensation";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result } from "@auction/web-shared/result";
-import { sendGet } from "./clock";
-import { decodeErrorCode } from "./decoder";
-import { decodeCompensationLots, decodeCompensationPool } from "./decoder/catalog";
+import { decodeCompensationLots, decodeCompensationPool } from "./decoder/catalog/compensation";
+import { getDecoded } from "./read";
 
 export type CompensationLot = PublicCompensationLotResponse;
 export type CompensationLotPage = PublicCompensationLotPageResponse;
@@ -29,18 +27,7 @@ export async function fetchCompensationPool(
     return err("invalid_response");
   }
   const url = `/api/v1/compensation-pool?page=${normalizedPage}&page_size=${pageSize}`;
-  const sent = await sendGet(url, signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  return decodeCompensationPool(response);
+  return getDecoded(url, signal, decodeCompensationPool);
 }
 
 /** 读取补偿池中指定场次的拍品页。 */
@@ -55,16 +42,5 @@ export async function fetchCompensationLots(
     return err("invalid_response");
   }
   const url = `/api/v1/compensation-pool/${encodeURIComponent(auctionId)}/lots?page=${normalizedPage}&page_size=${pageSize}`;
-  const sent = await sendGet(url, signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  return decodeCompensationLots(response);
+  return getDecoded(url, signal, decodeCompensationLots);
 }

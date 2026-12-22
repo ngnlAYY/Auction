@@ -2,7 +2,7 @@
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Switch } from "solid-js";
@@ -59,6 +59,15 @@ export function CatalogTable(props: {
     });
     return result;
   });
+  const selectedRows = createRefMemo(() =>
+    indices().map((index) => {
+      const row = props.rows[index];
+      if (row === undefined) {
+        throw new Error("目录行索引越界");
+      }
+      return row;
+    }),
+  );
   const isLive = createValueMemo(() => props.projectionKind === "live");
   // 历史成交目录仍使用 live 价格投影。操作列在每个阶段都保留查看入口；出价与标记只在
   // 结算前提供，因此按拍卖阶段单独决定。
@@ -108,13 +117,7 @@ export function CatalogTable(props: {
         <CatalogColumnsMenu visibility={visibility} layout={layout()} />
       </div>
       <Switch
-        fallback={
-          <PreviewCatalogTable
-            rows={props.rows}
-            indices={indices()}
-            visibility={effectiveVisibility()}
-          />
-        }
+        fallback={<PreviewCatalogTable rows={selectedRows()} visibility={effectiveVisibility()} />}
       >
         <Match when={indices().length === 0}>
           <CatalogEmptyState
@@ -126,8 +129,7 @@ export function CatalogTable(props: {
         </Match>
         <Match when={isLive()}>
           <LiveCatalogTable
-            rows={props.rows}
-            indices={indices()}
+            rows={selectedRows()}
             visibility={effectiveVisibility()}
             showCommands={showCommands()}
             canBid={props.canBid}

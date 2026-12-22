@@ -4,34 +4,24 @@ import {
   type PublicRegistrationInfoResponse,
   PublicRegistrationInfoResponseSchema,
 } from "@auction/contracts/dto/public/account";
-import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { jsonExactObject } from "@auction/web-shared/net/wire";
-import { err, type Result } from "@auction/web-shared/result";
+import type { Result } from "@auction/web-shared/result";
 import {
   asciiEqualsIgnoreCase,
   hasControlCharacter,
   rustTrim,
   utf8ByteLength,
 } from "@auction/web-shared/text";
-import { sendGet } from "./clock";
-import { decodeErrorCode, decodeSuccess } from "./decoder";
+import { decodeSuccess } from "./decoder";
+import { getDecoded } from "./read";
 
 /** 读取注册页的匿名配置；沿用同源请求总期限，失败不能用示例账号替代配置。 */
 export async function fetchRegistrationInfo(
   signal: AbortSignal,
 ): Promise<Result<PublicRegistrationInfoResponse, string>> {
-  const sent = await sendGet("/api/v1/registration-info", signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  return decodeSuccess(response, PublicRegistrationInfoResponseSchema, validRegistrationInfo);
+  return getDecoded("/api/v1/registration-info", signal, (response) =>
+    decodeSuccess(response, PublicRegistrationInfoResponseSchema, validRegistrationInfo),
+  );
 }
 
 function validRegistrationInfo(value: unknown): boolean {

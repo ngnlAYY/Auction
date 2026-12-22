@@ -1,13 +1,7 @@
-// 公开目录路由（世界、拍卖目录、竞价日志、价格历史、规则、黑名单、补偿池）的对外解码入口。
+// 首屏外壳需要的公开解码入口（世界、当前场次、拍卖目录）。只给按需页面用的解码器与各自的校验
+// 放在同一模块，避免经本门面进入入口分块。
 
-import {
-  type PublicBlacklistResponse,
-  PublicBlacklistResponseSchema,
-  type PublicRulesResponse,
-  PublicRulesResponseSchema,
-  type WorldsResponse,
-  WorldsResponseSchema,
-} from "@auction/contracts/dto/public/account";
+import { type WorldsResponse, WorldsResponseSchema } from "@auction/contracts/dto/public/account";
 import {
   type AuctionListResponse,
   type AuctionSummaryV2Response,
@@ -16,18 +10,6 @@ import {
   type SettledAuctionSummaryResponse,
   SettledAuctionSummaryResponseSchema,
 } from "@auction/contracts/dto/public/catalog/auction";
-import {
-  type PublicCompensationLotPageResponse,
-  PublicCompensationLotPageResponseSchema,
-  type PublicCompensationResponse,
-  PublicCompensationResponseSchema,
-} from "@auction/contracts/dto/public/catalog/compensation";
-import {
-  type PublicBidLogListResponse,
-  PublicBidLogListResponseSchema,
-  type PublicPriceHistoryListResponse,
-  PublicPriceHistoryListResponseSchema,
-} from "@auction/contracts/dto/public/catalog/history";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { Result } from "@auction/web-shared/result";
 
@@ -40,10 +22,6 @@ import {
   validSettledAuctionSummary,
   validWorlds,
 } from "./auction";
-import { validBidLogPage } from "./bid-log";
-import { validCompensationLots, validCompensationPool } from "./compensation";
-import { validPriceHistoryPage } from "./price-history";
-import { validBlacklistPage, validRules } from "./rules-blacklist";
 
 /** 解码世界目录；世界 ID 是动态 key，但每个 value 的字段闭集固定。 */
 export function decodeWorlds(response: TransportResponse): Result<WorldsResponse, string> {
@@ -91,40 +69,4 @@ export function decodeAuctionListV2(
   return decodeSuccess(response, AUCTION_LIST_V2_SCHEMA, (value) =>
     validAuctionList(value, worldId, status, true),
   );
-}
-
-/** 解码按编号分页且顺序稳定的公开竞价事实。 */
-export function decodeBidLogPage(
-  response: TransportResponse,
-): Result<PublicBidLogListResponse, string> {
-  return decodeSuccess(response, PublicBidLogListResponseSchema, validBidLogPage);
-}
-
-/** 解码价格历史编号页；cursor 形状不能混入当前 WebUI 的编号页请求。 */
-export function decodePriceHistoryPage(
-  response: TransportResponse,
-): Result<PublicPriceHistoryListResponse, string> {
-  return decodeSuccess(response, PublicPriceHistoryListResponseSchema, validPriceHistoryPage);
-}
-
-export function decodeRules(response: TransportResponse): Result<PublicRulesResponse, string> {
-  return decodeSuccess(response, PublicRulesResponseSchema, validRules);
-}
-
-export function decodeBlacklist(
-  response: TransportResponse,
-): Result<PublicBlacklistResponse, string> {
-  return decodeSuccess(response, PublicBlacklistResponseSchema, validBlacklistPage);
-}
-
-export function decodeCompensationPool(
-  response: TransportResponse,
-): Result<PublicCompensationResponse, string> {
-  return decodeSuccess(response, PublicCompensationResponseSchema, validCompensationPool);
-}
-
-export function decodeCompensationLots(
-  response: TransportResponse,
-): Result<PublicCompensationLotPageResponse, string> {
-  return decodeSuccess(response, PublicCompensationLotPageResponseSchema, validCompensationLots);
 }

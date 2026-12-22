@@ -1,7 +1,7 @@
 // Public 拍卖目录的实时表格与实时行。
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
-import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
@@ -29,11 +29,11 @@ import {
   useCountdownDisplay,
 } from "../presentation";
 import { CatalogEquipmentCells, CatalogEquipmentName, CatalogParticipant } from "../rows";
+import { CatalogTableHead } from "./head";
 
 /** 竞价期目录表格；列与 colgroup 宽度随可见列归一化，行以 lot_id 为稳定 key。 */
 export function LiveCatalogTable(props: {
   readonly rows: readonly CatalogRow[];
-  readonly indices: readonly number[];
   readonly visibility: CatalogVisibility;
   readonly showCommands: boolean;
   readonly canBid: boolean;
@@ -53,15 +53,6 @@ export function LiveCatalogTable(props: {
   );
   const hiddenColumns = createCatalogHiddenColumns(() => props.visibility);
   const widths = createValueMemo(() => catalogVisibilityWidths(props.visibility, columnLayout()));
-  const selectedRows = createRefMemo(() =>
-    props.indices.map((index) => {
-      const row = props.rows[index];
-      if (row === undefined) {
-        throw new Error("目录行索引越界");
-      }
-      return row;
-    }),
-  );
   return (
     <div class="public-auction-catalog">
       <CatalogHiddenColumnsContext value={hiddenColumns}>
@@ -70,68 +61,10 @@ export function LiveCatalogTable(props: {
           aria-label={t("auction-lots")}
         >
           <TableColumns layout={layout()} widths={widths()} />
-          <thead>
-            <tr>
-              <th hidden={hiddenColumns.code()} scope="col">
-                {t("catalog-code")}
-              </th>
-              <th hidden={hiddenColumns.item()} scope="col">
-                {t("catalog-item")}
-              </th>
-              <th hidden={hiddenColumns.group()} scope="col">
-                {t("catalog-group")}
-              </th>
-              <th
-                hidden={hiddenColumns.average_roll()}
-                scope="col"
-                class="public-auction-catalog__number"
-              >
-                {t("equipment-avg-roll")}
-              </th>
-              <th
-                hidden={hiddenColumns.level()}
-                scope="col"
-                class="public-auction-catalog__level public-auction-catalog__number"
-              >
-                {t("catalog-level")}
-              </th>
-              <th hidden={hiddenColumns.attributes()} scope="col">
-                {t("catalog-primary-attributes")}
-              </th>
-              <th hidden={hiddenColumns.seller()} scope="col">
-                {t("catalog-seller")}
-              </th>
-              <th hidden={hiddenColumns.price()} scope="col" class="public-auction-catalog__number">
-                {t("catalog-current")}
-              </th>
-              <th
-                hidden={hiddenColumns.next_bid()}
-                scope="col"
-                class="public-auction-catalog__number"
-              >
-                {t("catalog-next-bid")}
-              </th>
-              <th hidden={hiddenColumns.leader()} scope="col">
-                {t("catalog-leader")}
-              </th>
-              <th hidden={hiddenColumns.remaining()} scope="col">
-                {t("catalog-remaining")}
-              </th>
-              <th hidden={hiddenColumns.status()} scope="col">
-                {t("catalog-status")}
-              </th>
-              <th
-                hidden={hiddenColumns.actions()}
-                scope="col"
-                class="public-auction-catalog__actions-head"
-              >
-                {t("catalog-actions")}
-              </th>
-            </tr>
-          </thead>
+          <CatalogTableHead layout={columnLayout()} />
           <tbody>
             {/* 以 lot_id 作为稳定 key，直接传稳定 CatalogRow 引用以跳过未变行的信号通知。 */}
-            <For each={selectedRows()} keyed={(row) => row.lotId}>
+            <For each={props.rows} keyed={(row) => row.lotId}>
               {(row) => (
                 <LiveCatalogRow
                   row={row()}

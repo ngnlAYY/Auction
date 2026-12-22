@@ -96,6 +96,7 @@ test("accepted_bid_marks_only_the_bid_resource_changed：接受竞价只标记�
   const merge = cache.mergePage(page([bid(1, "bid-event-1", "bid-1", 1, 1, 1_500)], 1));
 
   expect(merge.bids_changed).toBe(true);
+  expect(merge.bid_lot_ids).toEqual(["lot-1"]);
   expect(merge.refresh_required).toBe(false);
   expect(merge.continue_catch_up).toBe(true);
   expect(cache.after()).toBe(1);

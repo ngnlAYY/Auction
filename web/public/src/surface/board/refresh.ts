@@ -17,6 +17,7 @@ import { createContext, createEffect, untrack, useContext } from "solid-js";
 
 import { estimatedNow } from "../../api/clock";
 import { parseStrictRfc3339 } from "../../api/session";
+import { staleFallbackCount } from "../../api/stale-reads";
 import { invalidateAll } from "../../api/swr-cache";
 import { PageVisibilityContext } from "../shell/contexts";
 
@@ -108,25 +109,34 @@ export interface PublicBidRefresh {
   /** 普通竞价的全局失效修订号，供不限定场次的资源使用。 */
   readonly revision: Cell<number>;
   revisionFor(auctionId: string): number;
-  /** 竞价事实已由唯一实时 owner 验证。 */
-  notify(auctionId: string): void;
+  /** 竞价事实已由唯一实时 owner 验证；`lotIds` 是被接受竞价涉及的拍品。 */
+  notify(auctionId: string, lotIds: readonly string[]): void;
+  /** 该拍品最近一次竞价通知的修订号；从未收到为 0。 */
+  lotRevision(lotId: string): number;
 }
 
 /** 各场保留自己的通知，等待合并的资源不会因切换实时连接而丢掉补读。 */
 export function createPublicBidRefresh(): PublicBidRefresh {
   const revision = createCell(0);
   const revisionsByAuction = new Map<string, number>();
+  const revisionsByLot = new Map<string, number>();
   return {
     revision,
     revisionFor(auctionId) {
       revision();
       return revisionsByAuction.get(auctionId) ?? 0;
     },
-    notify(auctionId) {
-      // 先记录所属场次，再唤醒读取方，确保观察的修订号与通知一致。
+    notify(auctionId, lotIds) {
+      // 先记录所属场次与拍品，再唤醒读取方，确保观察的修订号与通知一致。
       const next = nextGeneration(revision.peek());
       revisionsByAuction.set(auctionId, next);
+      for (const lotId of lotIds) {
+        revisionsByLot.set(lotId, next);
+      }
       revision.set(next);
+    },
+    lotRevision(lotId) {
+      return revisionsByLot.get(lotId) ?? 0;
     },
   };
 }
@@ -177,11 +187,16 @@ export function planBidRefresh(
  * 仅刷新已挂载且启用的竞价资源；进行中的读取先完成，再补读尚未消费的通知。
  * 竞价修订号不能直接成为资源的依赖，否则持续竞价会反复取消慢请求。
  * 与资源在同一作用域调用：延后任务与已消费修订号一起存活，卸载时由新资源自行读取权威快照。
+ *
+ * `visibleLots` 给出资源当前快照里的拍品：一次竞价只改变该拍品自己的数据，与快照无关的通知
+ * 直接消费。返回 `null`（读取失败或无法列出）时不过滤，下一次出价照常重试；回退旧快照的读取
+ * 同样视为失败。资源未就绪时不消费，在途读取完成后仍按当时的快照补读。
  */
 export function useBidRefresh<T>(
   resource: TaskResource<T>,
   enabled: () => boolean,
   auctionId?: () => string | null,
+  visibleLots?: () => readonly string[] | null,
 ): void {
   const refresh = useContext(PublicBidRefreshContext);
   // 按值去重；关闭后必须立即退订，不再随每次竞价执行空刷新。
@@ -203,6 +218,15 @@ export function useBidRefresh<T>(
     }
   };
   let scheduled: { readonly auctionId: string | null; readonly task: TaskHandle } | null = null;
+  // 上次补读之后发生过旧快照回退时，当前快照可能落后于任意拍品，暂不过滤。
+  let staleMark = staleFallbackCount();
+  const unaffected = (consumedRevision: number): boolean => {
+    if (visibleLots === undefined || staleFallbackCount() !== staleMark) return false;
+    const visible = untrack(visibleLots);
+    return (
+      visible !== null && !visible.some((lotId) => refresh.lotRevision(lotId) > consumedRevision)
+    );
+  };
   const tasks = createTaskScope();
   const revision = createValueMemo(() => {
     if (auctionId === undefined) return refresh.revision();
@@ -256,6 +280,10 @@ export function useBidRefresh<T>(
       if (decision === "idle" || decision === "coalescing" || decision === "wait_for_ready") {
         return;
       }
+      if (unaffected(current.consumedRevision)) {
+        consume(current.auctionId, current.revision);
+        return;
+      }
       // 每个窗口各取一次随机样本；抖动只改变重读时刻，不改变合并与消费规则。
       const windowMillis = coalesceWindowMillis(Math.random());
       const task = tasks.spawn(async (context) => {
@@ -277,8 +305,12 @@ export function useBidRefresh<T>(
           latest > consumedFor(current.auctionId, latest) &&
           untrack(() => resource.state()) === "ready"
         ) {
+          const irrelevant = unaffected(consumedFor(current.auctionId, latest));
           consume(current.auctionId, latest);
-          resource.restart();
+          if (!irrelevant) {
+            staleMark = staleFallbackCount();
+            resource.restart();
+          }
         }
       });
       scheduled = { auctionId: current.auctionId, task };

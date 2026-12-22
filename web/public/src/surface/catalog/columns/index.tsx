@@ -174,7 +174,8 @@ export function CatalogColumnsMenu(props: {
   );
 }
 
-function catalogColumnLabel(column: CatalogColumn, layout: CatalogLayout): string {
+/** 列标题；价格列在预览期与竞价期用不同标题。表头与列设置面板共用。 */
+export function catalogColumnLabel(column: CatalogColumn, layout: CatalogLayout): string {
   switch (column) {
     case "code":
       return t("catalog-code");

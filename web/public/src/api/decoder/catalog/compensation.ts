@@ -1,8 +1,18 @@
 // 补偿池批次、逐件结算明细及补偿轮次的字段闭集校验。
 
 import {
+  type PublicCompensationLotPageResponse,
+  PublicCompensationLotPageResponseSchema,
+  type PublicCompensationResponse,
+  PublicCompensationResponseSchema,
+} from "@auction/contracts/dto/public/catalog/compensation";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
+import type { Result } from "@auction/web-shared/result";
+
+import {
   accountNonempty,
   anyValue,
+  decodeSuccess,
   gameUrl,
   int,
   isBool,
@@ -16,6 +26,18 @@ import {
   uuid,
 } from "..";
 import { NUMBERED_PAGE_RULES } from "./auction";
+
+export function decodeCompensationPool(
+  response: TransportResponse,
+): Result<PublicCompensationResponse, string> {
+  return decodeSuccess(response, PublicCompensationResponseSchema, validCompensationPool);
+}
+
+export function decodeCompensationLots(
+  response: TransportResponse,
+): Result<PublicCompensationLotPageResponse, string> {
+  return decodeSuccess(response, PublicCompensationLotPageResponseSchema, validCompensationLots);
+}
 
 /** 校验补偿池余额、更新时间和逐轮结算明细。 */
 export function validCompensationPool(value: unknown): boolean {

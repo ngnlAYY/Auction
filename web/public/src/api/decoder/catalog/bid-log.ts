@@ -1,12 +1,19 @@
 // 公开竞价日志的编号页、稳定排序和来源字段组合校验。
 
+import {
+  type PublicBidLogListResponse,
+  PublicBidLogListResponseSchema,
+} from "@auction/contracts/dto/public/catalog/history";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonObject } from "@auction/web-shared/net/wire";
+import type { Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 
 import { parseStrictRfc3339 } from "../../session/rfc3339";
 import {
   anyValue,
   bidMechanism,
+  decodeSuccess,
   forumPostUrl,
   int,
   isBool,
@@ -18,6 +25,13 @@ import {
   uuid,
 } from "..";
 import { NUMBERED_PAGE_RULES } from "./auction";
+
+/** 解码按编号分页且顺序稳定的公开竞价事实。 */
+export function decodeBidLogPage(
+  response: TransportResponse,
+): Result<PublicBidLogListResponse, string> {
+  return decodeSuccess(response, PublicBidLogListResponseSchema, validBidLogPage);
+}
 
 /** 校验竞价日志编号页、逐条闭集和稳定降序事实。 */
 export function validBidLogPage(value: unknown): boolean {

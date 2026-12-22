@@ -1,10 +1,17 @@
 // 价格历史编号页、行字段闭集与精确中位数字段校验。
 
+import {
+  type PublicPriceHistoryListResponse,
+  PublicPriceHistoryListResponseSchema,
+} from "@auction/contracts/dto/public/catalog/history";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { JSON_MAX_SAFE_INTEGER, type JsonObject } from "@auction/web-shared/net/wire";
+import type { Result } from "@auction/web-shared/result";
 
 import {
   accountNonempty,
   anyValue,
+  decodeSuccess,
   int,
   matchesShape,
   nonnegative,
@@ -15,6 +22,13 @@ import {
   uuid,
 } from "..";
 import { NUMBERED_PAGE_RULES } from "./auction";
+
+/** 解码价格历史编号页；cursor 形状不能混入当前 WebUI 的编号页请求。 */
+export function decodePriceHistoryPage(
+  response: TransportResponse,
+): Result<PublicPriceHistoryListResponse, string> {
+  return decodeSuccess(response, PublicPriceHistoryListResponseSchema, validPriceHistoryPage);
+}
 
 /** 精确中位数的整数部分最多这么多位十进制：合法值不超过安全整数。 */
 const EXACT_MEDIAN_MAX_DIGITS = JSON_MAX_SAFE_INTEGER.toString().length;

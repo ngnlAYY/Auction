@@ -305,6 +305,8 @@ function LotDetailLookupSession(props: {
   const state = lookupState(props.lookup);
   const currentEntry = useRouter().currentEntryKey;
   const shown = createCell<LotDetailSnapshot | null>(null);
+  // 最近一次读取是否失败；失败时任何出价通知都触发重读。
+  let readFailed = false;
   const detailDependencies = createValueMemo(() => ({
     target: props.target,
     // 权威刷新使用全局代号，普通出价只补读所属场次的详情。
@@ -354,6 +356,7 @@ function LotDetailLookupSession(props: {
           }
         }
       }
+      readFailed = error !== null || prefetchedAuction?.read.ok === false;
       // 只有当前条目与读取代号内的目标才能发布价格或失败状态。
       const latest = state.peek();
       if (
@@ -377,6 +380,7 @@ function LotDetailLookupSession(props: {
     detail,
     () => true,
     () => props.target.auctionId,
+    () => (readFailed ? null : [props.target.lotId]),
   );
   const world = (): DetailWorld =>
     props.target.world === null

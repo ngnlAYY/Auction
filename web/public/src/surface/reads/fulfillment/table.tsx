@@ -11,11 +11,11 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { FulfillmentLot, FulfillmentPage } from "../../../api/fulfillment";
-import { MAX_FULFILLMENT_PAGE_SIZE } from "../../../api/fulfillment";
 import { lotCodeFor } from "../../../api/model";
 import { LotDetailLookupButton } from "../../catalog/detail/lookup";
 import { formatAuctionTime } from "../../catalog/presentation";
 import { PublicPager } from "../../pagination";
+import { MAX_FULFILLMENT_PAGE_SIZE } from "../../pagination/constants";
 import { statusKey, statusTone } from "./status";
 
 /** 已结算场次的履约进度表格与分页器。空表文案区分场次无拍品和筛选无结果；状态色只作辅助，

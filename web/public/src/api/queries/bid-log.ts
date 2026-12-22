@@ -6,7 +6,7 @@ import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
-import { decodeBidLogPage } from "../decoder/catalog";
+import { decodeBidLogPage } from "../decoder/catalog/bid-log";
 import { LIVE_TTL_MILLIS } from "../swr-cache";
 import { cachedPublicGet } from "./cached-get";
 import { fetchAuctionPage, SUMMARY_PAGE_SIZE } from "./directory";
@@ -29,6 +29,16 @@ export type AuctionDirectoryObserver = (
   page: AuctionDirectoryPage,
   signal: AbortSignal,
 ) => void | Promise<void>;
+
+/** 并发目录读取的首个失败；携带稳定错误码穿过 `Promise.all`。 */
+class DirectoryReadFailure extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
 
 /** 读取单个场次（可限定 lot）的编号竞价日志页。 */
 export async function fetchBidLogPage(
@@ -85,21 +95,38 @@ export async function fetchBidLogAuctions(
     signal.addEventListener("abort", abortFromCaller, { once: true });
   }
   try {
-    const joined = await tryJoinThree(
-      fetchBidLogAuctionStatus(worldId, "live", controller.signal, observe),
-      fetchBidLogAuctionStatus(worldId, "final", controller.signal, observe),
-      fetchBidLogAuctionStatus(worldId, "settled", controller.signal, observe),
-      () => controller.abort(),
-    );
-    if (!joined.ok) {
-      // 首个失败发生后，其余分支的请求与后续分页都不再有人需要。
-      return joined;
+    // 首个失败在它落定的同一微任务内中止兄弟分支，避免它们在调用方恢复前继续翻页。
+    const need = (read: Promise<Result<AuctionSummaryResponse[], string>>) =>
+      read.then(
+        (result) => {
+          if (result.ok) {
+            return result.value;
+          }
+          controller.abort();
+          throw new DirectoryReadFailure(result.error);
+        },
+        () => {
+          controller.abort();
+          throw new DirectoryReadFailure("network_error");
+        },
+      );
+    let lists: AuctionSummaryResponse[][];
+    try {
+      lists = await Promise.all([
+        need(fetchBidLogAuctionStatus(worldId, "live", controller.signal, observe)),
+        need(fetchBidLogAuctionStatus(worldId, "final", controller.signal, observe)),
+        need(fetchBidLogAuctionStatus(worldId, "settled", controller.signal, observe)),
+      ]);
+    } catch (error) {
+      if (error instanceof DirectoryReadFailure) {
+        return err(error.code);
+      }
+      throw error;
     }
     if (signal.aborted) {
       return err("network_error");
     }
-    const [liveAuctions, finalAuctions, settledAuctions] = joined.value;
-    const auctions = [...liveAuctions, ...finalAuctions, ...settledAuctions];
+    const auctions = lists.flat();
     return ok(orderBidLogAuctions(auctions));
   } finally {
     signal.removeEventListener("abort", abortFromCaller);
@@ -246,89 +273,6 @@ function bindBidLogPage(
       ))
     ? err("invalid_response")
     : result;
-}
-
-/** 三个互不依赖的读取；首个失败结果立即返回，调用方随后中止其余分支。 */
-async function tryJoinThree<T1, T2, T3, E>(
-  first: Promise<Result<T1, E>>,
-  second: Promise<Result<T2, E>>,
-  third: Promise<Result<T3, E>>,
-  onFailure: () => void,
-): Promise<Result<readonly [T1, T2, T3], E>> {
-  return new Promise((resolve) => {
-    let firstValue: { value: T1 } | undefined;
-    let secondValue: { value: T2 } | undefined;
-    let thirdValue: { value: T3 } | undefined;
-    let remaining = 3;
-    let settled = false;
-    const fail = (error: E): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      // 在首个错误落定的同一微任务内中止兄弟分支，避免它们在调用方恢复前继续翻页。
-      onFailure();
-      resolve(err(error));
-    };
-    const finish = (): void => {
-      if (settled) {
-        return;
-      }
-      if (firstValue === undefined || secondValue === undefined || thirdValue === undefined) {
-        return;
-      }
-      settled = true;
-      resolve(ok([firstValue.value, secondValue.value, thirdValue.value]));
-    };
-    void first
-      .then((result) => {
-        if (settled) {
-          return;
-        }
-        if (!result.ok) {
-          fail(result.error);
-          return;
-        }
-        firstValue = { value: result.value };
-        remaining -= 1;
-        if (remaining === 0) {
-          finish();
-        }
-      })
-      .catch(() => fail("network_error" as E));
-    void second
-      .then((result) => {
-        if (settled) {
-          return;
-        }
-        if (!result.ok) {
-          fail(result.error);
-          return;
-        }
-        secondValue = { value: result.value };
-        remaining -= 1;
-        if (remaining === 0) {
-          finish();
-        }
-      })
-      .catch(() => fail("network_error" as E));
-    void third
-      .then((result) => {
-        if (settled) {
-          return;
-        }
-        if (!result.ok) {
-          fail(result.error);
-          return;
-        }
-        thirdValue = { value: result.value };
-        remaining -= 1;
-        if (remaining === 0) {
-          finish();
-        }
-      })
-      .catch(() => fail("network_error" as E));
-  });
 }
 
 function saturatingMultiply(left: number, right: number): number {

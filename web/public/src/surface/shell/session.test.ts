@@ -328,3 +328,20 @@ test.each([null, ALICE])(
     expect(mounted.requests.map((request) => request.method)).toEqual(["GET"]);
   },
 );
+
+test("复核读取在途时再次聚焦不追加请求", async () => {
+  const mounted = fixture(ALICE);
+  await settleTurns();
+  const start = mounted.requests.length;
+  const pending = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => pending.resolve(success(ALICE)));
+  mounted.server.read = () => pending.promise;
+  mounted.browser.focus();
+  await settleTurns();
+  mounted.browser.focus();
+  await settleTurns();
+  expect(mounted.requests.slice(start).map((request) => request.method)).toEqual(["GET"]);
+  pending.resolve(success(ALICE));
+  await settleTurns();
+  expect(mounted.session()).toEqual(ok(ALICE));
+});

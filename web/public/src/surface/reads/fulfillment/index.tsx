@@ -8,7 +8,6 @@
 // 页面里没有世界下拉框，世界由页面顶部的世界按钮组（WorldTabs）切换并写入
 // 地址栏，`world` 缺省表示全部世界；期次下拉框与场次标题合并在标题区。
 
-import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
@@ -17,10 +16,10 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch, useContext } from "solid-js";
+import { Match, Show, Switch, useContext } from "solid-js";
 
 import type { FulfillmentRead } from "../../../api/fulfillment";
-import { fetchFulfillmentPage, MAX_FULFILLMENT_PAGE_SIZE } from "../../../api/fulfillment";
+import { fetchFulfillmentPage } from "../../../api/fulfillment";
 import { PublicRefreshGenerationContext, refreshPublicReads } from "../../board/refresh";
 import { worldLabel } from "../../board/world";
 import {
@@ -33,6 +32,7 @@ import { useClearFiltersWithFocus } from "../../filter-focus";
 import { useContentLoading } from "../../loading";
 import { publicPageMatches, updatePublicPage, updatePublicPageSize } from "../../pagination";
 import { usePublicPageBounds } from "../../pagination/bounds";
+import { MAX_FULFILLMENT_PAGE_SIZE } from "../../pagination/constants";
 import { usePublicQueryState } from "../../query";
 import { readPublicQueryForState } from "../../query/location";
 import { usePageRouteGuard } from "../../query/route-page";
@@ -41,26 +41,19 @@ import { useReadRoundDirectory } from "../bid-log/directory";
 import { useLotFilterDraft } from "../bid-log/lots";
 import { createScopeSelection, sameScopeSelection } from "../bid-log/scope-selection";
 import { RoundWorldFilter } from "../bid-log/world-filter";
-import { INVALID_READ_AUCTION_ERROR_ID, InvalidReadAuction } from "../invalid-auction";
+import { InvalidReadAuction } from "../invalid-auction";
+import { LOT_FILTER_WRITE_DEBOUNCE_MILLIS, LotFilterToolbar } from "../lot-filter";
+import { type RoundOptionGroup, RoundSelect } from "../round-select";
 import type {
   FulfillmentBodyState,
   FulfillmentProgressSnapshot,
   FulfillmentRequest,
 } from "./model";
-import {
-  LOT_FILTER_ERROR_ID,
-  LOT_FILTER_WRITE_DEBOUNCE_MILLIS,
-  orderFulfillmentAuctionDirectory,
-} from "./model";
+import { orderFulfillmentAuctionDirectory } from "./model";
 import { FulfillmentTable } from "./table";
 
 /** 全部世界范围先主世界、后异世界；目录读取与下拉分组共用这一顺序。 */
 const WORLD_SCOPE_ORDER = ["main", "isekai"] as const;
-
-interface FulfillmentAuctionGroup {
-  readonly world: "main" | "isekai";
-  readonly auctions: readonly AuctionSummaryResponse[];
-}
 
 export function Fulfillment(): JSX.Element {
   // 世界/场次/页码/lot 筛选与地址栏双向同步，键与竞价日志共用。
@@ -96,12 +89,12 @@ export function Fulfillment(): JSX.Element {
   const auctionOptions = rounds.options;
   const selectedAuction = rounds.selected;
   const selectedAuctionId = () => selectedAuction()?.id ?? "";
-  const auctionGroups = createValueMemo((): readonly FulfillmentAuctionGroup[] => {
+  const auctionGroups = createValueMemo((): readonly RoundOptionGroup[] => {
     if (worldScope() !== "all") {
       return [];
     }
     const options = auctionOptions();
-    const groups: FulfillmentAuctionGroup[] = [];
+    const groups: RoundOptionGroup[] = [];
     for (const world of WORLD_SCOPE_ORDER) {
       const auctionsForWorld = options.filter((auction) => auction.world_id === world);
       if (auctionsForWorld.length > 0) {
@@ -226,60 +219,19 @@ export function Fulfillment(): JSX.Element {
             {/* 目录确认为空时没有可选场次，下拉框只会是一个空的禁用控件，不渲染；选项按需加载，
                 故以目录的“确认为空”而不是选项数量判断。 */}
             <Show when={!rounds.empty()}>
-              <select
+              <RoundSelect
                 id="public-fulfillment-round"
                 class="ui-input ui-input--select ui-input--sm public-fulfillment__round-select"
-                name="auction"
-                autocomplete="off"
-                aria-label={t("fulfillment-round")}
-                aria-invalid={rounds.invalidAuction() ? "true" : undefined}
-                aria-describedby={
-                  rounds.invalidAuction() ? INVALID_READ_AUCTION_ERROR_ID : undefined
-                }
-                value={selectedAuctionId()}
-                disabled={auctionOptions().length === 0}
-                onFocus={rounds.loadOptions}
-                onPointerDown={rounds.loadOptions}
-                onChange={(event) => rounds.choose(event.currentTarget)}
-              >
-                <Show when={selectedAuctionId() === "" && auctionOptions().length > 0}>
-                  <option value="" disabled selected>
-                    {t("round-select-placeholder")}
-                  </option>
-                </Show>
-                <Show
-                  when={worldScope() === "all"}
-                  fallback={
-                    <For each={auctionOptions()} keyed={(auction) => auction.id}>
-                      {(auction) => (
-                        <option
-                          value={auction().id}
-                          selected={selectedAuctionId() === auction().id}
-                        >
-                          {t("fulfillment-round-option", { number: auction().sequence })}
-                        </option>
-                      )}
-                    </For>
-                  }
-                >
-                  <For each={auctionGroups()} keyed={(group) => group.world}>
-                    {(group) => (
-                      <optgroup label={worldLabel(group().world)}>
-                        <For each={group().auctions} keyed={(auction) => auction.id}>
-                          {(auction) => (
-                            <option
-                              value={auction().id}
-                              selected={selectedAuctionId() === auction().id}
-                            >
-                              {t("fulfillment-round-option", { number: auction().sequence })}
-                            </option>
-                          )}
-                        </For>
-                      </optgroup>
-                    )}
-                  </For>
-                </Show>
-              </select>
+                label={t("fulfillment-round")}
+                selectedId={selectedAuctionId()}
+                options={auctionOptions()}
+                groups={auctionGroups()}
+                grouped={worldScope() === "all"}
+                invalid={rounds.invalidAuction()}
+                optionLabel={(number) => t("fulfillment-round-option", { number })}
+                onLoad={rounds.loadOptions}
+                onChoose={rounds.choose}
+              />
             </Show>
             <Show when={rounds.optionsFailed()}>
               <button type="button" onClick={() => refreshPublicReads(refreshGeneration)}>
@@ -303,51 +255,19 @@ export function Fulfillment(): JSX.Element {
               )}
             </Show>
           </div>
-          <div class="public-fulfillment__toolbar">
-            <label for="public-fulfillment-filter">{t("fulfillment-filter-label")}</label>
-            <input
-              class="ui-input ui-input--sm"
-              id="public-fulfillment-filter"
-              name="lot"
-              autocomplete="off"
-              type="search"
-              enterkeyhint="search"
-              autocapitalize="none"
-              spellcheck="false"
-              value={lot.draft()}
-              disabled={worldScope() === null}
-              placeholder={t("fulfillment-filter-placeholder")}
-              aria-invalid={lot.interacted() && lot.draftError() !== null ? "true" : "false"}
-              aria-describedby={lot.draftError() === null ? undefined : LOT_FILTER_ERROR_ID}
-              onInput={(event) => lot.input(event.currentTarget.value)}
-              onBlur={lot.blur}
-            />
-            <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button
-                type="button"
-                class="ui-button ui-button--sm"
-                disabled={worldScope() === null}
-                onClick={clearLotFilter}
-              >
-                {t("fulfillment-filter-clear")}
-              </button>
-            </Show>
-            <Show when={lot.draftError() !== null}>
-              <p
-                id={LOT_FILTER_ERROR_ID}
-                class="public-fulfillment__toolbar-error"
-                role="status"
-                aria-live="polite"
-              >
-                {lot.draftError() === "duplicate"
-                  ? t("filter-error-duplicate")
-                  : t("fulfillment-filter-invalid")}
-                <Show when={lot.errorOriginal() !== null}>
-                  <bdi> {lot.errorOriginal()}</bdi>
-                </Show>
-              </p>
-            </Show>
-          </div>
+          <LotFilterToolbar
+            id="public-fulfillment-filter"
+            errorId="public-fulfillment-filter-error"
+            class="public-fulfillment__toolbar"
+            errorClass="public-fulfillment__toolbar-error"
+            lot={lot}
+            disabled={worldScope() === null}
+            label={t("fulfillment-filter-label")}
+            placeholder={t("fulfillment-filter-placeholder")}
+            clearLabel={t("fulfillment-filter-clear")}
+            invalidLabel={t("fulfillment-filter-invalid")}
+            onClear={clearLotFilter}
+          />
         </div>
         <Switch fallback={null}>
           <Match when={body().kind === "invalid-auction"}>

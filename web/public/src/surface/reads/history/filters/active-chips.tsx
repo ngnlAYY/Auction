@@ -16,6 +16,25 @@ export interface HistoryActiveFilterChip {
   readonly value: string;
 }
 
+type ChipField = "world" | "name" | "from" | "to" | "minPrice" | "maxPrice" | "buyer" | "seller";
+
+/** 按表单顺序排列：查询字段、地址栏参数名、标题译文键与取值回显。 */
+const CHIP_FIELDS: readonly (readonly [
+  field: ChipField,
+  paramKey: string,
+  labelKey: string,
+  format: (raw: string) => string,
+])[] = [
+  ["world", "world", "history-filter-world", worldLabel],
+  ["name", "name", "history-filter-name", (raw) => raw],
+  ["from", "from", "history-filter-from", (raw) => formatHistoryDateChip(raw, false)],
+  ["to", "to", "history-filter-to", (raw) => formatHistoryDateChip(raw, true)],
+  ["minPrice", "min_price", "history-filter-min-price", formatHistoryPriceChip],
+  ["maxPrice", "max_price", "history-filter-max-price", formatHistoryPriceChip],
+  ["buyer", "buyer", "history-filter-buyer", (raw) => raw],
+  ["seller", "seller", "history-filter-seller", (raw) => raw],
+];
+
 /** 按表单顺序生成已生效的筛选标签；存在非法或重复条件时不展示，避免与错误提示冲突。 */
 export function activeHistoryFilterChips(
   query: PriceHistoryQuery,
@@ -25,69 +44,13 @@ export function activeHistoryFilterChips(
     return [];
   }
   const chips: HistoryActiveFilterChip[] = [];
-  if (query.world !== null && query.world !== "all") {
-    chips.push({
-      key: `world:${query.world}`,
-      paramKey: "world",
-      label: t("history-filter-world"),
-      value: worldLabel(query.world),
-    });
-  }
-  if (query.name !== null && query.name !== "") {
-    chips.push({
-      key: `name:${query.name}`,
-      paramKey: "name",
-      label: t("history-filter-name"),
-      value: query.name,
-    });
-  }
-  if (query.from !== null && query.from !== "") {
-    chips.push({
-      key: `from:${query.from}`,
-      paramKey: "from",
-      label: t("history-filter-from"),
-      value: formatHistoryDateChip(query.from, false),
-    });
-  }
-  if (query.to !== null && query.to !== "") {
-    chips.push({
-      key: `to:${query.to}`,
-      paramKey: "to",
-      label: t("history-filter-to"),
-      value: formatHistoryDateChip(query.to, true),
-    });
-  }
-  if (query.minPrice !== null && query.minPrice !== "") {
-    chips.push({
-      key: `minPrice:${query.minPrice}`,
-      paramKey: "min_price",
-      label: t("history-filter-min-price"),
-      value: formatHistoryPriceChip(query.minPrice),
-    });
-  }
-  if (query.maxPrice !== null && query.maxPrice !== "") {
-    chips.push({
-      key: `maxPrice:${query.maxPrice}`,
-      paramKey: "max_price",
-      label: t("history-filter-max-price"),
-      value: formatHistoryPriceChip(query.maxPrice),
-    });
-  }
-  if (query.buyer !== null && query.buyer !== "") {
-    chips.push({
-      key: `buyer:${query.buyer}`,
-      paramKey: "buyer",
-      label: t("history-filter-buyer"),
-      value: query.buyer,
-    });
-  }
-  if (query.seller !== null && query.seller !== "") {
-    chips.push({
-      key: `seller:${query.seller}`,
-      paramKey: "seller",
-      label: t("history-filter-seller"),
-      value: query.seller,
-    });
+  for (const [field, paramKey, labelKey, format] of CHIP_FIELDS) {
+    const raw = query[field];
+    // 世界的缺省范围是 "all"，不成标签；其余字段的缺省值是 null 或空串。
+    if (raw === null || raw === (field === "world" ? "all" : "")) {
+      continue;
+    }
+    chips.push({ key: `${field}:${raw}`, paramKey, label: t(labelKey), value: format(raw) });
   }
   return chips;
 }

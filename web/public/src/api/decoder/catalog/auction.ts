@@ -6,7 +6,6 @@ import {
   auctionListResponseSchema,
 } from "@auction/contracts/dto/public/catalog/auction";
 
-import { validForumUrl } from "../../forum";
 import { parseStrictRfc3339 } from "../../session/rfc3339";
 import {
   accountNonempty,
@@ -186,4 +185,17 @@ function validAuctionSummary(
 
 function forumThreadUrl(value: unknown): boolean {
   return typeof value === "string" && validForumUrl(value);
+}
+
+/** 外部链接只接受无用户信息的 HTTPS URL，避免损坏投影把危险 scheme 注入浏览器。Rust 的
+ * `url` 解析会把显式的空密码规范化为没有密码，因此 `password()` 为 `None` 时无需另查原文。 */
+export function validForumUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" && url.hostname !== "" && url.username === "" && url.password === ""
+    );
+  } catch {
+    return false;
+  }
 }
