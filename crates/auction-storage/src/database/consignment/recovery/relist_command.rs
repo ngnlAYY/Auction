@@ -30,11 +30,12 @@ use super::withdrawal::{
     unknown_dispatch_open,
 };
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
+use crate::database::consignment::commands::journal::Step;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta, split_rejection,
+    DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta,
     with_deposit_transaction,
 };
 use crate::database::consignment::deposit::primitives::{
@@ -48,25 +49,10 @@ use crate::database::consignment::eligibility::accounts::{
 };
 use crate::database::consignment::eligibility::predicates::listing_sql;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
+use crate::database::consignment::recovery::deposit_step::{DepositStep, reject, replay};
 
 /// 重列新代的用途码；与 000137 的 `c7_generation_purpose_ck` 一致。
 const RELIST_PURPOSE: &str = "relist";
-
-/// 同一事务内已落库的成功回执或确定拒绝。
-enum RelistOutcome {
-    Accepted(RelistReceipt),
-    Rejected(DepositBusinessRejection),
-}
-
-impl RelistOutcome {
-    /// 提交后才把拒绝变成错误，保证拒绝回执不会随回滚丢失。
-    fn into_result(self) -> Result<RelistReceipt, ConsignmentError> {
-        match self {
-            Self::Accepted(receipt) => Ok(receipt),
-            Self::Rejected(rejection) => Err(ConsignmentError::Deposit(rejection)),
-        }
-    }
-}
 
 impl DepositReceipt for RelistReceipt {
     receipt_meta!(DepositOperation::Relist, 200, ReceiptDisposition::Relisted);
@@ -192,23 +178,6 @@ impl CustodyRelistStore for DepositRepository {
             .into_result()
         })
     }
-}
-
-/// 解码已有账本行：拒绝只恢复安全码，成功还原回执。
-fn replay(stored: &StoredReceipt) -> Result<RelistOutcome, WriteError> {
-    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
-        return Ok(RelistOutcome::Rejected(rejection));
-    }
-    Ok(RelistOutcome::Accepted(RelistReceipt::decode(stored)?))
-}
-
-async fn reject(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: Timestamp,
-) -> Result<RelistOutcome, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(RelistOutcome::Rejected(rejection))
 }
 
 /// 领域拒绝到确定业务码；没有专门码的一律 `action_not_allowed`。
@@ -405,7 +374,7 @@ async fn relist_stage(
     repository: &DepositRepository,
     command: &RelistCommand,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<RelistOutcome, WriteError> {
+) -> Result<DepositStep<RelistReceipt>, WriteError> {
     let now = database_now(writer.connection()).await?;
     let Some(current) = lock_listing(writer.connection(), command.listing_id).await? else {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
@@ -501,5 +470,5 @@ async fn relist_stage(
         predecessor + 1,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(RelistOutcome::Accepted(receipt))
+    Ok(Step::Done(receipt))
 }

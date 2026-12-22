@@ -11,10 +11,9 @@ use auction_application::settlement::FundingMutation;
 use uuid::Uuid;
 
 use super::ledger::{Flow, OrderLedger, insert_rejection};
-use super::{already_resolved, finish, rejection_of, rollback_to_savepoint, savepoint};
+use super::{already_resolved, finish, funding_failed, savepoint};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
-use crate::database::consignment::returns::funding_error;
 use crate::database::settlement::funding::consignment::refund_conversion::{
     RetainEntitlement, RetainInTx, retain_entitlement_in_tx,
 };
@@ -60,12 +59,6 @@ pub(super) async fn retain_in_tx(
             insert_rejection(tx.connection(), ledger, DepositBusinessRejection::OppositePaymentOpen)
                 .await
         }
-        Err(error) => match rejection_of(&error) {
-            Some(rejection) => {
-                rollback_to_savepoint(tx.connection()).await?;
-                insert_rejection(tx.connection(), ledger, rejection).await
-            }
-            None => Err(funding_error(error)),
-        },
+        Err(error) => funding_failed(tx, ledger, error).await,
     }
 }

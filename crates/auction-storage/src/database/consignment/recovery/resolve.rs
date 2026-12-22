@@ -31,72 +31,23 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 use crate::database::consignment::returns::funding_error;
 use crate::database::consignment::scan::{cursor_binds, page_of};
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::settlement::funding::lock_funding_worlds;
 
-const BUYER_RIGHT: [(BuyerRightEffect, &str); 8] = [
-    (BuyerRightEffect::Retain, "retain"),
-    (BuyerRightEffect::CloseAtLimit, "close_at_limit"),
-    (BuyerRightEffect::TerminateUnpaid, "terminate_unpaid"),
-    (BuyerRightEffect::ConvertToRefund, "convert_to_refund"),
-    (BuyerRightEffect::TerminateCarrierLegOnly, "terminate_carrier_leg_only"),
-    (BuyerRightEffect::CloseOldSeason, "close_old_season"),
-    (BuyerRightEffect::NotApplicable, "not_applicable"),
-    (BuyerRightEffect::HoldForCase, "hold_for_case"),
-];
-const REFUND: [(RefundEffect, &str); 3] = [
-    (RefundEffect::None, "none"),
-    (RefundEffect::RefundP, "refund_p"),
-    (RefundEffect::RestoreRefundPurpose, "restore_refund_purpose"),
-];
-const PRINCIPAL: [(PrincipalEffect, &str); 3] = [
-    (PrincipalEffect::None, "none"),
-    (PrincipalEffect::RestoreOriginalCarrier, "restore_original_carrier"),
-    (PrincipalEffect::WriteOffOnly, "write_off_only"),
-];
-const LISTING: [(ListingEffect, &str); 3] = [
-    (ListingEffect::Unchanged, "unchanged"),
-    (ListingEffect::HeldUnpaidRecovered, "held_unpaid_recovered"),
-    (ListingEffect::HeldPaidReturned, "held_paid_returned"),
-];
-const RELIST: [(RelistEligibility, &str); 3] = [
-    (RelistEligibility::Forbidden, "forbidden"),
-    (RelistEligibility::ManualOnly, "manual_only"),
-    (RelistEligibility::ManualOrAuto, "manual_or_auto"),
-];
-
-fn code<T: Copy + PartialEq>(
-    table: &[(T, &'static str)],
-    value: T,
-) -> Result<&'static str, WriteError> {
-    table
-        .iter()
-        .find(|(candidate, _)| *candidate == value)
-        .map(|(_, text)| *text)
-        .ok_or_else(|| WriteError::invariant("consignment_disposition_code"))
-}
-
-fn parse<T: Copy>(table: &[(T, &'static str)], text: &str) -> Result<T, WriteError> {
-    table
-        .iter()
-        .find(|(_, candidate)| *candidate == text)
-        .map(|(value, _)| *value)
-        .ok_or_else(|| WriteError::invariant("consignment_disposition_decode"))
+/// 处置行里的领域名称解回枚举；未知值说明库内数据损坏，失败关闭。
+fn decoded<T>(value: Option<T>) -> Result<T, WriteError> {
+    value.ok_or_else(|| WriteError::invariant("consignment_disposition_decode"))
 }
 
 /// 预读：消费的买家、卖家与规范实物，只用来决定取哪些会话锁，不具授权含义。
-struct LockPlan {
-    sellers: Vec<Uuid>,
-    equipment: Vec<ListingEquipmentIdentity>,
-}
-
 async fn pre_read(
     connection: &mut PgConnection,
     consumption_id: Uuid,
     intake_id: Uuid,
-) -> Result<Option<LockPlan>, WriteError> {
+) -> Result<Option<ContractLockIdentity>, WriteError> {
     let row = sqlx::query(
         "SELECT contract.world_id, contract.canonical_eid, contract.seller_user_id,
                 sale.buyer_user_id
@@ -118,7 +69,7 @@ async fn pre_read(
     .map_err(invariant_decoding("consignment_disposition_equipment"))?;
     let mut sellers = vec![row.try_get::<Uuid, _>("seller_user_id")?];
     sellers.extend(row.try_get::<Option<Uuid>, _>("buyer_user_id")?);
-    Ok(Some(LockPlan { sellers, equipment: vec![equipment] }))
+    Ok(Some(ContractLockIdentity { sellers, equipment: vec![equipment] }))
 }
 
 /// 矩阵判定函数；生产恒为 [`decide_return_disposition`]，PG 测试经 `test-db` 入口换入固定决定，
@@ -146,20 +97,18 @@ async fn resolve_return_with(
         .map_err(WriteError::into_application)?;
     drop(pre);
     // 预读为空仍以空业务锁集入事务，先经 `arbitrate()` 仲裁命令账本（[ST-P1-21]）。
-    let (sellers, equipment) =
-        plan.map_or_else(|| (Vec::new(), Vec::new()), |plan| (plan.sellers, plan.equipment));
+    let locks = plan.unwrap_or_default();
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
-        sellers: &sellers,
-        equipment: &equipment,
+        sellers: &locks.sellers,
+        equipment: &locks.equipment,
     };
     let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
         Box::pin(async move {
             let current =
                 pre_read(tx.connection(), command.consumption_id, command.intake_id).await?;
-            let (current_sellers, current_equipment) = current
-                .map_or_else(|| (Vec::new(), Vec::new()), |plan| (plan.sellers, plan.equipment));
-            tx.ensure_lock_set(&current_sellers, &current_equipment, &[])?;
+            let current = current.unwrap_or_default();
+            tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
             resolve_in_tx(tx, command, decide).await
         })
     })
@@ -480,11 +429,11 @@ async fn insert_disposition(
     .bind(command.consumption_id)
     .bind(loaded.contract_id)
     .bind(loaded.leg.as_str())
-    .bind(code(&BUYER_RIGHT, decision.buyer_right)?)
-    .bind(code(&REFUND, decision.refund)?)
-    .bind(code(&PRINCIPAL, decision.principal)?)
-    .bind(code(&LISTING, decision.listing)?)
-    .bind(code(&RELIST, decision.relist)?)
+    .bind(decision.buyer_right.as_str())
+    .bind(decision.refund.as_str())
+    .bind(decision.principal.as_str())
+    .bind(decision.listing.as_str())
+    .bind(decision.relist.as_str())
     .bind(command.auto_relist.enabled)
     .bind(command.auto_relist.config_digest.as_slice())
     .bind(command.command_id.as_uuid())
@@ -517,11 +466,11 @@ async fn disposition_of(
             disposition_id: row.try_get("disposition_id")?,
             contract_id: row.try_get("contract_id")?,
             decision: ReturnDispositionDecision {
-                buyer_right: parse(&BUYER_RIGHT, row.try_get::<&str, _>("buyer_right")?)?,
-                refund: parse(&REFUND, row.try_get::<&str, _>("refund")?)?,
-                principal: parse(&PRINCIPAL, row.try_get::<&str, _>("principal")?)?,
-                listing: parse(&LISTING, row.try_get::<&str, _>("listing_effect")?)?,
-                relist: parse(&RELIST, row.try_get::<&str, _>("relist")?)?,
+                buyer_right: decoded(BuyerRightEffect::parse(row.try_get("buyer_right")?))?,
+                refund: decoded(RefundEffect::parse(row.try_get("refund")?))?,
+                principal: decoded(PrincipalEffect::parse(row.try_get("principal")?))?,
+                listing: decoded(ListingEffect::parse(row.try_get("listing_effect")?))?,
+                relist: decoded(RelistEligibility::parse(row.try_get("relist")?))?,
             },
         })
     })

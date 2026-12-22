@@ -14,7 +14,7 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::rights::{RightRow, parse_kind};
+use super::record::{RightRow, parse_kind};
 use super::{PgRightsStore, TxError, lock_key};
 use crate::database::consignment::commands::errors::WriteError;
 
@@ -142,6 +142,15 @@ pub(crate) async fn lock_right_in_tx(
     connection: &mut PgConnection,
     right: Uuid,
 ) -> Result<(), WriteError> {
+    lock_right(connection, right).await?;
+    Ok(())
+}
+
+/// [`lock_right_in_tx`] 的语句本体；权利事务按自己的错误归类调用。
+pub(super) async fn lock_right(
+    connection: &mut PgConnection,
+    right: Uuid,
+) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(lock_key("right", right.as_bytes()))
         .execute(connection)

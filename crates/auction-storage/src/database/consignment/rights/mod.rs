@@ -30,13 +30,10 @@ mod entitlement;
 mod ledger;
 mod notice;
 mod outbox;
+mod record;
 mod register;
-#[allow(
-    clippy::module_inception,
-    reason = "rights.rs 是权利行读取与续办查询，父模块是存储门面；按职责命名与父模块同名"
-)]
-mod rights;
 mod session;
+mod tx;
 
 use std::sync::Arc;
 
@@ -54,10 +51,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::backend::{
-    is_serialization_conflict, observe_transaction_error, retry_serializable, set_read_only_limits,
-    sql_error_sqlstate,
-};
+use crate::database::backend::{retry_serializable, set_read_only_limits};
 
 pub use auction_application::consignment::BrowserBinding;
 pub(crate) use claim::{contract_right_ids_in_tx, lock_right_in_tx, refresh_right_state_in_tx};
@@ -103,13 +97,9 @@ impl From<std::num::TryFromIntError> for TxError {
 
 impl From<sqlx::Error> for TxError {
     fn from(error: sqlx::Error) -> Self {
-        observe_transaction_error(&error);
-        if is_serialization_conflict(&error) {
+        if tx::observe(&error, "受限权利事务失败") {
             return Self::Conflict;
         }
-        // 只记录 SQLSTATE 与显式约束名；不读取 MESSAGE、DETAIL 或错误链（不变量 7）。
-        let constraint = error.as_database_error().and_then(sqlx::error::DatabaseError::constraint);
-        tracing::warn!(sqlstate = %sql_error_sqlstate(&error), constraint, "受限权利事务失败");
         Self::Store(RightsStoreError::Unavailable)
     }
 }
@@ -121,7 +111,7 @@ pub(super) type Persisted<T> = Result<Result<T, RightsStoreError>, TxError>;
 pub struct PgRightsStore {
     database: DatabaseStore,
     crypto: Option<Arc<dyn RightChallengeCrypto>>,
-    clock: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    clock: tx::Clock,
 }
 
 impl PgRightsStore {
@@ -143,10 +133,7 @@ impl PgRightsStore {
     }
 
     async fn now(&self, connection: &mut PgConnection) -> Result<Timestamp, sqlx::Error> {
-        match &self.clock {
-            Some(clock) => Ok(clock()),
-            None => sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(connection).await,
-        }
+        tx::now(&self.clock, connection).await
     }
 
     /// 顶层事务：先按文本序取全部 advisory 锁，再读后写；`operation` 只借用事务连接。
@@ -187,39 +174,30 @@ impl PgRightsStore {
         C: Sync,
         F: for<'t> Fn(&'t C, &'t mut PgConnection, Timestamp) -> BoxFuture<'t, Persisted<T>> + Sync,
     {
-        let mut tx =
+        let mut transaction =
             self.database.pool().begin_with("BEGIN ISOLATION LEVEL READ COMMITTED").await?;
         let body = async {
-            set_read_only_limits(&mut tx)
+            set_read_only_limits(&mut transaction)
                 .await
                 .map_err(|(_setting, error)| TxError::from(error))?;
             for key in ordered {
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
                     .bind(key)
-                    .execute(&mut *tx)
+                    .execute(&mut *transaction)
                     .await?;
             }
-            let now = self.now(&mut tx).await?;
-            operation(input, &mut tx, now).await
+            let now = self.now(&mut transaction).await?;
+            operation(input, &mut transaction, now).await
         }
         .await;
-        match body {
-            Ok(outcome) => {
-                // 提交结果未知时调用方以同一 command_id 原样重试，由账本重放回原回执。
-                tx.commit().await.map_err(TxError::from)?;
-                Ok(outcome)
-            }
-            Err(error) => {
-                if let Err(rollback) = tx.rollback().await {
-                    crate::database::log_discarded_sql_error(
-                        &rollback,
-                        "consignment_rights_rollback",
-                        "无法确认受限权利事务已回滚，连接将关闭",
-                    );
-                }
-                Err(error)
-            }
-        }
+        // 提交结果未知时调用方以同一 command_id 原样重试，由账本重放回原回执。
+        tx::finish(
+            transaction,
+            body,
+            "consignment_rights_rollback",
+            "无法确认受限权利事务已回滚，连接将关闭",
+        )
+        .await
     }
 
     /// 只读短事务（会话读取与回执查询）。

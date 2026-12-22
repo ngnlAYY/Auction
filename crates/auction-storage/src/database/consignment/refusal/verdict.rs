@@ -13,8 +13,7 @@ use uuid::Uuid;
 use super::buyer_lock::ensure_buyer_lock_held;
 use super::cycle::cycle_for_occurrence;
 use super::fact::{
-    IntakeContext, StoredFact, fact_id_of, insert_fact, kind_text, load_intake_context,
-    load_stored_fact,
+    IntakeContext, StoredFact, fact_id_of, insert_fact, load_intake_context, load_stored_fact,
 };
 use super::sanction::{Scope, decide, persist, sanction_of_fact};
 use super::{RefusalOutcome, ReturnFactSubmission};
@@ -43,13 +42,14 @@ pub(crate) async fn submit_return_fact(
     let fact = match stored {
         Some(fact) => fact,
         None => {
-            let cycle = cycle_for_occurrence(conn, context.buyer, context.returned_at, now).await?;
+            let cycle_id =
+                cycle_for_occurrence(conn, context.buyer, context.returned_at, now).await?;
             insert_fact(
                 conn,
                 &context,
                 submission.intake_id,
                 submission.kind,
-                cycle.cycle_id,
+                cycle_id,
                 submission.proven_at,
                 submission.delivery_close_at,
             )
@@ -224,7 +224,7 @@ async fn insert_refusal(
     .bind(context.buyer.as_uuid())
     .bind(fact.cycle_id)
     .bind(context.contract_id)
-    .bind(kind_text(submission.kind))
+    .bind(submission.kind.as_str())
     .bind(qualified_at)
     .execute(&mut *conn)
     .await?;
@@ -260,50 +260,18 @@ async fn cycle_is_closed(conn: &mut PgConnection, cycle_id: Uuid) -> Result<bool
 fn verdict_columns(qualification: Qualification) -> (&'static str, Option<&'static str>) {
     match qualification {
         Qualification::Qualified => ("qualified", None),
-        Qualification::NotCounted(reason) => (
-            "not_counted",
-            Some(match reason {
-                NotCounted::AfterDeliveryClosed => "after_delivery_closed",
-                NotCounted::PaidOrOpposite => "paid_or_opposite",
-                NotCounted::WrongAsset => "wrong_asset",
-                NotCounted::Duplicate => "duplicate",
-            }),
-        ),
-        Qualification::Pending(reason) => (
-            "pending",
-            Some(match reason {
-                PendingReason::BoundaryMinuteAmbiguous => "boundary_minute_ambiguous",
-                PendingReason::DeliverabilityDisputed => "deliverability_disputed",
-                PendingReason::OwnershipUnproven => "ownership_unproven",
-            }),
-        ),
+        Qualification::NotCounted(reason) => ("not_counted", Some(reason.as_str())),
+        Qualification::Pending(reason) => ("pending", Some(reason.as_str())),
     }
 }
 
 /// 把持久的 (verdict, reason) 还原为领域裁决；未知值说明数据损坏，失败关闭。
 fn parse_verdict(verdict: &str, reason: Option<&str>) -> Result<Qualification, WriteError> {
-    let corrupt = || WriteError::invariant("consignment_refusal_verdict_shape");
-    match (verdict, reason) {
-        ("qualified", None) => Ok(Qualification::Qualified),
-        ("not_counted", Some("after_delivery_closed")) => {
-            Ok(Qualification::NotCounted(NotCounted::AfterDeliveryClosed))
-        }
-        ("not_counted", Some("paid_or_opposite")) => {
-            Ok(Qualification::NotCounted(NotCounted::PaidOrOpposite))
-        }
-        ("not_counted", Some("wrong_asset")) => {
-            Ok(Qualification::NotCounted(NotCounted::WrongAsset))
-        }
-        ("not_counted", Some("duplicate")) => Ok(Qualification::NotCounted(NotCounted::Duplicate)),
-        ("pending", Some("boundary_minute_ambiguous")) => {
-            Ok(Qualification::Pending(PendingReason::BoundaryMinuteAmbiguous))
-        }
-        ("pending", Some("deliverability_disputed")) => {
-            Ok(Qualification::Pending(PendingReason::DeliverabilityDisputed))
-        }
-        ("pending", Some("ownership_unproven")) => {
-            Ok(Qualification::Pending(PendingReason::OwnershipUnproven))
-        }
-        _ => Err(corrupt()),
-    }
+    let parsed = match (verdict, reason) {
+        ("qualified", None) => Some(Qualification::Qualified),
+        ("not_counted", Some(reason)) => NotCounted::parse(reason).map(Qualification::NotCounted),
+        ("pending", Some(reason)) => PendingReason::parse(reason).map(Qualification::Pending),
+        _ => None,
+    };
+    parsed.ok_or_else(|| WriteError::invariant("consignment_refusal_verdict_shape"))
 }

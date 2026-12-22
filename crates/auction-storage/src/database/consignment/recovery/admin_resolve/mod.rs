@@ -28,7 +28,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use self::ledger::{
-    Admission, Flow, OrderLedger, admit, body_uuid, body_version, contract_version, insert_success,
+    Admission, Flow, OrderLedger, admit, body_uuid, body_version, contract_version,
+    insert_rejection, insert_success,
 };
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
@@ -207,6 +208,19 @@ async fn rollback_to_savepoint(connection: &mut PgConnection) -> Result<(), Writ
         .execute(connection)
         .await?;
     Ok(())
+}
+
+/// 资金原语失败：确定性失败回滚到保存点后把拒绝写入账本，其余整笔回滚。
+async fn funding_failed(
+    tx: &mut DepositTransaction<'_, '_>,
+    ledger: &OrderLedger<'_>,
+    error: FundingError,
+) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+    let Some(rejection) = rejection_of(&error) else {
+        return Err(funding_error(error));
+    };
+    rollback_to_savepoint(tx.connection()).await?;
+    insert_rejection(tx.connection(), ledger, rejection).await
 }
 
 /// 资金原语对确定性失败的分类；暂时性失败不入账，整笔回滚后以原命令 ID 重试。

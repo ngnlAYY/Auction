@@ -48,11 +48,11 @@ pub(crate) async fn refund_command(
     }))
 }
 
-/// 转换成功后的 Sale 封闭事实；`basis_ref` 指向资金命令。
+/// 转换成功后的 Sale 封闭事实；`basis_ref` 指向 `funding_command_id` 这条资金命令。
 pub(crate) async fn record_refund_closure(
     tx: &mut TrackedTransaction<'_, Postgres>,
     contract_id: Uuid,
-    basis_ref: &str,
+    funding_command_id: Uuid,
 ) -> Result<(), FundingError> {
     sqlx::query(
         "INSERT INTO public.consignment_sale_closures
@@ -61,7 +61,7 @@ pub(crate) async fn record_refund_closure(
          ON CONFLICT ON CONSTRAINT c7_closure_pk DO NOTHING",
     )
     .bind(contract_id)
-    .bind(basis_ref)
+    .bind(format!("refund-conversion:{funding_command_id}"))
     .execute(&mut **tx)
     .await
     .map_err(storage)?;

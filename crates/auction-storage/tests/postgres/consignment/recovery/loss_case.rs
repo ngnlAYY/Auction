@@ -5,11 +5,12 @@
 //! （账本对新操作的放开归 7M-2，本文件只验证原语本身）。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, ListingDelistReason, LossCaseOutcome,
-    PositionLossConfirmService, RecordLossProofInput, loss_proof_id,
+    ConsignmentError, DepositBusinessRejection, ListingDelistReason, LossCaseAdmin,
+    LossCaseOutcome, LossCaseState, PositionLossConfirmService, RecordLossProofInput,
+    SellerLossCaseRead, loss_proof_id,
 };
-use auction_domain::CommandId;
 use auction_domain::consignment::{FeeBps, ListingPrice};
+use auction_domain::{CommandId, UserId};
 use auction_storage::{
     DatabaseStore, DepositRepository, DepositSettings, OpenedLossCase, TestLossProof,
 };
@@ -25,6 +26,10 @@ use crate::support::query_ext::{FetchExt, RunExt};
 
 fn uuid(text: &str) -> Uuid {
     Uuid::parse_str(text).expect("夹具 UUID")
+}
+
+fn user(text: &str) -> UserId {
+    UserId::from_uuid(uuid(text))
 }
 
 fn command(text: &str) -> CommandId {
@@ -272,11 +277,9 @@ async fn postgres_consignment_loss_case_and_seller_receipt_are_created_once() {
     assert_eq!(scalar(pool, loss_rights).await, 1, "重放与冲突都不再登记权利");
 
     // 卖家只能读到本人的案件回执；非本人与不存在不可区分。
-    let own = runtime.test_seller_loss_case(uuid(USER_1), uuid(POSITION)).await.expect("读取");
+    let own = runtime.seller_loss_case(user(USER_1), uuid(POSITION)).await.expect("读取");
     assert_eq!(own.expect("本人可见").receipt_id, opened.seller_receipt_id);
-    assert!(
-        runtime.test_seller_loss_case(uuid(USER_2), uuid(POSITION)).await.expect("读取").is_none()
-    );
+    assert!(runtime.seller_loss_case(user(USER_2), uuid(POSITION)).await.expect("读取").is_none());
 }
 
 #[tokio::test]
@@ -420,16 +423,16 @@ async fn postgres_consignment_loss_outcome_is_append_only_idempotent_and_moves_n
 
     // 读模型：卖家看到最新状态，Admin 看到按版本升序的全部记录。
     let seller = runtime
-        .test_seller_loss_case(uuid(USER_1), uuid(POSITION))
+        .seller_loss_case(user(USER_1), uuid(POSITION))
         .await
         .expect("读取")
         .expect("本人可见");
-    assert_eq!(seller.state, "closed");
-    let admin = runtime.test_admin_loss_case(uuid(POSITION)).await.expect("读取").expect("案件");
+    assert_eq!(seller.state, LossCaseState::Closed);
+    let admin = runtime.admin_loss_case(uuid(POSITION)).await.expect("读取").expect("案件");
     assert_eq!(admin.case_version, 3);
     assert_eq!(
-        admin.outcomes.iter().map(|row| row.outcome.as_str()).collect::<Vec<_>>(),
-        ["opened", "reviewing", "closed"]
+        admin.outcomes.iter().map(|row| row.state).collect::<Vec<_>>(),
+        [LossCaseState::Opened, LossCaseState::Reviewing, LossCaseState::Closed]
     );
 }
 

@@ -16,7 +16,6 @@ use uuid::Uuid;
 
 use super::SanctionRecord;
 use super::account_work::insert_account_work;
-use super::fact::kind_text;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 处罚规则对应的拒收种类：main 规则只数 main 事实，isekai 规则只数 isekai 事实。
@@ -24,22 +23,6 @@ pub(super) const fn rule_for(kind: RefusalKind) -> SanctionRule {
     match kind {
         RefusalKind::MainCodReturn => SanctionRule::MainCodReturns,
         RefusalKind::IsekaiUnpaidCarrierReturn => SanctionRule::IsekaiUnpaidCarrierReturns,
-    }
-}
-
-/// 处罚规则的持久文本（表约束值，不同于账号理由码）。
-const fn rule_text(rule: SanctionRule) -> &'static str {
-    match rule {
-        SanctionRule::MainCodReturns => "main_cod_returns",
-        SanctionRule::IsekaiUnpaidCarrierReturns => "isekai_unpaid_carrier_returns",
-    }
-}
-
-fn parse_rule(text: &str) -> Result<SanctionRule, WriteError> {
-    match text {
-        "main_cod_returns" => Ok(SanctionRule::MainCodReturns),
-        "isekai_unpaid_carrier_returns" => Ok(SanctionRule::IsekaiUnpaidCarrierReturns),
-        _ => Err(WriteError::invariant("consignment_refusal_sanction_rule")),
     }
 }
 
@@ -100,7 +83,7 @@ pub(super) async fn load_pool(
     )
     .bind(buyer.as_uuid())
     .bind(cycle_id)
-    .bind(kind_text(kind))
+    .bind(kind.as_str())
     .bind(trigger_fact_id)
     .fetch_all(&mut *conn)
     .await?;
@@ -193,7 +176,7 @@ pub(super) async fn persist(
     .bind(id)
     .bind(buyer.as_uuid())
     .bind(cycle_id)
-    .bind(rule_text(decision.rule))
+    .bind(decision.rule.as_str())
     .bind(decision.t0)
     .bind(i16::from(decision.threshold))
     .bind(decision.window.map(|window| window.from_exclusive))
@@ -237,7 +220,9 @@ pub(super) async fn sanction_of_fact(
     .fetch_optional(&mut *conn)
     .await?;
     row.map(|(sanction_id, cycle_id, rule, t0, account_work_id)| {
-        Ok(SanctionRecord { sanction_id, cycle_id, account_work_id, rule: parse_rule(&rule)?, t0 })
+        let rule = SanctionRule::parse(&rule)
+            .ok_or_else(|| WriteError::invariant("consignment_refusal_sanction_rule"))?;
+        Ok(SanctionRecord { sanction_id, cycle_id, account_work_id, rule, t0 })
     })
     .transpose()
 }

@@ -164,3 +164,31 @@ pub(in crate::database::consignment::interaction) fn receipt_uuid(
         WriteError::invariant("consignment_interaction_receipt_field")
     })
 }
+
+/// 从 JSON 字段解析时刻；缺失与无法解码都按账本损坏处理，`message` 是解码失败的日志文案。
+pub(in crate::database::consignment::interaction) fn receipt_timestamp(
+    body: &Value,
+    key: &str,
+    reason: &'static str,
+    message: &'static str,
+) -> Result<Timestamp, WriteError> {
+    let value = body.get(key).cloned().ok_or_else(|| WriteError::invariant(reason))?;
+    serde_json::from_value(value).map_err(|error| {
+        tracing::warn!(%error, "{message}");
+        WriteError::invariant(reason)
+    })
+}
+
+/// 本人命令查询的一致性核对：受理回执给出 `accepted`（目标与成功码是否相符），拒绝回执传
+/// `None`，改核状态码不小于 400。
+pub(in crate::database::consignment::interaction) fn owned_outcome<T>(
+    outcome: T,
+    status: i16,
+    accepted: Option<bool>,
+) -> Result<T, WriteError> {
+    if accepted.unwrap_or(status >= 400) {
+        Ok(outcome)
+    } else {
+        Err(WriteError::invariant("consignment_owned_command_v2"))
+    }
+}

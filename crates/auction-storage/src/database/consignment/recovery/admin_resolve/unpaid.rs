@@ -9,10 +9,9 @@ use auction_application::consignment::{
 };
 
 use super::ledger::{Flow, OrderLedger, insert_rejection};
-use super::{already_resolved, finish, rejection_of, rollback_to_savepoint, savepoint};
+use super::{already_resolved, finish, funding_failed, savepoint};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
-use crate::database::consignment::returns::funding_error;
 use crate::database::settlement::funding::consignment::cancel_unpaid::{
     CancelUnpaid, cancel_unpaid_in_tx,
 };
@@ -45,12 +44,6 @@ pub(super) async fn cancel_in_tx(
         CancelUnpaid { contract_id: command.contract_id, disposition_id: command.evidence_id };
     match cancel_unpaid_in_tx(tx.tracked(), &cancel).await {
         Ok(_) => finish(tx.connection(), ledger, command).await,
-        Err(error) => match rejection_of(&error) {
-            Some(rejection) => {
-                rollback_to_savepoint(tx.connection()).await?;
-                insert_rejection(tx.connection(), ledger, rejection).await
-            }
-            None => Err(funding_error(error)),
-        },
+        Err(error) => funding_failed(tx, ledger, error).await,
     }
 }

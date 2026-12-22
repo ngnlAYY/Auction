@@ -5,9 +5,8 @@ use auction_application::consignment::{
     OfferDecisionOutcome, format_offer_accepted_body,
 };
 use auction_application::settlement::{FundingError, FundingPreflightFact};
-use auction_domain::consignment::purchase::PurchaseParty;
 use auction_domain::consignment::{
-    AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferRejection, OfferState,
+    AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferRejection,
     decide_accept_offer_consigned, decide_accept_offer_direct, parse_settlement_world,
     settlement_world_code,
 };
@@ -19,8 +18,8 @@ use uuid::Uuid;
 
 use super::decode_offer_rejection;
 use super::locks::{
-    LockedOfferRow, OfferPreRead, item_label_for_listing, lock_offer_row, mark_offer_expired_in_tx,
-    offer_lock_users, pre_read_offer, reject_outcome, verify_pre_read_matches,
+    LockedOfferRow, OfferPreRead, OfferSide, lock_owned_offer, lock_party_eligibility,
+    offer_lock_users, offer_party, pending_rejection, pre_read_offer, reject_outcome,
 };
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
@@ -28,12 +27,12 @@ use crate::database::consignment::commands::session::{
     DepositTransaction, LockKeys, with_deposit_transaction_hooked,
 };
 use crate::database::consignment::deposit::primitives::{
-    database_now, mail_readiness, seller_name, service_control,
+    bot_party, database_now, mail_readiness, seller_name, service_control,
 };
-use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
+use crate::database::consignment::interaction::facts::item_label_for_listing;
 use crate::database::consignment::interaction::ledger::{
     InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
-    arbitrate_interaction, insert_interaction_receipt, receipt_str, receipt_uuid,
+    arbitrate_interaction, insert_interaction_receipt, owned_outcome, receipt_str, receipt_uuid,
 };
 use crate::database::consignment::interaction::notify::{
     ConsignmentNoticeCategory, maybe_enqueue_interaction_notice_in_tx, wake_delivery_after_commit,
@@ -110,26 +109,27 @@ async fn accept_in_tx(
         InteractionArbitration::First => {}
     }
     let now = database_now(tx.connection()).await?;
-    let Some(offer) = lock_offer_row(tx.connection(), command.offer_id).await? else {
-        return match &call.pre {
-            None => {
-                reject_outcome(tx.connection(), &identity, None, OfferRejection::OfferNotFound, now)
-                    .await
-            }
-            Some(_) => Err(ConsignmentError::Unavailable.into()),
-        };
+    let offer = match lock_owned_offer(
+        tx.connection(),
+        command.offer_id,
+        call.pre.as_ref(),
+        command.seller_user_id.as_uuid(),
+        OfferSide::Seller,
+    )
+    .await?
+    {
+        Ok(offer) => offer,
+        Err(listing_id) => {
+            return reject_outcome(
+                tx.connection(),
+                &identity,
+                listing_id,
+                OfferRejection::OfferNotFound,
+                now,
+            )
+            .await;
+        }
     };
-    verify_pre_read_matches(call.pre.as_ref(), &offer)?;
-    if offer.seller_user_id != command.seller_user_id.as_uuid() {
-        return reject_outcome(
-            tx.connection(),
-            &identity,
-            Some(offer.listing_id),
-            OfferRejection::OfferNotFound,
-            now,
-        )
-        .await;
-    }
 
     let Some(listing_row) = lock_listing_row(tx.connection(), offer.listing_id).await? else {
         return Err(WriteError::invariant("consignment_offer_listing_missing"));
@@ -143,26 +143,9 @@ async fn accept_in_tx(
     let allow_offers: bool = meta.try_get("allow_offers")?;
     let listing_expires_at: Timestamp = meta.try_get("expires_at")?;
 
-    if offer.state != OfferState::Pending {
-        return reject_outcome(
-            tx.connection(),
-            &identity,
-            Some(offer.listing_id),
-            OfferRejection::OfferNotPending,
-            now,
-        )
-        .await;
-    }
-    if now >= offer.expires_at {
-        mark_offer_expired_in_tx(tx.connection(), offer.offer_id, now).await?;
-        return reject_outcome(
-            tx.connection(),
-            &identity,
-            Some(offer.listing_id),
-            OfferRejection::OfferExpired,
-            now,
-        )
-        .await;
+    if let Some(rejection) = pending_rejection(tx.connection(), &offer, now).await? {
+        return reject_outcome(tx.connection(), &identity, Some(offer.listing_id), rejection, now)
+            .await;
     }
 
     match listing_row.listing.mode {
@@ -202,50 +185,27 @@ async fn accept_direct_in_tx(
 ) -> Result<(OfferDecisionOutcome<AcceptOfferReceipt>, bool), WriteError> {
     let buyer_uuid = offer.buyer_user_id;
     let seller_uuid = offer.seller_user_id;
-    let (buyer_elig, seller_elig) = if buyer_uuid < seller_uuid {
-        let b = lock_seller_eligibility(tx.connection(), UserId::from_uuid(buyer_uuid)).await?;
-        (b, lock_seller_eligibility(tx.connection(), UserId::from_uuid(seller_uuid)).await?)
-    } else {
-        let s = lock_seller_eligibility(tx.connection(), UserId::from_uuid(seller_uuid)).await?;
-        (lock_seller_eligibility(tx.connection(), UserId::from_uuid(buyer_uuid)).await?, s)
-    };
+    let (buyer_elig, seller_elig) =
+        lock_party_eligibility(tx.connection(), buyer_uuid, Some(seller_uuid)).await?;
     let buyer_sanctioned =
         buyer_sanction_pending(tx.connection(), UserId::from_uuid(buyer_uuid)).await?;
     let control = service_control(tx.connection()).await?;
     let readiness = mail_readiness(tx.connection(), listing_row.listing.world).await?;
-    let buyer_gp: Option<String> =
-        sqlx::query_scalar("SELECT game_player_id FROM public.users WHERE id = $1")
-            .bind(buyer_uuid)
-            .fetch_optional(tx.connection())
-            .await?
-            .flatten();
-    let seller_gp: Option<String> =
-        sqlx::query_scalar("SELECT game_player_id FROM public.users WHERE id = $1")
-            .bind(seller_uuid)
-            .fetch_optional(tx.connection())
-            .await?
-            .flatten();
+    let (buyer_is_bot, seller_is_bot) = match &readiness {
+        Some(r) => (
+            bot_party(tx.connection(), UserId::from_uuid(buyer_uuid), &r.bot_uid).await?,
+            bot_party(tx.connection(), UserId::from_uuid(seller_uuid), &r.bot_uid).await?,
+        ),
+        None => (false, false),
+    };
 
-    let buyer_party = PurchaseParty {
-        user_id: UserId::from_uuid(buyer_uuid),
-        active: buyer_elig.is_some_and(|e| e.active),
-        eligible: buyer_elig.is_some_and(|e| e.active && !e.active_blacklist),
-        is_authenticated_bot: readiness
-            .as_ref()
-            .is_some_and(|r| buyer_gp.as_deref() == Some(r.bot_uid.as_str())),
-    };
-    let seller_party = PurchaseParty {
-        user_id: UserId::from_uuid(seller_uuid),
-        active: seller_elig.is_some_and(|e| e.active),
-        eligible: seller_elig.is_some_and(|e| {
-            e.active
-                && !e.active_blacklist
-                && e.blacklist_count == listing_row.blacklist_count_at_register
-        }),
-        is_authenticated_bot: readiness
-            .as_ref()
-            .is_some_and(|r| seller_gp.as_deref() == Some(r.bot_uid.as_str())),
-    };
+    let buyer_party = offer_party(buyer_uuid, buyer_elig, buyer_is_bot, None);
+    let seller_party = offer_party(
+        seller_uuid,
+        seller_elig,
+        seller_is_bot,
+        Some(listing_row.blacklist_count_at_register),
+    );
 
     if let Err(rejection) = decide_accept_offer_direct(&AcceptDirectOfferFacts {
         service_enabled: control.as_ref().is_some_and(|c| c.admitting),
@@ -432,22 +392,17 @@ fn decode_accept_replay(
 
 /// 本人命令查询按原回执解码 `accept_offer`。
 pub(in crate::database::consignment) fn decode_owned_accept_offer(
-    status: i16,
-    code: String,
-    body: Value,
+    stored: &StoredReceipt,
     command_id: CommandId,
     target_offer_id: Uuid,
 ) -> Result<OfferDecisionOutcome<AcceptOfferReceipt>, WriteError> {
-    let outcome = decode_accept_replay(&StoredReceipt { status, code, body }, command_id)?;
-    let ok = match &outcome {
+    let outcome = decode_accept_replay(stored, command_id)?;
+    let accepted = match &outcome {
         OfferDecisionOutcome::Accepted(
             AcceptOfferReceipt::Consigned { offer_id, .. }
             | AcceptOfferReceipt::Direct { offer_id, .. },
-        ) => *offer_id == target_offer_id && status == 200,
-        OfferDecisionOutcome::Rejected(_) => status >= 400,
+        ) => Some(*offer_id == target_offer_id && stored.status == 200),
+        OfferDecisionOutcome::Rejected(_) => None,
     };
-    if !ok {
-        return Err(WriteError::invariant("consignment_owned_command_v2"));
-    }
-    Ok(outcome)
+    owned_outcome(outcome, stored.status, accepted)
 }
