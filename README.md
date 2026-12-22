@@ -47,21 +47,13 @@ HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家�
 ## 常用命令
 
 ```bash
-mise install                 # 按 mise.toml 与 mise.lock 安装全部工具
-mise tasks                   # 列出全部命令入口
-mise run web-prepare         # 安装 web/ 的 bun 依赖（verify 与页面构建前执行）
-mise run verify              # 默认静态验证：策略门禁、fmt、check、dependency-versions、lint/clippy、rustdoc、web（不运行测试）
-mise run test                # 行为变更：默认 feature 下的纯逻辑、单元与本地替身测试
-mise run test-db             # 显式 PG18 集成测试（隔离数据库与角色，不并入 verify）
-mise run web-test            # web/ 的行为测试
-mise run web-build           # 构建 Public/Admin 页面 payload（工具见 ci/tools/README.md）
-mise run web-size            # 只核对两端 Web payload 体积预算（不构建，见 ci/README.md）
-mise run run-public          # 内嵌页面启动 Public
-mise run run-admin           # 内嵌页面启动 Admin；run-worker 不内嵌页面
-mise run db-migrate <配置目录> [owner_secrets]
-mise run build-release       # 完整发布制品（Fat LTO，较慢）
-mise run release-check       # 构建、门禁与装包
+mise install                 # 按 mise.toml 与 mise.lock 安装全部工具；页面构建与 verify 前另需 mise run web-prepare
+mise run verify              # 默认静态验证（不运行测试）
+mise run test                # 行为变更：纯逻辑、单元与本地替身测试
+mise run web-build           # 构建 Public/Admin 页面 payload
 ```
+
+其余入口用 `mise tasks` 列出，说明见[docs/development.md#常用命令](docs/development.md#常用命令)，发布构建与装包见[ci/README.md](ci/README.md)。
 
 应用 crate 不含页面资源：需要页面时先 `mise run web-build` 再以 `web-embed` feature 构建。PostgreSQL 驱动无条件编译。本地环境搭建见[docs/development.md#本地运行](docs/development.md#本地运行)。
 

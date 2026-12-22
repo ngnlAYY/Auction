@@ -7,8 +7,21 @@ use warnings;
 use utf8;
 
 use Exporter 'import';
+use Storable qw(retrieve);
 
-our @EXPORT_OK = qw(parse_typescript);
+our @EXPORT_OK = qw(parse_typescript parse_typescript_file);
+
+# check.sh 经 AUCTION_I18N_PARSE_CACHE 传入 i18n-parse-cache.pl 的结果；未设置或没有该路径时
+# 现场解析。
+my $parse_cache;
+
+sub parse_typescript_file {
+    my ($path, $source) = @_;
+    my $file = $ENV{AUCTION_I18N_PARSE_CACHE};
+    return parse_typescript($source) unless $file;
+    $parse_cache //= retrieve($file);
+    return $parse_cache->{$path} // parse_typescript($source);
+}
 
 # 正则在原字符串上递增读取字符坐标。另存字节坐标，供之后的随机区间取片，
 # 避免用 UTF-8 字符下标定位时重新走过前缀。
