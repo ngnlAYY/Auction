@@ -6,7 +6,6 @@ use auction_application::public::{
     PublicCompensationMovementRequest,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::rounds::load_round;
@@ -15,7 +14,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::settlement::holding::leader_held_nanos;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 在同一只读快照中读取批次摘要和该场补偿账本。
 pub(crate) async fn movements(
@@ -81,8 +79,7 @@ pub(crate) async fn movements(
                 equipment_name: row.field("equipment_name", "读取补偿账本装备名称失败")?,
                 equipment_category: row.field("equipment_category", "读取补偿账本装备分类失败")?,
                 equipment_id: row
-                    .try_get::<Option<Uuid>, _>("equipment_id")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本装备标识失败"))?
+                    .field::<Option<Uuid>>("equipment_id", "读取补偿账本装备标识失败")?
                     .map(auction_domain::EquipmentId::from_uuid),
                 projected_game_equipment_url: {
                     let world: Option<String> =
@@ -100,22 +97,19 @@ pub(crate) async fn movements(
                     }
                 },
                 hold_ppm: row
-                    .try_get::<Option<i64>, _>("hold_ppm")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本持有比例失败"))?
+                    .field::<Option<i64>>("hold_ppm", "读取补偿账本持有比例失败")?
                     .map(|value| {
                         i32::try_from(value).map_err(|_| storage_error("补偿账本持有比例超出范围"))
                     })
                     .transpose()?,
                 adjustment_ppm: row
-                    .try_get::<Option<i64>, _>("adjustment_ppm")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本调整比例失败"))?
+                    .field::<Option<i64>>("adjustment_ppm", "读取补偿账本调整比例失败")?
                     .map(|value| {
                         i32::try_from(value).map_err(|_| storage_error("补偿账本调整比例超出范围"))
                     })
                     .transpose()?,
                 leader_held_nanos: row
-                    .try_get::<Option<i64>, _>("leader_held_nanos")
-                    .map_err(|error| storage_error_from(error, "读取补偿账本累计领先时长失败"))?,
+                    .field::<Option<i64>>("leader_held_nanos", "读取补偿账本累计领先时长失败")?,
                 kind,
                 amount: row.field("amount", "读取补偿账本金额失败")?,
                 balance_after: row.field("balance_after", "读取补偿账本余额失败")?,

@@ -2,9 +2,9 @@
 
 use auction_application::admin::{
     AdminCredential, AdminCredentialCommandKind, AdminCredentialCommandResult,
-    AdminCredentialDeleteResult, AdminCredentialDeleteWrite, AdminCredentialError,
-    AdminCredentialImportWrite, AdminCredentialKind, AdminCredentialMutationWrite,
-    AdminCredentialStatus, AdminCredentialWorld,
+    AdminCredentialDeleteResult, AdminCredentialDeleteWrite, AdminCredentialEnvelope,
+    AdminCredentialError, AdminCredentialImportWrite, AdminCredentialKind,
+    AdminCredentialMutationWrite, AdminCredentialStatus, AdminCredentialWorld,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_domain::CommandId;
@@ -54,6 +54,17 @@ pub(super) fn parse_command(
         }
         _ => Err(admin_error(AdminCredentialError::StoredResultCorrupt)),
     }
+}
+
+/// 从凭据行读取信封四列；长度等不变量由 `AdminCredentialEnvelope::new` 校验。
+pub(super) fn envelope_from_row(row: &PgRow) -> Result<AdminCredentialEnvelope, ApplicationError> {
+    AdminCredentialEnvelope::new(
+        row.try_get("ciphertext").map_err(map_storage_error)?,
+        row.try_get("nonce").map_err(map_storage_error)?,
+        row.try_get("encryption_key_id").map_err(map_storage_error)?,
+        row.try_get("fingerprint").map_err(map_storage_error)?,
+    )
+    .map_err(admin_error)
 }
 
 pub(super) fn map_postgres_credential(row: &PgRow) -> Result<AdminCredential, ApplicationError> {
@@ -169,13 +180,6 @@ pub(super) async fn insert_audit(
     .await
     .map_err(map_storage_error)?;
     Ok(())
-}
-
-pub(super) async fn lock_command(
-    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: Uuid,
-) -> Result<(), ApplicationError> {
-    crate::database::lock_command_id(transaction, command_id).await.map_err(map_storage_error)
 }
 
 pub(super) fn map_write_error(error: sqlx::Error) -> ApplicationError {

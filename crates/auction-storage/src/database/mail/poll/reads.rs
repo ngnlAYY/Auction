@@ -12,7 +12,6 @@ use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 // Inbox 解析会折叠空白。用两个空格区分新摘要与历史原主题，同时保留旧 Worker 可读的单行形状。
 const SUBJECT_DIGEST_PREFIX: &str = MAIL_POLL_SUBJECT_DIGEST_PREFIX;
@@ -53,7 +52,7 @@ pub(super) async fn pending(
             Ok::<_, sqlx::Error>(summary)
         })
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| storage_error_from(error, "解码 MoogleMail 待读身份失败"))?;
+        .sql_context("解码 MoogleMail 待读身份失败")?;
     if summaries.iter().any(|summary| !summary.validate()) {
         return Err(storage_error("MoogleMail 待读身份无效"));
     }
@@ -132,10 +131,7 @@ pub(super) async fn stage(
         return Err(storage_error("MoogleMail 待读身份冲突"));
     }
     check_live_claim(&mut transaction, claim).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| storage_error_from(error, "提交 MoogleMail 待读登记失败"))
+    transaction.commit().await.sql_context("提交 MoogleMail 待读登记失败")
 }
 
 /// 窗口内已登记人工跳过的 MID。随租约校验读取：租约失效即失败，查询失败也整体失败，

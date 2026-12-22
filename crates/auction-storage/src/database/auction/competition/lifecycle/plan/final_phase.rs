@@ -21,10 +21,8 @@ pub(super) async fn apply_final_plan_postgres(
 ) -> Result<(), CompetitionTransactionError> {
     // 名义与有效截止必须同步收紧：保留 effective >= scheduled 不变量，原始计划留在不可变
     // policy_snapshot 中供审计追溯。
-    let updated = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            "UPDATE public.auctions
+    let updated = sqlx::query(
+        "UPDATE public.auctions
              SET status = 'final', final_phase_at = $1,
                  scheduled_end_at = CASE
                      WHEN $2::timestamptz IS NOT NULL AND scheduled_end_at > $2 THEN $2
@@ -36,16 +34,15 @@ pub(super) async fn apply_final_plan_postgres(
                  END,
                  state_version = $3, updated_at = $1
              WHERE id = $4 AND status = 'live' AND state_version = $5",
-        )
-        .bind(auction.updated_at)
-        .bind(effective_end_at)
-        .bind(i64_version(auction.state_version, "最终阶段状态版本")?)
-        .bind(auction.id.as_uuid())
-        .bind(previous_lifecycle_version(auction)?)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(auction.updated_at)
+    .bind(effective_end_at)
+    .bind(i64_version(auction.state_version, "最终阶段状态版本")?)
+    .bind(auction.id.as_uuid())
+    .bind(previous_lifecycle_version(auction)?)
+    .execute(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     if updated.rows_affected() != 1 {
         return Err(CompetitionTransactionError::InvalidState);
     }
@@ -97,7 +94,6 @@ pub(super) async fn clamp_live_lot_deadlines_postgres(
     effective_end_at: Timestamp,
     updated_at: Timestamp,
 ) -> Result<(), CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     sqlx::query(
         "UPDATE public.lots
          SET effective_end_at = $1, state_version = state_version + 1, updated_at = $2
@@ -106,7 +102,7 @@ pub(super) async fn clamp_live_lot_deadlines_postgres(
     .bind(effective_end_at)
     .bind(updated_at)
     .bind(auction_id.as_uuid())
-    .execute(&mut **transaction)
+    .execute(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
     Ok(())

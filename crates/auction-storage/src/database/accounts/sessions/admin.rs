@@ -29,7 +29,7 @@ pub(super) async fn create_postgres(
     record: AdminSessionRecord,
 ) -> Result<AdminSessionIdentity, ApplicationError> {
     // 同一 actor 的并发登录与启动撤销都可能让 SERIALIZABLE 事务以 40001/40P01 中止；
-    // 每次尝试开新事务（提交期错误不能在同事务内重试），由 retry_conflicts 统一计量与退避。
+    // 每次尝试开新事务（提交期错误不能在同事务内重试），由 retry_serializable 统一计量与退避。
     crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,

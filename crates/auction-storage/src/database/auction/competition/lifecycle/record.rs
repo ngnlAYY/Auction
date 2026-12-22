@@ -56,10 +56,9 @@ pub(super) async fn append_lifecycle_record_inner(
     };
     // 不变量 3：事件与生命周期事实同事务写入本拍卖流；公开实时没有跨拍卖的派生流。
     let stream_key = format!("auction:{}", result.auction_id.as_uuid());
-    let transaction = transaction.transaction_mut();
     let state_version = i64_version(result.state_version, "生命周期事件状态版本")?;
     append_sequenced_event(
-        transaction,
+        transaction.transaction_mut(),
         SequencedEvent {
             event_id: Uuid::new_v4(),
             stream_key: &stream_key,
@@ -81,9 +80,8 @@ pub(super) async fn insert_lifecycle_audit(
     transaction: &mut PostgresCompetitionTransaction,
     record: LifecycleAuditRecord,
 ) -> Result<(), CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        &mut **transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(record.occurred_at),
@@ -110,14 +108,13 @@ async fn preview_item_count(
     if command.action != auction_application::auction::AuctionLifecycleAction::Preview {
         return Ok(None);
     }
-    let transaction = transaction.transaction_mut();
     let item_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
          FROM public.auction_preview_items
          WHERE auction_id = $1",
     )
     .bind(command.auction_id.as_uuid())
-    .fetch_one(&mut **transaction)
+    .fetch_one(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
     u64::try_from(item_count).map(Some).map_err(|_| invalid_state("预览物化条目数量无效"))

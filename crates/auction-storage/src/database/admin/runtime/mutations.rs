@@ -14,6 +14,7 @@ use super::{
     mapping::map_command_row,
     queries::{SELECT_COMMAND_FOR_UPDATE, runtime_command_columns},
 };
+use crate::database::TrackedTransaction;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 pub(super) async fn insert_pending_postgres(
@@ -190,26 +191,15 @@ pub(super) async fn mark_unknown_postgres(
         .await
         .map_err(map_command_sql_error)?;
     let Some(row) = row else {
-        let current = sqlx::query(SELECT_COMMAND_FOR_UPDATE)
-            .bind(command_id.as_uuid())
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|error| command_sql_failed(&error, "读取 runtime 配置未知命令失败"))?
-            .map(map_command_row)
-            .transpose()?;
-        let Some(current) = current else {
-            return Err(AdminRuntimeCommandError::NotFound.into());
-        };
-        if !current.matches_request(request_hash) {
-            return Err(AdminRuntimeCommandError::Conflict.into());
-        }
-        if current.state == AdminRuntimeCommandState::Unknown {
-            transaction.commit().await.map_err(|error| {
-                command_sql_failed(&error, "提交 runtime 配置未知状态重放事务失败")
-            })?;
-            return Ok(current);
-        }
-        return Err(AdminRuntimeCommandError::Conflict.into());
+        return replay_in_state(
+            transaction,
+            command_id,
+            request_hash,
+            AdminRuntimeCommandState::Unknown,
+            "读取 runtime 配置未知命令失败",
+            "提交 runtime 配置未知状态重放事务失败",
+        )
+        .await;
     };
     let unknown = map_command_row(row)?;
     transaction
@@ -238,26 +228,15 @@ pub(super) async fn reopen_postgres(
         .await
         .map_err(map_command_sql_error)?;
     let Some(row) = row else {
-        let current = sqlx::query(SELECT_COMMAND_FOR_UPDATE)
-            .bind(command_id.as_uuid())
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|error| command_sql_failed(&error, "读取 runtime 配置重开命令失败"))?
-            .map(map_command_row)
-            .transpose()?;
-        let Some(current) = current else {
-            return Err(AdminRuntimeCommandError::NotFound.into());
-        };
-        if !current.matches_request(request_hash) {
-            return Err(AdminRuntimeCommandError::Conflict.into());
-        }
-        if current.state == AdminRuntimeCommandState::Pending {
-            transaction.commit().await.map_err(|error| {
-                command_sql_failed(&error, "提交 runtime 配置 pending 重放事务失败")
-            })?;
-            return Ok(current);
-        }
-        return Err(AdminRuntimeCommandError::Conflict.into());
+        return replay_in_state(
+            transaction,
+            command_id,
+            request_hash,
+            AdminRuntimeCommandState::Pending,
+            "读取 runtime 配置重开命令失败",
+            "提交 runtime 配置 pending 重放事务失败",
+        )
+        .await;
     };
     let pending = map_command_row(row)?;
     transaction
@@ -265,6 +244,33 @@ pub(super) async fn reopen_postgres(
         .await
         .map_err(|error| command_sql_failed(&error, "提交 runtime 配置重开事务失败"))?;
     Ok(pending)
+}
+
+/// 状态 UPDATE 命中 0 行后的归类：同身份且已处于目标状态时提交并重放，否则不存在或冲突
+/// （失败分支随事务 drop 回滚）。
+async fn replay_in_state(
+    mut transaction: TrackedTransaction<'static, sqlx::Postgres>,
+    command_id: CommandId,
+    request_hash: RequestHash,
+    expected_state: AdminRuntimeCommandState,
+    read_context: &'static str,
+    commit_context: &'static str,
+) -> Result<AdminRuntimeStoredCommand, ApplicationError> {
+    let current = sqlx::query(SELECT_COMMAND_FOR_UPDATE)
+        .bind(command_id.as_uuid())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|error| command_sql_failed(&error, read_context))?
+        .map(map_command_row)
+        .transpose()?;
+    let Some(current) = current else {
+        return Err(AdminRuntimeCommandError::NotFound.into());
+    };
+    if !current.matches_request(request_hash) || current.state != expected_state {
+        return Err(AdminRuntimeCommandError::Conflict.into());
+    }
+    transaction.commit().await.map_err(|error| command_sql_failed(&error, commit_context))?;
+    Ok(current)
 }
 
 const UPDATE_APPLY: &str = concat!(

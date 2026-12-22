@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::acknowledgement::acknowledge_postgres;
 use super::failure::record::record_failure_postgres;
-use super::ownership::{OwnedRealtimeBackend, RealtimeConsumerOwnership};
+use super::ownership::RealtimeConsumerOwnership;
 use super::read::read_postgres;
 use super::stream::list_pending_streams_postgres;
 use super::stream::validate_stream_directory_query;
@@ -42,15 +42,10 @@ impl RealtimeStreamStore for RealtimeConsumerOwnership {
         Box::pin(async move {
             self.validate_owner(&consumer_key)?;
             validate_stream_directory_query(&prefix, &after, limit)?;
-            match &self.backend {
-                OwnedRealtimeBackend::Postgres(connection) => {
-                    // 空目录扫描也使用原 session，不能在锁已失效时继续报告 relay 健康。
-                    let mut connection = connection.lock().await;
-                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
-                    list_pending_streams_postgres(connection, &consumer_key, &prefix, &after, limit)
-                        .await
-                }
-            }
+            // 空目录扫描也使用原 session，不能在锁已失效时继续报告 relay 健康。
+            let mut connection = self.session.lock().await;
+            let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+            list_pending_streams_postgres(connection, &consumer_key, &prefix, &after, limit).await
         })
     }
 }
@@ -63,13 +58,9 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
         Box::pin(async move {
             request.validate().map_err(storage_error)?;
             self.validate_owner(&request.consumer_key)?;
-            match &self.backend {
-                OwnedRealtimeBackend::Postgres(connection) => {
-                    let mut connection = connection.lock().await;
-                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
-                    read_postgres(connection, request).await
-                }
-            }
+            let mut connection = self.session.lock().await;
+            let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+            read_postgres(connection, request).await
         })
     }
 
@@ -84,22 +75,12 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
             validate_cursor_keys(&consumer_key, &stream_key)?;
             self.validate_owner(&consumer_key)?;
             validate_event_position(event_id, stream_sequence)?;
-            match &self.backend {
-                OwnedRealtimeBackend::Postgres(connection) => {
-                    // Mutex 持有至 commit/rollback 完成；连接断开后只能经 recover 在专用会话上
-                    // 重取锁，不得从池另取 session 确认。
-                    let mut connection = connection.lock().await;
-                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
-                    acknowledge_postgres(
-                        connection,
-                        &consumer_key,
-                        &stream_key,
-                        event_id,
-                        stream_sequence,
-                    )
-                    .await
-                }
-            }
+            // Mutex 持有至 commit/rollback 完成；连接断开后只能经 recover 在专用会话上
+            // 重取锁，不得从池另取 session 确认。
+            let mut connection = self.session.lock().await;
+            let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+            acknowledge_postgres(connection, &consumer_key, &stream_key, event_id, stream_sequence)
+                .await
         })
     }
 
@@ -117,22 +98,18 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
             self.validate_owner(&consumer_key)?;
             validate_event_position(event_id, 1)?;
             validate_failure_text(&failure_code, &safe_detail)?;
-            match &self.backend {
-                OwnedRealtimeBackend::Postgres(connection) => {
-                    let mut connection = connection.lock().await;
-                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
-                    record_failure_postgres(
-                        connection,
-                        &consumer_key,
-                        &stream_key,
-                        event_id,
-                        &failure_code,
-                        &safe_detail,
-                        failed_at,
-                    )
-                    .await
-                }
-            }
+            let mut connection = self.session.lock().await;
+            let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+            record_failure_postgres(
+                connection,
+                &consumer_key,
+                &stream_key,
+                event_id,
+                &failure_code,
+                &safe_detail,
+                failed_at,
+            )
+            .await
         })
     }
 }

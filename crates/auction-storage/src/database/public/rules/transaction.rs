@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use crate::database::auction::competition::begin_statement;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::runner::run_policy_attempts;
 use crate::database::{DatabaseStore, TrackedTransaction as Transaction};
 
 /// Admin 规则发布使用的 PostgreSQL 事务对象。
@@ -24,10 +24,6 @@ pub struct PostgresRulesTransaction {
 impl PostgresRulesTransaction {
     fn new(transaction: Transaction<'static, Postgres>) -> Self {
         Self { transaction }
-    }
-
-    async fn commit(self) -> Result<(), AdminRulesTransactionError> {
-        self.transaction.commit().await.map_err(map_sql_error)
     }
 
     fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
@@ -54,59 +50,17 @@ impl AdminRulesTransactionRunner for DatabaseStore {
                 if let Err(error) = TransactionPolicy::new(policy.isolation, policy.max_attempts) {
                     return Err(E::from(error));
                 }
-                for attempt in 0..policy.max_attempts {
-                    let transaction =
-                        match self.pool().begin_with(begin_statement(policy.isolation)).await {
-                            Ok(transaction) => transaction,
-                            Err(error) => return Err(E::from(map_sql_error(error))),
-                        };
-                    let mut transaction = PostgresRulesTransaction::new(transaction);
-                    match operation(&mut transaction).await {
-                        Ok(value) => match transaction.commit().await {
-                            Ok(()) => return Ok(value),
-                            Err(error) => {
-                                if matches!(
-                                    error,
-                                    AdminRulesTransactionError::SerializationConflict
-                                ) && attempt + 1 < policy.max_attempts
-                                {
-                                    crate::database::serializable_retry_backoff(usize::from(
-                                        attempt + 1,
-                                    ))
-                                    .await;
-                                    continue;
-                                }
-                                crate::database::observe_retry_exhaustion(
-                                    usize::from(attempt + 1),
-                                    usize::from(policy.max_attempts),
-                                    matches!(
-                                        error,
-                                        AdminRulesTransactionError::SerializationConflict
-                                    ),
-                                );
-                                return Err(E::from(error));
-                            }
-                        },
-                        Err(error) => {
-                            if error.is_serialization_conflict()
-                                && attempt + 1 < policy.max_attempts
-                            {
-                                crate::database::serializable_retry_backoff(usize::from(
-                                    attempt + 1,
-                                ))
-                                .await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                usize::from(attempt + 1),
-                                usize::from(policy.max_attempts),
-                                error.is_serialization_conflict(),
-                            );
-                            return Err(error);
-                        }
-                    }
-                }
-                Err(E::from(AdminRulesTransactionError::SerializationConflict))
+                run_policy_attempts(
+                    self.pool(),
+                    policy,
+                    PostgresRulesTransaction::new,
+                    |transaction: PostgresRulesTransaction| (transaction.transaction, ()),
+                    |error| E::from(map_sql_error(error)),
+                    E::is_serialization_conflict,
+                    operation,
+                )
+                .await
+                .map(|(value, ())| value)
             },
         )
     }

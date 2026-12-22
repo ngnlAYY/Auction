@@ -57,7 +57,6 @@ pub(super) async fn mail_auction_submission_exists(
     mailbox_key: &str,
     external_mail_id: &str,
 ) -> Result<bool, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1
@@ -67,7 +66,7 @@ pub(super) async fn mail_auction_submission_exists(
     )
     .bind(mailbox_key)
     .bind(external_mail_id)
-    .fetch_one(&mut **transaction)
+    .fetch_one(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)
 }

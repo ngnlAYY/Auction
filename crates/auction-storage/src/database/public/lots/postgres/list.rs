@@ -7,11 +7,10 @@ use auction_application::core::ApplicationError;
 use auction_application::forum::EquipmentColorRule;
 use uuid::Uuid;
 
-use super::mapping::{
-    map_postgres_counts, map_postgres_live, map_postgres_preview, map_postgres_projection,
-};
+use super::mapping::{map_postgres_counts, map_postgres_preview, map_postgres_projection};
 use crate::database::DatabaseStore;
 use crate::database::SqlContext;
+use crate::database::public::lots::mapping::map_live;
 use crate::database::storage_error;
 
 /// 零个或一个分类的列表页过滤：$2 规范装备大类名（由公开分类键在 Rust 侧解析）、
@@ -105,49 +104,32 @@ async fn list_postgres_transaction(
         category_counts: counts,
     };
     let preview = page.projection.projection_kind == "preview";
-    let rows = if preview {
-        match category_names.as_deref() {
-            None => sqlx::query(preview_lot_sql!(lot_page_filter_sql!()))
-                .bind(auction_id)
-                .bind(category_name)
-                .bind(request.limit)
-                .bind(query_offset)
-                .bind(page_ids.as_deref())
-                .fetch_all(&mut **transaction)
-                .await
-                .sql_context("读取 PostgreSQL 预览 lot 列表失败")?,
-            Some(categories) => sqlx::query(preview_lot_sql!(lot_page_filter_sql_multi!()))
-                .bind(auction_id)
-                .bind(categories)
-                .bind(request.limit)
-                .bind(query_offset)
-                .bind(page_ids.as_deref())
-                .fetch_all(&mut **transaction)
-                .await
-                .sql_context("读取 PostgreSQL 预览 lot 列表失败")?,
-        }
+    let (sql, context) = if preview {
+        let sql = match category_names {
+            None => preview_lot_sql!(lot_page_filter_sql!()),
+            Some(_) => preview_lot_sql!(lot_page_filter_sql_multi!()),
+        };
+        (sql, "读取 PostgreSQL 预览 lot 列表失败")
     } else {
-        match category_names.as_deref() {
-            None => sqlx::query(live_lot_sql!(lot_page_filter_sql!()))
-                .bind(auction_id)
-                .bind(category_name)
-                .bind(request.limit)
-                .bind(query_offset)
-                .bind(page_ids.as_deref())
-                .fetch_all(&mut **transaction)
-                .await
-                .sql_context("读取 PostgreSQL 正式 lot 列表失败")?,
-            Some(categories) => sqlx::query(live_lot_sql!(lot_page_filter_sql_multi!()))
-                .bind(auction_id)
-                .bind(categories)
-                .bind(request.limit)
-                .bind(query_offset)
-                .bind(page_ids.as_deref())
-                .fetch_all(&mut **transaction)
-                .await
-                .sql_context("读取 PostgreSQL 正式 lot 列表失败")?,
-        }
+        let sql = match category_names {
+            None => live_lot_sql!(lot_page_filter_sql!()),
+            Some(_) => live_lot_sql!(lot_page_filter_sql_multi!()),
+        };
+        (sql, "读取 PostgreSQL 正式 lot 列表失败")
     };
+    let query = sqlx::query(sql).bind(auction_id);
+    // `$2` 的类型随片段而定：单分类绑定名称，多分类绑定数组。
+    let query = match category_names.as_deref() {
+        None => query.bind(category_name),
+        Some(categories) => query.bind(categories),
+    };
+    let rows = query
+        .bind(request.limit)
+        .bind(query_offset)
+        .bind(page_ids.as_deref())
+        .fetch_all(&mut **transaction)
+        .await
+        .sql_context(context)?;
     if preview {
         page.preview = rows
             .into_iter()
@@ -156,7 +138,7 @@ async fn list_postgres_transaction(
     } else {
         page.live = rows
             .into_iter()
-            .map(|row| map_postgres_live(row, &page.projection.world_id, colors))
+            .map(|row| map_live(&row, &page.projection.world_id, colors))
             .collect::<Result<_, _>>()?;
     }
     page.validate(auction_id, &request).map_err(storage_error)?;

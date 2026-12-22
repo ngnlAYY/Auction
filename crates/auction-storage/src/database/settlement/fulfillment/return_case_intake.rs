@@ -21,7 +21,7 @@ use crate::database::repository_error;
 use crate::database::settlement::returns::open_case;
 
 /// 退件建案/履约入账事务的内部错误：保留底层 `sqlx::Error`，确保序列化冲突与死锁
-/// 能透传给外层 `retry_conflicts` 重试边界，而不是被提前压成普通存储失败。
+/// 能透传给外层 `retry_serializable` 重试边界，而不是被提前压成普通存储失败。
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ReturnCaseIntakeError {
     #[error(transparent)]

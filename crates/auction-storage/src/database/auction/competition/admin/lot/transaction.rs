@@ -74,24 +74,21 @@ impl AdminLotUpdateTransaction for PostgresCompetitionTransaction {
             let next_revision = expected_revision
                 .checked_add(1)
                 .ok_or_else(|| invalid_state("Admin lot 预览修订溢出"))?;
-            let row = {
-                let transaction = self.transaction_mut();
-                sqlx::query(
-                    "UPDATE public.auctions
+            let row = sqlx::query(
+                "UPDATE public.auctions
                      SET preview_revision = $1,
                          state_version = state_version + 1,
                          updated_at = GREATEST(updated_at, $2)
                      WHERE id = $3 AND status = 'draft' AND preview_revision = $4
                      RETURNING state_version",
-                )
-                .bind(next_revision)
-                .bind(now)
-                .bind(auction_id.as_uuid())
-                .bind(expected_revision)
-                .fetch_optional(&mut **transaction)
-                .await
-                .map_err(map_sql_error)?
-            };
+            )
+            .bind(next_revision)
+            .bind(now)
+            .bind(auction_id.as_uuid())
+            .bind(expected_revision)
+            .fetch_optional(&mut **self.transaction_mut())
+            .await
+            .map_err(map_sql_error)?;
             let Some(row) = row else {
                 return Err(CompetitionTransactionError::StaleState);
             };

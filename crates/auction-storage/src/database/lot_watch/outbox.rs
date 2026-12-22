@@ -28,28 +28,21 @@ pub(crate) const MAX_LEASE_SECONDS: u32 = 600;
 /// 单次处理的硬上限；调用方按自身批量预算收缩。
 const MAX_BATCH: u16 = 1_000;
 
-fn bid_event_id(bid_id: BidId, lot_id: LotId) -> Uuid {
+/// 返回竞价事实对应的事件 ID；调用方在同一事务内用它插入事件行并登记提交后处理。
+pub(crate) fn bid_event(bid: &AcceptedBid) -> Uuid {
+    let (bid_id, lot_id) = (bid.id, bid.lot_id);
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
         format!("auction/lot-watch-event-v1/bid/{lot_id}/{bid_id}").as_bytes(),
     )
 }
 
-fn proxy_event_id(authorization_id: ProxyAuthorizationId, lot_id: LotId) -> Uuid {
+/// 返回新建代理对应的事件 ID；同一授权重复创建不会产生第二条事件。
+pub(crate) fn proxy_event(authorization_id: ProxyAuthorizationId, lot_id: LotId) -> Uuid {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
         format!("auction/lot-watch-event-v1/proxy/{lot_id}/{authorization_id}").as_bytes(),
     )
-}
-
-/// 返回竞价事实对应的事件 ID；调用方在同一事务内用它插入事件行并登记提交后处理。
-pub(crate) fn bid_event(bid: &AcceptedBid) -> Uuid {
-    bid_event_id(bid.id, bid.lot_id)
-}
-
-/// 返回新建代理对应的事件 ID；同一授权重复创建不会产生第二条事件。
-pub(crate) fn proxy_event(authorization_id: ProxyAuthorizationId, lot_id: LotId) -> Uuid {
-    proxy_event_id(authorization_id, lot_id)
 }
 
 /// 出价事务内只追加事件：不读标记、不写领先周期、不触发投递唤醒。

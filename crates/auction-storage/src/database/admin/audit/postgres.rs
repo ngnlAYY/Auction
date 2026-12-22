@@ -12,7 +12,6 @@ use sqlx::{Postgres, Row, types::Json};
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 三种查询共用的 `$1..$9` 过滤条件；空字符串与缺省同样视为不过滤。
 macro_rules! audit_filter_sql {
@@ -93,7 +92,7 @@ pub(super) async fn list_postgres(
             .fetch_one(&mut *transaction)
             .await
             .and_then(|row| row.try_get(0))
-            .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
+            .sql_context("统计 Admin 审计记录失败")?;
         let rows = filtered(sqlx::query(PAGE_SQL), &request)
             .bind(request.page_size)
             .bind(offset)
@@ -123,7 +122,7 @@ pub(super) async fn list_postgres(
                     .await
             }
         }
-        .map_err(|error| storage_error_from(error, "读取 Admin 审计 keyset 页面失败"))?;
+        .sql_context("读取 Admin 审计 keyset 页面失败")?;
         let has_more = rows.len() > request.page_size as usize;
         (rows, None, has_more)
     };

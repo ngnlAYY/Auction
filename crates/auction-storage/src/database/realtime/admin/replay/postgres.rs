@@ -7,7 +7,6 @@ use auction_application::realtime::{
 };
 use auction_time::Timestamp;
 use serde_json::{Value, json};
-use sqlx::Row;
 use uuid::Uuid;
 
 use super::super::errors::admin_error;
@@ -18,7 +17,6 @@ use crate::database::SqlContext;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::consumer::failure::resolve_failure_postgres_tx;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(crate) async fn replay_postgres(
     store: &DatabaseStore,
@@ -28,11 +26,11 @@ pub(crate) async fn replay_postgres(
         store.pool().begin().await.sql_context("打开 PostgreSQL realtime replay 事务失败")?;
     let result = replay_postgres_inner(&mut transaction, &command).await;
     match result {
-        Ok(result) => {
-            transaction.commit().await.map(|_| result).map_err(|error| {
-                storage_error_from(error, "提交 PostgreSQL realtime replay 事务失败")
-            })
-        }
+        Ok(result) => transaction
+            .commit()
+            .await
+            .map(|_| result)
+            .sql_context("提交 PostgreSQL realtime replay 事务失败"),
         Err(error) => {
             let _ = transaction.rollback().await;
             Err(error)
@@ -129,8 +127,10 @@ async fn replay_postgres_inner(
         schema_version: failure
             .field("schema_version", "读取 PostgreSQL 原 realtime schema 失败")?,
         payload: failure
-            .try_get::<sqlx::types::Json<Value>, _>("public_payload")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 原 realtime 负载失败"))?
+            .field::<sqlx::types::Json<Value>>(
+                "public_payload",
+                "读取 PostgreSQL 原 realtime 负载失败",
+            )?
             .0,
         created_at: failure.field("created_at", "读取 PostgreSQL 原 realtime 时间失败")?,
     };
@@ -287,7 +287,7 @@ async fn append_replay_audit(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "写入 PostgreSQL realtime replay audit 失败"))
+    .sql_context("写入 PostgreSQL realtime replay audit 失败")
 }
 
 /// 只在 000118 可证明为历史 recovery relist 来源时，清除 replay 副本上的非竞价命令引用。

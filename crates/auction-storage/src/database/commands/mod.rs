@@ -22,7 +22,6 @@ use super::DatabaseStore;
 
 mod admin;
 pub use admin::mail::DatabaseAdminMailCommands;
-pub use admin::runtime::DatabaseAdminRuntimeCommands;
 
 /// 绑定运行时数据库的 Public 竞价命令端口；命令时间由锁后数据库时钟提供。
 pub struct DatabaseCompetitionCommands {

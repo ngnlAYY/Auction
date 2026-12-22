@@ -10,7 +10,6 @@ use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl AdminRenameReader for DatabaseStore {
     fn list(&self, request: AdminRenameListRequest) -> ApplicationFuture<'_, AdminRenamePage> {
@@ -28,7 +27,6 @@ async fn list_postgres(
     request: AdminRenameListRequest,
 ) -> Result<AdminRenamePage, ApplicationError> {
     use auction_time::Timestamp;
-    use sqlx::Row;
 
     let mut transaction =
         store.pool().begin_read_snapshot().await.sql_context("开启 Admin 改名历史读取事务失败")?;
@@ -81,8 +79,7 @@ async fn list_postgres(
                 actor: row.field("actor", "读取改名 actor 失败")?,
                 created_at: row.field::<Timestamp>("created_at", "读取改名时间失败")?,
                 reverted_at: row
-                    .try_get::<Option<Timestamp>, _>("reverted_at")
-                    .map_err(|error| storage_error_from(error, "读取改名回滚时间失败"))?,
+                    .field::<Option<Timestamp>>("reverted_at", "读取改名回滚时间失败")?,
             };
             if record.validate() {
                 Ok(record)

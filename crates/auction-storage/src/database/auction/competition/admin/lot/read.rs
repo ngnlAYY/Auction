@@ -17,19 +17,16 @@ pub(super) async fn load_admin_lot_update_inner(
     transaction: &mut PostgresCompetitionTransaction,
     lot_id: LotId,
 ) -> Result<Option<AdminLotUpdateSnapshot>, CompetitionTransactionError> {
-    let scope = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            "SELECT a.id AS auction_id, a.world_id
+    let scope = sqlx::query(
+        "SELECT a.id AS auction_id, a.world_id
              FROM public.lots AS l
              INNER JOIN public.auctions AS a ON a.id = l.auction_id
              WHERE l.id = $1",
-        )
-        .bind(lot_id.as_uuid())
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(lot_id.as_uuid())
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(scope) = scope else {
         return Ok(None);
     };
@@ -61,10 +58,8 @@ pub(super) async fn load_admin_lot_update_inner(
         }
     }
 
-    let row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            "SELECT
+    let row = sqlx::query(
+        "SELECT
                 a.status AS auction_status, a.state_version AS auction_state_version,
                 a.preview_revision,
                 COALESCE((a.policy_snapshot->'settlement'->>'version')::integer, 0)
@@ -85,13 +80,12 @@ pub(super) async fn load_admin_lot_update_inner(
              LEFT JOIN public.auction_submissions AS s ON s.id = l.submission_id
              WHERE l.id = $1 AND a.id = $2
              FOR UPDATE OF l",
-        )
-        .bind(lot_id.as_uuid())
-        .bind(auction_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(lot_id.as_uuid())
+    .bind(auction_id)
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(row) = row else {
         return Ok(None);
     };

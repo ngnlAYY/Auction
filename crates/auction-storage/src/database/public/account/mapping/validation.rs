@@ -2,10 +2,7 @@
 
 use auction_application::auction::{PublicMyBidsPage, PublicMyBidsRequest};
 use auction_application::core::ApplicationError;
-use sqlx::Row;
 use uuid::Uuid;
-
-use crate::database::storage_error_from;
 
 pub(in crate::database::public::account) use crate::database::storage_error;
 
@@ -38,15 +35,4 @@ pub(in crate::database::public::account) fn validate_account_request(
         return Err(storage_error("公开账户用户标识无效"));
     }
     request.validate().map_err(storage_error)
-}
-
-pub(in crate::database::public::account) fn get_pg<T>(
-    row: &sqlx::postgres::PgRow,
-    column: &str,
-    label: &'static str,
-) -> Result<T, ApplicationError>
-where
-    for<'r> T: sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
-{
-    row.try_get(column).map_err(|error| storage_error_from(error, label))
 }

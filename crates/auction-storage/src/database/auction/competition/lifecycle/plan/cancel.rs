@@ -2,7 +2,7 @@
 
 use auction_application::auction::{AuctionLifecycleCommand, AuctionPreviewSuccessorPlan};
 use auction_application::core::CompetitionTransactionError;
-use auction_domain::{Auction, EquipmentId, LotId, World, deterministic_uuid};
+use auction_domain::{Auction, EquipmentId, LotId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -11,6 +11,7 @@ use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::map_sql_error;
 use crate::database::auction::competition::mapping::i64_version;
 use crate::database::auction::competition::mapping::invalid_state;
+use crate::database::auction::competition::withdrawn_return::insert_withdrawn_return;
 
 pub(super) async fn apply_cancel_plan_postgres(
     transaction: &mut PostgresCompetitionTransaction,
@@ -19,11 +20,10 @@ pub(super) async fn apply_cancel_plan_postgres(
     successor: Option<&AuctionPreviewSuccessorPlan>,
 ) -> Result<u64, CompetitionTransactionError> {
     let (previous_status, world_id): (String, String) = {
-        let transaction = transaction.transaction_mut();
         let row =
             sqlx::query("SELECT status, world_id FROM public.auctions WHERE id = $1 FOR UPDATE")
                 .bind(auction.id.as_uuid())
-                .fetch_optional(&mut **transaction)
+                .fetch_optional(&mut **transaction.transaction_mut())
                 .await
                 .map_err(map_sql_error)?
                 .ok_or(CompetitionTransactionError::NotFound)?;
@@ -38,20 +38,17 @@ pub(super) async fn apply_cancel_plan_postgres(
     if (previous_status == "preview") != successor.is_some() {
         return Err(invalid_state("取消计划与下一期草稿计划不一致"));
     }
-    let intake_target = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            "SELECT auction_id, target_status, state_version
+    let intake_target = sqlx::query(
+        "SELECT auction_id, target_status, state_version
              FROM public.auction_intake_targets
              WHERE world_id = $1
              FOR UPDATE",
-        )
-        .bind(&world_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-        .ok_or(CompetitionTransactionError::InvalidState)?
-    };
+    )
+    .bind(&world_id)
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?
+    .ok_or(CompetitionTransactionError::InvalidState)?;
     let target_auction_id: Uuid = intake_target.try_get("auction_id").map_err(map_sql_error)?;
     let target_status: String = intake_target.try_get("target_status").map_err(map_sql_error)?;
     let target_version: i64 = intake_target.try_get("state_version").map_err(map_sql_error)?;
@@ -61,10 +58,8 @@ pub(super) async fn apply_cancel_plan_postgres(
     {
         return Err(CompetitionTransactionError::InvalidState);
     }
-    let lot_rows = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            "SELECT l.id, l.status, l.state_version, l.equipment_id, l.submission_id,
+    let lot_rows = sqlx::query(
+        "SELECT l.id, l.status, l.state_version, l.equipment_id, l.submission_id,
                     s.seller,
                     COALESCE((a.policy_snapshot->'settlement'->>'version')::integer, 0)
                         AS policy_version,
@@ -75,12 +70,11 @@ pub(super) async fn apply_cancel_plan_postgres(
              WHERE l.auction_id = $1
              ORDER BY l.lot_number
              FOR UPDATE OF l",
-        )
-        .bind(auction.id.as_uuid())
-        .fetch_all(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(auction.id.as_uuid())
+    .fetch_all(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let mut return_obligation_count = 0_u64;
     for lot in lot_rows {
         let status: String = lot.try_get("status").map_err(map_sql_error)?;
@@ -111,35 +105,33 @@ pub(super) async fn apply_cancel_plan_postgres(
             return Err(invalid_state("取消标的状态版本无效"));
         }
 
-        let withdrawn = {
-            let transaction = transaction.transaction_mut();
-            sqlx::query(
-                "UPDATE public.lots
+        let withdrawn = sqlx::query(
+            "UPDATE public.lots
                  SET status = 'withdrawn', slow_authorization_id = NULL, slow_due_at = NULL,
                      state_version = state_version + 1, updated_at = $1
                  WHERE id = $2 AND auction_id = $3 AND status = 'pending' AND state_version = $4",
-            )
-            .bind(auction.updated_at)
-            .bind(lot_id)
-            .bind(auction.id.as_uuid())
-            .bind(lot_state_version)
-            .execute(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        )
+        .bind(auction.updated_at)
+        .bind(lot_id)
+        .bind(auction.id.as_uuid())
+        .bind(lot_state_version)
+        .execute(&mut **transaction.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         if withdrawn.rows_affected() != 1 {
             return Err(CompetitionTransactionError::StaleState);
         }
-        insert_cancellation_return_obligation_postgres(
+        insert_withdrawn_return(
             transaction,
-            command,
-            auction,
+            command.command_id,
+            auction.id,
             LotId::from_uuid(lot_id),
             EquipmentId::from_uuid(equipment_id),
             submission_id,
             &world_id,
             &seller,
             policy_version,
+            auction.updated_at,
         )
         .await?;
         return_obligation_count = return_obligation_count
@@ -205,7 +197,6 @@ pub(super) async fn apply_cancel_plan_postgres(
                 successor,
             )
             .await?;
-            let transaction = transaction.transaction_mut();
             let moved = sqlx::query(
                 "UPDATE public.auction_intake_targets
                  SET auction_id = $1, target_status = 'draft',
@@ -218,7 +209,7 @@ pub(super) async fn apply_cancel_plan_postgres(
             .bind(&world_id)
             .bind(auction.id.as_uuid())
             .bind(target_version)
-            .execute(&mut **transaction)
+            .execute(&mut **transaction.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             if moved.rows_affected() != 1 {
@@ -226,7 +217,6 @@ pub(super) async fn apply_cancel_plan_postgres(
             }
         }
         None => {
-            let transaction = transaction.transaction_mut();
             let deleted = sqlx::query(
                 "DELETE FROM public.auction_intake_targets
                  WHERE world_id = $1 AND auction_id = $2 AND target_status = 'draft'
@@ -235,7 +225,7 @@ pub(super) async fn apply_cancel_plan_postgres(
             .bind(&world_id)
             .bind(auction.id.as_uuid())
             .bind(target_version)
-            .execute(&mut **transaction)
+            .execute(&mut **transaction.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             if deleted.rows_affected() != 1 {
@@ -244,60 +234,4 @@ pub(super) async fn apply_cancel_plan_postgres(
         }
     }
     Ok(return_obligation_count)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "参数逐项提供退回义务 INSERT 的绑定值，结构体包装只会复制同一组字段"
-)]
-async fn insert_cancellation_return_obligation_postgres(
-    transaction: &mut PostgresCompetitionTransaction,
-    command: &AuctionLifecycleCommand,
-    auction: &Auction,
-    lot_id: LotId,
-    equipment_id: EquipmentId,
-    submission_id: Option<Uuid>,
-    world_id: &str,
-    seller: &str,
-    policy_version: i32,
-) -> Result<(), CompetitionTransactionError> {
-    let obligation_id = deterministic_uuid(
-        command.command_id,
-        &format!("settlement-obligation:{lot_id}:withdrawn_return"),
-        1,
-    );
-    let transaction = transaction.transaction_mut();
-    sqlx::query(
-        "INSERT INTO public.settlement_obligations
-            (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
-             obligation_kind, business_state, state_version, recipient_user_id,
-             recipient_game_identity, amount, carrier_credit, equipment_id, submission_id,
-             prerequisite_obligation_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'withdrawn_return', 'ready', 1, NULL,
-                 NULLIF($7, ''), 0, 0, $8, $9, NULL, $10, $10)",
-    )
-    .bind(obligation_id)
-    .bind(auction.id.as_uuid())
-    .bind(lot_id.as_uuid())
-    .bind(world_id)
-    .bind(command.command_id.as_uuid())
-    .bind(policy_version)
-    .bind(seller)
-    .bind(equipment_id.as_uuid())
-    .bind(submission_id)
-    .bind(auction.updated_at)
-    .execute(&mut **transaction)
-    .await
-    .map_err(map_sql_error)?;
-    sqlx::query(
-        "INSERT INTO public.settlement_obligation_fulfillments
-            (obligation_id, execution_state, dispatch_world, delivery_operation)
-         VALUES ($1, 'pending', $2, 'send')",
-    )
-    .bind(obligation_id)
-    .bind(world_id)
-    .execute(&mut **transaction)
-    .await
-    .map_err(map_sql_error)?;
-    Ok(())
 }

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use auction_application::auction::{
     PUBLIC_LOT_CATEGORIES, PublicAuctionProjection, PublicEquipment, PublicEquipmentStat,
-    PublicFinalRestriction, PublicLiveLotSummary, PublicLotListRequest, PublicPreviewLotSummary,
+    PublicFinalRestriction, PublicLiveLotSummary, PublicLotListRequest, PublicPreviewLotDetail,
+    PublicPreviewLotSummary,
 };
 use auction_application::core::ApplicationError;
 use auction_application::forum::{
@@ -19,8 +20,10 @@ use auction_domain::{
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
+use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::database::RowField;
 pub(super) use crate::database::storage_error;
 pub(super) use auction_domain::valid_text as public_text;
 
@@ -81,7 +84,7 @@ pub(super) fn map_preview_fields(
     equipment_category: String,
     attributes: Value,
     colors: &[EquipmentColorRule],
-) -> Result<PublicPreviewLotSummary, ApplicationError> {
+) -> Result<PublicPreviewLotDetail, ApplicationError> {
     if lot_number <= 0 {
         return Err(storage_error("公开预览 lot 序号无效"));
     }
@@ -109,38 +112,46 @@ pub(super) fn map_preview_fields(
         equipment_level: equipment.level,
         primary_attribute_initials,
         avg_roll: equipment.avg_roll,
-        game_equipment_url: equipment.game_equipment_url,
+        game_equipment_url: equipment.game_equipment_url.clone(),
     };
     summary.validate().map_err(storage_error)?;
-    Ok(summary)
+    Ok(PublicPreviewLotDetail { summary, equipment })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "参数是行映射逐列取出的实时 lot 字段，外加世界标识与颜色规则；结构体只会复制同一组字段"
-)]
-pub(super) fn map_live_fields(
+/// 正式 lot 行到公开摘要的映射；列表与详情共用。
+pub(super) fn map_live(
+    row: &PgRow,
     world_id: &str,
-    id: Uuid,
-    equipment_id: EquipmentId,
-    auction_id: AuctionId,
-    lot_number: i64,
-    status: LotStatus,
-    start_price: i64,
-    current_price: Option<i64>,
-    has_leader: bool,
-    policy_bid_increment_ppm: i64,
-    policy_minimum_increment: i64,
-    leader_name: Option<String>,
-    seller_name: Option<String>,
-    effective_end_at: Option<Timestamp>,
-    state_version: i64,
-    external_id: String,
-    equipment_name: String,
-    equipment_category: String,
-    attributes: Value,
     colors: &[EquipmentColorRule],
 ) -> Result<PublicLiveLotSummary, ApplicationError> {
+    let attributes: sqlx::types::Json<Value> =
+        row.field("equipment_attributes", "读取 PostgreSQL 正式装备属性失败")?;
+    let id: Uuid = row.field("id", "读取 PostgreSQL 正式 lot 标识失败")?;
+    let equipment_id =
+        EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备 owner 失败")?);
+    let auction_id =
+        AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?);
+    let lot_number =
+        i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 正式 lot 序号失败")?);
+    let status = row.named("status", LotStatus::from_name, "读取 PostgreSQL 正式 lot 状态失败")?;
+    let start_price: i64 = row.field("start_price", "读取 PostgreSQL 正式起始价失败")?;
+    let current_price: Option<i64> =
+        row.field("current_price", "读取 PostgreSQL 正式当前价失败")?;
+    let has_leader: bool = row.field("has_leader", "读取 PostgreSQL 正式领先状态失败")?;
+    let policy_bid_increment_ppm: i64 =
+        row.field("policy_bid_increment_ppm", "读取 PostgreSQL 正式竞价增幅失败")?;
+    let policy_minimum_increment: i64 =
+        row.field("policy_minimum_increment", "读取 PostgreSQL 正式最低增量失败")?;
+    let leader_name: Option<String> = row.field("leader_name", "读取 PostgreSQL 正式领先者失败")?;
+    let seller_name: Option<String> = row.field("seller_name", "读取 PostgreSQL 正式卖家失败")?;
+    let effective_end_at: Option<Timestamp> =
+        row.field("effective_end_at", "读取 PostgreSQL 正式结束时间失败")?;
+    let state_version: i64 = row.field("state_version", "读取 PostgreSQL 正式状态版本失败")?;
+    let external_id: String =
+        row.field("external_equipment_id", "读取 PostgreSQL 正式装备编号失败")?;
+    let equipment_name: String = row.field("equipment_name", "读取 PostgreSQL 正式装备名称失败")?;
+    let equipment_category: String =
+        row.field("equipment_category", "读取 PostgreSQL 正式装备分类失败")?;
     if start_price <= 0 {
         return Err(storage_error("公开 lot 起始价不是正数"));
     }
@@ -180,7 +191,7 @@ pub(super) fn map_live_fields(
         &external_id,
         &equipment_name,
         &equipment_category,
-        attributes,
+        attributes.0,
         true,
         colors,
     )?;

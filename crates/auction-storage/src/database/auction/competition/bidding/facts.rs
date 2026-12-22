@@ -59,7 +59,6 @@ pub(in crate::database::auction::competition) async fn update_lot(
     // 再由原领先者的代理反超，最终领先不变也要从本次事实重开连续区间，与追加式 bid 重建一致。
     let leadership_interrupted =
         plan.public_bids.iter().any(|bid| Some(bid.bidder_id) != plan.final_lot.leader_id);
-    let transaction = transaction.transaction_mut();
     let result = sqlx::query(
         r#"UPDATE public.lots
          SET current_price = $2, leader_user_id = $3,
@@ -86,7 +85,7 @@ pub(in crate::database::auction::competition) async fn update_lot(
     .bind(i64_version(previous_version, "lot 前一版本")?)
     .bind(leadership_interrupted)
     .bind(occurred_at)
-    .execute(&mut **transaction)
+    .execute(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
     if result.rows_affected() != 1 {

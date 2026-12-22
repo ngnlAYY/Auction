@@ -20,6 +20,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 mod consignment;
@@ -163,9 +164,10 @@ impl AssetReconciliationStore for DatabaseStore {
 
     fn latest_asset_reports(&self) -> ApplicationFuture<'_, AssetReportSummary> {
         Box::pin(async move {
-            let rows = sqlx::query(queries::LATEST_REPORTS).fetch_all(self.pool()).await.map_err(
-                |error| crate::database::storage_error_from(error, "读取资产报告投影失败"),
-            )?;
+            let rows = sqlx::query(queries::LATEST_REPORTS)
+                .fetch_all(self.pool())
+                .await
+                .sql_context("读取资产报告投影失败")?;
             let mut summary = AssetReportSummary::default();
             for row in rows {
                 let entity_type: String = row.try_get("entity_type").map_err(projection_failed)?;
@@ -219,7 +221,7 @@ async fn current_database(store: &DatabaseStore) -> Result<String, ApplicationEr
     sqlx::query_scalar("SELECT current_database()")
         .fetch_one(store.pool())
         .await
-        .map_err(|error| crate::database::storage_error_from(error, "资产对账数据库连接不可用"))
+        .sql_context("资产对账数据库连接不可用")
 }
 
 async fn open_snapshot(
@@ -381,7 +383,7 @@ async fn append_report<T: Serialize>(
     tokio::time::timeout(Duration::from_secs(APPEND_TIMEOUT_SECONDS), append)
         .await
         .map_err(append_timed_out)?
-        .map_err(|error| crate::database::storage_error_from(error, "资产报告追加保存失败"))
+        .sql_context("资产报告追加保存失败")
 }
 
 fn append_timed_out(_: tokio::time::error::Elapsed) -> ApplicationError {

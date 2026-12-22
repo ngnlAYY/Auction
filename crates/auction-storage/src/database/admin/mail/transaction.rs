@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use super::mapping::{map_poll_state, map_sql_error};
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::auction::competition::begin_statement;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::runner::run_policy_attempts;
 
 /// 围栏 UPDATE 命中 0 行后的归类。保护不变量：围栏不放行、失败关闭。
 ///
@@ -46,10 +46,6 @@ impl PostgresMailTransaction {
         Self { transaction }
     }
 
-    async fn commit(self) -> Result<(), AdminMailTransactionError> {
-        self.transaction.commit().await.map_err(map_sql_error)
-    }
-
     fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
         &mut self.transaction
     }
@@ -74,57 +70,17 @@ impl AdminMailTransactionRunner for crate::database::DatabaseStore {
                 if let Err(error) = TransactionPolicy::new(policy.isolation, policy.max_attempts) {
                     return Err(E::from(error));
                 }
-                for attempt in 0..policy.max_attempts {
-                    let transaction =
-                        match self.pool().begin_with(begin_statement(policy.isolation)).await {
-                            Ok(transaction) => transaction,
-                            Err(error) => return Err(E::from(map_sql_error(error))),
-                        };
-                    let mut transaction = PostgresMailTransaction::new(transaction);
-                    match operation(&mut transaction).await {
-                        Ok(value) => match transaction.commit().await {
-                            Ok(()) => return Ok(value),
-                            Err(error) => {
-                                if matches!(error, AdminMailTransactionError::SerializationConflict)
-                                    && attempt + 1 < policy.max_attempts
-                                {
-                                    crate::database::serializable_retry_backoff(usize::from(
-                                        attempt + 1,
-                                    ))
-                                    .await;
-                                    continue;
-                                }
-                                crate::database::observe_retry_exhaustion(
-                                    usize::from(attempt + 1),
-                                    usize::from(policy.max_attempts),
-                                    matches!(
-                                        error,
-                                        AdminMailTransactionError::SerializationConflict
-                                    ),
-                                );
-                                return Err(E::from(error));
-                            }
-                        },
-                        Err(error) => {
-                            if error.is_serialization_conflict()
-                                && attempt + 1 < policy.max_attempts
-                            {
-                                crate::database::serializable_retry_backoff(usize::from(
-                                    attempt + 1,
-                                ))
-                                .await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                usize::from(attempt + 1),
-                                usize::from(policy.max_attempts),
-                                error.is_serialization_conflict(),
-                            );
-                            return Err(error);
-                        }
-                    }
-                }
-                Err(E::from(AdminMailTransactionError::SerializationConflict))
+                run_policy_attempts(
+                    self.pool(),
+                    policy,
+                    PostgresMailTransaction::new,
+                    |transaction: PostgresMailTransaction| (transaction.transaction, ()),
+                    |error| E::from(map_sql_error(error)),
+                    E::is_serialization_conflict,
+                    operation,
+                )
+                .await
+                .map(|(value, ())| value)
             },
         )
     }

@@ -7,21 +7,20 @@ use auction_application::operations::{
 };
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
-use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::RowField;
 use crate::database::SqlContext;
+use crate::database::TrackedPool;
 use crate::database::operations::alert::{MAX_ATTEMPTS, MAX_ATTEMPTS_SQL};
 use crate::database::storage_error;
-use crate::database::{TrackedPool, storage_error_from};
 
 fn webhook_kind(value: &str) -> Result<OperationsAlertKind, ApplicationError> {
     OperationsAlertKind::parse(value).ok_or_else(|| storage_error("webhook 告警种类无效"))
 }
 
 fn payload_for(row: &sqlx::postgres::PgRow) -> Result<serde_json::Value, ApplicationError> {
-    row.try_get("payload").map_err(|error| storage_error_from(error, "读取 webhook 冻结载荷失败"))
+    row.field("payload", "读取 webhook 冻结载荷失败")
 }
 
 pub(crate) async fn claim_due_webhook_postgres(

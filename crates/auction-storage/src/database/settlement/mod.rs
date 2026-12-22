@@ -23,7 +23,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::{DatabaseStore, PostgresCompetitionTransaction};
-use crate::database::auction::competition::begin_statement;
+use crate::database::runner::run_policy_attempts;
 mod facts;
 mod mapping;
 mod obligations;
@@ -101,55 +101,19 @@ impl DatabaseStore {
             return Err(E::from(error));
         }
 
-        for attempt in 0..policy.max_attempts {
-            let transaction = match self.pool().begin_with(begin_statement(policy.isolation)).await
-            {
-                Ok(transaction) => transaction,
-                Err(error) => return Err(E::from(map_sql_error(error))),
-            };
-            let mut transaction = PostgresCompetitionTransaction::new(transaction);
-
-            match operation(&mut transaction).await {
-                Ok(value) => {
-                    let lot_watch_events = transaction.take_lot_watch_events();
-                    match transaction.commit().await {
-                        Ok(()) => return Ok((value, lot_watch_events)),
-                        Err(error) => {
-                            let error = map_sql_error(error);
-                            if matches!(error, SettlementTransactionError::SerializationConflict)
-                                && attempt + 1 < policy.max_attempts
-                            {
-                                crate::database::serializable_retry_backoff(usize::from(
-                                    attempt + 1,
-                                ))
-                                .await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                usize::from(attempt + 1),
-                                usize::from(policy.max_attempts),
-                                matches!(error, SettlementTransactionError::SerializationConflict),
-                            );
-                            return Err(E::from(error));
-                        }
-                    }
-                }
-                Err(error) => {
-                    if error.is_serialization_conflict() && attempt + 1 < policy.max_attempts {
-                        crate::database::serializable_retry_backoff(usize::from(attempt + 1)).await;
-                        continue;
-                    }
-                    crate::database::observe_retry_exhaustion(
-                        usize::from(attempt + 1),
-                        usize::from(policy.max_attempts),
-                        error.is_serialization_conflict(),
-                    );
-                    return Err(error);
-                }
-            }
-        }
-
-        Err(E::from(SettlementTransactionError::SerializationConflict))
+        run_policy_attempts(
+            self.pool(),
+            policy,
+            PostgresCompetitionTransaction::new,
+            |mut transaction: PostgresCompetitionTransaction| {
+                let lot_watch_events = transaction.take_lot_watch_events();
+                (transaction.into_tracked(), lot_watch_events)
+            },
+            |error| E::from(map_sql_error(error)),
+            E::is_serialization_conflict,
+            operation,
+        )
+        .await
     }
 }
 

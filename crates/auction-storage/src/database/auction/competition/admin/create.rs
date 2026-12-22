@@ -96,34 +96,31 @@ async fn create_admin_auction_inner(
         .auction_rules()
         .map_err(|error| invalid_state(&format!("拍卖策略规则无效：{error}")))?;
     let policy_snapshot = policy.snapshot(command.scheduled_end_at);
-    let row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"INSERT INTO public.auctions
+    let row = sqlx::query(
+        r#"INSERT INTO public.auctions
                 (id, world_id, sequence, title, status, preview_scheduled_at,
                  scheduled_open_at, default_start_price, soft_close_window_seconds,
                  soft_close_extension_seconds, cancel_cutoff_seconds,
                  proxy_slow_interval_seconds, policy_snapshot, created_at, updated_at)
              VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
              RETURNING state_version, created_at, updated_at"#,
-        )
-        .bind(command.auction_id.as_uuid())
-        .bind(&command.world_id)
-        .bind(command.sequence)
-        .bind(title)
-        .bind(command.preview_scheduled_at)
-        .bind(command.scheduled_open_at)
-        .bind(rules.default_start_price.value())
-        .bind(rules.soft_close_window.num_seconds())
-        .bind(rules.soft_close_extension.num_seconds())
-        .bind(rules.cancel_cutoff.num_seconds())
-        .bind(rules.proxy_slow_interval.num_seconds())
-        .bind(policy_snapshot)
-        .bind(created_at)
-        .fetch_one(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(command.auction_id.as_uuid())
+    .bind(&command.world_id)
+    .bind(command.sequence)
+    .bind(title)
+    .bind(command.preview_scheduled_at)
+    .bind(command.scheduled_open_at)
+    .bind(rules.default_start_price.value())
+    .bind(rules.soft_close_window.num_seconds())
+    .bind(rules.soft_close_extension.num_seconds())
+    .bind(rules.cancel_cutoff.num_seconds())
+    .bind(rules.proxy_slow_interval.num_seconds())
+    .bind(policy_snapshot)
+    .bind(created_at)
+    .fetch_one(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let state_version: i64 = row.try_get("state_version").map_err(map_sql_error)?;
     if state_version <= 0 {
         return Err(invalid_state("后台拍卖创建返回的状态版本无效"));

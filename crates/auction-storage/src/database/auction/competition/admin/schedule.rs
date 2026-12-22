@@ -72,10 +72,8 @@ async fn load_admin_auction_schedule_inner(
     transaction: &mut PostgresCompetitionTransaction,
     auction_id: AuctionId,
 ) -> Result<Option<AdminAuctionScheduleSnapshot>, CompetitionTransactionError> {
-    let row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(concat!(
-            r#"WITH target_auction AS MATERIALIZED (
+    let row = sqlx::query(concat!(
+        r#"WITH target_auction AS MATERIALIZED (
                    SELECT auction.id, auction.world_id
                    FROM public.auctions AS auction
                    WHERE auction.id = $1
@@ -99,8 +97,8 @@ async fn load_admin_auction_schedule_inner(
                    FOR UPDATE OF round
                )
              SELECT "#,
-            auction_snapshot_columns!(),
-            r#",
+        auction_snapshot_columns!(),
+        r#",
                 (a.policy_snapshot ->> 'scheduled_end_at')::timestamptz
                     AS policy_scheduled_end_at,
                 locked_round.id AS round_id,
@@ -121,12 +119,11 @@ async fn load_admin_auction_schedule_inner(
              INNER JOIN locked_world ON locked_world.id = a.world_id
              INNER JOIN locked_round ON TRUE
              FOR UPDATE OF a"#
-        ))
-        .bind(auction_id.as_uuid())
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    ))
+    .bind(auction_id.as_uuid())
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -171,10 +168,8 @@ async fn update_admin_auction_schedule_inner(
     let previous_preview_scheduled_at = snapshot.summary.auction.preview_scheduled_at;
     let previous_scheduled_open_at = snapshot.summary.auction.scheduled_open_at;
     let previous_scheduled_end_at = snapshot.policy_scheduled_end_at;
-    let row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"UPDATE public.auctions
+    let row = sqlx::query(
+        r#"UPDATE public.auctions
                SET preview_scheduled_at = $2,
                    scheduled_open_at = $3,
                    policy_snapshot = jsonb_set(
@@ -194,33 +189,30 @@ async fn update_admin_auction_schedule_inner(
                  AND scheduled_open_at = $8
                  AND (policy_snapshot ->> 'scheduled_end_at')::timestamptz = $9
                RETURNING state_version, updated_at"#,
-        )
-        .bind(command.auction_id.as_uuid())
-        .bind(command.preview_scheduled_at)
-        .bind(command.scheduled_open_at)
-        .bind(command.scheduled_end_at)
-        .bind(updated_at)
-        .bind(previous_state_version)
-        .bind(previous_preview_scheduled_at)
-        .bind(previous_scheduled_open_at)
-        .bind(previous_scheduled_end_at)
-        // 冻结策略快照的 `scheduled_end_at` 统一是 serde/Timestamp 的 `Z` 结尾 RFC 3339；
-        // 用 PostgreSQL timestamptz 文本会让同一键出现两种表示，按 JSON 值判等的路径误报冲突。
-        .bind(command.scheduled_end_at.to_rfc3339())
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(command.auction_id.as_uuid())
+    .bind(command.preview_scheduled_at)
+    .bind(command.scheduled_open_at)
+    .bind(command.scheduled_end_at)
+    .bind(updated_at)
+    .bind(previous_state_version)
+    .bind(previous_preview_scheduled_at)
+    .bind(previous_scheduled_open_at)
+    .bind(previous_scheduled_end_at)
+    // 冻结策略快照的 `scheduled_end_at` 统一是 serde/Timestamp 的 `Z` 结尾 RFC 3339；
+    // 用 PostgreSQL timestamptz 文本会让同一键出现两种表示，按 JSON 值判等的路径误报冲突。
+    .bind(command.scheduled_end_at.to_rfc3339())
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(row) = row else {
         return Err(CompetitionTransactionError::StaleState);
     };
     let state_version: i64 = row.try_get("state_version").map_err(map_sql_error)?;
     let stored_updated_at: Timestamp = row.try_get("updated_at").map_err(map_sql_error)?;
 
-    let round_row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"UPDATE public.scheduled_rounds
+    let round_row = sqlx::query(
+        r#"UPDATE public.scheduled_rounds
                SET preview_due_at = $2,
                    open_due_at = $3,
                    scheduled_end_at = $4,
@@ -241,33 +233,32 @@ async fn update_admin_auction_schedule_inner(
                  AND lease_owner IS NOT DISTINCT FROM $13
                  AND lease_until IS NOT DISTINCT FROM $14
                RETURNING state_version"#,
-        )
-        .bind(snapshot.round_id)
-        .bind(command.preview_scheduled_at)
-        .bind(command.scheduled_open_at)
-        .bind(command.scheduled_end_at)
-        .bind(updated_at)
-        .bind(snapshot.round_state_version)
-        .bind(snapshot.round_preview_due_at)
-        .bind(snapshot.round_open_due_at)
-        .bind(snapshot.round_scheduled_end_at)
-        .bind(snapshot.preview_completed_at)
-        .bind(snapshot.open_completed_at)
-        .bind(snapshot.final_completed_at)
-        .bind(snapshot.lease_owner.as_deref())
-        .bind(snapshot.lease_until)
-        .bind(
-            snapshot
-                .schedule_source
-                .as_ref()
-                .map(serde_json::to_value)
-                .transpose()
-                .map_err(|_| invalid_record())?,
-        )
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(snapshot.round_id)
+    .bind(command.preview_scheduled_at)
+    .bind(command.scheduled_open_at)
+    .bind(command.scheduled_end_at)
+    .bind(updated_at)
+    .bind(snapshot.round_state_version)
+    .bind(snapshot.round_preview_due_at)
+    .bind(snapshot.round_open_due_at)
+    .bind(snapshot.round_scheduled_end_at)
+    .bind(snapshot.preview_completed_at)
+    .bind(snapshot.open_completed_at)
+    .bind(snapshot.final_completed_at)
+    .bind(snapshot.lease_owner.as_deref())
+    .bind(snapshot.lease_until)
+    .bind(
+        snapshot
+            .schedule_source
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|_| invalid_record())?,
+    )
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(round_row) = round_row else { return Err(CompetitionTransactionError::StaleState) };
     let round_state_version: i64 = round_row.try_get("state_version").map_err(map_sql_error)?;
 

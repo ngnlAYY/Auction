@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::database::DatabaseStore;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::consignment::commands::EquipmentLease;
+use crate::database::runner::run_policy_attempts;
 mod admin;
 mod after_commit;
 mod bid_queue;
@@ -25,6 +26,7 @@ mod bidding;
 mod lifecycle;
 mod mapping;
 mod preflight;
+mod withdrawn_return;
 
 pub(crate) use mapping::*;
 
@@ -119,8 +121,9 @@ impl PostgresCompetitionTransaction {
         self.loaded_auction_id = Some(auction_id);
     }
 
-    pub(crate) async fn commit(self) -> Result<(), sqlx::Error> {
-        self.transaction.commit().await
+    /// 交出底层事务供 runner 提交；提交后工作须在此之前取出。
+    pub(crate) fn into_tracked(self) -> PgTransaction {
+        self.transaction
     }
 
     pub(crate) fn transaction_mut(&mut self) -> &mut PgTransaction {
@@ -260,61 +263,26 @@ impl DatabaseStore {
             return Err(E::from(error));
         }
 
-        for attempt in 0..policy.max_attempts {
-            let transaction = match self.pool().begin_with(begin_statement(policy.isolation)).await
-            {
-                Ok(transaction) => transaction,
-                Err(error) => return Err(E::from(map_sql_error(error))),
-            };
-            let mut transaction = PostgresCompetitionTransaction::new(transaction)
-                .with_lot_watch_context(
+        run_policy_attempts(
+            self.pool(),
+            policy,
+            |transaction| {
+                PostgresCompetitionTransaction::new(transaction).with_lot_watch_context(
                     Arc::clone(&self.notification_metrics),
                     self.public_base_url.clone(),
                     self.mail_templates(),
-                );
-
-            match operation(&mut transaction).await {
-                Ok(value) => {
-                    // 待定序号、标记事件与唤醒只在提交成功后处理，回滚时随事务一起丢弃。
-                    let after_commit = AfterCommit::take(&mut transaction);
-                    match transaction.commit().await {
-                        Ok(()) => return Ok((value, after_commit)),
-                        Err(error) => {
-                            let error = map_sql_error(error);
-                            if matches!(error, CompetitionTransactionError::SerializationConflict)
-                                && attempt + 1 < policy.max_attempts
-                            {
-                                crate::database::serializable_retry_backoff(usize::from(
-                                    attempt + 1,
-                                ))
-                                .await;
-                                continue;
-                            }
-                            crate::database::observe_retry_exhaustion(
-                                usize::from(attempt + 1),
-                                usize::from(policy.max_attempts),
-                                matches!(error, CompetitionTransactionError::SerializationConflict),
-                            );
-                            return Err(E::from(error));
-                        }
-                    }
-                }
-                Err(error) => {
-                    if error.is_serialization_conflict() && attempt + 1 < policy.max_attempts {
-                        crate::database::serializable_retry_backoff(usize::from(attempt + 1)).await;
-                        continue;
-                    }
-                    crate::database::observe_retry_exhaustion(
-                        usize::from(attempt + 1),
-                        usize::from(policy.max_attempts),
-                        error.is_serialization_conflict(),
-                    );
-                    return Err(error);
-                }
-            }
-        }
-
-        Err(E::from(CompetitionTransactionError::SerializationConflict))
+                )
+            },
+            // 待定序号、标记事件与唤醒只在提交成功后处理，回滚时随事务一起丢弃。
+            |mut transaction: PostgresCompetitionTransaction| {
+                let after_commit = AfterCommit::take(&mut transaction);
+                (transaction.into_tracked(), after_commit)
+            },
+            |error| E::from(map_sql_error(error)),
+            E::is_serialization_conflict,
+            operation,
+        )
+        .await
     }
 
     /// 持有场次排队凭证执行一次事务尝试序列；凭证覆盖提交后的补号与标记事件处理。

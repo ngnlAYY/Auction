@@ -16,7 +16,6 @@ use auction_application::admin::{
 };
 use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
 use auction_domain::CommandId;
-use auction_storage::DatabaseAdminRuntimeCommands;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -59,7 +58,7 @@ fn is_conflict<T>(result: &Result<T, ApplicationError>) -> bool {
 async fn postgres_admin_runtime_command_ledger_walks_the_full_lifecycle() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = Arc::new(database.store().await.expect("以运行账号连接"));
-    let ledger = DatabaseAdminRuntimeCommands::new(Arc::clone(&store));
+    let ledger = Arc::clone(&store);
     let now = Timestamp::now().duration_trunc(Duration::seconds(1)).expect("截断到秒");
     let command = pending_command(now);
     let command_id = command.command_id;
@@ -299,7 +298,7 @@ async fn postgres_admin_runtime_replay_identity_survives_the_ledger() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = Arc::new(database.store().await.expect("以运行账号连接"));
     let pool = store.postgres_pool();
-    let ledger = Arc::new(DatabaseAdminRuntimeCommands::new(Arc::clone(&store)));
+    let ledger = Arc::clone(&store);
     let files = Arc::new(MemoryFiles {
         document: Mutex::new(document_with(Some(86_400), 60)),
         writes: AtomicUsize::new(0),
