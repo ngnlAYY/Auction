@@ -6,6 +6,7 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{AdminSessionIdentity, PublicSessionIdentity};
 use auction_contracts::ApiErrorResponse;
 use auction_observability::HttpRateLimitKind;
+use auction_observability::ProcessMetrics;
 use auction_time::Timestamp;
 use axum::Json;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -25,31 +26,37 @@ use crate::query::parse_public_uuid;
 use crate::session::valid_admin_csrf_header;
 use crate::state::{AdminApiState, PublicApiState};
 
+/// 限流先于来源核对：命中限流记一次指标并回 429，来源不受信任回 403。
+fn reject_request(
+    metrics: Option<&ProcessMetrics>,
+    kind: HttpRateLimitKind,
+    retry_after: Option<u64>,
+    origin_allowed: bool,
+) -> Option<Response> {
+    if let Some(retry_after) = retry_after {
+        if let Some(metrics) = metrics {
+            metrics.http().observe_rate_limit_rejection(kind);
+        }
+        return Some(rate_limited_response(retry_after));
+    }
+    if !origin_allowed {
+        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
+    }
+    None
+}
+
 pub(crate) fn session_guard(
     state: &PublicApiState,
     headers: &HeaderMap,
     address: SocketAddr,
     login: bool,
 ) -> Option<Response> {
-    let retry_after = if login {
-        state.security().allow_login(address.ip())
+    let (kind, retry_after) = if login {
+        (HttpRateLimitKind::Login, state.security().allow_login(address.ip()))
     } else {
-        state.security().allow_mutation(address.ip())
+        (HttpRateLimitKind::Mutation, state.security().allow_mutation(address.ip()))
     };
-    if let Some(retry_after) = retry_after {
-        if let Some(metrics) = state.metrics() {
-            metrics.http().observe_rate_limit_rejection(if login {
-                HttpRateLimitKind::Login
-            } else {
-                HttpRateLimitKind::Mutation
-            });
-        }
-        return Some(rate_limited_response(retry_after));
-    }
-    if !state.security().allows_origin(headers) {
-        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
-    }
-    None
+    reject_request(state.metrics(), kind, retry_after, state.security().allows_origin(headers))
 }
 
 /// Public WebSocket 的附加连接尝试门禁；通过后仍按旧版 origin→query→session 顺序处理。
@@ -58,16 +65,9 @@ pub(crate) fn realtime_connection_guard(
     headers: &HeaderMap,
     address: SocketAddr,
 ) -> Option<Response> {
-    if let Some(retry_after) = state.security().allow_realtime_connection(address.ip()) {
-        if let Some(metrics) = state.metrics() {
-            metrics.http().observe_rate_limit_rejection(HttpRateLimitKind::Realtime);
-        }
-        return Some(rate_limited_response(retry_after));
-    }
-    if !state.security().allows_websocket_origin(headers) {
-        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
-    }
-    None
+    let retry_after = state.security().allow_realtime_connection(address.ip());
+    let origin_allowed = state.security().allows_websocket_origin(headers);
+    reject_request(state.metrics(), HttpRateLimitKind::Realtime, retry_after, origin_allowed)
 }
 
 pub(crate) fn admin_session_guard(
@@ -76,25 +76,12 @@ pub(crate) fn admin_session_guard(
     address: SocketAddr,
     login: bool,
 ) -> Option<Response> {
-    let retry_after = if login {
-        state.security().allow_login(address.ip())
+    let (kind, retry_after) = if login {
+        (HttpRateLimitKind::Login, state.security().allow_login(address.ip()))
     } else {
-        state.security().allow_mutation(address.ip())
+        (HttpRateLimitKind::Mutation, state.security().allow_mutation(address.ip()))
     };
-    if let Some(retry_after) = retry_after {
-        if let Some(metrics) = state.metrics() {
-            metrics.http().observe_rate_limit_rejection(if login {
-                HttpRateLimitKind::Login
-            } else {
-                HttpRateLimitKind::Mutation
-            });
-        }
-        return Some(rate_limited_response(retry_after));
-    }
-    if !state.security().allows_origin(headers) {
-        return Some(api_response(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任"));
-    }
-    None
+    reject_request(state.metrics(), kind, retry_after, state.security().allows_origin(headers))
 }
 
 pub(crate) fn rate_limited_response(retry_after: u64) -> Response {

@@ -138,21 +138,17 @@ pub(crate) async fn mutate(
                     invalid_request("invalid_credential_action", "改名命令不接受 status").into()
                 );
             }
-            match port
-                .rename(AdminCredentialRenameCommand {
-                    command_id: input.command_id,
-                    credential_id: input.credential_id,
-                    expected_state_version: input.expected_state_version,
-                    label,
-                    actor_id: identity.actor,
-                    request_id: request_id(&headers),
-                    now: Timestamp::now(),
-                })
-                .await
-            {
-                Ok(result) => result,
-                Err(error) => return Err(map_error(error).into()),
-            }
+            port.rename(AdminCredentialRenameCommand {
+                command_id: input.command_id,
+                credential_id: input.credential_id,
+                expected_state_version: input.expected_state_version,
+                label,
+                actor_id: identity.actor,
+                request_id: request_id(&headers),
+                now: Timestamp::now(),
+            })
+            .await
+            .map_err(map_error)?
         }
         "set_status" => {
             let status = input
@@ -165,21 +161,17 @@ pub(crate) async fn mutate(
                     invalid_request("invalid_credential_action", "状态命令不接受 label").into()
                 );
             }
-            match port
-                .set_status(AdminCredentialStatusCommand {
-                    command_id: input.command_id,
-                    credential_id: input.credential_id,
-                    expected_state_version: input.expected_state_version,
-                    status,
-                    actor_id: identity.actor,
-                    request_id: request_id(&headers),
-                    now: Timestamp::now(),
-                })
-                .await
-            {
-                Ok(result) => result,
-                Err(error) => return Err(map_error(error).into()),
-            }
+            port.set_status(AdminCredentialStatusCommand {
+                command_id: input.command_id,
+                credential_id: input.credential_id,
+                expected_state_version: input.expected_state_version,
+                status,
+                actor_id: identity.actor,
+                request_id: request_id(&headers),
+                now: Timestamp::now(),
+            })
+            .await
+            .map_err(map_error)?
         }
         _ => return Err(invalid_request("invalid_credential_action", "凭据动作无效").into()),
     };

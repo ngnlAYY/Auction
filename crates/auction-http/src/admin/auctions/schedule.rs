@@ -41,11 +41,7 @@ pub(crate) async fn update(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "计划修改不接受查询参数")?;
-    let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
-        );
-    };
+    let auction_uuid = response::auction_id(&auction_id)?;
     let input: AdminUpdateAuctionScheduleRequest = decode_json(&body)?;
     let command_uuid = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_command)?;
     let (Some(preview_scheduled_at), Some(scheduled_open_at), Some(scheduled_end_at)) =

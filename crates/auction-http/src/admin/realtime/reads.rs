@@ -25,6 +25,18 @@ use crate::query::parse_query;
 use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
+/// 端口返回的条数必须能以线上整数表示；否则记录分类并按内部错误失败关闭。
+fn entry_count(len: usize, operation: &'static str) -> Result<i64, Reject> {
+    i64::try_from(len).map_err(|diagnostic_cause| {
+        diagnostics::error_plain(
+            "admin_realtime",
+            operation,
+            DiagnosticError::diagnostic_kind(&diagnostic_cause),
+        );
+        internal_error().into()
+    })
+}
+
 /// 读取已持久化 realtime 事件的安全元数据。
 pub(crate) async fn list_events(
     State(state): State<AdminApiState>,
@@ -45,17 +57,7 @@ pub(crate) async fn list_events(
         })
         .await
         .map_err(map_realtime_error)?;
-    let entry_count = match i64::try_from(result.entries.len()) {
-        Ok(count) => count,
-        Err(diagnostic_cause) => {
-            diagnostics::error_plain(
-                "admin_realtime",
-                "convert_event_count",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            );
-            return Err(internal_error().into());
-        }
-    };
+    let entry_count = entry_count(result.entries.len(), "convert_event_count")?;
     let expected_count = result.total.saturating_sub(offset).clamp(0, page_size);
     if result.limit != page_size
         || result.offset != offset
@@ -94,17 +96,7 @@ pub(crate) async fn list_lag(
         })
         .await
         .map_err(map_realtime_error)?;
-    let entry_count = match i64::try_from(result.entries.len()) {
-        Ok(count) => count,
-        Err(diagnostic_cause) => {
-            diagnostics::error_plain(
-                "admin_realtime",
-                "convert_lag_count",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            );
-            return Err(internal_error().into());
-        }
-    };
+    let entry_count = entry_count(result.entries.len(), "convert_lag_count")?;
     if result.limit != page_size
         || result.offset != offset
         || result.total < 0
@@ -153,17 +145,7 @@ pub(crate) async fn list_failures(
         })
         .await
         .map_err(map_realtime_error)?;
-    let entry_count = match i64::try_from(result.entries.len()) {
-        Ok(count) => count,
-        Err(diagnostic_cause) => {
-            diagnostics::error_plain(
-                "admin_realtime",
-                "convert_failure_count",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            );
-            return Err(internal_error().into());
-        }
-    };
+    let entry_count = entry_count(result.entries.len(), "convert_failure_count")?;
     if result.limit != page_size
         || result.offset != offset
         || result.total < 0
