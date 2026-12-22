@@ -1,6 +1,7 @@
 // 队列写入后的重读、人工对账的发送条件与较早未决命令的裁定。
 
 import { expect, test } from "bun:test";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture.test";
@@ -96,7 +97,7 @@ test("manual_reconcile_sends_nothing_until_fields_are_complete_and_replays_the_f
       if (request.path === DETAIL_GET) return jsonReply(detail);
       if (request.path !== RECONCILE) throw new Error(`未预期的请求 ${request.path}`);
       if (attempts++ === 0) return Promise.reject(new Error("模拟写入后断开"));
-      return jsonReply({ code: "ok", message: "已对账", data: { delivery: settled } });
+      return jsonReply(envelope({ delivery: settled }, "ok", "已对账"));
     },
     (requests) =>
       withDeliveryDom("https://auction.test/deliveries?page_size=50", async (dom, mount) => {

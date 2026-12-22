@@ -2,6 +2,8 @@
 
 import { expect, jest, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { Show } from "solid-js";
 
 import {
@@ -24,9 +26,7 @@ const CONFIRMED_SESSION = "/api/v1/admin/session";
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
 function detailReply() {
-  return new Response(
-    JSON.stringify({ code: "ok", message: "案件已加载", data: returnDetail().data }),
-  );
+  return new Response(envelopeText(returnDetail().data, "ok", "案件已加载"));
 }
 
 function button(tree: Tree, text: string, withinDialog = false) {
@@ -113,62 +113,57 @@ for (const outcome of ["写入拒绝", "写前网络失败", "无效成功回执
         }
       });
       jest.useFakeTimers();
-      try {
-        tree.mount(() => detailPage(CASE));
+      cleanupAfterTest(() => jest.useRealTimers());
+      tree.mount(() => detailPage(CASE));
+      await settle();
+      const trigger = button(tree, "领回并补寄");
+      trigger.focus();
+      trigger.click();
+      button(tree, "取消", true).click();
+      // 模拟共享焦点陷阱已经还焦给未被禁用的触发按钮。
+      await runFocusFallback();
+      expect(currentTestDocument()?.activeElement).toBe(trigger);
+      expect(requests.map(address)).toEqual([DETAIL]);
+
+      trigger.click();
+      const confirm = button(tree, "确认提交", true);
+      const documentFixture = currentTestDocument();
+      if (documentFixture === null) throw new Error("没有内存文档");
+      // 模拟浏览器在提交后失去弹窗焦点，触发按钮在途禁用或被重读卸载。
+      documentFixture.activeElement = null;
+      confirm.click();
+      await runFocusFallback();
+      expect(currentTestDocument()?.activeElement).toBe(
+        tree.find((node) => node.id === "settlement-return-detail-title"),
+      );
+      expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
+
+      const detailReads = () => requests.filter((request) => address(request) === DETAIL);
+      const posts = () => requests.filter((request) => address(request) === HANDLE);
+      // 了结时宿主仍通知匹配的详情一次，写前失败不再由退件回调单独推进。
+      expect(detailReads()).toHaveLength(outcome === "无效成功回执" ? 1 : 2);
+      expect(requests.filter((request) => address(request) === CONFIRMED_SESSION)).toHaveLength(1);
+      if (outcome === "写前网络失败") {
+        expect(posts()).toEqual([]);
+      } else {
+        const [post] = posts();
+        if (post === undefined) throw new Error("没有退件写入");
+        expect(post.method).toBe("POST");
+        expect(post.body).toMatch(/"command_id":"[0-9a-f-]{36}"/u);
+        expect(post.body).toContain('"expected_version":2');
+        expect(post.body).toContain('"action":"reclaim_and_resend"');
+      }
+      if (outcome === "无效成功回执") {
+        const first = posts()[0];
+        if (first === undefined) throw new Error("没有可重试的请求");
+        button(tree, "原样重试").click();
         await settle();
-        const trigger = button(tree, "领回并补寄");
-        trigger.focus();
-        trigger.click();
-        button(tree, "取消", true).click();
-        // 模拟共享焦点陷阱已经还焦给未被禁用的触发按钮。
-        await runFocusFallback();
-        expect(currentTestDocument()?.activeElement).toBe(trigger);
-        expect(requests.map(address)).toEqual([DETAIL]);
-
-        trigger.click();
-        const confirm = button(tree, "确认提交", true);
-        const documentFixture = currentTestDocument();
-        if (documentFixture === null) throw new Error("没有内存文档");
-        // 模拟浏览器在提交后失去弹窗焦点，触发按钮在途禁用或被重读卸载。
-        documentFixture.activeElement = null;
-        confirm.click();
-        await runFocusFallback();
-        expect(currentTestDocument()?.activeElement).toBe(
-          tree.find((node) => node.id === "settlement-return-detail-title"),
-        );
-        expect(tree.find((node) => node.getAttribute("role") === "dialog")).toBeNull();
-
-        const detailReads = () => requests.filter((request) => address(request) === DETAIL);
-        const posts = () => requests.filter((request) => address(request) === HANDLE);
-        // 了结时宿主仍通知匹配的详情一次，写前失败不再由退件回调单独推进。
-        expect(detailReads()).toHaveLength(outcome === "无效成功回执" ? 1 : 2);
-        expect(requests.filter((request) => address(request) === CONFIRMED_SESSION)).toHaveLength(
-          1,
-        );
-        if (outcome === "写前网络失败") {
-          expect(posts()).toEqual([]);
-        } else {
-          const [post] = posts();
-          if (post === undefined) throw new Error("没有退件写入");
-          expect(post.method).toBe("POST");
-          expect(post.body).toMatch(/"command_id":"[0-9a-f-]{36}"/u);
-          expect(post.body).toContain('"expected_version":2');
-          expect(post.body).toContain('"action":"reclaim_and_resend"');
-        }
-        if (outcome === "无效成功回执") {
-          const first = posts()[0];
-          if (first === undefined) throw new Error("没有可重试的请求");
-          button(tree, "原样重试").click();
-          await settle();
-          expect(posts()).toEqual([first, first]);
-          expect(detailReads()).toHaveLength(1);
-        } else {
-          expect(
-            tree.find((node) => node.tag === "button" && node.textContent === "原样重试"),
-          ).toBeNull();
-        }
-      } finally {
-        jest.useRealTimers();
+        expect(posts()).toEqual([first, first]);
+        expect(detailReads()).toHaveLength(1);
+      } else {
+        expect(
+          tree.find((node) => node.tag === "button" && node.textContent === "原样重试"),
+        ).toBeNull();
       }
     });
   });
@@ -191,18 +186,17 @@ for (const valid of [true, false]) {
       const posts = () =>
         requests.filter((request) => request.method === "POST" && address(request) === HANDLE);
       const receipt = (commandId: string, returnId: string) =>
-        Response.json({
-          code: "ok",
-          message: "退件动作已受理",
-          data: {
+        okResponse(
+          {
             command_id: commandId,
             return_id: returnId,
             action: "reclaim_and_resend",
             case_version: 3,
             status: "take_pending",
           },
-        });
-      const restore = installFixtureFetch(async (input, init) => {
+          { message: "退件动作已受理" },
+        );
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         requests.push(request);
         switch (address(request)) {
@@ -221,75 +215,74 @@ for (const valid of [true, false]) {
       });
       const observed: { host: PendingCommandHost | null } = { host: null };
       const title = () => tree.find((node) => node.id === "settlement-return-detail-title");
-      try {
-        tree.mount(() => {
-          const host = requirePendingCommandHost();
-          observed.host = host;
-          return [
-            createComponent(PendingCommandNotices, { host }),
-            createComponent(Show, {
-              get when() {
-                return tree.router.currentLocationString() === href;
-              },
-              children: () => detailPage(CASE),
-            }),
-          ];
-        });
-        await settle();
-        const host = observed.host;
-        if (host === null) throw new Error("未挂载命令宿主");
-        const originalTitle = requireElement(title(), "来源详情标题");
-        button(tree, "领回并补寄").click();
-        button(tree, "确认提交", true).click();
-        await settle();
-        const [first] = posts();
-        if (first === undefined) throw new Error("未发出退件 POST");
-        expect(posts()).toEqual([{ url: HANDLE, method: "POST", body: first.body }]);
-        const commandId = readCommandId(first.body);
-        expect(commandId).toMatch(/^[0-9a-f-]{36}$/u);
-        expect(first.body).toContain('"expected_version":2');
-        expect(first.body).toContain('"action":"reclaim_and_resend"');
-
-        tree.router.push("/settlement-returns");
-        await settle();
-        expect(title()).toBeNull();
-        expect(host.entries.peek().map(({ identity, busy }) => [identity.commandId, busy])).toEqual(
-          [[commandId, true]],
-        );
-        posted.resolve(receipt(commandId, valid ? CASE : DELIVERY));
-        await settle();
-        expect(title()).toBeNull();
-        expect(
-          host.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
-        ).toEqual(valid ? [[commandId, { ok: true, value: null }]] : []);
-        expect(
-          host.entries
-            .peek()
-            .map(({ identity, busy, unknown }) => [identity.commandId, busy, unknown]),
-        ).toEqual(valid ? [] : [[commandId, false, true]]);
-
-        tree.router.goBack();
-        await settle();
-        expect(requireElement(title(), "重新进入的详情标题")).not.toBe(originalTitle);
-        expect(
-          requests.filter(({ url, method }) => url === DETAIL && method === "GET"),
-        ).toHaveLength(2);
-        expect(posts()).toEqual([first]);
-        if (valid) {
-          expect(
-            tree.find((node) => node.tag === "button" && node.textContent === "原样重试"),
-          ).toBeNull();
-        } else {
-          expect(button(tree, "领回并补寄").disabled).toBe(true);
-          button(tree, "原样重试").click();
-          await settle();
-          expect(posts()).toEqual([first, first]);
-          expect(host.entries.peek()).toEqual([]);
-        }
-      } finally {
+      // 断言中途失败时也放行在途写入并让它落定。
+      cleanupAfterTest(async () => {
         posted.resolve(new Response("{", { status: 409 }));
         await settle();
-        restore();
+      });
+      tree.mount(() => {
+        const host = requirePendingCommandHost();
+        observed.host = host;
+        return [
+          createComponent(PendingCommandNotices, { host }),
+          createComponent(Show, {
+            get when() {
+              return tree.router.currentLocationString() === href;
+            },
+            children: () => detailPage(CASE),
+          }),
+        ];
+      });
+      await settle();
+      const host = observed.host;
+      if (host === null) throw new Error("未挂载命令宿主");
+      const originalTitle = requireElement(title(), "来源详情标题");
+      button(tree, "领回并补寄").click();
+      button(tree, "确认提交", true).click();
+      await settle();
+      const [first] = posts();
+      if (first === undefined) throw new Error("未发出退件 POST");
+      expect(posts()).toEqual([{ url: HANDLE, method: "POST", body: first.body }]);
+      const commandId = readCommandId(first.body);
+      expect(commandId).toMatch(/^[0-9a-f-]{36}$/u);
+      expect(first.body).toContain('"expected_version":2');
+      expect(first.body).toContain('"action":"reclaim_and_resend"');
+
+      tree.router.push("/settlement-returns");
+      await settle();
+      expect(title()).toBeNull();
+      expect(host.entries.peek().map(({ identity, busy }) => [identity.commandId, busy])).toEqual(
+        [[commandId, true]],
+      );
+      posted.resolve(receipt(commandId, valid ? CASE : DELIVERY));
+      await settle();
+      expect(title()).toBeNull();
+      expect(
+        host.notices.peek().map(({ identity, result }) => [identity.commandId, result]),
+      ).toEqual(valid ? [[commandId, { ok: true, value: null }]] : []);
+      expect(
+        host.entries
+          .peek()
+          .map(({ identity, busy, unknown }) => [identity.commandId, busy, unknown]),
+      ).toEqual(valid ? [] : [[commandId, false, true]]);
+
+      tree.router.goBack();
+      await settle();
+      expect(requireElement(title(), "重新进入的详情标题")).not.toBe(originalTitle);
+      expect(
+        requests.filter(({ url, method }) => url === DETAIL && method === "GET"),
+      ).toHaveLength(2);
+      expect(posts()).toEqual([first]);
+      if (valid) {
+        expect(
+          tree.find((node) => node.tag === "button" && node.textContent === "原样重试"),
+        ).toBeNull();
+      } else {
+        expect(button(tree, "领回并补寄").disabled).toBe(true);
+        button(tree, "原样重试").click();
+        await settle();
+        expect(posts()).toEqual([first, first]);
+        expect(host.entries.peek()).toEqual([]);
       }
     });
   });

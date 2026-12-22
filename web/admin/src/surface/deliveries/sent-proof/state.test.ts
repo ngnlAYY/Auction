@@ -1,9 +1,10 @@
 // 审核修订号隔离迟到的预览，并把确认限定在已审核的字段与勾选项。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
 import { createComponent } from "solid-js";
 import { adminApiFailureClient } from "../../../api/failure";
+import { spyOnAfterTest } from "../../../test-scope-fixture";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "../delivery-dom-fixture.test";
 import { selectableEvidence } from "./evidence";
 import { deferredPreview, withPreviewApi } from "./preview-api-fixture.test";
@@ -51,110 +52,105 @@ test("switching_a_to_b_discards_late_a_without_clearing_b_loading_or_preview", a
       { ...evidence(), reference: "mailbox_sweep:7000002", external_mail_id: "7000002" },
     ],
   };
-  const completion = spyOn(state, "sentProofReviewComplete");
-  try {
-    const runPreview = spyOn(preview, "runPreview");
-    try {
-      await withPreviewApi(
-        () => {
-          const reply = replies.shift();
-          if (reply === undefined) throw new Error("额外的预览请求");
-          return reply;
-        },
-        async (requests) =>
-          withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {
-            mount(() =>
-              createComponent(SentProofDialog, {
-                detail: value,
-                busy: false,
-                onSubmit() {},
-                onCancel() {},
-                onStale() {},
-              }),
-            );
-            await settle();
-            dom.byId("delivery-sent-sender-name").input("Sample");
-            dom.byId("delivery-sent-sender-uid").input("12345");
-            dom.byId("delivery-sent-reason").input("verified in Sent");
-            const selector = dom.byId("delivery-sent-evidence");
-
-            dom.button("预览准入").click();
-            await settle();
-            // 从真实预览入口拿到此对话框持有的信号，可在选择事件后直接读回。
-            const [, , , , draft, review] = firstOf(runPreview.mock.calls);
-            const firstARevision = review.peek().revision;
-            selector.change("mailbox_sweep:7000002");
-            expect(selector.value).toBe("mailbox_sweep:7000002");
-            expect(draft.peek().evidenceReference).toBe("mailbox_sweep:7000002");
-            expect(review.peek().pending).toBe(false);
-            expect(dom.button("预览准入").disabled).toBe(false);
-            dom.button("预览准入").click();
-            await settle();
-            const bRevision = review.peek().revision;
-            aReply.resolve(ok(a.preview));
-            await settle();
-            expect(dom.button("正在预览…").disabled).toBe(true);
-            expect(completion.mock.calls.map(([, revision]) => revision)).toEqual([firstARevision]);
-            expect(review.peek()).toMatchObject({
-              revision: bRevision,
-              pending: true,
-              outcome: null,
-            });
-            expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(false);
-            bReply.resolve(ok(b.preview));
-            await settle();
-            expect(dom.button("预览准入").disabled).toBe(false);
-            expect(completion.mock.calls.map(([, revision]) => revision)).toEqual([
-              firstARevision,
-              bRevision,
-            ]);
-            expect(review.peek()).toMatchObject({
-              revision: bRevision,
-              pending: false,
-              outcome: {
-                ok: true,
-                value: {
-                  request: {
-                    deliveryId: "01010101-0101-0101-0101-010101010101",
-                    fencingVersion: 3,
-                    evidenceReference: "mailbox_sweep:7000002",
-                    evidence: { external_mail_id: "7000002" },
-                  },
-                },
-              },
-            });
-            expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(true);
-
-            selector.change("mailbox_sweep:7000001");
-            expect(selector.value).toBe("mailbox_sweep:7000001");
-            expect(draft.peek().evidenceReference).toBe("mailbox_sweep:7000001");
-            const cleared = review.peek();
-            expect(cleared).toMatchObject({ pending: false, outcome: null });
-            expect(cleared.revision).not.toBe(bRevision);
-            expect(acceptCollectedAssets(cleared, bRevision)).toBe(cleared);
-            expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(false);
-            dom.button("预览准入").click();
-            await settle();
-            expect(dom.button("正在预览…").disabled).toBe(true);
-            secondAReply.resolve(ok(a.preview));
-            await settle();
-            expect(dom.button("预览准入").disabled).toBe(false);
-            expect(review.peek().pending).toBe(false);
-            expect(proofOf(review.peek()).request.evidenceReference).toBe("mailbox_sweep:7000001");
-            expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(true);
-            expect(requests.map(([, , reference]) => reference)).toEqual([
-              "mailbox_sweep:7000001",
-              "mailbox_sweep:7000002",
-              "mailbox_sweep:7000001",
-            ]);
+  const completion = spyOnAfterTest(state, "sentProofReviewComplete");
+  const runPreview = spyOnAfterTest(preview, "runPreview");
+  await withPreviewApi(
+    () => {
+      const reply = replies.shift();
+      if (reply === undefined) throw new Error("额外的预览请求");
+      return reply;
+    },
+    async (requests) =>
+      withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {
+        mount(() =>
+          createComponent(SentProofDialog, {
+            detail: value,
+            busy: false,
+            onSubmit() {},
+            onCancel() {},
+            onStale() {},
           }),
-      );
-    } finally {
-      runPreview.mockRestore();
-    }
-  } finally {
-    completion.mockRestore();
-  }
+        );
+        await settle();
+        dom.byId("delivery-sent-sender-name").input("Sample");
+        dom.byId("delivery-sent-sender-uid").input("12345");
+        dom.byId("delivery-sent-reason").input("verified in Sent");
+        const selector = dom.byId("delivery-sent-evidence");
+
+        dom.button("预览准入").click();
+        await settle();
+        // 从真实预览入口拿到此对话框持有的信号，可在选择事件后直接读回。
+        const [, , , , draft, review] = firstOf(runPreview.mock.calls);
+        const firstARevision = review.peek().revision;
+        selector.change("mailbox_sweep:7000002");
+        expect(selector.value).toBe("mailbox_sweep:7000002");
+        expect(draft.peek().evidenceReference).toBe("mailbox_sweep:7000002");
+        expect(review.peek().pending).toBe(false);
+        expect(dom.button("预览准入").disabled).toBe(false);
+        dom.button("预览准入").click();
+        await settle();
+        const bRevision = review.peek().revision;
+        aReply.resolve(ok(a.preview));
+        await settle();
+        expect(dom.button("正在预览…").disabled).toBe(true);
+        expect(completion.mock.calls.map(([, revision]) => revision)).toEqual([firstARevision]);
+        expect(review.peek()).toMatchObject({
+          revision: bRevision,
+          pending: true,
+          outcome: null,
+        });
+        expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(false);
+        bReply.resolve(ok(b.preview));
+        await settle();
+        expect(dom.button("预览准入").disabled).toBe(false);
+        expect(completion.mock.calls.map(([, revision]) => revision)).toEqual([
+          firstARevision,
+          bRevision,
+        ]);
+        expect(review.peek()).toMatchObject({
+          revision: bRevision,
+          pending: false,
+          outcome: {
+            ok: true,
+            value: {
+              request: {
+                deliveryId: "01010101-0101-0101-0101-010101010101",
+                fencingVersion: 3,
+                evidenceReference: "mailbox_sweep:7000002",
+                evidence: { external_mail_id: "7000002" },
+              },
+            },
+          },
+        });
+        expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(true);
+
+        selector.change("mailbox_sweep:7000001");
+        expect(selector.value).toBe("mailbox_sweep:7000001");
+        expect(draft.peek().evidenceReference).toBe("mailbox_sweep:7000001");
+        const cleared = review.peek();
+        expect(cleared).toMatchObject({ pending: false, outcome: null });
+        expect(cleared.revision).not.toBe(bRevision);
+        expect(acceptCollectedAssets(cleared, bRevision)).toBe(cleared);
+        expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(false);
+        dom.button("预览准入").click();
+        await settle();
+        expect(dom.button("正在预览…").disabled).toBe(true);
+        secondAReply.resolve(ok(a.preview));
+        await settle();
+        expect(dom.button("预览准入").disabled).toBe(false);
+        expect(review.peek().pending).toBe(false);
+        expect(proofOf(review.peek()).request.evidenceReference).toBe("mailbox_sweep:7000001");
+        expect(dom.hasExactText("准入通过。确认时仍会重新核验快照。")).toBe(true);
+        expect(requests.map(([, , reference]) => reference)).toEqual([
+          "mailbox_sweep:7000001",
+          "mailbox_sweep:7000002",
+          "mailbox_sweep:7000001",
+        ]);
+      }),
+  );
+  // 下面直接调用状态入口，先撤掉两个观察替身。
+  runPreview.mockRestore();
+  completion.mockRestore();
 
   // 每个 HTTP 请求只响应一次。Rust 对旧修订号的重复交付在同一个状态入口上补齐。
   const begunA = sentProofReviewBegin(sentProofReviewDefault());

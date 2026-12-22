@@ -1,6 +1,7 @@
 // 经由真实列表页的下拉框与表格验证筛选闭集和状态徽标。
 
 import { expect, test } from "bun:test";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { returnPage, returnSummary } from "../../api/returns-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
@@ -14,7 +15,7 @@ function loadList() {
 }
 
 function reply(data: ReturnType<typeof returnPage>) {
-  return { body: JSON.stringify({ code: "ok", message: "", data }) };
+  return { body: envelopeText(data) };
 }
 
 test("filter_choices_stay_in_the_closed_set", async () => {

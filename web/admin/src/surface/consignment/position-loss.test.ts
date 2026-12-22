@@ -4,17 +4,12 @@
 import { expect, test } from "bun:test";
 import { pageComponent } from "@auction/web-shared/router";
 
-import {
-  installFixtureFetch,
-  parseJsonObject,
-  recordRequest,
-  TEST_SESSION_BODY,
-} from "../../api/api-request-fixture";
+import { installFixtureFetch, parseJsonObject, recordRequest } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { sessionBody } from "../auth/effects-session-fixture";
 import { withLayout } from "../auth/session-render-fixture.test";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,
@@ -29,13 +24,13 @@ import {
   reply,
   success,
 } from "./consignment-fixture";
+import { SESSION, serveRoutes, withConsignmentPage } from "./consignment-page-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 type View = Pick<Tree, "find">;
 
 const POSITION = "10000000-0000-4000-8000-000000000010";
 const PROOF = "10000000-0000-4000-8000-000000000011";
-const SESSION = "/api/v1/admin/session";
 const PROOFS = `/api/v2/admin/consignment/positions/${POSITION}/loss-proofs`;
 const CONFIRM = `/api/v2/admin/consignment/positions/${POSITION}/confirm-loss`;
 const LOSS_PAGE = `/consignment/positions/${POSITION}/loss-case`;
@@ -118,36 +113,30 @@ async function withEntry(
   confirmReplies: ReadonlyArray<{ readonly status?: number; readonly body: string } | null>,
   run: (tree: Tree, server: Server) => Promise<void>,
 ): Promise<void> {
-  await withAdminTree(DETAIL_PAGE, async (tree) => {
-    const { detailPage } = await loadRenderModule<typeof import("./detail")>(
-      `${import.meta.dir}/detail.tsx`,
-      "detailPage",
-    );
-    tree.requests.installBrowserRequest();
-    const server: Server = { proofs: [], confirms: [] };
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      switch (new URL(request.url, "https://auction.test").pathname) {
-        case DETAIL:
-          return reply(success(adminDetail(listing(state))));
-        case SESSION:
-          return Response.json(TEST_SESSION_BODY);
-        case PROOFS:
+  await withConsignmentPage<typeof import("./detail")>(
+    DETAIL_PAGE,
+    "detail.tsx",
+    "detailPage",
+    ({ detailPage }) => detailPage({ params: { listing_id: LISTING_ID }, query: {} }),
+    async (tree, mount) => {
+      const server: Server = { proofs: [], confirms: [] };
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => reply(success(adminDetail(listing(state)))),
+        [PROOFS]: (request) => {
           server.proofs.push(request.body);
           return reply(success(proofReceipt(commandId(request.body))));
-        case CONFIRM: {
+        },
+        [CONFIRM]: (request) => {
           server.confirms.push(request.body);
           const planned = confirmReplies[server.confirms.length - 1] ?? null;
           return reply(planned ?? success(confirmReceipt(commandId(request.body))));
-        }
-        default:
-          throw new Error("未预期的内存请求");
-      }
-    });
-    tree.mount(() => detailPage({ params: { listing_id: LISTING_ID }, query: {} }));
-    await settle();
-    await run(tree, server);
-  });
+        },
+      });
+      mount();
+      await settle();
+      await run(tree, server);
+    },
+  );
 }
 
 test("仍占用实物的 position 才显示办理入口；链接指向该 position 的损失页", async () => {

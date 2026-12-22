@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { Show } from "solid-js";
 
-import { parseJsonObject, recordRequest, TEST_SESSION_BODY } from "../../api/api-request-fixture";
+import { parseJsonObject } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
@@ -19,27 +19,21 @@ import {
   holdReleasedReceipt,
   LISTING_ID,
   RELEASE_HOLD,
-  requestPath,
+  reply,
   success,
 } from "./consignment-fixture";
+import { SESSION, serveRoutes, withConsignmentPage } from "./consignment-page-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
-const SESSION = "/api/v1/admin/session";
 
 function withDetail(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
-  return withAdminTree(DETAIL_PAGE, async (tree) => {
-    const { detailPage } = await loadRenderModule<typeof import("./detail")>(
-      `${import.meta.dir}/detail.tsx`,
-      "detailPage",
-    );
-    await run(tree, () =>
-      tree.mount(() => detailPage({ params: { listing_id: LISTING_ID }, query: {} })),
-    );
-  });
-}
-
-function reply(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status });
+  return withConsignmentPage<typeof import("./detail")>(
+    DETAIL_PAGE,
+    "detail.tsx",
+    "detailPage",
+    ({ detailPage }) => detailPage({ params: { listing_id: LISTING_ID }, query: {} }),
+    run,
+  );
 }
 
 const commandId = (body: string): string => commandIdOf(body, "解除止售命令");
@@ -70,23 +64,13 @@ test("只有 admin_actions 含 release_hold 才出现解除止售入口", async 
 
 test("解除止售提交 hold_id 与读到的版本，成功后重读详情", async () => {
   await withDetail(async (tree, mount) => {
-    tree.requests.installBrowserRequest();
     const posts: string[] = [];
-    const calls: string[] = [];
-    tree.requests.installFetchHandler(async (input, init) => {
-      const request = recordRequest(input, init);
-      calls.push(requestPath(request));
-      switch (requestPath(request)) {
-        case DETAIL:
-          return reply(JSON.parse(success(adminDetail(heldListing())).body));
-        case SESSION:
-          return Response.json(TEST_SESSION_BODY);
-        case RELEASE_HOLD:
-          posts.push(request.body);
-          return reply(JSON.parse(success(holdReleasedReceipt(commandId(request.body))).body));
-        default:
-          throw new Error("未预期的内存请求");
-      }
+    const { calls } = serveRoutes(tree.requests, {
+      [DETAIL]: () => reply(success(adminDetail(heldListing()))),
+      [RELEASE_HOLD]: (request) => {
+        posts.push(request.body);
+        return reply(success(holdReleasedReceipt(commandId(request.body))));
+      },
     });
     mount();
     await settle();
@@ -112,25 +96,13 @@ for (const [label, version, holdId] of [
 ] as const) {
   test(`回执的 ${label} 不符判结果未知，只能用原请求重放`, async () => {
     await withDetail(async (tree, mount) => {
-      tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        switch (requestPath(request)) {
-          case DETAIL:
-            return reply(JSON.parse(success(adminDetail(heldListing())).body));
-          case SESSION:
-            return Response.json(TEST_SESSION_BODY);
-          case RELEASE_HOLD:
-            posts.push(request.body);
-            return reply(
-              JSON.parse(
-                success(holdReleasedReceipt(commandId(request.body), version, holdId)).body,
-              ),
-            );
-          default:
-            throw new Error("未预期的内存请求");
-        }
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => reply(success(adminDetail(heldListing()))),
+        [RELEASE_HOLD]: (request) => {
+          posts.push(request.body);
+          return reply(success(holdReleasedReceipt(commandId(request.body), version, holdId)));
+        },
       });
       mount();
       await settle();
@@ -154,21 +126,13 @@ test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提�
         `${import.meta.dir}/detail.tsx`,
         "detailPage",
       );
-      tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        switch (requestPath(request)) {
-          case DETAIL:
-            return reply(JSON.parse(success(adminDetail(heldListing())).body));
-          case SESSION:
-            return Response.json(TEST_SESSION_BODY);
-          case RELEASE_HOLD:
-            posts.push(request.body);
-            return reply(JSON.parse(success(holdReleasedReceipt(commandId(request.body))).body));
-          default:
-            throw new Error(`未预期的内存请求 ${requestPath(request)}`);
-        }
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => reply(success(adminDetail(heldListing()))),
+        [RELEASE_HOLD]: (request) => {
+          posts.push(request.body);
+          return reply(success(holdReleasedReceipt(commandId(request.body))));
+        },
       });
       const mounted = createCell(true);
       tree.mount(() =>

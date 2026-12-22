@@ -6,9 +6,10 @@ import { decode } from "@auction/contracts/wire";
 import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { err } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { writeOutcomeUnknown } from "../../../api/failure";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
-import { spyOnAfterTest } from "../../../test-scope-fixture";
+import { preserveProperty, spyOnAfterTest } from "../../../test-scope-fixture";
 import type { PendingCommands } from "../../pending";
 import { createComponent } from "../../solid-dom-fixture";
 import { present, settleEditor, withEditor } from "../editor-fixture.test";
@@ -42,97 +43,83 @@ test.each([
   let now = opensAt - 500;
   let tick: (() => void) | undefined;
   let owner: PendingCommands | undefined;
-  let restoreIntervals = (): void => {};
   spyOnAfterTest(Date, "now").mockImplementation(() => now);
-  try {
-    await withEditor(
-      (scope) => {
-        owner = scope.owner;
-        const fixtureWindow = window;
-        const savedSetInterval = Object.getOwnPropertyDescriptor(fixtureWindow, "setInterval");
-        const savedClearInterval = Object.getOwnPropertyDescriptor(fixtureWindow, "clearInterval");
-        restoreIntervals = () => {
-          for (const [name, descriptor] of [
-            ["setInterval", savedSetInterval],
-            ["clearInterval", savedClearInterval],
-          ] as const) {
-            if (descriptor === undefined) Reflect.deleteProperty(fixtureWindow, name);
-            else Object.defineProperty(fixtureWindow, name, descriptor);
-          }
-        };
-        Object.defineProperties(fixtureWindow, {
-          setInterval: {
-            configurable: true,
-            value: (callback: () => void, delay: number) => {
-              expect(delay).toBe(1000);
-              tick = callback;
-              return 1;
+  await withEditor(
+    (scope) => {
+      owner = scope.owner;
+      const fixtureWindow = window;
+      cleanupAfterTest(preserveProperty(fixtureWindow, "setInterval"));
+      cleanupAfterTest(preserveProperty(fixtureWindow, "clearInterval"));
+      Object.defineProperties(fixtureWindow, {
+        setInterval: {
+          configurable: true,
+          value: (callback: () => void, delay: number) => {
+            expect(delay).toBe(1000);
+            tick = callback;
+            return 1;
+          },
+        },
+        clearInterval: {
+          configurable: true,
+          value: () => {
+            tick = undefined;
+          },
+        },
+      });
+      return createComponent(SecondTickerContext, {
+        value: useSecondTicker(),
+        get children() {
+          return createComponent(drafts.AuctionDraftsContext, {
+            value: drafts.useAuctionDrafts(),
+            get children() {
+              return createComponent(dialog.AdminAuctionActions, {
+                auction: auction.value,
+                editsReady,
+                notice: createCell<AdminAuctionNotice | null>(null),
+                capabilities: {
+                  modify_schedule: false,
+                  cancel_auction: false,
+                  manual_preview_open: false,
+                  manual_early_open: false,
+                  manual_early_settlement: false,
+                  manual_intake: false,
+                },
+              });
             },
-          },
-          clearInterval: {
-            configurable: true,
-            value: () => {
-              tick = undefined;
-            },
-          },
-        });
-        return createComponent(SecondTickerContext, {
-          value: useSecondTicker(),
-          get children() {
-            return createComponent(drafts.AuctionDraftsContext, {
-              value: drafts.useAuctionDrafts(),
-              get children() {
-                return createComponent(dialog.AdminAuctionActions, {
-                  auction: auction.value,
-                  editsReady,
-                  notice: createCell<AdminAuctionNotice | null>(null),
-                  capabilities: {
-                    modify_schedule: false,
-                    cancel_auction: false,
-                    manual_preview_open: false,
-                    manual_early_open: false,
-                    manual_early_settlement: false,
-                    manual_intake: false,
-                  },
-                });
-              },
-            });
-          },
-        });
-      },
-      async (page) => {
-        const pending = present(owner, "未决命令所有者");
-        const entity = `auction:${AUCTION_ID}`;
-        const pendingEntity = `auction:${pendingAuctionId}`;
+          });
+        },
+      });
+    },
+    async (page) => {
+      const pending = present(owner, "未决命令所有者");
+      const entity = `auction:${AUCTION_ID}`;
+      const pendingEntity = `auction:${pendingAuctionId}`;
+      expect(page.button("立即开拍")).toBeUndefined();
+      expect(pending.contains(entity)).toBe(false);
+
+      now = opensAt;
+      expect(
+        pending.submit(
+          pendingEntity,
+          "场次命令",
+          async () => err(writeOutcomeUnknown("network_error")),
+          () => {},
+          () => {},
+        ),
+      ).toBe(true);
+      await settleEditor();
+      expect(pending.contains(pendingEntity)).toBe(true);
+      expect(pending.isBusy(pendingEntity)).toBe(false);
+      expect(pending.contains(entity)).toBe(pendingAuctionId === AUCTION_ID);
+
+      if (!editsReady) {
         expect(page.button("立即开拍")).toBeUndefined();
-        expect(pending.contains(entity)).toBe(false);
-
-        now = opensAt;
-        expect(
-          pending.submit(
-            pendingEntity,
-            "场次命令",
-            async () => err(writeOutcomeUnknown("network_error")),
-            () => {},
-            () => {},
-          ),
-        ).toBe(true);
+        present(tick, "秒级节拍")();
         await settleEditor();
-        expect(pending.contains(pendingEntity)).toBe(true);
-        expect(pending.isBusy(pendingEntity)).toBe(false);
-        expect(pending.contains(entity)).toBe(pendingAuctionId === AUCTION_ID);
-
-        if (!editsReady) {
-          expect(page.button("立即开拍")).toBeUndefined();
-          present(tick, "秒级节拍")();
-          await settleEditor();
-        }
-        expect(present(page.button("立即开拍"), "开拍按钮").hasAttribute("disabled")).toBe(
-          buttonDisabled,
-        );
-      },
-    );
-  } finally {
-    restoreIntervals();
-  }
+      }
+      expect(present(page.button("立即开拍"), "开拍按钮").hasAttribute("disabled")).toBe(
+        buttonDisabled,
+      );
+    },
+  );
 });

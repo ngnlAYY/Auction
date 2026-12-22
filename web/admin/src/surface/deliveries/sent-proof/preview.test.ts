@@ -1,12 +1,13 @@
 // 从真实预览入口核对本地拒绝、重复时刻、迟到的 fence 回执，以及服务端阻断与责任勾选对确认的约束。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { ok } from "@auction/web-shared/result";
 import { createComponent, createRoot } from "solid-js";
 import { registerTestHost } from "../../../api/api-request-fixture";
 import type { LocalTimeError } from "../../../api/validation";
+import { spyOnAfterTest } from "../../../test-scope-fixture";
 import {
   DELIVERY_RENDER,
   type DeliveryDocument,
@@ -147,22 +148,20 @@ test("edited_dst_gap_and_fold_render_time_field_errors_without_a_preview_request
             const time = dom.byId("delivery-sent-minute");
             time.input(wall);
             expect(time.value).toBe(wall);
-            const build = spyOn(validation, "buildEvidence");
-            try {
-              dom.button("预览准入").click();
-              await settle();
-              expect(build.mock.calls).toHaveLength(1);
-              expect(firstOf(build.mock.calls)[1]).toMatchObject({
-                sentMinute: wall,
-                sentMinuteEdited: true,
-              });
-              expect(firstOf(build.mock.results)).toEqual({
-                type: "return",
-                value: { ok: false, error: { kind: "sent-minute", error } },
-              });
-            } finally {
-              build.mockRestore();
-            }
+            const build = spyOnAfterTest(validation, "buildEvidence");
+            dom.button("预览准入").click();
+            await settle();
+            expect(build.mock.calls).toHaveLength(1);
+            expect(firstOf(build.mock.calls)[1]).toMatchObject({
+              sentMinute: wall,
+              sentMinuteEdited: true,
+            });
+            expect(firstOf(build.mock.results)).toEqual({
+              type: "return",
+              value: { ok: false, error: { kind: "sent-minute", error } },
+            });
+            // 每轮独立释放，下一轮重新观察。
+            build.mockRestore();
             expect(time.getAttribute("aria-describedby")).toBe("delivery-sent-minute-error");
             expect(time.getAttribute("aria-invalid")).toBe("true");
             expect(dom.byId("delivery-sent-minute-error").textContent).toBe(text);
