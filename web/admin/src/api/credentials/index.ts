@@ -16,7 +16,6 @@ import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy"
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import {
   type AdminWriteFailure,
@@ -133,12 +132,9 @@ function credentialCheckTimeout(credential: AdminCredential): number {
   return DEFAULT_REQUEST_TIMEOUT_MILLIS;
 }
 
-/** 获取带筛选和页码的 Admin 凭据安全列表。 */
+/** 获取指定页码的 Admin 凭据安全列表。 */
 export async function fetchAdminCredentials(
   host: AdminSessionHost,
-  kind: string,
-  world: string,
-  status: string,
   page: number,
   pageSize: number,
   signal: AbortSignal,
@@ -148,21 +144,9 @@ export async function fetchAdminCredentials(
     return err(bounds.error);
   }
   const requestedPage = Math.max(page, 1);
-  const kindValue = rustTrim(kind);
-  const worldValue = rustTrim(world);
-  const statusValue = rustTrim(status);
   const query = new URLSearchParams();
   query.append("page", requestedPage.toString());
   query.append("page_size", pageSize.toString());
-  if (kindValue !== "") {
-    query.append("kind", kindValue);
-  }
-  if (worldValue !== "") {
-    query.append("world", worldValue);
-  }
-  if (statusValue !== "") {
-    query.append("status", statusValue);
-  }
   const payload = await getAdminReceipt(
     host,
     `/api/v1/admin/credentials?${query.toString()}`,
@@ -173,14 +157,7 @@ export async function fetchAdminCredentials(
   if (!payload.ok) {
     return err(payload.error);
   }
-  const decoded = decodeCredentialList(
-    payload.value.data,
-    kindValue,
-    worldValue,
-    statusValue,
-    page,
-    pageSize,
-  );
+  const decoded = decodeCredentialList(payload.value.data, page, pageSize);
   if (!decoded.ok) {
     return err(invalidResponseError(decoded.error));
   }

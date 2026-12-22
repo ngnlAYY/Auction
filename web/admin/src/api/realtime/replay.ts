@@ -9,7 +9,6 @@ import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
-import { parseRustUuid, rustUuidIsNil } from "../credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -23,6 +22,7 @@ import {
   prepareJsonCommandOnce,
   sendPreparedJsonWrite,
 } from "../transport";
+import { parseRustUuid, rustUuidIsNil } from "../uuid";
 import { decodeRealtimeReplayReceipt } from "./decode";
 
 const I32_MAX = 2_147_483_647;

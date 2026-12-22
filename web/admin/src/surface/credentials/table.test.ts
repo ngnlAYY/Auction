@@ -144,18 +144,10 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
       expect(read).toHaveBeenCalledTimes(3);
       expect(mutation).toHaveBeenCalledTimes(1);
       expect(writes.filter(({ method }) => method === "PATCH")).toHaveLength(1);
-      expect(
-        read.mock.calls.map(([, kind, world, status, page, size]) => [
-          kind,
-          world,
-          status,
-          page,
-          size,
-        ]),
-      ).toEqual([
-        ["", "", "", 1, 10],
-        ["", "", "", 1, 10],
-        ["", "", "", 1, 10],
+      expect(read.mock.calls.map(([, page, size]) => [page, size])).toEqual([
+        [1, 10],
+        [1, 10],
+        [1, 10],
       ]);
       refreshed.resolve(ok(projection(UPDATED)));
       await settle();
@@ -363,7 +355,7 @@ test("credential_pagination_pushes_navigation_and_replaces_only_the_invalid_page
       corrected.resolve(ok(projection(1, 10)));
       await settle();
       expect(writes()).toEqual([]);
-      expect(read.mock.calls.map(([, , , , page, size]) => [page, size])).toEqual([
+      expect(read.mock.calls.map(([, page, size]) => [page, size])).toEqual([
         [1, 10],
         [2, 10],
         [2, 10],

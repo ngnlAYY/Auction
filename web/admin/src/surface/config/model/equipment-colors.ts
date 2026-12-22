@@ -3,12 +3,12 @@
 import { unreachable } from "@auction/web-shared/result";
 import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
 
-import type { RuntimeConfigForm } from "./index";
 import {
   type ColorSelection,
   colorSelectionResolve,
   colorSelectionUsesLegacySyntax,
 } from "./nested";
+import type { RuntimeConfigForm } from "./state";
 
 /** 论坛装备标色规则的前端编辑状态；多选列表按行保存，兼容旧单值规则回填。 */
 export interface RuntimeEquipmentColorForm {

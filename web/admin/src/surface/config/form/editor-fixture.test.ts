@@ -50,7 +50,7 @@ export async function readEditorForm(
 }
 
 /** 只装配实际字段和收集错误的表单提交入口。 */
-export function renderEditor(model: RuntimeConfigForm) {
+export function renderEditor(model: RuntimeConfigForm, disabled = false) {
   const scope = cleanupScope();
   try {
     const document = installTestDocument();
@@ -70,7 +70,7 @@ export function renderEditor(model: RuntimeConfigForm) {
           provide(FormIssuesContext, issues, () =>
             fixture.createComponent(fixture.form.RuntimeConfigFields, {
               form: modelCell,
-              disabled: false,
+              disabled,
               onDirty() {},
             }),
           ),

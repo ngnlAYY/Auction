@@ -4,7 +4,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
 import { adminWorldLabel } from "../../../presentation";
-import { NumberField, SelectField, SwitchField, TextField } from "..";
+import { NumberFields, SelectField, SwitchField, TextField } from "..";
 import { ManagedSection } from ".";
 
 export function AlertsFields(): JSX.Element {
@@ -16,113 +16,68 @@ export function AlertsFields(): JSX.Element {
     >
       <div class="admin-runtime-field-grid">
         <SwitchField path="operations.alerts.enabled" label={t("admin-runtime-op-enabled")} />
-        <NumberField
-          path="operations.alerts.scan_interval_seconds"
-          label={t("admin-runtime-op-scan-interval-seconds")}
-          minimum="1"
-          maximum="86400"
-        />
-        <NumberField
-          path="operations.alerts.jitter_seconds"
-          label={t("admin-runtime-op-jitter-seconds")}
-          minimum="0"
-          maximum="86400"
-        />
-        <NumberField
-          path="operations.alerts.source_timeout_seconds"
-          label={t("admin-runtime-op-source-timeout-seconds")}
-          minimum="1"
-          maximum="30"
-        />
-        <NumberField
-          path="operations.alerts.batch_window_seconds"
-          label={t("admin-runtime-op-batch-window-seconds")}
-          minimum="1"
-          maximum="3600"
-        />
-        <NumberField
-          path="operations.alerts.cooldown_seconds"
-          label={t("admin-runtime-op-cooldown-seconds")}
-          minimum="1"
-          maximum="604800"
-        />
-        <NumberField
-          path="operations.alerts.claim_lease_seconds"
-          label={t("admin-runtime-op-claim-lease-seconds")}
-          minimum="1"
-          maximum="86400"
-        />
-        <NumberField
-          path="operations.alerts.retry_delay_seconds"
-          label={t("admin-runtime-op-retry-delay-seconds")}
-          minimum="1"
-          maximum="86400"
-        />
-        <NumberField
-          path="operations.alerts.max_signals_per_scan"
-          label={t("admin-runtime-op-max-signals-per-scan")}
-          minimum="1"
-          maximum="64"
-        />
-        <NumberField
-          path="operations.alerts.max_batch_items"
-          label={t("admin-runtime-op-max-batch-items")}
-          minimum="1"
-          maximum="64"
-        />
-        <NumberField
-          path="operations.alerts.max_body_bytes"
-          label={t("admin-runtime-op-max-body-bytes")}
-          minimum="256"
-          maximum="16384"
-        />
-        <NumberField
-          path="operations.alerts.delivery_pending_count_threshold"
-          label={t("admin-runtime-op-delivery-pending-count-threshold")}
-          minimum="1"
-          maximum="9007199254740991"
-        />
-        <NumberField
-          path="operations.alerts.delivery_pending_age_seconds"
-          label={t("admin-runtime-op-delivery-pending-age-seconds")}
-          minimum="1"
-          maximum="2592000"
-        />
-        <NumberField
-          path="operations.alerts.delivery_manual_reconcile_count_threshold"
-          label={t("admin-runtime-op-delivery-manual-reconcile-count-threshold")}
-          minimum="1"
-          maximum="9007199254740991"
-        />
-        <NumberField
-          path="operations.alerts.fulfillment_backlog_count_threshold"
-          label={t("admin-runtime-op-fulfillment-backlog-count-threshold")}
-          minimum="1"
-          maximum="9007199254740991"
-        />
-        <NumberField
-          path="operations.alerts.fulfillment_backlog_age_seconds"
-          label={t("admin-runtime-op-fulfillment-backlog-age-seconds")}
-          minimum="1"
-          maximum="2592000"
-        />
-        <NumberField
-          path="operations.alerts.fulfillment_collection_overdue_age_seconds"
-          label={t("admin-runtime-op-fulfillment-collection-overdue-age-seconds")}
-          minimum="1"
-          maximum="2592000"
-        />
-        <NumberField
-          path="operations.alerts.recovery_overdue_count_threshold"
-          label={t("admin-runtime-op-recovery-overdue-count-threshold")}
-          minimum="1"
-          maximum="9007199254740991"
-        />
-        <NumberField
-          path="operations.alerts.recovery_overdue_age_seconds"
-          label={t("admin-runtime-op-recovery-overdue-age-seconds")}
-          minimum="1"
-          maximum="2592000"
+        <NumberFields
+          prefix="operations.alerts"
+          rows={[
+            ["scan_interval_seconds", "admin-runtime-op-scan-interval-seconds", "1", "86400"],
+            ["jitter_seconds", "admin-runtime-op-jitter-seconds", "0", "86400"],
+            ["source_timeout_seconds", "admin-runtime-op-source-timeout-seconds", "1", "30"],
+            ["batch_window_seconds", "admin-runtime-op-batch-window-seconds", "1", "3600"],
+            ["cooldown_seconds", "admin-runtime-op-cooldown-seconds", "1", "604800"],
+            ["claim_lease_seconds", "admin-runtime-op-claim-lease-seconds", "1", "86400"],
+            ["retry_delay_seconds", "admin-runtime-op-retry-delay-seconds", "1", "86400"],
+            ["max_signals_per_scan", "admin-runtime-op-max-signals-per-scan", "1", "64"],
+            ["max_batch_items", "admin-runtime-op-max-batch-items", "1", "64"],
+            ["max_body_bytes", "admin-runtime-op-max-body-bytes", "256", "16384"],
+            [
+              "delivery_pending_count_threshold",
+              "admin-runtime-op-delivery-pending-count-threshold",
+              "1",
+              "9007199254740991",
+            ],
+            [
+              "delivery_pending_age_seconds",
+              "admin-runtime-op-delivery-pending-age-seconds",
+              "1",
+              "2592000",
+            ],
+            [
+              "delivery_manual_reconcile_count_threshold",
+              "admin-runtime-op-delivery-manual-reconcile-count-threshold",
+              "1",
+              "9007199254740991",
+            ],
+            [
+              "fulfillment_backlog_count_threshold",
+              "admin-runtime-op-fulfillment-backlog-count-threshold",
+              "1",
+              "9007199254740991",
+            ],
+            [
+              "fulfillment_backlog_age_seconds",
+              "admin-runtime-op-fulfillment-backlog-age-seconds",
+              "1",
+              "2592000",
+            ],
+            [
+              "fulfillment_collection_overdue_age_seconds",
+              "admin-runtime-op-fulfillment-collection-overdue-age-seconds",
+              "1",
+              "2592000",
+            ],
+            [
+              "recovery_overdue_count_threshold",
+              "admin-runtime-op-recovery-overdue-count-threshold",
+              "1",
+              "9007199254740991",
+            ],
+            [
+              "recovery_overdue_age_seconds",
+              "admin-runtime-op-recovery-overdue-age-seconds",
+              "1",
+              "2592000",
+            ],
+          ]}
         />
         <SelectField
           path="operations.alerts.world_id"

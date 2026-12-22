@@ -9,7 +9,6 @@ import {
 } from "@auction/contracts/dto/admin/worlds";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -25,6 +24,7 @@ import {
   prepareJsonCommandOnce,
   sendPreparedJsonWrite,
 } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
 /** 业务世界闭集与展示顺序；数量、校验与排序都由这一处派生。 */

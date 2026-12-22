@@ -1,18 +1,18 @@
 // 站点文档（规则、关于）草稿编辑、校验和发布 workspace。
 
 import { sleep } from "@auction/web-shared/platform/timer";
-import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
 import { err, ok, unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { SUPPORTED_LOCALES, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createEffect, For, Show, untrack } from "solid-js";
+import { createEffect, For, Show, untrack } from "solid-js";
 
 import { adminApiFailureClient, adminApiFailureIsConflict } from "../../api/failure";
 import {
@@ -30,42 +30,34 @@ import { advanceCommandReload } from "../pending/sources";
 import { DEFAULT_RULES_LOCALE, noticeText, toDraft } from "./draft";
 import {
   type RuleNotice,
-  type RulesBaseline,
+  type RulesDraft,
   type RulesTransition,
   rulesBaselineMatchesCandidate,
   rulesBaselineMatchesDocument,
 } from "./model";
 import { AdminRulesPreview } from "./preview";
 
-/** 规则编辑器与所属认证会话共享的门禁、草稿与读取世代。 */
+/** 读到的权威文档、认证会话持有的该种文档草稿，以及命令宿主。 */
 export interface AdminRulesWorkspaceProps {
   readonly kind: AdminDocumentKind;
   readonly document: AdminRules;
-  readonly target: string;
-  readonly targetSignal: Cell<string>;
-  readonly draft: Cell<AdminRulesCandidate | null>;
-  readonly checkedCandidate: Cell<AdminRulesCandidate | null>;
-  readonly baseline: Cell<RulesBaseline | null>;
-  readonly notice: Cell<RuleNotice | null>;
-  readonly busy: Cell<boolean>;
-  readonly reloadGeneration: Cell<number>;
+  readonly drafts: RulesDraft;
   readonly pending: PendingCommands;
-  readonly dirty: Accessor<boolean>;
 }
 
 /** 展示规则编辑器，并确保只有最近一次已校验草稿可以发布。 */
 export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Element {
   const host = useAdminSessionHost();
   const frozen = (): boolean =>
-    props.busy() || props.pending.contains(adminDocumentKindPendingKey(props.kind));
+    props.drafts.busy() || props.pending.contains(adminDocumentKindPendingKey(props.kind));
   const transitionConfirmation = createCell<RulesTransition | null>(null);
   const currentDraft = createValueMemo(
     (): AdminRulesCandidate | null =>
-      props.draft() ??
-      (props.document.revision === 0 ? toDraft(props.document, props.target) : null),
+      props.drafts.draft() ??
+      (props.document.revision === 0 ? toDraft(props.document, props.drafts.target()) : null),
   );
   const conflict = createValueMemo((): boolean => {
-    const base = props.baseline();
+    const base = props.drafts.baseline();
     return base === null || !rulesBaselineMatchesDocument(base, props.document);
   });
   const canPublish = createValueMemo((): boolean => {
@@ -73,8 +65,8 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
     return (
       !frozen() &&
       !conflict() &&
-      props.dirty() &&
-      sameCandidate(props.checkedCandidate(), candidate)
+      props.drafts.dirty() &&
+      structuralEquals(props.drafts.checkedCandidate(), candidate)
     );
   });
   // 预览渲染只对用户输入 onInput 防抖 120ms；首次挂载、切语种与校验/发布回写保持同步。
@@ -98,6 +90,14 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
     }
   });
 
+  const clearDraft = (): void => {
+    props.drafts.draft.set(null);
+    props.drafts.baseline.set(null);
+    props.drafts.checkedCandidate.set(null);
+    props.drafts.notice.set(null);
+    transitionConfirmation.set(null);
+  };
+
   // 修改目标或重载只在用户确认丢弃后执行；校验和已提交命令仍共用原门禁。
   const applyTransition = (transition: RulesTransition): void => {
     if (frozen()) {
@@ -105,24 +105,16 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
     }
     switch (transition.kind) {
       case "select":
-        if (transition.locale === props.targetSignal.peek()) {
+        if (transition.locale === props.drafts.target.peek()) {
           transitionConfirmation.set(null);
           return;
         }
-        props.draft.set(null);
-        props.baseline.set(null);
-        props.checkedCandidate.set(null);
-        props.notice.set(null);
-        transitionConfirmation.set(null);
-        props.targetSignal.set(transition.locale);
+        clearDraft();
+        props.drafts.target.set(transition.locale);
         return;
       case "reload":
-        props.draft.set(null);
-        props.baseline.set(null);
-        props.checkedCandidate.set(null);
-        props.notice.set(null);
-        transitionConfirmation.set(null);
-        advanceCommandReload(props.reloadGeneration);
+        clearDraft();
+        advanceCommandReload(props.drafts.reloadGeneration);
         return;
       default:
         unreachable(transition);
@@ -134,13 +126,13 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
     }
     // 重新选择当前语言不能清空当前草稿。
     const sameTarget =
-      transition.kind === "select" && transition.locale === props.targetSignal.peek();
+      transition.kind === "select" && transition.locale === props.drafts.target.peek();
     if (sameTarget) {
       applyTransition(transition);
       return;
     }
-    const candidate = props.draft.peek();
-    const base = props.baseline.peek();
+    const candidate = props.drafts.draft.peek();
+    const base = props.drafts.baseline.peek();
     const hasEdits =
       candidate !== null && (base === null || !rulesBaselineMatchesCandidate(base, candidate));
     if (hasEdits) {
@@ -158,7 +150,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       frozen() ||
       conflict() ||
       rustTrim(candidate.title).length === 0 ||
-      !sameCandidate(props.draft.peek(), candidate)
+      !structuralEquals(props.drafts.draft.peek(), candidate)
     ) {
       return;
     }
@@ -167,11 +159,9 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       title: candidate.title,
       markdown: candidate.markdown,
     };
-    const locale = requestedCandidate.locale;
-    const title = requestedCandidate.title;
-    const markdown = requestedCandidate.markdown;
-    props.busy.set(true);
-    props.notice.set(null);
+    const { locale, title, markdown } = requestedCandidate;
+    props.drafts.busy.set(true);
+    props.drafts.notice.set(null);
     // 校验跟随 busy 所属的认证会话作用域：站内切页不取消，回执也只回写同一次编辑。
     props.pending.host.tasks.spawn(async (context) => {
       const result = await validateAdminRules(
@@ -191,26 +181,26 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       }
       // 校验只可回写发起时的语言与草稿，不能覆盖已切换的编辑目标。
       if (
-        props.targetSignal.peek() !== locale ||
-        !sameCandidate(props.draft.peek(), requestedCandidate)
+        props.drafts.target.peek() !== locale ||
+        !structuralEquals(props.drafts.draft.peek(), requestedCandidate)
       ) {
-        props.busy.set(false);
+        props.drafts.busy.set(false);
         return;
       }
       if (result.ok) {
-        props.checkedCandidate.set(result.value);
-        props.draft.set(result.value);
-        props.notice.set({ kind: "validated" });
+        props.drafts.checkedCandidate.set(result.value);
+        props.drafts.draft.set(result.value);
+        props.drafts.notice.set({ kind: "validated" });
       } else {
         // 未产生已校验候选：旧的校验回执不能再授权发布。
-        props.checkedCandidate.set(null);
-        props.notice.set(
+        props.drafts.checkedCandidate.set(null);
+        props.drafts.notice.set(
           adminApiFailureIsConflict(result.error)
             ? { kind: "conflict" }
             : { kind: "action-error", code: result.error.code },
         );
       }
-      props.busy.set(false);
+      props.drafts.busy.set(false);
     });
   };
 
@@ -220,9 +210,9 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       publishValue === null ||
       frozen() ||
       conflict() ||
-      props.targetSignal() !== publishValue.locale ||
-      !sameCandidate(props.checkedCandidate.peek(), publishValue) ||
-      !sameCandidate(props.draft.peek(), publishValue)
+      props.drafts.target() !== publishValue.locale ||
+      !structuralEquals(props.drafts.checkedCandidate.peek(), publishValue) ||
+      !structuralEquals(props.drafts.draft.peek(), publishValue)
     ) {
       return;
     }
@@ -239,7 +229,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       candidate.title,
       candidate.markdown,
     );
-    props.notice.set(null);
+    props.drafts.notice.set(null);
     props.pending.submitWithReceipt(
       adminDocumentKindPendingKey(props.kind),
       t("admin-rules-publish"),
@@ -251,19 +241,19 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
         const alive = (): boolean => props.pending.host.alive();
         // 旧编辑器卸载后的成功回执只触发重读，不能清掉新编辑器的草稿与基线。
         if (sourceAlive) {
-          setIfAlive(props.draft, null, alive);
-          setIfAlive(props.baseline, null, alive);
-          setIfAlive(props.checkedCandidate, null, alive);
-          setIfAlive(props.notice, { kind: "published" }, alive);
+          setIfAlive(props.drafts.draft, null, alive);
+          setIfAlive(props.drafts.baseline, null, alive);
+          setIfAlive(props.drafts.checkedCandidate, null, alive);
+          setIfAlive(props.drafts.notice, { kind: "published" }, alive);
         }
-        advanceCommandReload(props.reloadGeneration);
+        advanceCommandReload(props.drafts.reloadGeneration);
         return commandDeliveryReported(sourceAlive, () => null);
       },
       (code) => {
         const current = props.pending.source.peek();
         const live = props.pending.host.sources.peek().some((entry) => entry.deref() === current);
         if (live) {
-          setIfAlive(props.notice, { kind: "action-error", code }, () =>
+          setIfAlive(props.drafts.notice, { kind: "action-error", code }, () =>
             props.pending.host.alive(),
           );
         }
@@ -272,29 +262,29 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
   };
 
   const editDraft = (edit: (candidate: AdminRulesCandidate) => AdminRulesCandidate): void => {
-    if (frozen() || props.targetSignal.peek() !== props.target) {
+    if (frozen()) {
       return;
     }
-    const current = props.draft.peek();
+    const current = props.drafts.draft.peek();
     const candidate =
       current ??
       ({
-        locale: props.target,
+        locale: props.drafts.target(),
         title: "",
         markdown: "",
       } satisfies AdminRulesCandidate);
     fromInput = true;
-    props.draft.set(edit(candidate));
-    if (props.checkedCandidate.peek() !== null) {
-      props.checkedCandidate.set(null);
+    props.drafts.draft.set(edit(candidate));
+    if (props.drafts.checkedCandidate.peek() !== null) {
+      props.drafts.checkedCandidate.set(null);
     }
-    if (props.notice.peek() !== null) {
-      props.notice.set(null);
+    if (props.drafts.notice.peek() !== null) {
+      props.drafts.notice.set(null);
     }
   };
 
   const visibleNotice = createValueMemo((): RuleNotice | null => {
-    const current = props.notice();
+    const current = props.drafts.notice();
     return current !== null && current.kind !== "published" ? current : null;
   });
 
@@ -312,7 +302,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
               class="ui-segmented__item"
               type="button"
               lang={locale().code}
-              aria-pressed={locale().code === props.target ? "true" : "false"}
+              aria-pressed={locale().code === props.drafts.target() ? "true" : "false"}
               disabled={frozen()}
               onClick={() => requestTransition({ kind: "select", locale: locale().code })}
             >
@@ -414,7 +404,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
                 class="ui-button"
                 disabled={frozen() || conflict() || rustTrim(value().title).length === 0}
               >
-                {props.busy() ? t("admin-action-working") : t("admin-rules-validate")}
+                {props.drafts.busy() ? t("admin-action-working") : t("admin-rules-validate")}
               </button>
               <button
                 type="button"
@@ -436,24 +426,15 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
             onClose={() => transitionConfirmation.set(null)}
           >
             {transitionDetail(transition())}
-            <DialogActions>
-              <button
-                class="ui-button"
-                type="button"
-                autofocus={true}
-                onClick={() => transitionConfirmation.set(null)}
-              >
-                {t("admin-runtime-keep-editing")}
-              </button>
-              <button
-                class="ui-button ui-button--danger"
-                type="button"
-                disabled={frozen()}
-                onClick={() => applyTransition(transition())}
-              >
-                {t("admin-rules-discard-confirm")}
-              </button>
-            </DialogActions>
+            <ConfirmActions
+              cancelLabel={t("admin-runtime-keep-editing")}
+              confirmLabel={t("admin-rules-discard-confirm")}
+              onCancel={() => transitionConfirmation.set(null)}
+              onConfirm={() => applyTransition(transition())}
+              confirmDisabled={frozen()}
+              tone="danger"
+              autofocusCancel={true}
+            />
           </Dialog>
         )}
       </Show>
@@ -471,17 +452,4 @@ function transitionDetail(transition: RulesTransition): JSX.Element {
     default:
       return unreachable(transition);
   }
-}
-
-/** Rust 对 `Option<AdminRulesCandidate>` 的 `==` 按字段比较，而不是比较对象身份。 */
-function sameCandidate(
-  left: AdminRulesCandidate | null,
-  right: AdminRulesCandidate | null,
-): boolean {
-  if (left === null || right === null) {
-    return left === right;
-  }
-  return (
-    left.locale === right.locale && left.title === right.title && left.markdown === right.markdown
-  );
 }

@@ -2,7 +2,7 @@
 
 import type { AdminWorkerRestartStateDto } from "@auction/contracts/dto/admin/rules";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, For, onCleanup, Show, useContext } from "solid-js";
@@ -492,24 +492,17 @@ export function RuntimeConfigDocument(): JSX.Element {
                         changes={configChanges()}
                         pendingRestart={restartRequired()}
                       />
-                      <DialogActions>
-                        <button
-                          class="ui-button"
-                          type="button"
-                          disabled={busy()}
-                          onClick={() => updateConfirmOpen.set(false)}
-                        >
-                          {t("admin-users-action-cancel")}
-                        </button>
-                        <button
-                          class="ui-button ui-button--danger"
-                          type="button"
-                          disabled={frozen() || !canConfirm()}
-                          onClick={onConfirmUpdate}
-                        >
-                          {busy() ? t("admin-action-working") : t("admin-users-action-confirm")}
-                        </button>
-                      </DialogActions>
+                      <ConfirmActions
+                        cancelLabel={t("admin-users-action-cancel")}
+                        confirmLabel={
+                          busy() ? t("admin-action-working") : t("admin-users-action-confirm")
+                        }
+                        onCancel={() => updateConfirmOpen.set(false)}
+                        onConfirm={() => onConfirmUpdate()}
+                        cancelDisabled={busy()}
+                        confirmDisabled={frozen() || !canConfirm()}
+                        tone="danger"
+                      />
                       {/* 常驻播报区域随本轮读取更新，取消后可在页面上重试。 */}
                       <div role="status" aria-atomic="true">
                         {confirmationReadFeedback()}
@@ -532,19 +525,14 @@ export function RuntimeConfigDocument(): JSX.Element {
             onClose={() => reloadConfirmOpen.set(false)}
           >
             <p>{t("admin-runtime-discard-detail")}</p>
-            <DialogActions>
-              <button class="ui-button" type="button" onClick={() => reloadConfirmOpen.set(false)}>
-                {t("admin-runtime-keep-editing")}
-              </button>
-              <button
-                class="ui-button ui-button--danger"
-                type="button"
-                disabled={frozen()}
-                onClick={discardAndReload}
-              >
-                {t("admin-runtime-discard-reload")}
-              </button>
-            </DialogActions>
+            <ConfirmActions
+              cancelLabel={t("admin-runtime-keep-editing")}
+              confirmLabel={t("admin-runtime-discard-reload")}
+              onCancel={() => reloadConfirmOpen.set(false)}
+              onConfirm={() => discardAndReload()}
+              confirmDisabled={frozen()}
+              tone="danger"
+            />
           </Dialog>
         </Show>
       </FormIssuesContext>

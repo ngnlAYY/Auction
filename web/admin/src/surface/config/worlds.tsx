@@ -6,7 +6,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
@@ -302,26 +302,17 @@ function BusinessWorldCard(props: {
               })}
             </Show>
           </p>
-          <DialogActions>
-            <button
-              class="ui-button"
-              type="button"
-              disabled={actionBusy()}
-              onClick={() => confirmOpen.set(false)}
-            >
-              {t("admin-users-action-cancel")}
-            </button>
-            <button
-              class={
-                props.world.enabled ? "ui-button ui-button--danger" : "ui-button ui-button--primary"
-              }
-              type="button"
-              disabled={blocked()}
-              onClick={submit}
-            >
-              {actionBusy() ? t("admin-action-working") : t("admin-users-action-confirm")}
-            </button>
-          </DialogActions>
+          <ConfirmActions
+            cancelLabel={t("admin-users-action-cancel")}
+            confirmLabel={
+              actionBusy() ? t("admin-action-working") : t("admin-users-action-confirm")
+            }
+            onCancel={() => confirmOpen.set(false)}
+            onConfirm={() => submit()}
+            cancelDisabled={actionBusy()}
+            confirmDisabled={blocked()}
+            tone={props.world.enabled ? "danger" : "primary"}
+          />
         </Dialog>
       </Show>
     </>

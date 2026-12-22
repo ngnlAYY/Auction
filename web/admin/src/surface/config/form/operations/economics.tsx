@@ -3,7 +3,7 @@
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-import { NumberField, SelectField, SwitchField } from "..";
+import { NumberFields, SelectField, SwitchField } from "..";
 import { ManagedSection } from ".";
 
 export function EconomicsFields(): JSX.Element {
@@ -14,35 +14,25 @@ export function EconomicsFields(): JSX.Element {
       note={t("admin-runtime-op-note-economics")}
     >
       <div class="admin-runtime-field-grid">
-        <NumberField
-          path="operations.economics.start_price"
-          label={t("admin-runtime-op-start-price")}
-          minimum="1000"
-          maximum="1000000000"
-        />
-        <NumberField
-          path="operations.economics.bid_increment_ppm"
-          label={t("admin-runtime-op-bid-increment-ppm")}
-          minimum="0"
-          maximum="1000000"
-        />
-        <NumberField
-          path="operations.economics.soft_close_window_seconds"
-          label={t("admin-runtime-op-soft-close-window-seconds")}
-          minimum="0"
-          maximum="604800"
-        />
-        <NumberField
-          path="operations.economics.soft_close_extension_seconds"
-          label={t("admin-runtime-op-soft-close-extension-seconds")}
-          minimum="1"
-          maximum="604800"
-        />
-        <NumberField
-          path="operations.economics.cancel_cutoff_seconds"
-          label={t("admin-runtime-op-cancel-cutoff-seconds")}
-          minimum="0"
-          maximum="604800"
+        <NumberFields
+          prefix="operations.economics"
+          rows={[
+            ["start_price", "admin-runtime-op-start-price", "1000", "1000000000"],
+            ["bid_increment_ppm", "admin-runtime-op-bid-increment-ppm", "0", "1000000"],
+            [
+              "soft_close_window_seconds",
+              "admin-runtime-op-soft-close-window-seconds",
+              "0",
+              "604800",
+            ],
+            [
+              "soft_close_extension_seconds",
+              "admin-runtime-op-soft-close-extension-seconds",
+              "1",
+              "604800",
+            ],
+            ["cancel_cutoff_seconds", "admin-runtime-op-cancel-cutoff-seconds", "0", "604800"],
+          ]}
         />
         <SwitchField
           path="operations.economics.proxy_enabled"
@@ -56,23 +46,23 @@ export function EconomicsFields(): JSX.Element {
             ["slow", t("admin-runtime-op-mode-slow")],
           ]}
         />
-        <NumberField
-          path="operations.economics.proxy_slow_interval_seconds"
-          label={t("admin-runtime-op-proxy-slow-interval-seconds")}
-          minimum="1"
-          maximum="604800"
-        />
-        <NumberField
-          path="operations.economics.proxy_max_outbid_uses"
-          label={t("admin-runtime-op-proxy-max-outbid-uses")}
-          minimum="0"
-          maximum="1000"
-        />
-        <NumberField
-          path="operations.economics.final_phase_lead_seconds"
-          label={t("admin-runtime-op-final-phase-lead-seconds")}
-          minimum="1"
-          maximum="604800"
+        <NumberFields
+          prefix="operations.economics"
+          rows={[
+            [
+              "proxy_slow_interval_seconds",
+              "admin-runtime-op-proxy-slow-interval-seconds",
+              "1",
+              "604800",
+            ],
+            ["proxy_max_outbid_uses", "admin-runtime-op-proxy-max-outbid-uses", "0", "1000"],
+            [
+              "final_phase_lead_seconds",
+              "admin-runtime-op-final-phase-lead-seconds",
+              "1",
+              "604800",
+            ],
+          ]}
         />
       </div>
     </ManagedSection>

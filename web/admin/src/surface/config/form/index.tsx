@@ -10,14 +10,14 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { useContext } from "solid-js";
 
+import { FieldLiveRegion, useFieldAnnouncer } from "../../field-announcement";
 import { adminWorldLabel } from "../../presentation";
-import { FieldLiveRegion, useFieldAnnouncer } from "../field-announcement";
 import { type RuntimeConfigForm, runtimeConfigFormSourceBoolean } from "../model";
 import { FormIssuesContext } from "../validation";
 import { EquipmentColorRulesField } from "./equipment-colors";
 import {
   ListField,
-  NumberField,
+  NumberFields,
   RuntimeConfigFieldContext,
   type RuntimeConfigFieldReaders,
   RuntimeGroup,
@@ -129,17 +129,12 @@ export function RuntimeConfigFields(props: {
                   path="equipment_filter.enabled"
                   label={t("admin-runtime-filter-enabled")}
                 />
-                <NumberField
-                  path="equipment_filter.level.min"
-                  label={t("admin-runtime-level-min")}
-                  minimum="0"
-                  maximum="1000"
-                />
-                <NumberField
-                  path="equipment_filter.level.max"
-                  label={t("admin-runtime-level-max")}
-                  minimum="0"
-                  maximum="1000"
+                <NumberFields
+                  prefix="equipment_filter.level"
+                  rows={[
+                    ["min", "admin-runtime-level-min", "0", "1000"],
+                    ["max", "admin-runtime-level-max", "0", "1000"],
+                  ]}
                 />
               </div>
               <div class="admin-runtime-field-grid admin-runtime-field-grid--lists">
@@ -182,23 +177,23 @@ export function RuntimeConfigFields(props: {
                   path="equipment_source.require_tradeable"
                   label={t("admin-runtime-source-tradeable")}
                 />
-                <NumberField
-                  path="equipment_source.maximum_response_bytes"
-                  label={t("admin-runtime-source-max-bytes")}
-                  minimum="65536"
-                  maximum="8388608"
-                />
-                <NumberField
-                  path="equipment_source.minimum_request_interval_millis"
-                  label={t("admin-runtime-source-min-interval")}
-                  minimum="1"
-                  maximum="60000"
-                />
-                <NumberField
-                  path="equipment_source.request_timeout_seconds"
-                  label={t("admin-runtime-source-timeout")}
-                  minimum="1"
-                  maximum="30"
+                <NumberFields
+                  prefix="equipment_source"
+                  rows={[
+                    [
+                      "maximum_response_bytes",
+                      "admin-runtime-source-max-bytes",
+                      "65536",
+                      "8388608",
+                    ],
+                    [
+                      "minimum_request_interval_millis",
+                      "admin-runtime-source-min-interval",
+                      "1",
+                      "60000",
+                    ],
+                    ["request_timeout_seconds", "admin-runtime-source-timeout", "1", "30"],
+                  ]}
                 />
               </div>
               <div class="admin-runtime-field-grid admin-runtime-field-grid--lists">
@@ -233,29 +228,14 @@ export function RuntimeConfigFields(props: {
                 path="security.trusted_unix_proxy"
                 label={t("admin-runtime-security-trusted-unix")}
               />
-              <NumberField
-                path="security.login_rate_limit"
-                label={t("admin-runtime-security-login-limit")}
-                minimum="1"
-                maximum="10000"
-              />
-              <NumberField
-                path="security.mutation_rate_limit"
-                label={t("admin-runtime-security-mutation-limit")}
-                minimum="1"
-                maximum="10000"
-              />
-              <NumberField
-                path="security.rate_limit_window_seconds"
-                label={t("admin-runtime-security-window")}
-                minimum="1"
-                maximum="3600"
-              />
-              <NumberField
-                path="security.request_timeout_seconds"
-                label={t("admin-runtime-security-timeout")}
-                minimum="1"
-                maximum="120"
+              <NumberFields
+                prefix="security"
+                rows={[
+                  ["login_rate_limit", "admin-runtime-security-login-limit", "1", "10000"],
+                  ["mutation_rate_limit", "admin-runtime-security-mutation-limit", "1", "10000"],
+                  ["rate_limit_window_seconds", "admin-runtime-security-window", "1", "3600"],
+                  ["request_timeout_seconds", "admin-runtime-security-timeout", "1", "120"],
+                ]}
               />
             </div>
             <div class="admin-runtime-field-grid admin-runtime-field-grid--lists">
@@ -270,23 +250,13 @@ export function RuntimeConfigFields(props: {
             </div>
             <RuntimeGroup title={t("admin-runtime-session-title")}>
               <div class="admin-runtime-field-grid">
-                <NumberField
-                  path="session.idle_ttl_seconds"
-                  label={t("admin-runtime-session-idle")}
-                  minimum="60"
-                  maximum="86400"
-                />
-                <NumberField
-                  path="session.absolute_ttl_seconds"
-                  label={t("admin-runtime-session-absolute")}
-                  minimum="60"
-                  maximum="2592000"
-                />
-                <NumberField
-                  path="session.max_public_sessions"
-                  label={t("admin-runtime-session-maximum")}
-                  minimum="1"
-                  maximum="100"
+                <NumberFields
+                  prefix="session"
+                  rows={[
+                    ["idle_ttl_seconds", "admin-runtime-session-idle", "60", "86400"],
+                    ["absolute_ttl_seconds", "admin-runtime-session-absolute", "60", "2592000"],
+                    ["max_public_sessions", "admin-runtime-session-maximum", "1", "100"],
+                  ]}
                 />
               </div>
             </RuntimeGroup>
@@ -297,41 +267,16 @@ export function RuntimeConfigFields(props: {
               <SwitchField path="metrics.enabled" label={t("admin-runtime-metrics-enabled")} />
               <SwitchField path="tracing.enabled" label={t("admin-runtime-tracing-enabled")} />
               <TextField path="tracing.endpoint" label={t("admin-runtime-tracing-endpoint")} />
-              <NumberField
-                path="tracing.batch_timeout_seconds"
-                label={t("admin-runtime-tracing-batch-timeout")}
-                minimum="1"
-                maximum="30"
-              />
-              <NumberField
-                path="tracing.export_timeout_seconds"
-                label={t("admin-runtime-tracing-export-timeout")}
-                minimum="1"
-                maximum="30"
-              />
-              <NumberField
-                path="tracing.max_export_batch_size"
-                label={t("admin-runtime-tracing-batch-size")}
-                minimum="1"
-                maximum="512"
-              />
-              <NumberField
-                path="tracing.queue_capacity"
-                label={t("admin-runtime-tracing-queue")}
-                minimum="1"
-                maximum="4096"
-              />
-              <NumberField
-                path="tracing.sample_ratio_ppm"
-                label={t("admin-runtime-tracing-sample")}
-                minimum="0"
-                maximum="1000000"
-              />
-              <NumberField
-                path="tracing.shutdown_timeout_seconds"
-                label={t("admin-runtime-tracing-shutdown")}
-                minimum="1"
-                maximum="30"
+              <NumberFields
+                prefix="tracing"
+                rows={[
+                  ["batch_timeout_seconds", "admin-runtime-tracing-batch-timeout", "1", "30"],
+                  ["export_timeout_seconds", "admin-runtime-tracing-export-timeout", "1", "30"],
+                  ["max_export_batch_size", "admin-runtime-tracing-batch-size", "1", "512"],
+                  ["queue_capacity", "admin-runtime-tracing-queue", "1", "4096"],
+                  ["sample_ratio_ppm", "admin-runtime-tracing-sample", "0", "1000000"],
+                  ["shutdown_timeout_seconds", "admin-runtime-tracing-shutdown", "1", "30"],
+                ]}
               />
             </div>
           </RuntimeSection>
@@ -354,6 +299,7 @@ export function RuntimeConfigFields(props: {
 export {
   ListField,
   NumberField,
+  NumberFields,
   RuntimeConfigFieldContext,
   RuntimeGroup,
   RuntimeSection,

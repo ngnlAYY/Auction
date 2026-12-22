@@ -11,11 +11,6 @@ export type CredentialFeedback =
   | { readonly kind: "success"; readonly restartRequired: boolean }
   | { readonly kind: "error"; readonly code: string };
 
-/** 反馈是否表示一次成功写入；重启要求不影响成功与否。 */
-export function credentialFeedbackIsSuccess(feedback: CredentialFeedback): boolean {
-  return feedback.kind === "success";
-}
-
 /** 把服务端重启标志与稳定错误码映射为当前语言文案。 */
 export function credentialFeedbackMessage(feedback: CredentialFeedback): string {
   switch (feedback.kind) {

@@ -10,7 +10,8 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 
 import { type AdminWriteNotSent, invalidRequestError, writeNotSent } from "../failure";
 import { type PreparedJsonCommand, prepareJsonCommand } from "../transport";
-import { type AdminCredential, parseRustUuid } from "./decode";
+import { parseRustUuid } from "../uuid";
+import type { AdminCredential } from "./decode";
 
 /** 导入命令的冻结正文与安全回执核对字段。 */
 export interface PreparedAdminCredentialCreate {

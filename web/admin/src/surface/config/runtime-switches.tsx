@@ -1,38 +1,26 @@
 // 运行时开关卡片：展示数据库意图与本进程实际值，并提供外部访问暂停控制。
 
-import type {
-  RuntimeSwitchIntentDto,
-  RuntimeSwitchListResponse,
-} from "@auction/contracts/dto/admin/runtime-switches";
+import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { createPageVisibility } from "@auction/web-shared/platform/visibility";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import { err, type Result } from "@auction/web-shared/result";
-import { formatOneDecimal, rustTrim } from "@auction/web-shared/text";
+import { err } from "@auction/web-shared/result";
+import { formatOneDecimal } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, onSettled, Show, Switch } from "solid-js";
-import { type AdminWriteFailure, writeOutcomeUnknown } from "../../api/failure";
 import {
-  EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES,
-  type ExternalAccessPauseAttempt,
   fetchRuntimeSwitches,
   prepareExternalAccessPauseOnce,
   submitExternalAccessPause,
-  validExternalAccessPauseReason,
 } from "../../api/runtime-switches";
 import type { AdminSessionHost } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
 import { rustJsonText } from "../json";
-import {
-  type CommandDelivery,
-  commandDeliveryReported,
-  type PendingCommands,
-  setIfAlive,
-} from "../pending";
+import type { PendingCommands } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
@@ -42,7 +30,6 @@ import {
   consignmentMmNotificationsState,
   createConsignmentMmNotificationsState,
 } from "./consignment-mm-notifications";
-import { FieldLiveRegion, useFieldAnnouncer } from "./field-announcement";
 import {
   displayTimestamp,
   formatTimestamp,
@@ -51,104 +38,45 @@ import {
   pauseExpiry,
   pauseRefreshMillis,
   pauseState,
-  reasonErrorText,
 } from "./runtime-switches-values";
+import {
+  createSwitchCommandState,
+  SwitchCommandForm,
+  type SwitchCommandState,
+} from "./switch-command";
 
 const PAUSE_ENTITY = "runtime-switch:external_access_paused";
 const PAUSE_REASON_ID = "admin-pause-reason";
 /** 浏览器定时器的单次上限；较长期限分片等待。 */
 const MAX_TIMER_SLICE_MILLIS = 2_147_483_647;
 
-interface PauseConfirmation {
-  readonly expectedRevision: number;
-  readonly paused: boolean;
-  readonly expiresAt: bigint | null;
-  readonly reason: string;
-}
-interface PauseControlState {
-  readonly pending: PendingCommands;
-  readonly confirmation: Cell<PauseConfirmation | null>;
-  readonly hours: Cell<number>;
-  readonly reason: Cell<string>;
-  readonly accepted: Cell<boolean>;
-  submit(confirmation: PauseConfirmation): void;
-}
-
 /** 创建暂停卡片的状态与提交入口；宿主句柄由组件体显式传入。 */
 function createPauseControlState(
   host: AdminSessionHost,
   pending: PendingCommands,
-): PauseControlState {
-  const confirmation = createCell<PauseConfirmation | null>(null);
-  const hours = createCell(2);
-  const reason = createCell("");
-  const accepted = createCell(false);
-
-  const submit = (candidate: PauseConfirmation): void => {
-    const current = confirmation.peek();
-    if (!samePauseConfirmation(current, candidate)) {
-      return;
-    }
-    const action = candidate.paused ? t("admin-pause-start") : t("admin-pause-resume");
-    let prepared: ReturnType<typeof prepareExternalAccessPauseOnce> | null = null;
-    const acceptedByHost = pending.submitWithReceipt(
-      PAUSE_ENTITY,
-      action,
-      async (commandId, signal): Promise<Result<RuntimeSwitchIntentDto, AdminWriteFailure>> => {
-        try {
-          let prepare = prepared;
-          if (prepare === null) {
-            const attempt: ExternalAccessPauseAttempt = {
-              commandId,
-              expectedRevision: candidate.expectedRevision,
-              paused: candidate.paused,
-              expiresAt:
-                candidate.expiresAt === null ? null : formatTimestamp(candidate.expiresAt, true),
-              reason: candidate.reason,
-            };
-            prepare = prepareExternalAccessPauseOnce(attempt);
-            prepared = prepare;
-          }
-          const command = prepare(commandId);
-          if (!command.ok) {
-            return command;
-          }
-          const result = await submitExternalAccessPause(host, command.value, signal);
-          return result;
-        } catch {
-          // 执行体异常按结果未知处理；异常对象与消息不进入控制台。
-          return err(writeOutcomeUnknown("network_error"));
-        }
-      },
-      (_value, sourceAlive): CommandDelivery => {
-        if (sourceAlive) {
-          setIfAlive(accepted, true, () => sourceAlive);
-          setIfAlive(reason, "", () => sourceAlive);
-        }
-        return commandDeliveryReported(sourceAlive, () => ({
-          kind: "text",
-          text: t("admin-pause-done"),
-        }));
-      },
-      () => undefined,
-    );
-    if (acceptedByHost) {
-      confirmation.set(null);
-    }
-  };
-
-  return { pending, confirmation, hours, reason, accepted, submit };
+): SwitchCommandState {
+  return createSwitchCommandState(pending, {
+    entity: PAUSE_ENTITY,
+    action: (paused) => (paused ? t("admin-pause-start") : t("admin-pause-resume")),
+    doneText: () => t("admin-pause-done"),
+    execution: (confirmation) => {
+      let prepared: ReturnType<typeof prepareExternalAccessPauseOnce> | null = null;
+      return async (commandId, signal) => {
+        prepared ??= prepareExternalAccessPauseOnce({
+          commandId,
+          expectedRevision: confirmation.expectedRevision,
+          paused: confirmation.target,
+          expiresAt:
+            confirmation.expiresAt === null ? null : formatTimestamp(confirmation.expiresAt, true),
+          reason: confirmation.reason,
+        });
+        const command = prepared(commandId);
+        return command.ok ? submitExternalAccessPause(host, command.value, signal) : command;
+      };
+    },
+  });
 }
 
-function samePauseConfirmation(left: PauseConfirmation | null, right: PauseConfirmation): boolean {
-  return (
-    left !== null &&
-    left.expectedRevision === right.expectedRevision &&
-    left.paused === right.paused &&
-    left.expiresAt === right.expiresAt &&
-    left.reason === right.reason
-  );
-}
 /** 运行时开关卡片；读取世代与命令世代分开，手动刷新不丢弃确认草稿。 */
 export function RuntimeSwitchCard(): JSX.Element {
   const host = useAdminSessionHost();
@@ -160,6 +88,7 @@ export function RuntimeSwitchCard(): JSX.Element {
     (entity) => entity === PAUSE_ENTITY || entity === CONSIGNMENT_MM_NOTIFY_ENTITY,
   );
   const pause = createPauseControlState(host, pending);
+  const pauseHours = createCell(2);
   const mmNotify = createConsignmentMmNotificationsState(host, pending);
 
   const snapshot = createTaskResource(
@@ -270,6 +199,7 @@ export function RuntimeSwitchCard(): JSX.Element {
                   pausedUntil={pauseInfo().pausedUntil}
                   commandRefresh={commandRefresh}
                   loadedGeneration={entry().generation[1]}
+                  hours={pauseHours}
                 />
                 <Show when={mmNotifyInfo()}>
                   {(info) => (
@@ -362,81 +292,39 @@ export function RuntimeSwitchCard(): JSX.Element {
   );
 }
 
-/** 外部访问暂停的确认与表单；确认冻结版本、期限和原因，重试只复用冻结值。 */
+/** 外部访问暂停的现状、时长与确认文案；提交流程与确认框由开关表单承担。 */
 function ExternalAccessPauseControl(props: {
-  readonly state: PauseControlState;
+  readonly state: SwitchCommandState;
   readonly revision: number;
   readonly paused: boolean;
   readonly pausedUntil: bigint | null;
   readonly commandRefresh: Cell<number>;
   readonly loadedGeneration: number;
+  readonly hours: Cell<number>;
 }): JSX.Element {
-  const announcer = useFieldAnnouncer();
-  const reasonEdited = createCell(false);
-  const reasonInvalid = createCell(false);
-  const occupied = () => props.state.pending.contains(PAUSE_ENTITY);
-  const waitingForSnapshot = () => props.loadedGeneration !== props.commandRefresh();
-  const draft = () => props.state.confirmation();
-  const stale = (): boolean => {
-    const current = draft();
-    return (
-      current !== null &&
-      (current.expectedRevision !== props.revision || current.paused === props.paused)
-    );
-  };
-  const entryLabel = () => (props.paused ? t("admin-pause-resume") : t("admin-pause-start"));
   const pausedUntilLabel = (): string => {
     if (props.pausedUntil === null) {
       return t("admin-pause-no-expiry");
     }
     return formatTimestamp(props.pausedUntil, false) ?? "";
   };
-  const draftExpiry = (): string => {
-    const current = draft();
-    return current === null || current.expiresAt === null
-      ? ""
-      : (formatTimestamp(current.expiresAt, false) ?? "");
-  };
-
-  const begin = (event: SubmitEvent): void => {
-    event.preventDefault();
-    if (occupied() || props.state.confirmation.peek() !== null || waitingForSnapshot()) {
-      return;
-    }
-    const reasonText = rustTrim(props.state.reason());
-    if (!validExternalAccessPauseReason(reasonText)) {
-      reasonInvalid.set(true);
-      announcer.invalidSubmit(PAUSE_REASON_ID, reasonErrorText(), true);
-      return;
-    }
-    reasonInvalid.set(false);
-    announcer.clear();
-    reasonEdited.set(false);
-    const expiresAt = props.paused ? null : pauseExpiry(props.state.hours());
-    if (!props.paused && expiresAt === null) {
-      return;
-    }
-    props.state.accepted.set(false);
-    props.state.confirmation.set({
-      expectedRevision: props.revision,
-      paused: !props.paused,
-      expiresAt,
-      reason: reasonText,
-    });
-  };
+  const expiryLabel = (expiresAt: bigint | null): string =>
+    expiresAt === null ? "" : (formatTimestamp(expiresAt, false) ?? "");
 
   return (
-    <>
-      <form
-        class="admin-runtime-switches__entry admin-runtime-pause"
-        method="post"
-        action="/api/v1/admin/runtime-switches/external-access-paused"
-        aria-labelledby="admin-runtime-pause-title"
-        novalidate={true}
-        onSubmit={begin}
-      >
-        <h3 id="admin-runtime-pause-title">{t("admin-pause-title")}</h3>
-        <p class="ui-panel__note">{t("admin-pause-note")}</p>
+    <SwitchCommandForm
+      state={props.state}
+      entity={PAUSE_ENTITY}
+      revision={props.revision}
+      active={props.paused}
+      commandRefresh={props.commandRefresh}
+      loadedGeneration={props.loadedGeneration}
+      formClass="admin-runtime-pause"
+      action="/api/v1/admin/runtime-switches/external-access-paused"
+      titleId="admin-runtime-pause-title"
+      title={t("admin-pause-title")}
+      note={t("admin-pause-note")}
+      status={
         <Show when={props.paused} fallback={<p>{t("admin-pause-inactive")}</p>}>
           <p>
             {t("admin-pause-active")}
@@ -444,113 +332,42 @@ function ExternalAccessPauseControl(props: {
             {pausedUntilLabel()}
           </p>
         </Show>
-        <Show when={draft()}>
-          {(current) => (
-            <>
-              <Show when={current().paused} fallback={<p>{t("admin-pause-confirm-resume")}</p>}>
-                <p>
-                  {t("admin-pause-confirm-pause")}
-                  {": "}
-                  {draftExpiry()}
-                </p>
-              </Show>
-              <button
-                class={
-                  current().paused ? "ui-button ui-button--danger" : "ui-button ui-button--primary"
-                }
-                type="button"
-                disabled={occupied() || waitingForSnapshot() || stale()}
-                onClick={() => {
-                  const confirmed = current();
-                  if (!waitingForSnapshot() && !stale()) {
-                    props.state.submit(confirmed);
-                  }
-                }}
-              >
-                {t("admin-pause-confirm")}
-              </button>
-              <button
-                class="ui-button"
-                type="button"
-                onClick={() => props.state.confirmation.set(null)}
-              >
-                {t("admin-pause-cancel")}
-              </button>
-            </>
-          )}
+      }
+      confirmText={(current) => (
+        <Show when={current().target} fallback={<p>{t("admin-pause-confirm-resume")}</p>}>
+          <p>
+            {t("admin-pause-confirm-pause")}
+            {": "}
+            {expiryLabel(current().expiresAt)}
+          </p>
         </Show>
-        <Show when={draft() === null}>
-          <Show when={!props.paused}>
-            <label class="ui-field">
-              <span class="ui-field__label">{t("admin-pause-duration")}</span>
-              <select
-                class="ui-input ui-input--select"
-                name="duration"
-                disabled={occupied()}
-                value={String(props.state.hours())}
-                onChange={(event) => {
-                  const selected = parsePauseHours(event.currentTarget.value);
-                  props.state.hours.set(selected ?? 2);
-                }}
-              >
-                <For each={PAUSE_HOURS} keyed={false}>
-                  {(hours) => <option value={String(hours())}>{`${hours()} h`}</option>}
-                </For>
-              </select>
-            </label>
-          </Show>
-          <div>
-            <label class="ui-field" for={PAUSE_REASON_ID}>
-              <span class="ui-field__label">
-                {t("admin-pause-reason", { maximum: EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES })}
-              </span>
-              <input
-                class="ui-input"
-                id={PAUSE_REASON_ID}
-                name="reason"
-                type="text"
-                required={true}
-                disabled={occupied()}
-                aria-invalid={reasonInvalid() ? "true" : "false"}
-                aria-describedby={reasonInvalid() ? "admin-pause-reason-error" : undefined}
-                value={props.state.reason()}
-                onInput={(event) => {
-                  const value = event.currentTarget.value;
-                  if (reasonInvalid() && validExternalAccessPauseReason(rustTrim(value))) {
-                    reasonInvalid.set(false);
-                    announcer.clearField(PAUSE_REASON_ID);
-                  }
-                  reasonEdited.set(true);
-                  props.state.reason.set(value);
-                }}
-                onBlur={() => {
-                  if (
-                    reasonEdited() &&
-                    !reasonInvalid() &&
-                    !validExternalAccessPauseReason(rustTrim(props.state.reason()))
-                  ) {
-                    reasonInvalid.set(true);
-                    announcer.announceOnBlur(PAUSE_REASON_ID, reasonErrorText());
-                  }
-                }}
-              />
-            </label>
-            <Show when={reasonInvalid()}>
-              <p class="ui-field__error" id="admin-pause-reason-error">
-                {reasonErrorText()}
-              </p>
-            </Show>
-          </div>
-          <button
-            class={props.paused ? "ui-button ui-button--primary" : "ui-button ui-button--danger"}
-            type="submit"
-            disabled={occupied() || waitingForSnapshot()}
-          >
-            {entryLabel()}
-          </button>
+      )}
+      fields={
+        <Show when={!props.paused}>
+          <label class="ui-field">
+            <span class="ui-field__label">{t("admin-pause-duration")}</span>
+            <select
+              class="ui-input ui-input--select"
+              name="duration"
+              disabled={props.state.pending.contains(PAUSE_ENTITY)}
+              value={String(props.hours())}
+              onChange={(event) => {
+                const selected = parsePauseHours(event.currentTarget.value);
+                props.hours.set(selected ?? 2);
+              }}
+            >
+              <For each={PAUSE_HOURS} keyed={false}>
+                {(hours) => <option value={String(hours())}>{`${hours()} h`}</option>}
+              </For>
+            </select>
+          </label>
         </Show>
-      </form>
-      <FieldLiveRegion announcer={announcer} />
-    </>
+      }
+      reasonId={PAUSE_REASON_ID}
+      reasonName="reason"
+      turnOnTone="danger"
+      entryLabel={props.paused ? t("admin-pause-resume") : t("admin-pause-start")}
+      expiry={() => (props.paused ? null : (pauseExpiry(props.hours()) ?? undefined))}
+    />
   );
 }

@@ -18,7 +18,6 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -36,6 +35,7 @@ import {
   sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { validAdminTime, validTrimmedText } from "./validation";
 
 /** 本地短名；DTO 仍以 contracts 的类型为准。 */

@@ -160,6 +160,28 @@ export function NumberField(props: {
   );
 }
 
+/** 数值行：叶子键名、译文键、下限与上限；键名保持字面量，供未引用译文检查识别。 */
+export type NumberRow = readonly [leaf: string, labelKey: string, minimum: string, maximum: string];
+
+/** 同一区块下的一串数值字段，按给定顺序直接排列，不加包装节点。 */
+export function NumberFields(props: {
+  readonly prefix: string;
+  readonly rows: readonly NumberRow[];
+}): JSX.Element {
+  return (
+    <For each={props.rows} keyed={false}>
+      {(row) => (
+        <NumberField
+          path={`${props.prefix}.${row()[0]}`}
+          label={t(row()[1])}
+          minimum={row()[2]}
+          maximum={row()[3]}
+        />
+      )}
+    </For>
+  );
+}
+
 export function ListField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));

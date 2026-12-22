@@ -267,7 +267,7 @@ test("credential_late_empty_read_cannot_replace_the_new_generation_page", async 
     expect(read).toHaveBeenCalledTimes(1);
     submitImport(document);
     await settle();
-    expect(read.mock.calls.map(([, , , , page, size]) => [page, size])).toEqual([
+    expect(read.mock.calls.map(([, page, size]) => [page, size])).toEqual([
       [2, 10],
       [2, 10],
     ]);

@@ -20,7 +20,6 @@ import {
 } from "../operational-fields";
 import { runtimeConfigFormToDocument } from "./document";
 import {
-  LIST_FIELDS,
   type RuntimeConfigForm,
   runtimeConfigFormEditedInput,
   runtimeConfigFormEditedMailboxesExceedLimit,
@@ -32,12 +31,10 @@ import {
   runtimeConfigFormSetEquipmentColorField,
   runtimeConfigFormSourceDocument,
   runtimeEquipmentColorFormLegacyEquipmentType,
-  SIGNED_NUMBER_FIELDS,
   runtimeConfigFormSetBoolean as setBoolean,
   runtimeConfigFormSetInput as setInput,
-  TEXT_FIELDS,
-  UNSIGNED_NUMBER_FIELDS,
 } from "./index";
+import { LIST_FIELDS, SIGNED_NUMBER_FIELDS, TEXT_FIELDS, UNSIGNED_NUMBER_FIELDS } from "./paths";
 
 function setMissing(root: Record<string, unknown>, path: string, value: AdminJsonValue): void {
   const segments = path.split(".");

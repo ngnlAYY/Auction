@@ -3,8 +3,8 @@
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { boolean as earlyBirdBoolean } from "../early-bird";
 import { managementPath } from "../operational-fields";
-import type { RuntimeConfigForm } from "./index";
 import { nestedValueFound } from "./nested";
+import type { RuntimeConfigForm } from "./state";
 
 export function runtimeConfigFormInput(form: RuntimeConfigForm, path: string): string {
   return recordValue(form.inputEdits, path) ?? recordValue(form.inputs, path) ?? "";

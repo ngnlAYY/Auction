@@ -9,11 +9,12 @@ import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
 import { validSafeText } from "../../api/validation";
-import type { FieldAnnouncer } from "../config/field-announcement";
+import type { FieldAnnouncer } from "../field-announcement";
 
-/** 凭据表单的文本字段；枚举顺序决定错误数组与表单序。 */
+/** 凭据表单的文本字段。 */
 export type CredentialField = "label" | "player_name" | "secret" | "username" | "password";
 
+/** 全部字段；顺序就是表单序，决定首个错误焦点。 */
 export const CREDENTIAL_FIELD_ALL: readonly CredentialField[] = [
   "label",
   "player_name",
@@ -21,27 +22,6 @@ export const CREDENTIAL_FIELD_ALL: readonly CredentialField[] = [
   "username",
   "password",
 ];
-
-/** 字段在错误数组与编辑标记中的固定槽位；与枚举声明顺序一致。 */
-type CredentialFieldIndex = 0 | 1 | 2 | 3 | 4;
-
-/** 字段在错误数组中的位置；与枚举声明顺序一致。 */
-function credentialFieldIndex(field: CredentialField): CredentialFieldIndex {
-  switch (field) {
-    case "label":
-      return 0;
-    case "player_name":
-      return 1;
-    case "secret":
-      return 2;
-    case "username":
-      return 3;
-    case "password":
-      return 4;
-    default:
-      return unreachable(field);
-  }
-}
 
 /** 字段对应控件的 DOM id。 */
 export function credentialFieldId(field: CredentialField): string {
@@ -92,49 +72,17 @@ export function credentialFieldIssue(
   }
 }
 
-/** 一个字段错误的槽位；`null` 表示无错误。 */
-export type CredentialFieldErrors = readonly [
-  CredentialFieldIssue | null,
-  CredentialFieldIssue | null,
-  CredentialFieldIssue | null,
-  CredentialFieldIssue | null,
-  CredentialFieldIssue | null,
-];
-
-/** 空错误表；每次写入都复制数组，供响应式 Cell 比较与替换。 */
-export function credentialFieldErrorsDefault(): CredentialFieldErrors {
-  return [null, null, null, null, null];
-}
-
-function credentialFieldErrorsGet(
-  errors: CredentialFieldErrors,
-  field: CredentialField,
-): CredentialFieldIssue | null {
-  return errors[credentialFieldIndex(field)];
-}
-
-/** 替换某个字段的错误并返回新表；不修改传入的数组。 */
-export function credentialFieldErrorsSet(
-  errors: CredentialFieldErrors,
-  field: CredentialField,
-  issue: CredentialFieldIssue | null,
-): CredentialFieldErrors {
-  const index = credentialFieldIndex(field);
-  return [
-    index === 0 ? issue : errors[0],
-    index === 1 ? issue : errors[1],
-    index === 2 ? issue : errors[2],
-    index === 3 ? issue : errors[3],
-    index === 4 ? issue : errors[4],
-  ];
-}
+/** 按字段记录的错误；缺项与 `null` 都表示无错误。 */
+export type CredentialFieldErrors = Partial<
+  Readonly<Record<CredentialField, CredentialFieldIssue | null>>
+>;
 
 /** 表单序上第一个错误字段的控件 id 及其文案类型。 */
 export function credentialFieldErrorsFirstInvalid(
   errors: CredentialFieldErrors,
 ): readonly [string, CredentialFieldIssue] | null {
   for (const field of CREDENTIAL_FIELD_ALL) {
-    const issue = credentialFieldErrorsGet(errors, field);
+    const issue = errors[field] ?? null;
     if (issue !== null) {
       return [credentialFieldId(field), issue];
     }
@@ -147,23 +95,16 @@ export function credentialFieldErrorsFromServer(
   code: string,
   cookieSource: boolean,
 ): CredentialFieldErrors {
-  let errors = credentialFieldErrorsDefault();
   switch (code) {
     case "invalid_credential_label":
-      errors = credentialFieldErrorsSet(errors, "label", "label_invalid");
-      break;
+      return { label: "label_invalid" };
     case "invalid_credential_player_name":
-      errors = credentialFieldErrorsSet(errors, "player_name", "player_name_invalid");
-      break;
+      return { player_name: "player_name_invalid" };
     case "invalid_credential_secret":
-      if (cookieSource) {
-        errors = credentialFieldErrorsSet(errors, "secret", "secret_invalid");
-      }
-      break;
+      return cookieSource ? { secret: "secret_invalid" } : {};
     default:
-      break;
+      return {};
   }
-  return errors;
 }
 
 /** 凭据表单的字段错误反馈句柄；状态随创建它的组件存活。 */
@@ -179,14 +120,14 @@ export interface CredentialFieldFeedback {
 export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldFeedback {
   const touched = new Set<CredentialField>();
   const announced = new Map<CredentialField, CredentialFieldIssue | null>();
-  const errors: Cell<CredentialFieldErrors> = createCell(credentialFieldErrorsDefault());
+  const errors: Cell<CredentialFieldErrors> = createCell({});
   return {
-    error: (field) => credentialFieldErrorsGet(errors(), field),
+    error: (field) => errors()[field] ?? null,
     show: (next) => {
       errors.set(next);
       // 提交失败已就地展示并聚焦播报；记录后离焦不重复播报同一条。
       for (const field of CREDENTIAL_FIELD_ALL) {
-        const issue = credentialFieldErrorsGet(next, field);
+        const issue = next[field] ?? null;
         if (issue !== null) {
           announced.set(field, issue);
         }
@@ -194,11 +135,11 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
     },
     edited: (field, value) => {
       touched.add(field);
-      const previous = credentialFieldErrorsGet(errors.peek(), field);
+      const previous = errors.peek()[field] ?? null;
       if (previous !== null) {
         const issue = credentialFieldIssue(field, value);
         if (issue !== previous) {
-          errors.update((current) => credentialFieldErrorsSet(current, field, issue));
+          errors.update((current) => ({ ...current, [field]: issue }));
           announcer.clearField(credentialFieldId(field));
         }
       }
@@ -209,8 +150,8 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
       }
       // 离焦时提示；仍有效的服务端错误保留至输入发生变化。
       const issue = credentialFieldIssue(field, value);
-      if (credentialFieldErrorsGet(errors.peek(), field) !== issue) {
-        errors.update((current) => credentialFieldErrorsSet(current, field, issue));
+      if ((errors.peek()[field] ?? null) !== issue) {
+        errors.update((current) => ({ ...current, [field]: issue }));
       }
       // 错误表只说明当前展示；播报记录单独跟踪，换成新消息时仍会播报。
       if (announced.get(field) !== issue) {
@@ -226,7 +167,7 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
         for (const field of fields) {
           touched.delete(field);
           announced.delete(field);
-          next = credentialFieldErrorsSet(next, field, null);
+          next = { ...next, [field]: null };
         }
         return next;
       });
