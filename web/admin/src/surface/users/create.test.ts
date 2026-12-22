@@ -1,6 +1,7 @@
 // 创建对话框卸载后的重试交付，以及无 Key 回执的门禁。
 
 import { expect, test } from "bun:test";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { flush } from "solid-js";
 import {
   createAdminRequestHarness,
@@ -22,8 +23,8 @@ import {
   loadUserCreate,
   onlyElement,
   submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+  withAdminView,
+} from "../view-fixture";
 import { adminUserGeneratedKeyDelivery } from "./create";
 
 const GENERATED = "A".repeat(43);
@@ -45,11 +46,7 @@ function created(generated: boolean, username = "玩家"): Reply {
   };
   return {
     status: 201,
-    body: JSON.stringify({
-      code: "created",
-      message: "",
-      data: generated ? { user, generated_key: GENERATED } : { user },
-    }),
+    body: envelopeText(generated ? { user, generated_key: GENERATED } : { user }, "created"),
   };
 }
 
@@ -78,41 +75,38 @@ async function withUserCreate(
     attempts.push(request);
     return new Response(reply.body, { status: reply.status ?? 200 });
   });
-  try {
-    const { host } = harness.registerHost();
-    await withT10View(
-      () => Fixture({ host }),
-      async (document) => {
-        // 初始焦点落在第一个输入框，与其他表单弹窗一致。
-        expect(field(document, "create-username").hasAttribute("autofocus")).toBe(true);
-        field(document, "create-username").input("玩家");
-        if (!generateKey) {
-          field(document, "create-key-mode").change("manual");
-          flush();
-          field(document, "create-key").input(manualKey);
-        }
+  const { host } = harness.registerHost();
+  await withAdminView(
+    () => Fixture({ host }),
+    async (document) => {
+      // 初始焦点落在第一个输入框，与其他表单弹窗一致。
+      expect(field(document, "create-username").hasAttribute("autofocus")).toBe(true);
+      field(document, "create-username").input("玩家");
+      if (!generateKey) {
+        field(document, "create-key-mode").change("manual");
         flush();
-        const form = onlyElement(document, "form");
-        submitForm(form);
-        await settle();
-        expect(attempts).toHaveLength(1);
-        const first = attempts[0];
-        if (first === undefined) throw new Error("未执行创建命令");
-        expect(parseJsonObject(first.body, "创建用户请求")).toEqual({
-          command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
-          username: "玩家",
-          forum_account_id: null,
-          key_mode: generateKey ? "generated" : "manual",
-          key: generateKey ? null : manualKey,
-        });
-        await run(document, attempts);
-        expect(unexpected).toEqual([]);
-      },
-    );
-  } finally {
-    restore();
-    harness.cleanup();
-  }
+        field(document, "create-key").input(manualKey);
+      }
+      flush();
+      const form = onlyElement(document, "form");
+      submitForm(form);
+      await settle();
+      expect(attempts).toHaveLength(1);
+      const first = attempts[0];
+      if (first === undefined) throw new Error("未执行创建命令");
+      expect(parseJsonObject(first.body, "创建用户请求")).toEqual({
+        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        username: "玩家",
+        forum_account_id: null,
+        key_mode: generateKey ? "generated" : "manual",
+        key: generateKey ? null : manualKey,
+      });
+      await run(document, attempts);
+      expect(unexpected).toEqual([]);
+    },
+  );
+  restore();
+  harness.cleanup();
 }
 
 test.each([

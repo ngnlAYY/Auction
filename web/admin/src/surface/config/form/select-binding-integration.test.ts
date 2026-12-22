@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 import type { JSX } from "@solidjs/web";
 import { createRoot, flush } from "solid-js";
 import {
@@ -298,10 +299,7 @@ test("选择 6 小时后打开确认并返回，重挂的暂停时长仍显示 6
         "POST",
         "/api/v1/admin/runtime-switches/external-access-paused",
       ]);
-      return Response.json(
-        { code: "storage_unavailable", message: "暂不可用", data: null, request_id: null },
-        { status: 503 },
-      );
+      return errorResponse(503, "storage_unavailable", "暂不可用");
     },
   );
   await settle();

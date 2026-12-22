@@ -2,6 +2,7 @@
 
 import { createRouter, type Router } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { type Component, createRoot, flush } from "solid-js";
 import { installFixtureFetch, recordRequest } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
@@ -126,11 +127,7 @@ function installRouteTransport(stubs: Transport) {
       });
     }
     if (url.pathname === "/api/v1/admin/runtime-switches") {
-      return Response.json({
-        code: "ok",
-        message: "",
-        data: { database_intent: [], admin_applied: [] },
-      });
+      return okResponse({ database_intent: [], admin_applied: [] });
     }
     if (url.pathname.startsWith("/api/v1/admin/deliveries/")) {
       detailReads.push(path);
@@ -161,7 +158,7 @@ function installRouteTransport(stubs: Transport) {
 }
 
 function apiError(status: number, code: string): Response {
-  return Response.json({ code, message: "", data: null, request_id: null }, { status });
+  return errorResponse(status, code);
 }
 
 type RouteWindow = ReturnType<typeof installRouteWindow>;
@@ -197,37 +194,34 @@ export async function withSetup(
     ),
   ]);
   const scope = cleanupScope();
-  try {
-    const locale = installAuthLocale();
-    scope.defer(locale.restore);
-    scope.defer(installRouteWindow("/setup").restore);
-    const installed = installAuthDocument();
-    scope.defer(installed.restore);
-    const { document } = installed;
-    const stubs = transport();
-    const api = installRouteTransport(stubs);
-    scope.defer(api.restore);
-    createRoot((dispose) => {
-      scope.defer(() => {
-        dispose();
-        flush();
-      });
-      const main = createElement("div", { id: "main", "aria-busy": "true" });
-      document.add(main);
-      insert(
-        main,
-        createComponent(layout.SetupHarness, {
-          locale: locale.session,
-          routerHost: entry.RouterHost,
-        }),
-      );
+  const locale = installAuthLocale();
+  scope.defer(locale.restore);
+  scope.defer(installRouteWindow("/setup").restore);
+  const installed = installAuthDocument();
+  scope.defer(installed.restore);
+  const { document } = installed;
+  const stubs = transport();
+  const api = installRouteTransport(stubs);
+  scope.defer(api.restore);
+  createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
+      flush();
     });
-    await waitForPageTitle(document, "admin-setup-title");
-    await settleAuth();
-    check(document, stubs, api);
-  } finally {
-    scope.dispose();
-  }
+    const main = createElement("div", { id: "main", "aria-busy": "true" });
+    document.add(main);
+    insert(
+      main,
+      createComponent(layout.SetupHarness, {
+        locale: locale.session,
+        routerHost: entry.RouterHost,
+      }),
+    );
+  });
+  await waitForPageTitle(document, "admin-setup-title");
+  await settleAuth();
+  check(document, stubs, api);
+  scope.dispose();
 }
 
 /** 作用域结束时还原浏览器、传输、页面表和响应式挂载。 */
@@ -252,70 +246,67 @@ export async function withLayout(
     "deferAdminPage",
   );
   const scope = cleanupScope();
-  try {
-    const locale = await installAuthLocale();
-    scope.defer(locale.restore);
-    const browser = installRouteWindow(start);
-    scope.defer(browser.restore);
-    const installed = installAuthDocument(authenticate ? `auction_admin_csrf=${COOKIE}` : "");
-    scope.defer(installed.restore);
-    const { document } = installed;
-    const stubs = transport();
-    const api = installRouteTransport(stubs);
-    scope.defer(api.restore);
-    scope.defer(preserveProperty(Date, "now"));
-    Date.now = () => NOW;
-    scope.defer(preserveProperty(console, "warn"));
-    let loadWarnings = 0;
-    console.warn = (message: unknown) => {
-      if (message === "管理后台页面分块加载失败") loadWarnings += 1;
-    };
-    scope.defer(layout.installSourcePage());
-    const deferPage = (name = "Status") => {
-      const deferred = layout.deferAdminPage(name);
-      scope.defer(deferred.restore);
-      return deferred;
-    };
-    const bootPage = deferOnBoot === "" ? null : deferPage(deferOnBoot);
-    const observation: SourceObservation = { mounts: [], unmounts: 0 };
-    const router = createRoot((dispose) => {
-      scope.defer(() => {
-        dispose();
-        flush();
-      });
-      const router = createRouter({ routes: [...ADMIN_ROUTES, SOURCE_ROUTE] });
-      onRouterCreated?.(router);
-      const main = createElement("div", { id: "main", "aria-busy": "true" });
-      document.add(main);
-      insert(
-        main,
-        createComponent(layout.RouteLoadHarness, { router, observation, locale: locale.session }),
-      );
-      return router;
+  const locale = await installAuthLocale();
+  scope.defer(locale.restore);
+  const browser = installRouteWindow(start);
+  scope.defer(browser.restore);
+  const installed = installAuthDocument(authenticate ? `auction_admin_csrf=${COOKIE}` : "");
+  scope.defer(installed.restore);
+  const { document } = installed;
+  const stubs = transport();
+  const api = installRouteTransport(stubs);
+  scope.defer(api.restore);
+  scope.defer(preserveProperty(Date, "now"));
+  Date.now = () => NOW;
+  scope.defer(preserveProperty(console, "warn"));
+  let loadWarnings = 0;
+  console.warn = (message: unknown) => {
+    if (message === "管理后台页面分块加载失败") loadWarnings += 1;
+  };
+  scope.defer(layout.installSourcePage());
+  const deferPage = (name = "Status") => {
+    const deferred = layout.deferAdminPage(name);
+    scope.defer(deferred.restore);
+    return deferred;
+  };
+  const bootPage = deferOnBoot === "" ? null : deferPage(deferOnBoot);
+  const observation: SourceObservation = { mounts: [], unmounts: 0 };
+  const router = createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
+      flush();
     });
+    const router = createRouter({ routes: [...ADMIN_ROUTES, SOURCE_ROUTE] });
+    onRouterCreated?.(router);
+    const main = createElement("div", { id: "main", "aria-busy": "true" });
+    document.add(main);
+    insert(
+      main,
+      createComponent(layout.RouteLoadHarness, { router, observation, locale: locale.session }),
+    );
+    return router;
+  });
+  await settleAuth();
+  if (authenticate) {
+    if (stubs.get.pendingCount() !== 1) throw new Error("缺少初次会话查询");
+    stubs.get.finish(sessionBody());
     await settleAuth();
-    if (authenticate) {
-      if (stubs.get.pendingCount() !== 1) throw new Error("缺少初次会话查询");
-      stubs.get.finish(sessionBody());
-      await settleAuth();
-    }
-    const fixture: Fixture = {
-      document,
-      router,
-      browser,
-      stubs,
-      api,
-      observation,
-      bootPage,
-      deferPage,
-      loadWarningCount: () => loadWarnings,
-      async go(address) {
-        router.push(address);
-        await settleAuth();
-      },
-    };
-    await check(fixture);
-  } finally {
-    scope.dispose();
   }
+  const fixture: Fixture = {
+    document,
+    router,
+    browser,
+    stubs,
+    api,
+    observation,
+    bootPage,
+    deferPage,
+    loadWarningCount: () => loadWarnings,
+    async go(address) {
+      router.push(address);
+      await settleAuth();
+    },
+  };
+  await check(fixture);
+  scope.dispose();
 }

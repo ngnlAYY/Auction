@@ -1,6 +1,7 @@
 // 重放结束后，已重挂的世界卡片必须等待第三次政策读取。
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { flush } from "solid-js";
 import { writeOutcomeUnknown } from "../../api/failure";
 import { captureEvent, findElement, required } from "../solid-dom-fixture";
@@ -26,10 +27,8 @@ function world(enabled: boolean, revision: number) {
 
 function worlds(enabled: boolean, revision: number): Response {
   // Rust 的替身返回模型，真实读端点另要求含完整的两个世界。
-  return Response.json({
-    code: "ok",
-    message: "",
-    data: { worlds: [world(enabled, revision), { ...world(true, revision), id: "isekai" }] },
+  return okResponse({
+    worlds: [world(enabled, revision), { ...world(true, revision), id: "isekai" }],
   });
 }
 
@@ -126,7 +125,7 @@ test("world_stale_rejection_reloads_without_discarding_earlier_unknown", async (
       case 3:
         return apiFailure(409, "stale_world_state", "版本已变化");
       case 4:
-        return Response.json({ code: "ok", message: "", data: { world: world(false, 8) } });
+        return okResponse({ world: world(false, 8) });
       default:
         throw new Error("额外的世界写入");
     }
@@ -181,7 +180,7 @@ test("world_receipt_mismatches_keep_the_command_for_verbatim_retry", async () =>
     expect([request.method, request.path]).toEqual(["PATCH", "/api/v1/admin/worlds/main"]);
     const receipt = required(receipts[writes.length], "世界启停回执");
     writes.push(request.body);
-    return Response.json({ code: "ok", message: "", data: { world: receipt } });
+    return okResponse({ world: receipt });
   });
   page.mount(() => fixture.createComponent(fixture.worlds.AdminBusinessWorlds, {}));
   await settle();

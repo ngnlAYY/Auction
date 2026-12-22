@@ -3,9 +3,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { parseJsonObject } from "../../api/api-request-fixture";
-import { t11Reply } from "../dashboard/t11-page-fixture.test";
-import { fireT11Event, oneT11Element, settleT11View } from "../dashboard/t11-solid-fixture.test";
-import { findAll } from "../solid-dom-fixture";
+import { pageReply } from "../dashboard/admin-page-fixture.test";
+import { findAll, fireEvent, settle } from "../solid-dom-fixture";
+import { onlyNode } from "../view-fixture";
 import { withAlertsPage } from "./alerts-page-fixture.test";
 import { alertCommandAcknowledge, alertCommandEntity, alertCommandSilence } from "./commands";
 
@@ -29,7 +29,7 @@ test("frozen_commands_keep_row_generation_trim_reason_and_convert_duration", () 
 test("every_row_duration_stays_within_server_silence_bounds", async () => {
   await withAlertsPage(
     async (page) => {
-      const control = oneT11Element(
+      const control = onlyNode(
         findAll(
           page.tree,
           (element) =>
@@ -54,8 +54,8 @@ test("every_row_duration_stays_within_server_silence_bounds", async () => {
         expect(command.silenceSeconds).toBeGreaterThanOrEqual(60);
         expect(command.silenceSeconds).toBeLessThanOrEqual(7 * 24 * 3_600);
         await page.setSilenceHours(String(hours));
-        fireT11Event(page.rowActions(false)[1], "onClick");
-        await settleT11View();
+        fireEvent(page.rowActions(false)[1], "onClick");
+        await settle(64);
         expect(page.writes).toHaveLength(index + 1);
         const write = page.writes[index];
         if (write === undefined) throw new Error("没有发送静默请求");
@@ -73,7 +73,7 @@ test("every_row_duration_stays_within_server_silence_bounds", async () => {
       }
     },
     () =>
-      t11Reply({
+      pageReply({
         alert: {
           id: "abababababababababababababababababababababababababababababababab",
           action: "silence",
@@ -99,8 +99,8 @@ test("only_definite_stale_rejections_reload_the_alert_list", async () => {
   ] as const) {
     await withAlertsPage(
       async (page) => {
-        fireT11Event(page.rowActions(false)[0], "onClick");
-        await settleT11View();
+        fireEvent(page.rowActions(false)[0], "onClick");
+        await settle(64);
         expect(
           page.writes.map(({ method, url }) => [method, url]),
           code,

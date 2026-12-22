@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { flush } from "solid-js";
 
 import { findElement, required } from "../solid-dom-fixture";
@@ -43,7 +44,7 @@ function switchesResponse(enabled: boolean, revision: number): Response {
     admin_last_success_age_seconds: 1,
     admin_applied: [],
   };
-  return Response.json({ code: "ok", message: "", data });
+  return okResponse(data);
 }
 
 test("寄售 MM 通知总开关默认为关闭，填写原因并确认后开启，再刷新展示已开启", async () => {
@@ -59,20 +60,16 @@ test("寄售 MM 通知总开关默认为关闭，填写原因并确认后开启�
     expect(request.path).toBe(WRITE_PATH);
     sent.push(request.body);
     const body = jsonObject(accepted(parseJson(request.body)));
-    return Response.json({
-      code: "ok",
-      message: "",
-      data: {
-        accepted: {
-          name: "consignment_mm_notifications_enabled",
-          revision: 1,
-          operation: "set",
-          value: body.enabled,
-          expires_at: null,
-          actor_id: "admin",
-          entrypoint: "admin",
-          reason: body.reason,
-        },
+    return okResponse({
+      accepted: {
+        name: "consignment_mm_notifications_enabled",
+        revision: 1,
+        operation: "set",
+        value: body.enabled,
+        expires_at: null,
+        actor_id: "admin",
+        entrypoint: "admin",
+        reason: body.reason,
       },
     });
   });

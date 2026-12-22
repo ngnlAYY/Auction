@@ -3,6 +3,7 @@
 import { expect } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import type { JSX } from "@solidjs/web";
@@ -62,86 +63,83 @@ export async function withPage(
   >(new URL("./auth/shell.tsx", import.meta.url).pathname, "AdminSessionHostContext");
   const language = createCell<LocaleCode>("zh-CN");
   const scope = cleanupScope();
-  try {
-    scope.defer(
-      installAdminTranslation(
-        createAdminTranslator(() => (getObserver() === null ? language.peek() : language())),
-      ),
+  scope.defer(
+    installAdminTranslation(
+      createAdminTranslator(() => (getObserver() === null ? language.peek() : language())),
+    ),
+  );
+  const { fake, restore } = installFakeWindow(address);
+  scope.defer(restore);
+  const document = installTestDocument();
+  scope.defer(document.restore);
+  const requests: PageRequest[] = [];
+  const unexpected: unknown[] = [];
+  const api = createAdminRequestHarness();
+  scope.defer(api.cleanup);
+  api.installBrowserRequest();
+  const { host } = api.registerHost();
+  scope.defer(installFixtureFetch(recordFetch(requests, unexpected, respond)));
+  createRoot((dispose) => {
+    scope.defer(dispose);
+    const pending = usePendingCommandHost(host);
+    const locale: LocaleSession = {
+      current: language,
+      selected: language,
+      isReady: () => true,
+      error: () => null,
+      bootstrap() {},
+      switch() {},
+    };
+    mountNode(document, () =>
+      createComponent(LocaleSessionContext, {
+        value: locale,
+        get children() {
+          return createComponent(AdminSessionHostContext, {
+            value: host,
+            get children() {
+              return createComponent(PendingCommandHostContext, {
+                value: pending,
+                get children() {
+                  return render();
+                },
+              });
+            },
+          });
+        },
+      }),
     );
-    const { fake, restore } = installFakeWindow(address);
-    scope.defer(restore);
-    const document = installTestDocument();
-    scope.defer(document.restore);
-    const requests: PageRequest[] = [];
-    const unexpected: unknown[] = [];
-    const api = createAdminRequestHarness();
-    scope.defer(api.cleanup);
-    api.installBrowserRequest();
-    const { host } = api.registerHost();
-    scope.defer(installFixtureFetch(recordFetch(requests, unexpected, respond)));
-    createRoot((dispose) => {
-      scope.defer(dispose);
-      const pending = usePendingCommandHost(host);
-      const locale: LocaleSession = {
-        current: language,
-        selected: language,
-        isReady: () => true,
-        error: () => null,
-        bootstrap() {},
-        switch() {},
-      };
-      mountNode(document, () =>
-        createComponent(LocaleSessionContext, {
-          value: locale,
-          get children() {
-            return createComponent(AdminSessionHostContext, {
-              value: host,
-              get children() {
-                return createComponent(PendingCommandHostContext, {
-                  value: pending,
-                  get children() {
-                    return render();
-                  },
-                });
-              },
-            });
-          },
-        }),
-      );
-    });
-    await settle();
-    let cursor = 0;
-    await check({
-      document,
-      requests,
-      takeRequests() {
-        const next = requests.slice(cursor);
-        cursor = requests.length;
-        return next;
-      },
-      address: () => [...fake.location.searchParams],
-      async restore(query) {
-        fake.history.pushState(null, "", `${fake.location.pathname}?${query}`);
-        fake.dispatchEvent(new Event("popstate"));
-        await settle();
-      },
-      async back() {
-        fake.history.back();
-        await settle();
-      },
-      async forward() {
-        fake.history.forward();
-        await settle();
-      },
-      async translateIn(locale) {
-        language.set(locale);
-        await settle();
-      },
-    });
-    expect(unexpected).toEqual([]);
-  } finally {
-    scope.dispose();
-  }
+  });
+  await settle();
+  let cursor = 0;
+  await check({
+    document,
+    requests,
+    takeRequests() {
+      const next = requests.slice(cursor);
+      cursor = requests.length;
+      return next;
+    },
+    address: () => [...fake.location.searchParams],
+    async restore(query) {
+      fake.history.pushState(null, "", `${fake.location.pathname}?${query}`);
+      fake.dispatchEvent(new Event("popstate"));
+      await settle();
+    },
+    async back() {
+      fake.history.back();
+      await settle();
+    },
+    async forward() {
+      fake.history.forward();
+      await settle();
+    },
+    async translateIn(locale) {
+      language.set(locale);
+      await settle();
+    },
+  });
+  expect(unexpected).toEqual([]);
+  scope.dispose();
 }
 
 function recordFetch(
@@ -250,7 +248,7 @@ export function selectedOptions(document: TestDocument, id: string): string[] {
 
 /** 构造与 Rust TestPage 相同的内存成功回执。 */
 export function okReply(data: object, message = "已读取"): Reply {
-  return { body: JSON.stringify({ code: "ok", message, data }) };
+  return { body: envelopeText(data, "ok", message) };
 }
 
 /** 对照 Rust 重试测试的首次 503 回执。 */

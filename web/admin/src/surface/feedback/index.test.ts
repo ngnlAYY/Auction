@@ -10,13 +10,13 @@ import {
 import { adminFixtureBody } from "../../api/contract-text-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import {
-  installT11Fetch,
-  t11Buttons,
-  t11Reply,
-  withT11AdminPage,
-} from "../dashboard/t11-page-fixture.test";
-import { fireT11Event, oneT11Element, settleT11View } from "../dashboard/t11-solid-fixture.test";
-import { findAll, type TestElement } from "../solid-dom-fixture";
+  buttonsNamed,
+  installPageFetch,
+  pageReply,
+  withAdminPage,
+} from "../dashboard/admin-page-fixture.test";
+import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
+import { onlyNode } from "../view-fixture";
 
 const OPEN_FEEDBACK_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f2002";
 
@@ -40,14 +40,14 @@ function listReply(request: RecordedRequest): Reply {
 }
 
 function retryButton(tree: TestElement): TestElement {
-  const panel = oneT11Element(
+  const panel = onlyNode(
     findAll(
       tree,
       (element) => element.tag === "section" && element.getAttribute("aria-label") === "未决操作",
     ),
     "反馈页未决面板",
   );
-  return oneT11Element(
+  return onlyNode(
     findAll(panel, (element) => element.tag === "button"),
     "页内原样重试",
   );
@@ -68,12 +68,12 @@ async function withFeedbackPage(
   );
   const reads: string[] = [];
   const writes: RecordedRequest[] = [];
-  const fetch = installT11Fetch((request) => {
+  const fetch = installPageFetch((request) => {
     if (request.url === "/health/ready") {
-      return t11Reply({ ready: true });
+      return pageReply({ ready: true });
     }
     if (request.method === "POST" && request.url.startsWith("/api/v1/browser-errors?")) {
-      return t11Reply(null);
+      return pageReply(null);
     }
     if (request.method === "POST") {
       writes.push(request);
@@ -82,20 +82,17 @@ async function withFeedbackPage(
     reads.push(request.url);
     return listReply(request);
   });
-  try {
-    await withT11AdminPage(url, Page, async ({ tree }) => {
-      await run({ tree, reads, writes });
-    });
-  } finally {
-    fetch.restore();
-  }
+  await withAdminPage(url, Page, async ({ tree }) => {
+    await run({ tree, reads, writes });
+  });
+  fetch.restore();
 }
 
 test("feedback_list_offers_actions_only_for_open_entries_and_renders_plain_text", async () => {
   await withFeedbackPage("/feedback?status=all", async ({ tree }) => {
     // 两条反馈里只有一条未处置：只有它带“标记已处理”“不采纳”两个操作。
-    expect(t11Buttons(tree, "标记已处理")).toHaveLength(1);
-    expect(t11Buttons(tree, "不采纳")).toHaveLength(1);
+    expect(buttonsNamed(tree, "标记已处理")).toHaveLength(1);
+    expect(buttonsNamed(tree, "不采纳")).toHaveLength(1);
     // 换行保留在文本节点里，由样式展示；不存在把正文当作标记解析的节点。
     expect(tree.textContent).toContain("出价按钮点了没反应");
     expect(tree.textContent).toContain("0.1.15 已修复");
@@ -109,16 +106,16 @@ test("feedback_disposition_retries_with_the_original_command_id_and_body", async
     "/feedback",
     async ({ tree, reads, writes }) => {
       expect(reads).toEqual(["/api/v1/admin/feedback?status=open&page=1&page_size=10"]);
-      fireT11Event(oneT11Element(t11Buttons(tree, "标记已处理"), "行内处理按钮"), "onClick");
-      await settleT11View();
-      const note = oneT11Element(
+      fireEvent(onlyNode(buttonsNamed(tree, "标记已处理"), "行内处理按钮"), "onClick");
+      await settle(64);
+      const note = onlyNode(
         findAll(tree, (element) => element.id === "feedback-disposition-note"),
         "备注输入",
       );
-      fireT11Event(note, "onInput", "  已核对  ");
-      await settleT11View();
-      fireT11Event(oneT11Element(t11Buttons(tree, "确认"), "确认处置"), "onClick");
-      await settleT11View();
+      fireEvent(note, "onInput", "  已核对  ");
+      await settle(64);
+      fireEvent(onlyNode(buttonsNamed(tree, "确认"), "确认处置"), "onClick");
+      await settle(64);
 
       // 首次发送得到 503（结果未知）：未决区保留命令，列表不重读。
       expect(writes).toHaveLength(1);
@@ -127,8 +124,8 @@ test("feedback_disposition_retries_with_the_original_command_id_and_body", async
       expect(first).toMatchObject({ disposition: "resolved", note: "已核对" });
       expect(reads).toHaveLength(1);
 
-      fireT11Event(retryButton(tree), "onClick");
-      await settleT11View();
+      fireEvent(retryButton(tree), "onClick");
+      await settle(64);
       expect(writes).toHaveLength(2);
       expect(writes[1]).toEqual(writes[0]);
       // 重试成功后宿主推进读取世代，列表重读。
@@ -138,7 +135,7 @@ test("feedback_disposition_retries_with_the_original_command_id_and_body", async
     (_request, attempt) =>
       attempt === 1
         ? UNAVAILABLE
-        : t11Reply({
+        : pageReply({
             feedback: {
               id: OPEN_FEEDBACK_ID,
               disposition: "resolved",

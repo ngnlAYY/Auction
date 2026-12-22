@@ -4,9 +4,11 @@ import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
 import { parseJson } from "@auction/web-shared/net/wire";
 import type { Cell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { flush } from "solid-js";
-import { cleanupScope } from "../../test-scope-fixture";
+import { cleanupScope, spyOnAfterTest } from "../../test-scope-fixture";
 import { captureEvent, findElement, required, type TestElement } from "../solid-dom-fixture";
 import {
   button,
@@ -51,7 +53,7 @@ function snapshot(paused: boolean, revision: number): Response {
     admin_last_success_age_seconds: 1,
     admin_applied: [],
   };
-  return Response.json({ code: "ok", message: "", data });
+  return okResponse(data);
 }
 
 function replyForAttempt(attempt: number, body: string, acceptReplay: boolean): Response {
@@ -70,12 +72,8 @@ function replyForAttempt(attempt: number, body: string, acceptReplay: boolean): 
       if (typeof expiry !== "string") {
         throw new Error("暂停重放没有冻结期限");
       }
-      return Response.json({
-        code: "ok",
-        message: "",
-        data: {
-          accepted: { ...intent(true, 8, expiry), entrypoint: "admin", reason: request.reason },
-        },
+      return okResponse({
+        accepted: { ...intent(true, 8, expiry), entrypoint: "admin", reason: request.reason },
       });
     }
     default:
@@ -188,18 +186,15 @@ test("an_open_pause_confirmation_rejects_clicks_until_its_read_is_current", asyn
   // 记录实际卡片的状态读取句柄，逐次核对界面未完整展示的冻结草稿。
   const readers: (() => unknown)[] = [];
   const createCell = cells.createCell;
-  const observeCells = spyOn(cells, "createCell");
-  try {
-    observeCells.mockImplementation((initial) => {
-      const cell = createCell(initial);
-      readers.push(cell.peek);
-      return cell;
-    });
-    card.mountCard();
-    await settle();
-  } finally {
-    observeCells.mockRestore();
-  }
+  const observeCells = spyOnAfterTest(cells, "createCell");
+  observeCells.mockImplementation((initial) => {
+    const cell = createCell(initial);
+    readers.push(cell.peek);
+    return cell;
+  });
+  card.mountCard();
+  await settle();
+  observeCells.mockRestore();
 
   expect(generations).toHaveLength(1);
   const clock = spyOn(Date, "now");
@@ -358,15 +353,11 @@ test("resume_keeps_the_original_command_when_the_success_receipt_has_the_wrong_r
     }
     expect([request.method, request.path]).toEqual(["POST", WRITE_PATH]);
     writes += 1;
-    return Response.json({
-      code: "ok",
-      message: "",
-      data: {
-        accepted: {
-          ...intent(false, writes === 1 ? 3 : 2, null),
-          entrypoint: "admin",
-          reason: "resume regular polling",
-        },
+    return okResponse({
+      accepted: {
+        ...intent(false, writes === 1 ? 3 : 2, null),
+        entrypoint: "admin",
+        reason: "resume regular polling",
       },
     });
   });
@@ -426,42 +417,39 @@ test("pause_cannot_replace_unknown_after_leaving_and_returning", async () => {
 test("remounted_pause_waits_for_the_read_after_the_original_command_settles", async () => {
   for (const acceptReplay of [true, false]) {
     const card = pauseCard(2, acceptReplay);
-    try {
-      card.mountNotices();
-      const leave = card.mountCard();
-      await settle();
-      openConfirmation(card, "第一次暂停");
-      await click(card.root, "确认");
-      leave();
-      expect(card.root.querySelector("form")).toBeNull();
-      card.mountCard();
-      await settle();
-      expect(card.readCount()).toBe(2);
-      expect(button(card.root, "暂停外部访问…")).not.toBeNull();
-      const form = card.form();
-      await click(card.root, "原样重试");
-      await click(card.root, "原样重试");
-      expect(maybeButton(card.root, "原样重试")).toBeNull();
-      expect(card.readCount()).toBe(3);
-      expect(button(card.root, "暂停外部访问…").hasAttribute("disabled")).toBe(true);
-      openConfirmation(card, "恢复访问");
-      expect(maybeButton(card.root, "确认")).toBeNull();
-      expect(card.sent).toHaveLength(3);
-      expect(card.sent[1]).toBe(card.sent[0]);
-      expect(card.sent[2]).toBe(card.sent[0]);
+    card.mountNotices();
+    const leave = card.mountCard();
+    await settle();
+    openConfirmation(card, "第一次暂停");
+    await click(card.root, "确认");
+    leave();
+    expect(card.root.querySelector("form")).toBeNull();
+    card.mountCard();
+    await settle();
+    expect(card.readCount()).toBe(2);
+    expect(button(card.root, "暂停外部访问…")).not.toBeNull();
+    const form = card.form();
+    await click(card.root, "原样重试");
+    await click(card.root, "原样重试");
+    expect(maybeButton(card.root, "原样重试")).toBeNull();
+    expect(card.readCount()).toBe(3);
+    expect(button(card.root, "暂停外部访问…").hasAttribute("disabled")).toBe(true);
+    openConfirmation(card, "恢复访问");
+    expect(maybeButton(card.root, "确认")).toBeNull();
+    expect(card.sent).toHaveLength(3);
+    expect(card.sent[1]).toBe(card.sent[0]);
+    expect(card.sent[2]).toBe(card.sent[0]);
 
-      card.finishRefresh();
-      await settle();
-      expect(card.form()).toBe(form);
-      expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
-      expect(form.submit()).toBe(true);
-      await settle();
-      await click(card.root, "确认");
-      assertNewResume(card.sent);
-      expect(jsonObject(accepted(parseJson(required(card.sent[3])))).reason).toBe("恢复访问");
-    } finally {
-      card.dispose();
-    }
+    card.finishRefresh();
+    await settle();
+    expect(card.form()).toBe(form);
+    expect(button(card.root, "恢复外部访问…").hasAttribute("disabled")).toBe(false);
+    expect(form.submit()).toBe(true);
+    await settle();
+    await click(card.root, "确认");
+    assertNewResume(card.sent);
+    expect(jsonObject(accepted(parseJson(required(card.sent[3])))).reason).toBe("恢复访问");
+    card.dispose();
   }
 });
 
@@ -475,37 +463,32 @@ async function withInvalidReason(
   }) => Promise<void> | void,
 ): Promise<void> {
   const card = pauseCard();
-  try {
-    card.mountCard();
-    await settle();
-    const reason = card.reason();
-    reason.input(TOO_LONG);
-    flush();
-    const region = required(
-      findElement(card.root, (element) => element.getAttribute("aria-live") === "polite"),
-      "礼貌播报区",
-    );
-    card.document.activeElement = focus === "reason" ? reason : button(card.root, "暂停外部访问…");
-    expect(utf8ByteLength(reason.value)).toBe(1026);
-    expect(card.document.focusCalls).toEqual([]);
-    jest.useFakeTimers();
-    try {
-      await check({
-        card,
-        reason,
-        region,
-        async deliver() {
-          jest.advanceTimersByTime(50);
-          await settle();
-        },
-      });
-      expect(card.sent).toEqual([]);
-    } finally {
-      jest.useRealTimers();
-    }
-  } finally {
-    card.dispose();
-  }
+  card.mountCard();
+  await settle();
+  const reason = card.reason();
+  reason.input(TOO_LONG);
+  flush();
+  const region = required(
+    findElement(card.root, (element) => element.getAttribute("aria-live") === "polite"),
+    "礼貌播报区",
+  );
+  card.document.activeElement = focus === "reason" ? reason : button(card.root, "暂停外部访问…");
+  expect(utf8ByteLength(reason.value)).toBe(1026);
+  expect(card.document.focusCalls).toEqual([]);
+  jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
+  await check({
+    card,
+    reason,
+    region,
+    async deliver() {
+      jest.advanceTimersByTime(50);
+      await settle();
+    },
+  });
+  expect(card.sent).toEqual([]);
+  jest.useRealTimers();
+  card.dispose();
 }
 
 test("enter_with_focus_on_invalid_reason_announces_without_moving_focus", async () => {

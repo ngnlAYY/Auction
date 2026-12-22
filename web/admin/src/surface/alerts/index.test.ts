@@ -2,14 +2,9 @@
 
 import { expect, test } from "bun:test";
 import { parseJsonObject, TEST_SESSION_BODY } from "../../api/api-request-fixture";
-import { t11Buttons } from "../dashboard/t11-page-fixture.test";
-import {
-  fireT11Event,
-  installT11Clock,
-  oneT11Element,
-  settleT11View,
-} from "../dashboard/t11-solid-fixture.test";
-import { findAll, type TestElement } from "../solid-dom-fixture";
+import { buttonsNamed } from "../dashboard/admin-page-fixture.test";
+import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
+import { installManualSleep, onlyNode } from "../view-fixture";
 import {
   type AlertsPageFixture,
   expectReasonFeedback,
@@ -19,7 +14,7 @@ import {
 } from "./alerts-page-fixture.test";
 
 function pendingPanel(tree: TestElement): TestElement {
-  return oneT11Element(
+  return onlyNode(
     findAll(
       tree,
       (element) => element.tag === "section" && element.getAttribute("aria-label") === "未决操作",
@@ -30,7 +25,7 @@ function pendingPanel(tree: TestElement): TestElement {
 
 function pageRetry(tree: TestElement): TestElement {
   const actions = findAll(pendingPanel(tree), (element) => element.tag === "button");
-  const retry = oneT11Element(actions, "页内原样重试");
+  const retry = onlyNode(actions, "页内原样重试");
   expect(retry.textContent.trim()).toBe("原样重试");
   expect(retry.attributes.disabled).toBe(false);
   return retry;
@@ -76,14 +71,14 @@ function expectWrites(
 async function retryAfterStale(action: "acknowledge" | "silence"): Promise<void> {
   await withAlertsPage(async (page) => {
     const actionIndex = action === "acknowledge" ? 0 : 1;
-    fireT11Event(page.reason(), "onInput", "  第一轮备注  ");
+    fireEvent(page.reason(), "onInput", "  第一轮备注  ");
     if (action === "silence") {
       await page.setSilenceHours("8");
     }
-    fireT11Event(page.rowActions(false)[actionIndex], "onClick");
-    await settleT11View();
+    fireEvent(page.rowActions(false)[actionIndex], "onClick");
+    await settle(64);
     expect(textStartingWith(page.tree, "曾有请求结果未知")).toBe(1);
-    expect(t11Buttons(page.tree, "原样重试")).toHaveLength(2);
+    expect(buttonsNamed(page.tree, "原样重试")).toHaveLength(2);
     page.rowActions(true);
     pageRetry(page.tree);
     expect(page.reads).toEqual(["active"]);
@@ -102,12 +97,12 @@ async function retryAfterStale(action: "acknowledge" | "silence"): Promise<void>
     page.rowActions(true);
     expect(page.reads).toEqual(["active", "all"]);
     expectWrites(page, action, 1);
-    fireT11Event(page.reason(), "onInput", "第二轮备注");
+    fireEvent(page.reason(), "onInput", "第二轮备注");
 
-    fireT11Event(retry, "onClick");
-    await settleT11View();
+    fireEvent(retry, "onClick");
+    await settle(64);
     expect(textStartingWith(page.tree, "告警状态已变化。请核对重新读取后的列表")).toBe(2);
-    expect(t11Buttons(page.tree, "关闭已拒绝操作")).toHaveLength(1);
+    expect(buttonsNamed(page.tree, "关闭已拒绝操作")).toHaveLength(1);
     expect(page.reads).toEqual(["active", "all", "all"]);
     expectWrites(page, action, 2);
     expect(page.writes[1]).toEqual(page.writes[0]);
@@ -115,8 +110,8 @@ async function retryAfterStale(action: "acknowledge" | "silence"): Promise<void>
     if (action === "silence") {
       await page.setSilenceHours("1");
     }
-    fireT11Event(page.rowActions(false)[actionIndex], "onClick");
-    await settleT11View();
+    fireEvent(page.rowActions(false)[actionIndex], "onClick");
+    await settle(64);
     expect(textStartingWith(page.tree, "操作已记录")).toBe(1);
     expect(
       findAll(
@@ -157,29 +152,29 @@ for (const [index, action] of (["acknowledge", "silence"] as const).entries()) {
     let reviews = 0;
     await withAlertsPage(
       async (page) => {
-        fireT11Event(page.reason(), "onInput", "原始备注");
+        fireEvent(page.reason(), "onInput", "原始备注");
         const [acknowledge, silence] = page.rowActions(false);
-        fireT11Event(index === 0 ? acknowledge : silence, "onClick");
-        await settleT11View();
+        fireEvent(index === 0 ? acknowledge : silence, "onClick");
+        await settle(64);
         expectWrites(page, action, 1);
 
-        fireT11Event(pageRetry(page.tree), "onClick");
-        await settleT11View();
+        fireEvent(pageRetry(page.tree), "onClick");
+        await settle(64);
         expect(reviews).toBe(2);
         expect(page.writes).toHaveLength(1);
         // 告警提示仍会重读列表；较早的未知命令继续锁住同一告警。
         expect(page.reads).toEqual(["active", "active"]);
-        expect(t11Buttons(page.tree, "关闭已拒绝操作")).toHaveLength(0);
+        expect(buttonsNamed(page.tree, "关闭已拒绝操作")).toHaveLength(0);
         expect(textStartingWith(page.tree, "操作已记录")).toBe(0);
         page.rowActions(true);
 
-        fireT11Event(pageRetry(page.tree), "onClick");
-        await settleT11View();
+        fireEvent(pageRetry(page.tree), "onClick");
+        await settle(64);
         expect(reviews).toBe(3);
         expect(page.writes).toHaveLength(2);
         expect(page.writes[1]).toEqual(page.writes[0]);
         expect(page.reads).toEqual(["active", "active", "active"]);
-        expect(t11Buttons(page.tree, "关闭已拒绝操作")).toHaveLength(1);
+        expect(buttonsNamed(page.tree, "关闭已拒绝操作")).toHaveLength(1);
         page.rowActions(false);
       },
       undefined,
@@ -199,23 +194,23 @@ for (const [index, action] of (["acknowledge", "silence"] as const).entries()) {
 
 test("silence_cannot_replace_unknown_after_leaving_and_returning", async () => {
   await withAlertsPage(async (page) => {
-    fireT11Event(page.reason(), "onInput", "原始备注");
-    fireT11Event(page.rowActions(false)[1], "onClick");
-    await settleT11View();
+    fireEvent(page.reason(), "onInput", "原始备注");
+    fireEvent(page.rowActions(false)[1], "onClick");
+    await settle(64);
     await page.navigate();
     expectAlertPage(page.tree, false);
     await page.navigate();
     expectAlertPage(page.tree, true);
     const [acknowledge, silence] = page.rowActions(true);
-    fireT11Event(acknowledge, "onClick");
-    fireT11Event(silence, "onClick");
-    await settleT11View();
+    fireEvent(acknowledge, "onClick");
+    fireEvent(silence, "onClick");
+    await settle(64);
     expectWrites(page, "silence", 1);
 
     await page.navigate();
     expectAlertPage(page.tree, false);
     expect(page.reads).toEqual(["active", "active"]);
-    const notices = oneT11Element(
+    const notices = onlyNode(
       findAll(
         page.tree,
         (element) =>
@@ -250,9 +245,9 @@ test("silence_cannot_replace_unknown_after_leaving_and_returning", async () => {
     ]);
     const [retry] = controls;
     if (retry === undefined) throw new Error("外壳缺少原样重试按钮");
-    fireT11Event(retry, "onClick");
-    await settleT11View();
-    expect(t11Buttons(page.tree, "关闭回执")).toHaveLength(1);
+    fireEvent(retry, "onClick");
+    await settle(64);
+    expect(buttonsNamed(page.tree, "关闭回执")).toHaveLength(1);
     expectWrites(page, "silence", 2);
     expect(page.writes[1]).toEqual(page.writes[0]);
     expect(page.reads).toEqual(["active", "active"]);
@@ -260,14 +255,14 @@ test("silence_cannot_replace_unknown_after_leaving_and_returning", async () => {
 });
 
 test("reason_announcement_survives_empty_filter_until_the_draft_is_corrected", async () => {
-  const clock = await installT11Clock();
+  const clock = await installManualSleep();
   await withAlertsPage(async (page) => {
     const tooLong = "告".repeat(683);
-    fireT11Event(page.reason(), "onInput", tooLong);
-    await settleT11View();
+    fireEvent(page.reason(), "onInput", tooLong);
+    await settle(64);
     expectReasonFeedback(page.tree, false, false);
-    fireT11Event(page.reason(), "onBlur");
-    await settleT11View();
+    fireEvent(page.reason(), "onBlur");
+    await settle(64);
     expectReasonFeedback(page.tree, true, false);
     expect(clock.pending(500)).toBe(1);
     await clock.advance(500);
@@ -283,28 +278,28 @@ test("reason_announcement_survives_empty_filter_until_the_draft_is_corrected", a
     expectReasonFeedback(page.tree, true, false);
     reason.focus();
     expect(page.document.activeElement).toBe(reason);
-    fireT11Event(reason, "onBlur");
-    await settleT11View();
+    fireEvent(reason, "onBlur");
+    await settle(64);
     expectReasonFeedback(page.tree, true, false);
     expect(clock.pending(500)).toBe(0);
 
-    fireT11Event(page.rowActions(false)[0], "onClick");
-    await settleT11View();
+    fireEvent(page.rowActions(false)[0], "onClick");
+    await settle(64);
     expect(page.writes).toEqual([]);
     expectReasonFeedback(page.tree, true, false);
     await clock.advance(500);
     expectReasonFeedback(page.tree, true, true);
 
-    fireT11Event(reason, "onInput", "已经修正");
-    await settleT11View();
+    fireEvent(reason, "onInput", "已经修正");
+    await settle(64);
     expectReasonFeedback(page.tree, false, false);
-    fireT11Event(reason, "onInput", tooLong);
-    fireT11Event(reason, "onBlur");
-    await settleT11View();
+    fireEvent(reason, "onInput", tooLong);
+    fireEvent(reason, "onBlur");
+    await settle(64);
     await clock.advance(500);
     expectReasonFeedback(page.tree, true, true);
-    fireT11Event(reason, "onBlur");
-    await settleT11View();
+    fireEvent(reason, "onBlur");
+    await settle(64);
     expectReasonFeedback(page.tree, true, true);
     expect(clock.pending(500)).toBe(0);
   });

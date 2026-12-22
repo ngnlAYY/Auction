@@ -2,18 +2,19 @@
 
 import { expect, test } from "bun:test";
 import { ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import type { RecordedRequest } from "../../api/api-request-fixture";
 import { parseJsonObject } from "../../api/api-request-fixture";
 import { completePayload } from "../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
-import { findAll, type TestElement } from "../solid-dom-fixture";
-import { installT11Fetch, t11Buttons, t11Reply, withT11AdminPage } from "./t11-page-fixture.test";
+import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
+import { installManualSleep, onlyNode } from "../view-fixture";
 import {
-  fireT11Event,
-  installT11Clock,
-  oneT11Element,
-  settleT11View,
-} from "./t11-solid-fixture.test";
+  buttonsNamed,
+  installPageFetch,
+  pageReply,
+  withAdminPage,
+} from "./admin-page-fixture.test";
 
 const DASHBOARD_URL = "/api/v1/admin/dashboard?include=collection_wait";
 const MAIL_URL = "/api/v1/admin/mail/polling";
@@ -28,16 +29,16 @@ function expectPollingReceipt(tree: TestElement, shown = true): void {
     tree,
     (element) => element.tag === "div" && element.getAttribute("role") === "status",
   );
-  const paragraphs = findAll(oneT11Element(live, "回执播报区域"), (element) => element.tag === "p");
+  const paragraphs = findAll(onlyNode(live, "回执播报区域"), (element) => element.tag === "p");
   expect(paragraphs.map((element) => element.textContent)).toEqual(
     shown ? ["暂停定时轮询 (main)（mailbox:main）已成功。 轮询状态已更新。"] : [],
   );
 }
 
 function clickEnabledButton(tree: TestElement, label: string): void {
-  const button = oneT11Element(t11Buttons(tree, label), label);
+  const button = onlyNode(buttonsNamed(tree, label), label);
   expect(button.attributes.disabled).not.toBe(true);
-  fireT11Event(button, "onClick");
+  fireEvent(button, "onClick");
 }
 
 test("manual_refresh_rechecks_the_shared_readiness_while_polling_only_reloads_the_snapshot", async () => {
@@ -46,18 +47,18 @@ test("manual_refresh_rechecks_the_shared_readiness_while_polling_only_reloads_th
     "page",
   );
   let ready = true;
-  const fetch = installT11Fetch((request) => {
+  const fetch = installPageFetch((request) => {
     switch (request.url) {
       case READY_URL:
-        return t11Reply({ ready });
+        return pageReply({ ready });
       case DASHBOARD_URL:
-        return t11Reply(completePayload());
+        return pageReply(completePayload());
       default:
         throw new Error(`意外请求：${request.url}`);
     }
   });
-  const clock = await installT11Clock();
-  await withT11AdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
+  const clock = await installManualSleep();
+  await withAdminPage("/?poll=10", Page, async ({ tree, readiness }) => {
     expect(readiness()).toEqual(ok(true));
     expect(urls(fetch.requests, READY_URL)).toEqual(["GET"]);
     expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
@@ -71,7 +72,7 @@ test("manual_refresh_rechecks_the_shared_readiness_while_polling_only_reloads_th
     expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
 
     clickEnabledButton(tree, "刷新快照");
-    await settleT11View();
+    await settle(64);
     expect(readiness()).toEqual(ok(false));
     expect(urls(fetch.requests, READY_URL)).toEqual(["GET", "GET"]);
     expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
@@ -94,7 +95,7 @@ test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
   };
   const updated = { ...polling, paused: true, state_version: 2 };
   const dashboard = (state: typeof polling) =>
-    t11Reply({
+    pageReply({
       ...completePayload(),
       mail: {
         status: "ok",
@@ -107,15 +108,15 @@ test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
     status: 503,
     body: '{"code":"storage_unavailable","message":"暂不可用","data":null,"request_id":null}',
   };
-  const written = Promise.withResolvers<ReturnType<typeof t11Reply>>();
-  const writeReply = t11Reply({ polling: updated });
-  const reloaded = Promise.withResolvers<ReturnType<typeof t11Reply>>();
+  const written = Promise.withResolvers<ReturnType<typeof pageReply>>();
+  const writeReply = pageReply({ polling: updated });
+  const reloaded = Promise.withResolvers<ReturnType<typeof pageReply>>();
   const reloadedReply = dashboard(updated);
   const reads = [dashboard(polling), unavailable.promise, reloaded.promise];
-  const fetch = installT11Fetch((request) => {
+  const fetch = installPageFetch((request) => {
     switch (request.url) {
       case READY_URL:
-        return t11Reply({ ready: true });
+        return pageReply({ ready: true });
       case MAIL_URL:
         return written.promise;
       case DASHBOARD_URL: {
@@ -127,59 +128,58 @@ test("dashboard_poll_receipt_survives_the_failed_aggregate_read", async () => {
         throw new Error(`意外请求：${request.url}`);
     }
   });
-  try {
-    await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
-      const pause = "暂停定时轮询 (main)";
-      const resume = "恢复定时轮询 (main)";
-      clickEnabledButton(tree, pause);
-      await settleT11View();
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
-      expect(urls(fetch.requests, MAIL_URL)).toEqual(["PUT"]);
-      const write = fetch.requests.find((request) => request.url === MAIL_URL);
-      if (write === undefined) throw new Error("没有记录到轮询写入");
-      expect(parseJsonObject(write.body, "邮件轮询请求")).toEqual({
-        command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
-        mailbox_key: "main",
-        expected_state_version: 1,
-        paused: true,
-      });
-      expectPollingReceipt(tree, false);
-
-      written.resolve(writeReply);
-      await settleT11View();
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
-      expectPollingReceipt(tree);
-
-      unavailable.resolve(unavailableReply);
-      await settleT11View();
-      expect(t11Buttons(tree, pause)).toEqual([]);
-      const error = oneT11Element(
-        findAll(
-          tree,
-          (element) => element.tag === "section" && element.getAttribute("role") === "alert",
-        ),
-        "聚合读取失败",
-      );
-      expect(error.querySelector(".ui-async-state__title")?.textContent).toBe(
-        "所需服务暂时不可用。请稍后再试。",
-      );
-      expectPollingReceipt(tree);
-      expect(t11Buttons(tree, "关闭回执")).toHaveLength(1);
-
-      clickEnabledButton(error, "重试");
-      await settleT11View();
-      expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
-      expect(urls(fetch.requests, MAIL_URL)).toEqual(["PUT"]);
-      reloaded.resolve(reloadedReply);
-      await settleT11View();
-      expect(t11Buttons(tree, resume)).toHaveLength(1);
-      expectPollingReceipt(tree);
-    });
-  } finally {
-    // 即使用例提前失败，也让已发出的写入和聚合读取离开等待并完成传输层清理。
+  // 即使用例提前失败，也让已发出的写入和聚合读取离开等待并完成传输层清理。
+  cleanupAfterTest(async () => {
     written.resolve(writeReply);
     unavailable.resolve(unavailableReply);
     reloaded.resolve(reloadedReply);
-    await settleT11View();
-  }
+    await settle(64);
+  });
+  await withAdminPage("/?poll=0", Page, async ({ tree }) => {
+    const pause = "暂停定时轮询 (main)";
+    const resume = "恢复定时轮询 (main)";
+    clickEnabledButton(tree, pause);
+    await settle(64);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET"]);
+    expect(urls(fetch.requests, MAIL_URL)).toEqual(["PUT"]);
+    const write = fetch.requests.find((request) => request.url === MAIL_URL);
+    if (write === undefined) throw new Error("没有记录到轮询写入");
+    expect(parseJsonObject(write.body, "邮件轮询请求")).toEqual({
+      command_id: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
+      mailbox_key: "main",
+      expected_state_version: 1,
+      paused: true,
+    });
+    expectPollingReceipt(tree, false);
+
+    written.resolve(writeReply);
+    await settle(64);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET"]);
+    expectPollingReceipt(tree);
+
+    unavailable.resolve(unavailableReply);
+    await settle(64);
+    expect(buttonsNamed(tree, pause)).toEqual([]);
+    const error = onlyNode(
+      findAll(
+        tree,
+        (element) => element.tag === "section" && element.getAttribute("role") === "alert",
+      ),
+      "聚合读取失败",
+    );
+    expect(error.querySelector(".ui-async-state__title")?.textContent).toBe(
+      "所需服务暂时不可用。请稍后再试。",
+    );
+    expectPollingReceipt(tree);
+    expect(buttonsNamed(tree, "关闭回执")).toHaveLength(1);
+
+    clickEnabledButton(error, "重试");
+    await settle(64);
+    expect(urls(fetch.requests, DASHBOARD_URL)).toEqual(["GET", "GET", "GET"]);
+    expect(urls(fetch.requests, MAIL_URL)).toEqual(["PUT"]);
+    reloaded.resolve(reloadedReply);
+    await settle(64);
+    expect(buttonsNamed(tree, resume)).toHaveLength(1);
+    expectPollingReceipt(tree);
+  });
 });

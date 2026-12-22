@@ -1,10 +1,11 @@
 // 支持检索表单与历史恢复共用 UTF-8 字节上限。
 
 import { expect, jest, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { byId, input, okReply, submit, withPage } from "../browser-page-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { onlyElement } from "../t10-view-fixture.test";
+import { onlyElement } from "../view-fixture";
 
 const LIMIT = `${"漢".repeat(85)}a`;
 const TOO_LONG = [`${LIMIT}b`, "漢".repeat(86)] as const;
@@ -43,13 +44,11 @@ test("支持检索拒绝 257 字节和 86 个汉字，保留草稿，修短到 2
       for (const oversized of TOO_LONG) {
         await input(user, oversized);
         jest.useFakeTimers();
-        try {
-          await submit(form);
-          jest.advanceTimersByTime(0);
-          await settle();
-        } finally {
-          jest.useRealTimers();
-        }
+        cleanupAfterTest(() => jest.useRealTimers());
+        await submit(form);
+        jest.advanceTimersByTime(0);
+        await settle();
+        jest.useRealTimers();
         expect(user.value).toBe(oversized);
         expect(user.getAttribute("aria-invalid")).toBe("true");
         expect(user.getAttribute("aria-describedby")).toBe("support-user-error");

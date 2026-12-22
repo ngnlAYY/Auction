@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, createRoot, flush } from "solid-js";
 import { installBrowserRequest, installFixtureFetch } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
@@ -45,31 +46,28 @@ test("历史恢复每一个已应用的名称和状态", () => {
     page: 2n,
   };
   const { fake, state, dispose } = mountQueryState("/admin/users", useUsersQueryState);
-  try {
-    expect(state.state.peek()).toEqual(DEFAULT_QUERY);
-    state.set(first, "push");
-    expect([...fake.location.searchParams]).toEqual([
-      ["name", "玩家-A"],
-      ["status", "active"],
-    ]);
-    state.set(second, "push");
-    expect([...fake.location.searchParams]).toEqual([
-      ["name", "玩家-B"],
-      ["status", "blacklisted"],
-      ["page", "2"],
-    ]);
+  expect(state.state.peek()).toEqual(DEFAULT_QUERY);
+  state.set(first, "push");
+  expect([...fake.location.searchParams]).toEqual([
+    ["name", "玩家-A"],
+    ["status", "active"],
+  ]);
+  state.set(second, "push");
+  expect([...fake.location.searchParams]).toEqual([
+    ["name", "玩家-B"],
+    ["status", "blacklisted"],
+    ["page", "2"],
+  ]);
 
-    fake.history.back();
-    expect(state.state.peek()).toEqual(first);
-    fake.history.back();
-    expect(state.state.peek()).toEqual(DEFAULT_QUERY);
-    fake.history.forward();
-    expect(state.state.peek()).toEqual(first);
-    fake.history.forward();
-    expect(state.state.peek()).toEqual(second);
-  } finally {
-    dispose();
-  }
+  fake.history.back();
+  expect(state.state.peek()).toEqual(first);
+  fake.history.back();
+  expect(state.state.peek()).toEqual(DEFAULT_QUERY);
+  fake.history.forward();
+  expect(state.state.peek()).toEqual(first);
+  fake.history.forward();
+  expect(state.state.peek()).toEqual(second);
+  dispose();
 
   const invalid = mountQueryState(
     `/admin/users?name=${encodeURIComponent("界".repeat(86))}&status=invalid`,
@@ -164,11 +162,7 @@ test("用户页重试失败的纠页并保留前进搜索", async () => {
     const requestedPage = Number(url.searchParams.get("page") ?? "1");
     const total = name === "A" ? aTotal : 0;
     requests.push([name, requestedPage]);
-    return Response.json({
-      code: "ok",
-      message: "",
-      data: { users: [], pagination: { page: requestedPage, page_size: 10, total } },
-    });
+    return okResponse({ users: [], pagination: { page: requestedPage, page_size: 10, total } });
   };
   scope.defer(installFixtureFetch(respond));
 

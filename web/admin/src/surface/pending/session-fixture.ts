@@ -4,6 +4,7 @@ import { createRoot } from "solid-js";
 
 import type { AdminSession } from "../../api/session";
 import { registerAdminSessionHost } from "../../api/session";
+import { cleanupScope } from "../../test-scope-fixture";
 import { type PendingCommandHost, usePendingCommandHost } from ".";
 
 const SESSION: AdminSession = Object.freeze({
@@ -29,28 +30,17 @@ export function createSessionHost(): SessionHostFixture {
     writesAllowed: () => writesAllowed,
     confirmed: () => SESSION,
   });
-  let disposeRoot = (): void => {};
-  const dispose = (): void => {
-    try {
-      disposeRoot();
-    } finally {
-      registration.release();
-    }
+  const scope = cleanupScope();
+  scope.defer(registration.release);
+  const host = createRoot((dispose) => {
+    scope.defer(dispose);
+    return usePendingCommandHost(registration.host);
+  });
+  return {
+    host,
+    setWritesAllowed(value) {
+      writesAllowed = value;
+    },
+    dispose: scope.dispose,
   };
-  try {
-    const host = createRoot((disposeCurrentRoot) => {
-      disposeRoot = disposeCurrentRoot;
-      return usePendingCommandHost(registration.host);
-    });
-    return {
-      host,
-      setWritesAllowed(value) {
-        writesAllowed = value;
-      },
-      dispose,
-    };
-  } catch (error) {
-    dispose();
-    throw error;
-  }
 }

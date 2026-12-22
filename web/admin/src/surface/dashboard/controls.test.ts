@@ -1,12 +1,18 @@
 // 仪表盘邮件操作的写回执、读取失效与未决命令。
 
 import { expect, test } from "bun:test";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { parseJsonObject, type Reply, TEST_SESSION_BODY } from "../../api/api-request-fixture";
 import { completePayload } from "../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
-import { findAll, type TestElement } from "../solid-dom-fixture";
-import { installT11Fetch, t11Buttons, t11Reply, withT11AdminPage } from "./t11-page-fixture.test";
-import { fireT11Event, oneT11Element, settleT11View } from "./t11-solid-fixture.test";
+import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
+import { onlyNode } from "../view-fixture";
+import {
+  buttonsNamed,
+  installPageFetch,
+  pageReply,
+  withAdminPage,
+} from "./admin-page-fixture.test";
 
 const DASHBOARD = "/api/v1/admin/dashboard?include=collection_wait";
 const SESSION = "/api/v1/admin/session?include=server_time";
@@ -20,7 +26,7 @@ const BROKEN = { status: 409, body: '{"code":' };
 
 function dashboard(paused = false): Reply {
   const observed_at = "2026-11-18T00:00:00Z";
-  return t11Reply({
+  return pageReply({
     ...completePayload(),
     mail: {
       status: "ok",
@@ -53,14 +59,14 @@ async function pageModule() {
 }
 
 async function click(tree: TestElement, label: string): Promise<void> {
-  const button = oneT11Element(t11Buttons(tree, label), label);
+  const button = onlyNode(buttonsNamed(tree, label), label);
   expect(button.attributes.disabled).not.toBe(true);
-  fireT11Event(button, "onClick");
-  await settleT11View();
+  fireEvent(button, "onClick");
+  await settle(64);
 }
 
 async function retry(tree: TestElement): Promise<void> {
-  const panel = oneT11Element(
+  const panel = onlyNode(
     tree
       .querySelectorAll("section")
       .filter((node) => node.getAttribute("aria-label") === "未决操作"),
@@ -74,8 +80,8 @@ test.each(["匹配", "错误状态", "错误命令 ID", "写入 503"] as const)(
   async (variant) => {
     const Page = await pageModule();
     let writes = 0;
-    const fetch = installT11Fetch((request) => {
-      if (request.url === "/health/ready") return t11Reply({ ready: true });
+    const fetch = installPageFetch((request) => {
+      if (request.url === "/health/ready") return pageReply({ ready: true });
       if (request.url === DASHBOARD) return dashboard();
       if (request.url !== TRIGGER) throw new Error(`意外请求：${request.url}`);
       writes++;
@@ -88,20 +94,20 @@ test.each(["匹配", "错误状态", "错误命令 ID", "写入 503"] as const)(
       }
       return {
         status: writes === 1 && variant === "错误状态" ? 200 : 202,
-        body: JSON.stringify({
-          code: "accepted",
-          message: "邮件轮询已触发",
-          data: {
+        body: envelopeText(
+          {
             command_id:
               writes === 1 && variant === "错误命令 ID"
                 ? "00000000-0000-4000-8000-000000000029"
                 : command.command_id,
             pollers: 3,
           },
-        }),
+          "accepted",
+          "邮件轮询已触发",
+        ),
       };
     });
-    await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
+    await withAdminPage("/?poll=0", Page, async ({ tree }) => {
       await click(tree, POLL);
       const original = fetch.requests.find((request) => request.url === TRIGGER);
       if (original === undefined) throw new Error("缺少立即轮询 POST");
@@ -111,8 +117,8 @@ test.each(["匹配", "错误状态", "错误命令 ID", "写入 503"] as const)(
       });
       if (variant !== "匹配") {
         expect(tree.textContent).not.toContain(COUNT);
-        expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
-        expect(oneT11Element(t11Buttons(tree, POLL), POLL).attributes.disabled).toBe(true);
+        expect(buttonsNamed(tree, "关闭回执")).toHaveLength(0);
+        expect(onlyNode(buttonsNamed(tree, POLL), POLL).attributes.disabled).toBe(true);
         expect(fetch.requests.filter(({ url }) => url === DASHBOARD)).toHaveLength(1);
         await retry(tree);
       }
@@ -120,12 +126,12 @@ test.each(["匹配", "错误状态", "错误命令 ID", "写入 503"] as const)(
         tree,
         (node) => node.tag === "div" && node.getAttribute("role") === "status",
       );
-      const notices = findAll(oneT11Element(live, "回执播报区域"), (node) => node.tag === "p");
+      const notices = findAll(onlyNode(live, "回执播报区域"), (node) => node.tag === "p");
       expect(notices.map((node) => node.textContent)).toEqual([
         `${POLL}（mail-poll-trigger）已成功。 ${COUNT}`,
       ]);
-      expect(t11Buttons(tree, "关闭回执")).toHaveLength(1);
-      expect(t11Buttons(tree, "原样重试")).toHaveLength(0);
+      expect(buttonsNamed(tree, "关闭回执")).toHaveLength(1);
+      expect(buttonsNamed(tree, "原样重试")).toHaveLength(0);
       const commandRequests = fetch.requests.filter(
         ({ url }) => url === SESSION || url === TRIGGER,
       );
@@ -143,11 +149,11 @@ test.each(["完整坏正文", "完整坏正文 503", "写前 GET", "写响应截
     const Page = await pageModule();
     const paused = variant !== "完整坏正文";
     let reviews = 0;
-    const fetch = installT11Fetch(
+    const fetch = installPageFetch(
       (request) => {
         switch (request.url) {
           case "/health/ready":
-            return t11Reply({ ready: true });
+            return pageReply({ ready: true });
           case DASHBOARD:
             return dashboard(paused);
           case POLLING:
@@ -180,7 +186,7 @@ test.each(["完整坏正文", "完整坏正文 503", "写前 GET", "写响应截
           }
         : undefined,
     );
-    await withT11AdminPage("/?poll=0", Page, async ({ tree }) => {
+    await withAdminPage("/?poll=0", Page, async ({ tree }) => {
       await click(tree, paused ? RESUME : PAUSE);
       if (variant === "写前 GET") {
         await retry(tree);
@@ -202,10 +208,10 @@ test.each(["完整坏正文", "完整坏正文 503", "写前 GET", "写响应截
       expect(
         fetch.requests.filter(({ url }) => url === DASHBOARD).map(({ method }) => method),
       ).toEqual(variant === "完整坏正文" ? ["GET", "GET"] : ["GET"]);
-      expect(t11Buttons(tree, "关闭回执")).toHaveLength(0);
-      expect(t11Buttons(tree, "原样重试")).toHaveLength(2);
+      expect(buttonsNamed(tree, "关闭回执")).toHaveLength(0);
+      expect(buttonsNamed(tree, "原样重试")).toHaveLength(2);
       const action = paused ? RESUME : PAUSE;
-      expect(oneT11Element(t11Buttons(tree, action), action).attributes.disabled).toBe(true);
+      expect(onlyNode(buttonsNamed(tree, action), action).attributes.disabled).toBe(true);
       expect(tree.textContent).not.toContain("轮询状态已更新。");
     });
   },

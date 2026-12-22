@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { setAt } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture.test";
@@ -323,11 +324,13 @@ test.each([
       const url = new URL(request.path, "https://auction.test");
       if (url.pathname === PATH) {
         if (!url.searchParams.has(filter)) return listReply(url.searchParams);
-        return jsonReply({
-          code: "ok",
-          message: "邮件入站列表已加载",
-          data: { intakes: [], pagination: { page: 1, page_size: 10, total: 0 } },
-        });
+        return jsonReply(
+          envelope(
+            { intakes: [], pagination: { page: 1, page_size: 10, total: 0 } },
+            "ok",
+            "邮件入站列表已加载",
+          ),
+        );
       }
       if (url.pathname === `${PATH}/${A}`) return intakeReply(A);
       if (url.pathname === `/api/v1/admin/deliveries/${DELIVERY_ID}`)

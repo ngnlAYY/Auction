@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { type QueryPair, useQueryState } from "@auction/web-shared/net/query";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { PageSizePicker } from "@auction/web-shared/ui/components/pager/size";
 import { createRoot, flush } from "solid-js";
@@ -48,43 +49,24 @@ async function withPagerFixture(
     mount<T>(setup: () => T): T;
   }) => Promise<void>,
 ): Promise<void> {
-  const previousJsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
   const elements: Element[] = [];
-  const { fake, restore } = installFakeWindow(path);
-  let dispose = (): void => {};
-  try {
-    const restoreTranslation = installAdminTranslation((id) => id);
-    try {
-      Object.defineProperty(globalThis, "jsx", {
-        configurable: true,
-        value: capturePagerJsx(elements),
-      });
-      try {
-        await run({
-          fake,
-          elements,
-          mount(setup) {
-            return createRoot((disposeRoot) => {
-              dispose = disposeRoot;
-              return setup();
-            });
-          },
-        });
-      } finally {
-        try {
-          dispose();
+  const { fake } = installFakeWindow(path);
+  installAdminTranslation((id) => id);
+  stubGlobal("jsx", capturePagerJsx(elements));
+  await run({
+    fake,
+    elements,
+    mount(setup) {
+      return createRoot((disposeRoot) => {
+        // 用例结束时先卸载根并刷新，再依次还原 jsx、译文与窗口。
+        cleanupAfterTest(() => {
+          disposeRoot();
           flush();
-        } finally {
-          if (previousJsx === undefined) Reflect.deleteProperty(globalThis, "jsx");
-          else Object.defineProperty(globalThis, "jsx", previousJsx);
-        }
-      }
-    } finally {
-      restoreTranslation();
-    }
-  } finally {
-    restore();
-  }
+        });
+        return setup();
+      });
+    },
+  });
 }
 
 test("每页数量从 50 切到 100 后，后退仍回到每页 50 的条目", async () => {

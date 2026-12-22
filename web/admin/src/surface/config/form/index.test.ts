@@ -144,31 +144,28 @@ test("clearing_an_edited_level_waits_for_blur_or_submit_and_valid_input_clears_t
     const projection = defaultProjection();
     objectAt(projection.data.document, "equipment_colors").rules = [colorRule(-1)];
     const editor = renderEditor(await readEditorForm(projection));
-    try {
-      const input = editor.field(colorLevelPath(0, "min"));
-      expect(input.value).toBe("-1");
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      input.input("5");
+    const input = editor.field(colorLevelPath(0, "min"));
+    expect(input.value).toBe("-1");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    input.input("5");
+    flush();
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    input.input("");
+    flush();
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    if (trigger === "submit") {
+      editor.submit();
+    } else {
+      input.blur();
       flush();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-      input.input("");
-      flush();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-      if (trigger === "submit") {
-        editor.submit();
-      } else {
-        input.blur();
-        flush();
-      }
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      input.input("-2");
-      flush();
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      input.input("7");
-      flush();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-    } finally {
-      editor.close();
     }
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    input.input("-2");
+    flush();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    input.input("7");
+    flush();
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    editor.close();
   }
 });

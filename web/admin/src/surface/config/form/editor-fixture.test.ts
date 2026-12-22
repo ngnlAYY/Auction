@@ -38,15 +38,13 @@ export async function readEditorForm(
     );
     return configReadReply(projection);
   });
-  try {
-    const decoded = accepted(
-      await fetchAdminRuntimeConfig(page.pending.host.sessionHost, new AbortController().signal),
-    );
-    expect(page.requests).toHaveLength(1);
-    return accepted(runtimeConfigFormFromResponse(decoded));
-  } finally {
-    page.dispose();
-  }
+  const decoded = accepted(
+    await fetchAdminRuntimeConfig(page.pending.host.sessionHost, new AbortController().signal),
+  );
+  expect(page.requests).toHaveLength(1);
+  const form = accepted(runtimeConfigFormFromResponse(decoded));
+  page.dispose();
+  return form;
 }
 
 /** 只装配实际字段和收集错误的表单提交入口。 */

@@ -10,6 +10,7 @@ import {
 } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { createRoot, flush } from "solid-js";
+import { cleanupScope } from "../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../router/route";
 import { createComponent, mountNode } from "../solid-dom-fixture";
 import { installAuthDocument, settleAuth } from "./auth-environment-fixture";
@@ -27,70 +28,52 @@ interface MountedShell {
 }
 
 async function withShell(check: (shell: MountedShell) => Promise<void>): Promise<void> {
+  // 同一用例会连续装配两次外壳；每轮结束即释放，避免上一轮的挂载与替身叠进下一轮。
+  const scope = cleanupScope();
   const locale = await installAuthLocale();
-  let restoreDocument = (): void => {};
-  let restoreWindow = (): void => {};
-  let restoreFetch = (): void => {};
-  let disposeRoot = (): void => {};
-  try {
-    const stubs = transport();
-    restoreFetch = installFetch(stubs);
-    restoreWindow = installFakeWindow("/").restore;
-    const installed = installAuthDocument();
-    restoreDocument = installed.restore;
-    const injected = createCell<RouteMatch | null>(null);
-    const readinessRefresh = createCell(0);
-    const router = createRoot((dispose) => {
-      disposeRoot = dispose;
-      const live = createRouter({ routes: ADMIN_ROUTES });
-      const observed: Router = { ...live, current: () => injected() ?? live.current() };
-      mountNode(
-        installed.document,
-        createComponent(RouterContext, {
-          value: observed,
-          get children() {
-            return createComponent(AdminAuthenticatedShell, {
-              session: sessionFixture("current-cookie", 900).session,
-              readiness: "ready",
-              readinessRefresh,
-              sessionConfirmed: true,
-              redirecting: true,
-              loggingOut: false,
-              logoutError: null,
-              onLogout: () => {},
-              onRecheck: () => {},
-            });
-          },
-        }),
-      );
-      return live;
-    });
-    await settleAuth();
-    await check({
-      router,
-      counts: () => [readinessRefresh.peek(), stubs.pendingCountsCalls],
-      publishRoute: (route) => injected.set(route),
-    });
-  } finally {
-    try {
-      disposeRoot();
+  scope.defer(locale.restore);
+  const stubs = transport();
+  scope.defer(installFetch(stubs));
+  scope.defer(installFakeWindow("/").restore);
+  const installed = installAuthDocument();
+  scope.defer(installed.restore);
+  const injected = createCell<RouteMatch | null>(null);
+  const readinessRefresh = createCell(0);
+  const router = createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
       flush();
-    } finally {
-      try {
-        restoreDocument();
-      } finally {
-        try {
-          restoreWindow();
-        } finally {
-          try {
-            restoreFetch();
-          } finally {
-            locale.restore();
-          }
-        }
-      }
-    }
-  }
+    });
+    const live = createRouter({ routes: ADMIN_ROUTES });
+    const observed: Router = { ...live, current: () => injected() ?? live.current() };
+    mountNode(
+      installed.document,
+      createComponent(RouterContext, {
+        value: observed,
+        get children() {
+          return createComponent(AdminAuthenticatedShell, {
+            session: sessionFixture("current-cookie", 900).session,
+            readiness: "ready",
+            readinessRefresh,
+            sessionConfirmed: true,
+            redirecting: true,
+            loggingOut: false,
+            logoutError: null,
+            onLogout: () => {},
+            onRecheck: () => {},
+          });
+        },
+      }),
+    );
+    return live;
+  });
+  await settleAuth();
+  await check({
+    router,
+    counts: () => [readinessRefresh.peek(), stubs.pendingCountsCalls],
+    publishRoute: (route) => injected.set(route),
+  });
+  scope.dispose();
 }
 
 async function verifyRealNavigation({ router, counts }: MountedShell): Promise<void> {

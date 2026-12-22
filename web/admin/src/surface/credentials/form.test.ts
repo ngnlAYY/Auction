@@ -1,18 +1,13 @@
 // 凭据导入的服务端错误归属、编辑离焦规则和字段播报。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush } from "solid-js";
 import { createAdminRequestHarness } from "../../api/api-request-fixture";
-import { spyOnAfterTest } from "../../test-scope-fixture";
+import { preserveProperty, spyOnAfterTest } from "../../test-scope-fixture";
 import type { TestDocument, TestElement } from "../solid-dom-fixture";
 import { settle } from "../solid-dom-fixture";
-import {
-  field,
-  loadCredentialForm,
-  onlyElement,
-  submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+import { field, loadCredentialForm, onlyElement, submitForm, withAdminView } from "../view-fixture";
 import {
   credentialFieldErrorsFirstInvalid,
   credentialFieldErrorsFromServer,
@@ -36,23 +31,20 @@ test("credential_conflict_stays_form_level_and_a_label_error_targets_the_label",
 async function withForm(run: (document: TestDocument, form: TestElement) => Promise<void> | void) {
   const Fixture = await loadCredentialForm();
   const request = createAdminRequestHarness();
-  try {
-    const { host } = request.registerHost();
-    const requests = request.installFetch([]);
-    await withT10View(
-      () => Fixture({ host }),
-      async (document) => {
-        const form = onlyElement(document, "form");
-        const label = field(document, "import-label");
-        expect(typeof label.attributes.onInput).toBe("function");
-        expect(typeof label.attributes.onBlur).toBe("function");
-        await run(document, form);
-        expect(requests).toHaveLength(0);
-      },
-    );
-  } finally {
-    request.cleanup();
-  }
+  const { host } = request.registerHost();
+  const requests = request.installFetch([]);
+  await withAdminView(
+    () => Fixture({ host }),
+    async (document) => {
+      const form = onlyElement(document, "form");
+      const label = field(document, "import-label");
+      expect(typeof label.attributes.onInput).toBe("function");
+      expect(typeof label.attributes.onBlur).toBe("function");
+      await run(document, form);
+      expect(requests).toHaveLength(0);
+    },
+  );
+  request.cleanup();
 }
 
 function validity(node: TestElement, invalid: boolean, describedBy: string | null) {
@@ -74,14 +66,13 @@ function validityWrites(node: TestElement, dispatch: () => void): Record<string,
       return Reflect.set(target, key, value);
     },
   });
-  try {
-    Object.defineProperty(node, "attributes", { ...original, value: attributes });
-    dispatch();
-    flush();
-    return writes;
-  } finally {
-    Object.defineProperty(node, "attributes", original);
-  }
+  const restore = preserveProperty(node, "attributes");
+  cleanupAfterTest(restore);
+  Object.defineProperty(node, "attributes", { ...original, value: attributes });
+  dispatch();
+  flush();
+  restore();
+  return writes;
 }
 
 test("submitted_label_error_survives_still_invalid_edits_and_clears_on_correction", async () => {
@@ -152,49 +143,46 @@ test("label_blur_validates_only_after_input_with_the_submit_rule", async () => {
 test("correcting_cookie_keeps_the_pending_label_announcement", async () => {
   const timer = await import("@auction/web-shared/platform/timer");
   const pending = Promise.withResolvers<boolean>();
-  try {
-    const sleep = spyOnAfterTest(timer, "sleep");
-    // 零延时是渲染后的移焦，只有播报等待由用例唤醒。
-    sleep.mockImplementation((delay, signal) =>
-      delay === 0 ? Promise.resolve(signal?.aborted !== true) : pending.promise,
-    );
-    const announcements = () => sleep.mock.calls.filter(([delay]) => delay !== 0);
-    await withForm(async (document, form) => {
-      const label = field(document, "import-label");
-      const cookie = field(document, "import-secret");
-      const live = onlyElement(document, "[aria-live]");
-      expect(live.getAttribute("aria-live")).toBe("polite");
-      label.input("账号一");
-      flush();
-      submitForm(form);
-      await settle();
-      expect(cookie.getAttribute("aria-invalid")).toBe("true");
-      expect(announcements()).toHaveLength(0);
+  cleanupAfterTest(() => pending.resolve(false));
+  const sleep = spyOnAfterTest(timer, "sleep");
+  // 零延时是渲染后的移焦，只有播报等待由用例唤醒。
+  sleep.mockImplementation((delay, signal) =>
+    delay === 0 ? Promise.resolve(signal?.aborted !== true) : pending.promise,
+  );
+  const announcements = () => sleep.mock.calls.filter(([delay]) => delay !== 0);
+  await withForm(async (document, form) => {
+    const label = field(document, "import-label");
+    const cookie = field(document, "import-secret");
+    const live = onlyElement(document, "[aria-live]");
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    label.input("账号一");
+    flush();
+    submitForm(form);
+    await settle();
+    expect(cookie.getAttribute("aria-invalid")).toBe("true");
+    expect(announcements()).toHaveLength(0);
 
-      label.input(" ");
-      label.blur();
-      await settle();
-      expect(label.getAttribute("aria-invalid")).toBe("true");
-      expect(live.textContent).toBe("");
-      expect(announcements()).toHaveLength(1);
-      const wait = announcements()[0];
-      expect(wait?.[0]).toBe(500);
-      const signal = wait?.[1];
-      if (signal === undefined) throw new Error("标签播报没有等待可取消的定时器");
-      expect(signal.aborted).toBe(false);
+    label.input(" ");
+    label.blur();
+    await settle();
+    expect(label.getAttribute("aria-invalid")).toBe("true");
+    expect(live.textContent).toBe("");
+    expect(announcements()).toHaveLength(1);
+    const wait = announcements()[0];
+    expect(wait?.[0]).toBe(500);
+    const signal = wait?.[1];
+    if (signal === undefined) throw new Error("标签播报没有等待可取消的定时器");
+    expect(signal.aborted).toBe(false);
 
-      cookie.input("example=value");
-      await settle();
-      expect(cookie.getAttribute("aria-invalid")).toBe("false");
-      expect(live.textContent).toBe("");
-      expect(announcements()).toHaveLength(1);
-      expect(signal.aborted).toBe(false);
+    cookie.input("example=value");
+    await settle();
+    expect(cookie.getAttribute("aria-invalid")).toBe("false");
+    expect(live.textContent).toBe("");
+    expect(announcements()).toHaveLength(1);
+    expect(signal.aborted).toBe(false);
 
-      pending.resolve(true);
-      await settle();
-      expect(live.textContent).toBe("请填写此字段。");
-    });
-  } finally {
-    pending.resolve(false);
-  }
+    pending.resolve(true);
+    await settle();
+    expect(live.textContent).toBe("请填写此字段。");
+  });
 });
