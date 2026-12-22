@@ -8,25 +8,21 @@
 //!
 //! 另有一条非时序用例：执行会话里同一 MID 不是原退件（凭据换成了另一个账号）时预检失败关闭，不发出领取 POST。
 
-// 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
-use std::sync::Arc;
 use std::time::Duration;
 
-use auction_application::core::RequestHash;
 use auction_application::delivery::{DeliveryTransport, DeliveryWorkClaim};
-use auction_integrations::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-    MoogleMailDeliveryTransport, MoogleMailRuntimeCredential,
-};
+use auction_integrations::mooglemail::MoogleMailDeliveryTransport;
 use auction_test_support::mooglemail::{Fault, MailDouble};
-use auction_test_support::stubs::{NoInvalidation, NoLoginKeys, ValidOwner};
-use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
-const TAKEN: &str = include_str!("fixtures/mooglemail/taken-3125358.html");
+use crate::support::TAKEN;
+use crate::support::as_system_return;
+use crate::support::delivery_claim;
+use crate::support::prepare_and_send;
+use crate::support::transport_with_timeout;
+use crate::support::with_attachment;
+
 const MID: &str = "3127001";
 const ORIGINAL: &str = "Your auction payout is attached.\n\nAmount: 90 Credits";
 const SUFFIX: &str = "\n\nThis message was returned from Recovery seller, kupo!";
@@ -40,29 +36,13 @@ fn with_body(body: &str) -> String {
     let start = TAKEN.find("<textarea").expect("正文开始");
     let open_end = start + TAKEN[start..].find('>').expect("正文标签结束") + 1;
     let close = TAKEN.find("</textarea>").expect("正文结束");
-    format!("{}{body}{}", &TAKEN[..open_end], &TAKEN[close..])
-        .replacen("value=\"Pnfcgarl\"", "value=\"MoogleMail\"", 1)
-        .replacen("value=\"auction\"", &format!("value=\"{}\"", subject()), 1)
+    let page = format!("{}{body}{}", &TAKEN[..open_end], &TAKEN[close..]);
+    as_system_return(&page, &subject())
 }
 
 /// 领取前：退件正文、90 Credits 附件与领取按钮，脚本声明一条可领取附件。
 fn claimable_page() -> String {
-    with_body(&format!("{ORIGINAL}{SUFFIX}"))
-        .replacen(
-            "<div id=\"mmail_attachbuttons\"></div>",
-            "<div id=\"mmail_attachbuttons\"><img src=\"/y/mmail/attach_take.png\" \
-             onclick=\"mooglemail.remove_attachment(0)\" /></div>",
-            1,
-        )
-        .replacen(
-            "<div id=\"mmail_attachinfo\">\n\t\t</div>",
-            "<div id=\"mmail_attachinfo\"><div id=\"mmail_attachcount\"><div class=\"fc4 fac fcb\">\
-             <div>1 / 10 items attached</div></div></div><div id=\"mmail_attachlist\"><div>\
-             <div>90 Credits</div><div></div></div></div></div>",
-            1,
-        )
-        .replacen("var attach_count = 0;", "var attach_count = 1;", 1)
-        .replacen("var mail_state = 2;", "var mail_state = 1;", 1)
+    with_attachment(&with_body(&format!("{ORIGINAL}{SUFFIX}")), "90 Credits")
 }
 
 /// 领取后：正文末尾追加一行领取回执，附件已清空。
@@ -75,74 +55,33 @@ fn transport(server: &MailDouble) -> MoogleMailDeliveryTransport {
     transport_with_timeout(server, Duration::from_millis(400))
 }
 
-/// `request_timeout` 为单次请求的客户端 HTTP 预算。
-fn transport_with_timeout(
-    server: &MailDouble,
-    request_timeout: Duration,
-) -> MoogleMailDeliveryTransport {
-    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
-        endpoint: server.endpoint(),
-        maximum_response_bytes: 8 * 1024 * 1024,
-        minimum_request_interval: Duration::from_millis(1),
-        request_timeout,
-    })
-    .expect("loopback client");
-    let credentials = MoogleMailCredentialSet::from_runtime_credentials(
-        vec![MoogleMailRuntimeCredential {
-            credential_id: Uuid::from_u128(0x7e7),
-            state_version: 1,
-            world: None,
-            player_name: None,
-            cookie: MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
-                .expect("fixture cookie"),
-        }],
-        Arc::new(NoInvalidation),
-        Some(Arc::new(ValidOwner)),
-    )
-    .expect("数据库来源凭据集合");
-    MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys))
-}
-
 /// 结算退件 Take 的投递领取；每次执行都是新的 claim（重排后的新 fence）。
 fn take_claim(case: Uuid, fencing_version: i64) -> DeliveryWorkClaim {
-    let now = Timestamp::now();
-    DeliveryWorkClaim {
-        delivery_id: case,
-        command_id: Uuid::from_u128(0x5e7),
-        request_hash: RequestHash::new([7; 32]),
-        origin_kind: "settlement_return_action".to_owned(),
-        origin_id: format!("settlement_return:{case}"),
-        recipient: "MoogleMail".to_owned(),
-        payload: json!({
-            "schema_version": 1, "operation": "take", "world": "main", "external_mail_id": MID,
-            "template": null, "result_code": null, "user_key_user_id": null,
-            "credits": 90, "cod": 0, "attachment_ids": [], "body": null,
-        }),
-        lease_token: Uuid::new_v4(),
-        lease_until: now + auction_time::Duration::minutes(2),
+    let payload = json!({
+        "schema_version": 1, "operation": "take", "world": "main", "external_mail_id": MID,
+        "template": null, "result_code": null, "user_key_user_id": null,
+        "credits": 90, "cod": 0, "attachment_ids": [], "body": null,
+    });
+    delivery_claim(
+        case,
+        "settlement_return_action",
+        format!("settlement_return:{case}"),
+        "MoogleMail",
+        payload,
         fencing_version,
-        attempt_count: u32::try_from(fencing_version).expect("尝试次数"),
-        worker_id: "returns-timing".to_owned(),
-        claimed_at: now,
-        created_at: now,
-    }
+        "returns-timing",
+    )
 }
 
-/// 以投递 Worker 的顺序执行一次 Take：只读准备（取得原会话）后发出动作。
+/// 执行一次 Take，只保留结果元数据或失败归类。
 async fn execute(
     transport: &MoogleMailDeliveryTransport,
     claim: DeliveryWorkClaim,
 ) -> Result<serde_json::Value, (bool, String)> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let prepared = transport
-        .prepare_authorized(claim, deadline)
+    prepare_and_send(transport, claim)
         .await
-        .map_err(|error| (error.outcome_unknown, error.failure_code))?;
-    prepared
-        .into_send()
-        .await
-        .map(|result| result.result_metadata)
-        .map_err(|error| (error.outcome_unknown, error.failure_code))
+        .map(|(_, metadata)| metadata)
+        .map_err(|(unknown, code, _)| (unknown, code))
 }
 
 async fn double() -> MailDouble {

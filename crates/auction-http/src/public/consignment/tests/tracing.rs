@@ -1,55 +1,18 @@
 //! 验证真实 HTTP 边界的事件和 span 均不记录装备凭证。
 
-use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use auction_application::consignment::ConsignmentError;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, header};
-use tracing::field::{Field, Visit};
-use tracing::level_filters::LevelFilter;
-use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::{Interest, NoSubscriber};
-use tracing::{Dispatch, Event, Metadata, Subscriber};
+use tracing::Dispatch;
+use tracing::subscriber::NoSubscriber;
 
+use crate::public::consignment::tests::capture::Capture;
 use crate::public::consignment::tests::fixtures::{
     Backend, FAKE_KEY, FAKE_LINK, GOOD_ORIGIN, LISTINGS, SELLER, STATUS, WriteOutcome, get, login,
     request, router, send, setup,
 };
-
-#[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<String>>>);
-
-impl Visit for Capture {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.lock().expect("日志记录").push(format!("{}={value:?}", field.name()));
-    }
-}
-
-impl Subscriber for Capture {
-    fn register_callsite(&self, _metadata: &'static Metadata<'static>) -> Interest {
-        Interest::always()
-    }
-    fn max_level_hint(&self) -> Option<LevelFilter> {
-        Some(LevelFilter::TRACE)
-    }
-    fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, attributes: &Attributes<'_>) -> Id {
-        attributes.record(&mut self.clone());
-        Id::from_u64(1)
-    }
-    fn record(&self, _span: &Id, values: &Record<'_>) {
-        values.record(&mut self.clone());
-    }
-    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
-    fn event(&self, event: &Event<'_>) {
-        event.record(&mut self.clone());
-    }
-    fn enter(&self, _span: &Id) {}
-    fn exit(&self, _span: &Id) {}
-}
 
 #[tokio::test]
 async fn equipment_credential_is_absent_from_response_and_http_tracing() {

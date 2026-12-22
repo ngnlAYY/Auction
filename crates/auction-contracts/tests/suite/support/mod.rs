@@ -1,33 +1,30 @@
 //! contracts 集成测试共用的夹具解码、往返与拒绝断言。
 
-// 各测试目标只用到其中一部分，未用到的条目属正常现象。
-#![allow(dead_code, unused_macros)]
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// 公共侧夹具文件正文（相对 `tests/`）。
+/// 公共侧夹具文件正文（相对 `tests/suite/`）。
 macro_rules! public_fixture {
     ($name:literal) => {
-        include_str!(concat!("fixtures/public/consignment-", $name, ".json"))
+        include_str!(concat!("../fixtures/public/consignment-", $name, ".json"))
     };
 }
 
 /// 管理侧夹具文件正文。
 macro_rules! admin_fixture {
     ($name:literal) => {
-        include_str!(concat!("fixtures/admin/consignment-", $name, ".json"))
+        include_str!(concat!("../fixtures/admin/consignment-", $name, ".json"))
     };
 }
 
 /// 表驱动往返：每个夹具名只写一次，名字同时是失败信息里的标签。
 macro_rules! round_trips {
     (public $ty:ty: $($name:literal),+ $(,)?) => {
-        $(support::round_trip::<$ty>($name, public_fixture!($name));)+
+        $($crate::support::round_trip::<$ty>($name, public_fixture!($name));)+
     };
     (admin $ty:ty: $($name:literal),+ $(,)?) => {
-        $(support::round_trip::<$ty>($name, admin_fixture!($name));)+
+        $($crate::support::round_trip::<$ty>($name, admin_fixture!($name));)+
     };
 }
 

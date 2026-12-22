@@ -1,7 +1,5 @@
 //! 寄售备注编辑、留言、砍价、个人 MM 通知偏好与全局开关契约的往返与严格拒绝测试。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use auction_contracts::{
     AcceptOfferResponse, AdminConsignmentMmNotificationsRequest,
     AdminConsignmentMmNotificationsResponse, ApiResponse,
@@ -420,7 +418,7 @@ fn interaction_receipts_offers_comments_and_command_v2_round_trip() {
 
     // 验证 ListingSummaryV2 与 OwnedListingV2 对多行备注及控制字符的约束。
     let owned_json: Value =
-        serde_json::from_str(include_str!("fixtures/public/consignment-listing-v2-owned.json"))
+        serde_json::from_str(include_str!("../fixtures/public/consignment-listing-v2-owned.json"))
             .unwrap();
     let mut owned_data = owned_json["data"].clone();
     owned_data["note"] = json!("line1\nline2");
@@ -431,7 +429,7 @@ fn interaction_receipts_offers_comments_and_command_v2_round_trip() {
     assert!(serde_json::from_value::<OwnedListingV2>(owned_data).is_err());
 
     let summary_json: Value =
-        serde_json::from_str(include_str!("fixtures/public/consignment-listing-v2-public.json"))
+        serde_json::from_str(include_str!("../fixtures/public/consignment-listing-v2-public.json"))
             .unwrap();
     let mut summary_data = summary_json["data"]["summary"].clone();
     summary_data["note"] = json!("public note");
@@ -444,7 +442,7 @@ fn interaction_receipts_offers_comments_and_command_v2_round_trip() {
 #[test]
 fn admin_runtime_switches_fixture_and_consignment_mm_notifications_dto_round_trip() {
     let fixture: Value =
-        serde_json::from_str(include_str!("fixtures/admin/runtime-switches.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/admin/runtime-switches.json")).unwrap();
     let decoded: ApiResponse<RuntimeSwitchListResponse> =
         serde_json::from_value(fixture.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), fixture);
