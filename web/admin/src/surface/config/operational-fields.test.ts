@@ -1,8 +1,8 @@
 // 运行参数表单路径与默认响应投影的覆盖一致性。
 
 import { expect, test } from "bun:test";
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { createRuntimeConfigFixtures } from "../../api/runtime-config/runtime-config-fixture";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { SIGNED_NUMBER_FIELDS, TEXT_FIELDS, UNSIGNED_NUMBER_FIELDS } from "./operational-fields";
 
 const { defaultOperations } = createRuntimeConfigFixtures(adminFixtureText);

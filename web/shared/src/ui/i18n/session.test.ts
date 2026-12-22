@@ -189,15 +189,14 @@ test("会话卸载时中止在途译文，迟到成功不写入语言或偏好",
 test("translation_failures_panic_in_debug_builds：调试构建下翻译失败抛出错误", () => {
   const previousDev = process.env.DEV;
   process.env.DEV = "true";
-  try {
-    expect(() => translationFailed("missing-key", "unknown variable")).toThrow(
-      "翻译 missing-key 失败",
-    );
-  } finally {
+  cleanupAfterTest(() => {
     if (previousDev === undefined) {
       delete process.env.DEV;
     } else {
       process.env.DEV = previousDev;
     }
-  }
+  });
+  expect(() => translationFailed("missing-key", "unknown variable")).toThrow(
+    "翻译 missing-key 失败",
+  );
 });

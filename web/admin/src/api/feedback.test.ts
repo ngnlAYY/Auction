@@ -15,6 +15,7 @@ import {
   type Reply,
   TEST_SESSION_BODY,
 } from "./api-request-fixture";
+import { adminFixtureBody, adminFixtureText } from "./contract-text-fixture";
 import {
   fetchAdminFeedback,
   prepareAdminFeedbackDisposition,
@@ -22,7 +23,6 @@ import {
   validFeedbackNote,
 } from "./feedback";
 import type { AdminSessionHost } from "./session";
-import { adminFixtureBody, adminFixtureText } from "./t11-contract-fixture.test";
 
 const FEEDBACK_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f2001";
 const COMMAND_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f3002";

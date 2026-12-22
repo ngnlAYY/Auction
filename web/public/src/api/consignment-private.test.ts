@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { envelopeText, errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   ALICE,
@@ -230,12 +231,7 @@ test.each(ERRORS)("HTTP %i %s 单独保留安全分类", async (status, code) =>
 });
 
 test("未知错误字符串与来源正文无回显", async () => {
-  fakeFetch(() =>
-    Response.json(
-      { code: FIXTURE_FRAGMENT, message: EQUIPMENT_URL, data: null, request_id: null },
-      { status: 409 },
-    ),
-  );
+  fakeFetch(() => errorResponse(409, FIXTURE_FRAGMENT, EQUIPMENT_URL));
   expect(await registerConsignmentListing(USER, REGISTER, SIGNAL())).toEqual({
     ok: false,
     error: { status: 409, code: "unknown_error" },
@@ -282,7 +278,7 @@ test("同价改价 unchanged 以原版本结案，递增版本的回执无效", 
 });
 
 function rawInteger(data: unknown, field: string): Response {
-  const body = JSON.stringify({ code: "ok", message: "", data });
+  const body = envelopeText(data);
   const raw = body.replace(
     new RegExp(`"${field}":(\\d+)`, "u"),
     (_match, digits) => `"${field}":${digits === "0" ? "-0" : `${digits}.00000000000000001`}`,

@@ -3,11 +3,11 @@
 
 import { expect, test } from "bun:test";
 import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { fetchPublicReadiness } from "./status";
 
-const ready = (value: boolean) =>
-  JSON.stringify({ code: "ok", message: "ok", data: { ready: value } });
+const ready = (value: boolean) => envelopeText({ ready: value }, "ok", "ok");
 
 test("就绪响应为 true，HTTP 未就绪或数据未就绪都是 false", async () => {
   stubFetch(() => new Response(ready(true), { status: 200 }));
@@ -37,9 +37,7 @@ test("正文不是 JSON 或形状不符是 invalid_response", async () => {
     error: "invalid_response",
   });
 
-  stubFetch(
-    () => new Response(JSON.stringify({ code: "ok", message: "ok", data: {} }), { status: 200 }),
-  );
+  stubFetch(() => new Response(envelopeText({}, "ok", "ok"), { status: 200 }));
   expect(await fetchPublicReadiness(new AbortController().signal)).toEqual({
     ok: false,
     error: "invalid_response",

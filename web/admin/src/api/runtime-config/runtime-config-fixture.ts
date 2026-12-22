@@ -1,6 +1,7 @@
 // 运行配置测试的契约样本视图：只做结构与字段的运行期检查，不改写样本文件。
 
-import { jsonObject, parseJsonObject, removeAt, setAt } from "../api-request-fixture";
+import { parseJsonObject, removeAt, setAt } from "../api-request-fixture";
+import { jsonObject } from "../json-fixture";
 
 /** 读取、预校验与保存共用的投影；可选的扩展字段按样本是否存在区分。 */
 export interface RuntimeConfigProjection {

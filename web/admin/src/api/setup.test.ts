@@ -8,11 +8,10 @@ import {
 } from "@auction/contracts/setup";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { installBrowserRequest } from "./api-request-fixture";
+import { installBrowserRequest, spyOnBrowserFetch } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import { jsonObject } from "./json-fixture";
 import { submitFirstRun, verifyFirstRun } from "./setup";
-import { spyOnBrowserFetch } from "./t1-request-fixture.test";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const FORM: SetupRequest = {
   database: {
@@ -51,16 +50,10 @@ async function withSetupRequests(
   run: (fetch: ReturnType<typeof spyOnBrowserFetch>) => Promise<void>,
 ) {
   const restoreRequest = installBrowserRequest();
-  try {
-    const fetch = spyOnBrowserFetch();
-    try {
-      await run(fetch);
-    } finally {
-      fetch.restore();
-    }
-  } finally {
-    restoreRequest();
-  }
+  const fetch = spyOnBrowserFetch();
+  await run(fetch);
+  fetch.restore();
+  restoreRequest();
 }
 
 function signal(): AbortSignal {

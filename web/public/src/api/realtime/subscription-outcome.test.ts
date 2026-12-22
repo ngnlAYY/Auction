@@ -3,6 +3,7 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush } from "solid-js";
 
 import { mountRealtimeOwner, replayPage, serverClose, withSocket } from "./subscription-fixture";
@@ -22,53 +23,52 @@ test.each([403, 200])(
       jest.advanceTimersByTime(milliseconds);
       await settle();
     };
-    try {
-      await withSocket(
-        null,
-        (after, signal) => {
-          if (!firstReplay) return replayPage([], after);
-          firstReplay = false;
-          const response = new Response(null, { status });
-          response.arrayBuffer = () => {
-            readingBody.resolve();
-            return new Promise<ArrayBuffer>((_resolve, reject) => {
-              signal?.addEventListener("abort", () => reject(new Error("正文已取消")), {
-                once: true,
-              });
-            });
-          };
-          return response;
-        },
-        async (_after, created, sockets) => {
-          const owner = mountRealtimeOwner();
-          try {
-            flush();
-            const socket = await created;
-            await readingBody.promise;
-            if (status === 403) {
-              serverClose(socket, 1008);
-            }
-            await settle();
-            expect(owner.checks).toEqual([]);
-            expect(owner.state.peek()).toBe("connecting");
-
-            await advance(DEFAULT_REQUEST_TIMEOUT_MILLIS);
-            expect(owner.checks).toEqual(status === 403 ? ["refresh"] : []);
-            expect(owner.state.peek()).toBe(status === 403 ? "manual" : "degraded");
-            await advance(499);
-            expect(sockets).toHaveLength(1);
-            await advance(1);
-            expect(sockets).toHaveLength(status === 403 ? 1 : 2);
-          } finally {
-            owner.dispose();
-            await settle();
-          }
-        },
-      );
-    } finally {
+    cleanupAfterTest(() => {
       random.mockRestore();
       jest.useRealTimers();
-    }
+    });
+    await withSocket(
+      null,
+      (after, signal) => {
+        if (!firstReplay) return replayPage([], after);
+        firstReplay = false;
+        const response = new Response(null, { status });
+        response.arrayBuffer = () => {
+          readingBody.resolve();
+          return new Promise<ArrayBuffer>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(new Error("正文已取消")), {
+              once: true,
+            });
+          });
+        };
+        return response;
+      },
+      async (_after, created, sockets) => {
+        const owner = mountRealtimeOwner();
+        try {
+          flush();
+          const socket = await created;
+          await readingBody.promise;
+          if (status === 403) {
+            serverClose(socket, 1008);
+          }
+          await settle();
+          expect(owner.checks).toEqual([]);
+          expect(owner.state.peek()).toBe("connecting");
+
+          await advance(DEFAULT_REQUEST_TIMEOUT_MILLIS);
+          expect(owner.checks).toEqual(status === 403 ? ["refresh"] : []);
+          expect(owner.state.peek()).toBe(status === 403 ? "manual" : "degraded");
+          await advance(499);
+          expect(sockets).toHaveLength(1);
+          await advance(1);
+          expect(sockets).toHaveLength(status === 403 ? 1 : 2);
+        } finally {
+          owner.dispose();
+          await settle();
+        }
+      },
+    );
   },
 );
 

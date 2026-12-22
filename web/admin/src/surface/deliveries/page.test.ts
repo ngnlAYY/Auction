@@ -2,8 +2,8 @@
 
 import { expect, test } from "bun:test";
 import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture.test";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture.test";
 import {
   bodyOf,

@@ -3,6 +3,7 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush } from "solid-js";
 
 import type { RealtimeEvent, RealtimePage } from "./protocol";
@@ -214,68 +215,67 @@ test.each(["结束后收到", "结束前已记录"] as const)(
       jest.advanceTimersByTime(milliseconds);
       await settle();
     };
-    try {
-      await withSocket(
-        null,
-        (after) => replayPage([], after),
-        async (_after, created, sockets) => {
-          const owner = mountRealtimeOwner(() => {
-            if (delivery === "结束前已记录") {
-              // 会话复核耗时跨过健康阈值，退避仍须使用报错时的时长。
-              jest.setSystemTime(Date.now() + 1_000);
-            }
-          });
-          try {
-            flush();
-            const first = await created;
-            await settle();
-            expect(owner.state.peek()).toBe("live");
-            serverClose(first, 1001);
-            await settle();
-            await advance(500);
-            const second = sockets[1];
-            if (second === undefined) throw new Error("首次失败后没有重连");
-            expect(owner.state.peek()).toBe("live");
-
-            await advance(29_500);
-            second.dispatchEvent(new Event("error"));
-            if (delivery === "结束前已记录") {
-              serverClose(second, 1008);
-            }
-            await settle();
-            expect(owner.state.peek()).toBe("degraded");
-
-            if (delivery === "结束后收到") {
-              await advance(600);
-              serverClose(second, 1008);
-              await settle();
-              expect(owner.checks).toEqual([]);
-              await advance(399);
-            } else {
-              expect(owner.checks).toEqual(["refresh"]);
-              await advance(999);
-            }
-            // 第二次失败的退避是 1000ms；被误判健康会按 500ms 重连。
-            expect(sockets).toHaveLength(2);
-            await advance(1);
-            expect(sockets).toHaveLength(3);
-
-            if (delivery === "结束后收到") {
-              const third = sockets[2];
-              if (third === undefined) throw new Error("第二次失败后没有重连");
-              serverClose(third, 1008);
-              await settle();
-              expect(owner.checks).toEqual(["refresh"]);
-            }
-          } finally {
-            owner.dispose();
-          }
-        },
-      );
-    } finally {
+    cleanupAfterTest(() => {
       random.mockRestore();
       jest.useRealTimers();
-    }
+    });
+    await withSocket(
+      null,
+      (after) => replayPage([], after),
+      async (_after, created, sockets) => {
+        const owner = mountRealtimeOwner(() => {
+          if (delivery === "结束前已记录") {
+            // 会话复核耗时跨过健康阈值，退避仍须使用报错时的时长。
+            jest.setSystemTime(Date.now() + 1_000);
+          }
+        });
+        try {
+          flush();
+          const first = await created;
+          await settle();
+          expect(owner.state.peek()).toBe("live");
+          serverClose(first, 1001);
+          await settle();
+          await advance(500);
+          const second = sockets[1];
+          if (second === undefined) throw new Error("首次失败后没有重连");
+          expect(owner.state.peek()).toBe("live");
+
+          await advance(29_500);
+          second.dispatchEvent(new Event("error"));
+          if (delivery === "结束前已记录") {
+            serverClose(second, 1008);
+          }
+          await settle();
+          expect(owner.state.peek()).toBe("degraded");
+
+          if (delivery === "结束后收到") {
+            await advance(600);
+            serverClose(second, 1008);
+            await settle();
+            expect(owner.checks).toEqual([]);
+            await advance(399);
+          } else {
+            expect(owner.checks).toEqual(["refresh"]);
+            await advance(999);
+          }
+          // 第二次失败的退避是 1000ms；被误判健康会按 500ms 重连。
+          expect(sockets).toHaveLength(2);
+          await advance(1);
+          expect(sockets).toHaveLength(3);
+
+          if (delivery === "结束后收到") {
+            const third = sockets[2];
+            if (third === undefined) throw new Error("第二次失败后没有重连");
+            serverClose(third, 1008);
+            await settle();
+            expect(owner.checks).toEqual(["refresh"]);
+          }
+        } finally {
+          owner.dispose();
+        }
+      },
+    );
   },
 );
 
@@ -291,59 +291,58 @@ test.each([false, true])(
     };
     const pages = Array.from({ length: 4 }, () => Promise.withResolvers<Response>());
     let requests = 0;
-    try {
-      await withSocket(
-        null,
-        (after) => {
-          requests += 1;
-          return pages[requests - 2]?.promise ?? replayPage([], after);
-        },
-        async (requestedAfter, created, sockets) => {
-          const owner = mountRealtimeOwner();
-          try {
-            flush();
-            const first = await created;
-            await settle();
-            serverClose(first, 1001);
-            await settle();
-            await advance(500);
-            const second = sockets[1];
-            const lastPage = pages[3];
-            if (second === undefined || lastPage === undefined) throw new Error("补读未开始");
-
-            // 分页各自使用请求预算，第四页仍在途时连接已存活 29.5 秒。
-            for (const [index, page] of pages.slice(0, 3).entries()) {
-              await advance(9_500);
-              page.resolve(replayPage([], index + 1, true));
-              await settle();
-            }
-            expect(requestedAfter).toEqual([0, 0, 1, 2, 3]);
-            await advance(1_000);
-            second.dispatchEvent(new Event("error"));
-            if (withClose) serverClose(second, 1008);
-            await settle();
-            expect(owner.checks).toEqual([]);
-            expect(owner.state.peek()).toBe("live");
-
-            await advance(100);
-            lastPage.resolve(replayPage([], 3));
-            await settle();
-            expect(owner.state.peek()).toBe("degraded");
-            expect(owner.checks).toEqual(withClose ? ["refresh"] : []);
-            await advance(999);
-            expect(sockets).toHaveLength(2);
-            await advance(1);
-            expect(sockets).toHaveLength(3);
-          } finally {
-            owner.dispose();
-            for (const page of pages) page.resolve(replayPage([], 3));
-          }
-        },
-      );
-    } finally {
+    cleanupAfterTest(() => {
       random.mockRestore();
       jest.useRealTimers();
-    }
+    });
+    await withSocket(
+      null,
+      (after) => {
+        requests += 1;
+        return pages[requests - 2]?.promise ?? replayPage([], after);
+      },
+      async (requestedAfter, created, sockets) => {
+        const owner = mountRealtimeOwner();
+        try {
+          flush();
+          const first = await created;
+          await settle();
+          serverClose(first, 1001);
+          await settle();
+          await advance(500);
+          const second = sockets[1];
+          const lastPage = pages[3];
+          if (second === undefined || lastPage === undefined) throw new Error("补读未开始");
+
+          // 分页各自使用请求预算，第四页仍在途时连接已存活 29.5 秒。
+          for (const [index, page] of pages.slice(0, 3).entries()) {
+            await advance(9_500);
+            page.resolve(replayPage([], index + 1, true));
+            await settle();
+          }
+          expect(requestedAfter).toEqual([0, 0, 1, 2, 3]);
+          await advance(1_000);
+          second.dispatchEvent(new Event("error"));
+          if (withClose) serverClose(second, 1008);
+          await settle();
+          expect(owner.checks).toEqual([]);
+          expect(owner.state.peek()).toBe("live");
+
+          await advance(100);
+          lastPage.resolve(replayPage([], 3));
+          await settle();
+          expect(owner.state.peek()).toBe("degraded");
+          expect(owner.checks).toEqual(withClose ? ["refresh"] : []);
+          await advance(999);
+          expect(sockets).toHaveLength(2);
+          await advance(1);
+          expect(sockets).toHaveLength(3);
+        } finally {
+          owner.dispose();
+          for (const page of pages) page.resolve(replayPage([], 3));
+        }
+      },
+    );
   },
 );
 

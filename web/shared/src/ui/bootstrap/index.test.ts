@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { stubFetch, stubGlobal } from "../../testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch, stubGlobal } from "../../testing/cleanup-fixture";
 
 Object.defineProperty(globalThis, "__AUCTION_BUILD_ID__", {
   configurable: true,
@@ -69,25 +69,24 @@ test("error_hook_ignores_resize_observer_loop：只忽略 error 为空的 Resize
   });
   const errors = console.error;
   console.error = () => undefined;
-  try {
-    installErrorHook();
-    const onError = listeners.get("error");
-    expect(onError).toBeDefined();
-    const loop = "ResizeObserver loop completed with undelivered notifications.";
-    // 浏览器派发的原生事件：error 为 null，只有 message。
-    onError?.({ error: null, message: loop });
-    onError?.({ error: null, message: "ResizeObserver loop limit exceeded" });
-    expect(attributes.has("data-app-failed")).toBe(false);
-    expect(beacons).toHaveLength(0);
-    // 其他 message 仍然失败。
-    onError?.({ error: null, message: "Script error." });
-    expect(attributes.get("data-app-failed")).toBe("true");
-    expect(beacons).toHaveLength(1);
-    // 带异常对象的同文本是页面自己抛出的，按真实失败处理（此处已上报过，只验证横幅）。
-    attributes.delete("data-app-failed");
-    onError?.({ error: new Error(loop), message: loop });
-    expect(attributes.get("data-app-failed")).toBe("true");
-  } finally {
+  cleanupAfterTest(() => {
     console.error = errors;
-  }
+  });
+  installErrorHook();
+  const onError = listeners.get("error");
+  expect(onError).toBeDefined();
+  const loop = "ResizeObserver loop completed with undelivered notifications.";
+  // 浏览器派发的原生事件：error 为 null，只有 message。
+  onError?.({ error: null, message: loop });
+  onError?.({ error: null, message: "ResizeObserver loop limit exceeded" });
+  expect(attributes.has("data-app-failed")).toBe(false);
+  expect(beacons).toHaveLength(0);
+  // 其他 message 仍然失败。
+  onError?.({ error: null, message: "Script error." });
+  expect(attributes.get("data-app-failed")).toBe("true");
+  expect(beacons).toHaveLength(1);
+  // 带异常对象的同文本是页面自己抛出的，按真实失败处理（此处已上报过，只验证横幅）。
+  attributes.delete("data-app-failed");
+  onError?.({ error: new Error(loop), message: loop });
+  expect(attributes.get("data-app-failed")).toBe("true");
 });

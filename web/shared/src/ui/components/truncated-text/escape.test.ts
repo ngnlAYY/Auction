@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { createRoot, flush } from "solid-js";
 import { createCell } from "../../../reactive/cell";
 import { createTaskScope } from "../../../reactive/tasks";
-import { cleanupAfterTest } from "../../../testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "../../../testing/cleanup-fixture";
 import type { TooltipPosition } from ".";
 import { TruncatedText } from ".";
 import { createTooltipInteraction } from "./interaction";
@@ -40,12 +40,7 @@ function mountPage() {
     Element: ElementFixture,
     HTMLElement: ElementFixture,
   };
-  const previous = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-  );
-  for (const [key, value] of Object.entries(globals)) {
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-  }
+  const restorers = Object.entries(globals).map(([key, value]) => stubGlobal(key, value));
   const disposers: (() => void)[] = [];
   const element = (tag: string, parent = dom.body) => {
     const child = dom.createElement(tag);
@@ -69,10 +64,9 @@ function mountPage() {
       const link = element("a", parent);
       link.setAttribute("href", "/equipment");
       const trigger = element("span", link);
-      const jsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-      Object.defineProperty(globalThis, "jsx", {
-        configurable: true,
-        value(tag: unknown, attributes: Record<string, unknown> | null) {
+      const restoreJsx = stubGlobal(
+        "jsx",
+        (tag: unknown, attributes: Record<string, unknown> | null) => {
           if (tag === "span" && typeof attributes?.ref === "function") {
             trigger.setAttribute("id", String(attributes.id));
             attributes.ref(trigger);
@@ -81,25 +75,21 @@ function mountPage() {
           }
           return null;
         },
-      });
-      try {
-        disposers.push(
-          createRoot((dispose) => {
-            TruncatedText({
-              value: "Legendary Cotton Robe",
-              display: "Robe",
-              portal: true,
-              focusable: false,
-              anchorOrder: 3,
-            });
-            return dispose;
-          }),
-        );
-        flush();
-      } finally {
-        if (jsx === undefined) Reflect.deleteProperty(globalThis, "jsx");
-        else Object.defineProperty(globalThis, "jsx", jsx);
-      }
+      );
+      disposers.push(
+        createRoot((dispose) => {
+          TruncatedText({
+            value: "Legendary Cotton Robe",
+            display: "Robe",
+            portal: true,
+            focusable: false,
+            anchorOrder: 3,
+          });
+          return dispose;
+        }),
+      );
+      flush();
+      restoreJsx();
       const popupId = trigger.attributes.get("id")?.replace(/-trigger$/u, "");
       if (popupId === undefined || trigger.onHover === null) throw new Error("缺少提示触发组件");
       return {
@@ -120,10 +110,7 @@ function mountPage() {
       disposed = true;
       for (const dispose of disposers) dispose();
       flush();
-      for (const [key, descriptor] of previous) {
-        if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
-        else Object.defineProperty(globalThis, key, descriptor);
-      }
+      for (const restore of restorers) restore();
     },
   };
   cleanupAfterTest(page.dispose);
@@ -151,49 +138,46 @@ test("悬停提示响应外部焦点的 Escape，浮层有焦点时还给链接"
 
 test("展开的提示跟随同序号锚点，静止和亚像素抖动不写位置", () => {
   const page = mountPage();
-  try {
-    const hint = page.tooltip();
-    expect(page.pendingFrames()).toBe(0);
-    const popup = hint.hover();
-    const top = "--truncated-text-tooltip-top";
-    expect(popup.styleValues.get(top)).toBe("108px");
-    expect(page.pendingFrames()).toBe(1);
-    const writes = popup.styleWrites;
-    const reads = hint.trigger.rectangleReads;
-    page.advanceFrame();
-    hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 80.1, bottom: 100.1 };
-    page.advanceFrame();
-    expect(hint.trigger.rectangleReads).toBe(reads + 2);
-    expect(popup.styleWrites).toBe(writes);
-    expect(page.pendingFrames()).toBe(1);
+  const hint = page.tooltip();
+  expect(page.pendingFrames()).toBe(0);
+  const popup = hint.hover();
+  const top = "--truncated-text-tooltip-top";
+  expect(popup.styleValues.get(top)).toBe("108px");
+  expect(page.pendingFrames()).toBe(1);
+  const writes = popup.styleWrites;
+  const reads = hint.trigger.rectangleReads;
+  page.advanceFrame();
+  hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 80.1, bottom: 100.1 };
+  page.advanceFrame();
+  expect(hint.trigger.rectangleReads).toBe(reads + 2);
+  expect(popup.styleWrites).toBe(writes);
+  expect(page.pendingFrames()).toBe(1);
 
-    popup.focus();
-    hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 140, bottom: 160 };
-    page.advanceFrame();
-    expect(hint.popup()).toBe(popup);
-    expect(popup.styleValues.get(top)).toBe("168px");
-    expect(page.dom.activeElement).toBe(popup);
+  popup.focus();
+  hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 140, bottom: 160 };
+  page.advanceFrame();
+  expect(hint.popup()).toBe(popup);
+  expect(popup.styleValues.get(top)).toBe("168px");
+  expect(page.dom.activeElement).toBe(popup);
 
-    page.dom.setHidden(true);
-    hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 170, bottom: 190 };
-    expect(page.pendingFrames()).toBe(0);
-    page.advanceFrame();
-    expect(popup.styleValues.get(top)).toBe("168px");
-    page.dom.setHidden(false);
-    expect(page.pendingFrames()).toBe(1);
-    page.advanceFrame();
-    expect(popup.styleValues.get(top)).toBe("198px");
+  page.dom.setHidden(true);
+  hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 170, bottom: 190 };
+  expect(page.pendingFrames()).toBe(0);
+  page.advanceFrame();
+  expect(popup.styleValues.get(top)).toBe("168px");
+  page.dom.setHidden(false);
+  expect(page.pendingFrames()).toBe(1);
+  page.advanceFrame();
+  expect(popup.styleValues.get(top)).toBe("198px");
 
-    expect(page.dom.escape(popup)).toBe(true);
-    expect(page.pendingFrames()).toBe(0);
-    page.dom.setHidden(true);
-    page.dom.setHidden(false);
-    expect(page.pendingFrames()).toBe(0);
-    hint.hover();
-    expect(page.pendingFrames()).toBe(1);
-  } finally {
-    page.dispose();
-  }
+  expect(page.dom.escape(popup)).toBe(true);
+  expect(page.pendingFrames()).toBe(0);
+  page.dom.setHidden(true);
+  page.dom.setHidden(false);
+  expect(page.pendingFrames()).toBe(0);
+  hint.hover();
+  expect(page.pendingFrames()).toBe(1);
+  page.dispose();
   expect(page.pendingFrames()).toBe(0);
   page.dom.setHidden(true);
   page.dom.setHidden(false);
@@ -234,32 +218,31 @@ test("静止与跨半像素边界的抖动都不写状态，放置方向保持�
       createTaskScope(),
       "stationary-tooltip",
     );
-    try {
-      showTooltip(trigger, true, countedCell(false), interaction, {
-        value: "Full text",
-        tooltipId: "stationary-tooltip",
-        className: "ui-truncated-text__tooltip",
-        portal: false,
-      });
-      const opened = writes;
-      const position = interaction.position.peek();
-      expect(position).toMatchObject({ top: 328.49, placement: "below" });
-      expect(opened).toBeGreaterThan(0);
-      expect(page.pendingFrames()).toBe(1);
-      for (const top of [279.49, 279.51, 279.49, 279.51, 279.79, 279.98]) {
-        move(top);
-        page.advanceFrame();
-        expect(interaction.position.peek()).toBe(position);
-        expect(writes).toBe(opened);
-      }
-      move(280);
-      page.advanceFrame();
-      expect(interaction.position.peek()).toMatchObject({ top: 272, placement: "above" });
-      expect(writes).toBe(opened + 1);
-    } finally {
+    cleanupAfterTest(() => {
       interaction.setAnchorTracking(null);
       dispose();
+    });
+    showTooltip(trigger, true, countedCell(false), interaction, {
+      value: "Full text",
+      tooltipId: "stationary-tooltip",
+      className: "ui-truncated-text__tooltip",
+      portal: false,
+    });
+    const opened = writes;
+    const position = interaction.position.peek();
+    expect(position).toMatchObject({ top: 328.49, placement: "below" });
+    expect(opened).toBeGreaterThan(0);
+    expect(page.pendingFrames()).toBe(1);
+    for (const top of [279.49, 279.51, 279.49, 279.51, 279.79, 279.98]) {
+      move(top);
+      page.advanceFrame();
+      expect(interaction.position.peek()).toBe(position);
+      expect(writes).toBe(opened);
     }
+    move(280);
+    page.advanceFrame();
+    expect(interaction.position.peek()).toMatchObject({ top: 272, placement: "above" });
+    expect(writes).toBe(opened + 1);
   });
 });
 
@@ -327,43 +310,39 @@ test.each(["aria", "native", "fallback"] as const)(
   "仅关闭前景模态 %s 中的提示并把下一次 Escape 留给模态",
   (kind) => {
     const page = mountPage();
-    try {
-      const background = page.tooltip();
-      background.hover();
-      const foreground = page.element(kind === "aria" ? "section" : "dialog");
-      if (kind === "aria") {
-        foreground.setAttribute("role", "dialog");
-        foreground.setAttribute("aria-modal", "true");
-      } else {
-        foreground.setAttribute("open", "");
-        foreground.setAttribute("modal", "");
-      }
-      page.dom.modalSelector = kind !== "fallback";
-      // 原生顶层优先于文档中更晚出现的手工对话框。
-      if (kind !== "aria") {
-        const aria = page.element("section");
-        aria.setAttribute("role", "dialog");
-        aria.setAttribute("aria-modal", "true");
-        page.tooltip(aria).hover();
-      }
-      const other = page.element("button", foreground);
-      other.focus();
-      expect(page.dom.escape(other)).toBe(false);
-      expect(background.popup()).not.toBeNull();
-      const frontHint = page.tooltip(foreground);
-      const popup = frontHint.hover();
-      expect(popup.parentNode).toBe(foreground);
-      expect(page.dom.escape(background.link)).toBe(false);
-      expect(frontHint.popup()).toBe(popup);
-      popup.focus();
-      expect(page.dom.escape(popup)).toBe(true);
-      expect(frontHint.popup()).toBeNull();
-      expect(page.dom.activeElement).toBe(frontHint.link);
-      expect(page.dom.escape(frontHint.link)).toBe(false);
-      expect(background.popup()).not.toBeNull();
-    } finally {
-      page.dispose();
+    const background = page.tooltip();
+    background.hover();
+    const foreground = page.element(kind === "aria" ? "section" : "dialog");
+    if (kind === "aria") {
+      foreground.setAttribute("role", "dialog");
+      foreground.setAttribute("aria-modal", "true");
+    } else {
+      foreground.setAttribute("open", "");
+      foreground.setAttribute("modal", "");
     }
+    page.dom.modalSelector = kind !== "fallback";
+    // 原生顶层优先于文档中更晚出现的手工对话框。
+    if (kind !== "aria") {
+      const aria = page.element("section");
+      aria.setAttribute("role", "dialog");
+      aria.setAttribute("aria-modal", "true");
+      page.tooltip(aria).hover();
+    }
+    const other = page.element("button", foreground);
+    other.focus();
+    expect(page.dom.escape(other)).toBe(false);
+    expect(background.popup()).not.toBeNull();
+    const frontHint = page.tooltip(foreground);
+    const popup = frontHint.hover();
+    expect(popup.parentNode).toBe(foreground);
+    expect(page.dom.escape(background.link)).toBe(false);
+    expect(frontHint.popup()).toBe(popup);
+    popup.focus();
+    expect(page.dom.escape(popup)).toBe(true);
+    expect(frontHint.popup()).toBeNull();
+    expect(page.dom.activeElement).toBe(frontHint.link);
+    expect(page.dom.escape(frontHint.link)).toBe(false);
+    expect(background.popup()).not.toBeNull();
   },
 );
 
@@ -385,38 +364,34 @@ test.each([true, false])(
   "原生模态内的应用对话框独占提示的 Escape（支持 :modal %s）",
   (supported) => {
     const page = mountPage();
-    try {
-      page.dom.modalSelector = supported;
-      const native = page.element("dialog");
-      native.setAttribute("open", "");
-      native.setAttribute("modal", "");
-      const outer = page.tooltip(native);
-      outer.hover();
-      const inner = page.element("section", native);
-      inner.setAttribute("role", "dialog");
-      inner.setAttribute("aria-modal", "true");
-      const button = page.element("button", inner);
-      button.focus();
-      expect(page.dom.escape(button)).toBe(false);
-      expect(outer.popup()).not.toBeNull();
+    page.dom.modalSelector = supported;
+    const native = page.element("dialog");
+    native.setAttribute("open", "");
+    native.setAttribute("modal", "");
+    const outer = page.tooltip(native);
+    outer.hover();
+    const inner = page.element("section", native);
+    inner.setAttribute("role", "dialog");
+    inner.setAttribute("aria-modal", "true");
+    const button = page.element("button", inner);
+    button.focus();
+    expect(page.dom.escape(button)).toBe(false);
+    expect(outer.popup()).not.toBeNull();
 
-      const hint = page.tooltip(inner);
-      const popup = hint.hover();
-      expect(popup.parentNode === inner).toBe(true);
-      popup.focus();
-      expect(page.dom.escape(popup)).toBe(true);
-      expect(hint.popup()).toBeNull();
-      expect(page.dom.activeElement).toBe(hint.link);
-      expect(page.dom.escape(hint.link)).toBe(false);
-      expect(outer.popup()).not.toBeNull();
+    const hint = page.tooltip(inner);
+    const popup = hint.hover();
+    expect(popup.parentNode === inner).toBe(true);
+    popup.focus();
+    expect(page.dom.escape(popup)).toBe(true);
+    expect(hint.popup()).toBeNull();
+    expect(page.dom.activeElement).toBe(hint.link);
+    expect(page.dom.escape(hint.link)).toBe(false);
+    expect(outer.popup()).not.toBeNull();
 
-      native.removeChild(inner);
-      outer.link.focus();
-      expect(page.dom.escape(outer.link)).toBe(true);
-      expect(outer.popup()).toBeNull();
-    } finally {
-      page.dispose();
-    }
+    native.removeChild(inner);
+    outer.link.focus();
+    expect(page.dom.escape(outer.link)).toBe(true);
+    expect(outer.popup()).toBeNull();
   },
 );
 
@@ -468,14 +443,11 @@ test("浮层在视口右缘回退，并补偿 contain: layout 祖先造成的包
       interaction.setAnchorTracking(null);
       return position;
     };
-    try {
-      expect(open()).toMatchObject({ left: 432, width: 360 });
-      // 祖先建立 fixed 包含块且左缘在视口 200px 处：写入值需减去该偏移。
-      Object.assign(wrap.overflow, { contain: "layout style" });
-      wrap.rectangle = { top: 0, bottom: 500, left: 200, right: 800, width: 600, height: 500 };
-      expect(open()).toMatchObject({ left: 232, top: 108 });
-    } finally {
-      dispose();
-    }
+    cleanupAfterTest(dispose);
+    expect(open()).toMatchObject({ left: 432, width: 360 });
+    // 祖先建立 fixed 包含块且左缘在视口 200px 处：写入值需减去该偏移。
+    Object.assign(wrap.overflow, { contain: "layout style" });
+    wrap.rectangle = { top: 0, bottom: 500, left: 200, right: 800, width: 600, height: 500 };
+    expect(open()).toMatchObject({ left: 232, top: 108 });
   });
 });

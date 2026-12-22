@@ -4,7 +4,12 @@ import { expect, jest, test } from "bun:test";
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import type { Result } from "@auction/web-shared/result";
 import { err, ok } from "@auction/web-shared/result";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import {
+  cleanupAfterTest,
+  stubFetch,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   type CacheRead,
@@ -19,25 +24,21 @@ const { currentLotsUrl, fetchCurrentLots, retryOnceUnlessAuthoritative } = await
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 
 function catalogResponse(): Response {
-  return Response.json({
-    code: "ok",
-    message: "",
-    data: {
-      auction_id: AUCTION_ID,
-      auction_status: "live",
-      projection_kind: "live",
-      presentation_mode: "live",
-      bidding_open: true,
-      opens_at: "2026-11-04T12:00:00Z",
-      preview_revision: 0,
-      lots: [],
-      page: 1,
-      page_size: 20,
-      total: 0,
-      category_counts: {
-        all: 0,
-        ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
-      },
+  return okResponse({
+    auction_id: AUCTION_ID,
+    auction_status: "live",
+    projection_kind: "live",
+    presentation_mode: "live",
+    bidding_open: true,
+    opens_at: "2026-11-04T12:00:00Z",
+    preview_revision: 0,
+    lots: [],
+    page: 1,
+    page_size: 20,
+    total: 0,
+    category_counts: {
+      all: 0,
+      ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
     },
   });
 }
@@ -66,9 +67,8 @@ test.each([
 ] as const)(
   "目录在真实 GET 边界遵守重试头、可见和取消状态（有缓存 %s，头 %s）",
   async (stale, header, date, delay, hidden, aborted, total, invalidateWhileWaiting) => {
-    const documentBefore = Object.getOwnPropertyDescriptor(globalThis, "document");
     const fakeDocument = { hidden: false };
-    Object.defineProperty(globalThis, "document", { configurable: true, value: fakeDocument });
+    stubGlobal("document", fakeDocument);
     jest.useFakeTimers();
     resetStoreForTest();
     const paths: string[] = [];
@@ -78,7 +78,7 @@ test.each([
     stubFetch(async (path: URL | RequestInfo) => {
       paths.push(String(path));
       return paths.length === failedRead
-        ? Response.json({ code: "rate_limited", message: "", data: null }, { status: 429, headers })
+        ? Response.json(envelope(null, "rate_limited"), { status: 429, headers })
         : catalogResponse();
     });
     const controller = new AbortController();
@@ -92,36 +92,33 @@ test.each([
         20,
         controller.signal,
       );
-    try {
-      if (stale) {
-        expect((await read()).ok).toBe(true);
-        invalidateAll();
-      }
-      const result = read();
-      await settleRead();
-      expect(paths).toHaveLength(failedRead);
-      jest.advanceTimersByTime(delay - 1);
-      await settleRead();
-      expect(paths).toHaveLength(failedRead);
-      if (invalidateWhileWaiting) invalidateAfterCommand();
-      fakeDocument.hidden = hidden;
-      if (aborted) controller.abort();
-      jest.advanceTimersByTime(1);
-      await settleRead();
-      expect(paths).toEqual(
-        Array(total).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`),
-      );
-      if (aborted) expect(await result).toEqual(err("network_error"));
-      else if (header === "100000" || invalidateWhileWaiting)
-        expect(await result).toEqual(err("rate_limited"));
-      else expect((await result).ok).toBe(true);
-    } finally {
+    cleanupAfterTest(() => {
       controller.abort();
       jest.useRealTimers();
       resetStoreForTest();
-      if (documentBefore === undefined) Reflect.deleteProperty(globalThis, "document");
-      else Object.defineProperty(globalThis, "document", documentBefore);
+    });
+    if (stale) {
+      expect((await read()).ok).toBe(true);
+      invalidateAll();
     }
+    const result = read();
+    await settleRead();
+    expect(paths).toHaveLength(failedRead);
+    jest.advanceTimersByTime(delay - 1);
+    await settleRead();
+    expect(paths).toHaveLength(failedRead);
+    if (invalidateWhileWaiting) invalidateAfterCommand();
+    fakeDocument.hidden = hidden;
+    if (aborted) controller.abort();
+    jest.advanceTimersByTime(1);
+    await settleRead();
+    expect(paths).toEqual(
+      Array(total).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`),
+    );
+    if (aborted) expect(await result).toEqual(err("network_error"));
+    else if (header === "100000" || invalidateWhileWaiting)
+      expect(await result).toEqual(err("rate_limited"));
+    else expect((await result).ok).toBe(true);
   },
 );
 

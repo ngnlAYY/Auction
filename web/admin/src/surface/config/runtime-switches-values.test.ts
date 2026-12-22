@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
 
 import { valueAt } from "../../api/api-request-fixture";
+import { adminFixtureBody } from "../../api/contract-text-fixture";
 import { prepareExternalAccessPauseOnce } from "../../api/runtime-switches";
-import { adminFixtureBody } from "../../api/t11-contract-fixture.test";
 import { formatTimestamp, pauseRefreshMillis, pauseState } from "./runtime-switches-values";
 
 function snapshot(

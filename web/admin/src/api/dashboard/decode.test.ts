@@ -6,7 +6,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err } from "@auction/web-shared/result";
 import { jsonObjectAt } from "../api-request-fixture";
-import { adminFixtureBody } from "../t11-contract-fixture.test";
+import { adminFixtureBody } from "../contract-text-fixture";
 import { completePayload, dashboardSnapshot, unknownSection } from "./dashboard-fixture";
 import { decodeDashboardResponse } from "./decode";
 import type { AdminDashboardSnapshot } from "./types";

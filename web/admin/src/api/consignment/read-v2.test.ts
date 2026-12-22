@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import { createAdminRequestHarness } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
 import { fetchAdminListingsV2, fetchAdminListingV2, LISTINGS_V2_URL } from "./read-v2";
 
 const SIGNAL = () => new AbortController().signal;

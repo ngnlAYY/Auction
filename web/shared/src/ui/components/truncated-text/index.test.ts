@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { createContext, createEffect, createRoot, flush, untrack, useContext } from "solid-js";
 
 import { createCell } from "../../../reactive/cell";
+import { cleanupAfterTest, stubGlobal } from "../../../testing/cleanup-fixture";
 import { TruncatedText } from ".";
 import { DocumentFixture, ElementFixture } from "./test-document";
 
@@ -36,11 +37,8 @@ test("悬停、聚焦、点击与键盘事件在无宿主上下文触发时不�
       return null;
     },
   };
-  const previous = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-  );
   for (const [key, value] of Object.entries(globals)) {
-    Object.defineProperty(globalThis, key, { configurable: true, value });
+    stubGlobal(key, value);
   }
 
   const trigger = dom.createElement("span");
@@ -52,73 +50,66 @@ test("悬停、聚焦、点击与键盘事件在无宿主上下文触发时不�
   let focusableGetterCalls = 0;
 
   let dispose: (() => void) | undefined;
-  try {
-    dispose = createRoot((disposeRoot) => {
-      const render: unknown = ValueContext({
-        value: textCell,
-        get children() {
-          return untrack(() =>
-            TruncatedText({
-              get value() {
-                valueGetterCalls += 1;
-                return useContext(ValueContext)();
-              },
-              get focusable() {
-                focusableGetterCalls += 1;
-                useContext(ValueContext);
-                return focusableCell();
-              },
-            }),
-          );
-        },
-      });
-      createEffect(
-        () => (typeof render === "function" ? (render as () => unknown)() : render),
-        () => {},
-      );
-      return disposeRoot;
+  cleanupAfterTest(() => dispose?.());
+  dispose = createRoot((disposeRoot) => {
+    const render: unknown = ValueContext({
+      value: textCell,
+      get children() {
+        return untrack(() =>
+          TruncatedText({
+            get value() {
+              valueGetterCalls += 1;
+              return useContext(ValueContext)();
+            },
+            get focusable() {
+              focusableGetterCalls += 1;
+              useContext(ValueContext);
+              return focusableCell();
+            },
+          }),
+        );
+      },
     });
-    flush();
+    createEffect(
+      () => (typeof render === "function" ? (render as () => unknown)() : render),
+      () => {},
+    );
+    return disposeRoot;
+  });
+  flush();
 
-    if (triggerProps === null) {
-      throw new Error("未渲染 TruncatedText 触发节点");
-    }
-    const span = triggerProps as {
-      "data-full-value": string;
-      onMouseEnter: () => void;
-      onFocus: () => void;
-      onClick: (event: MouseEvent) => void;
-      onKeyDown: (event: KeyboardEvent) => void;
-    };
-    expect(span["data-full-value"]).toBe("initial-truncated-equipment-name");
-    const callsAfterMount = valueGetterCalls;
-    const focusableCallsAfterMount = focusableGetterCalls;
-
-    // 离开 createRoot（无组件宿主）后触发事件，不能重新进入依赖 useContext 的懒 getter。
-    span.onMouseEnter();
-    span.onFocus();
-    span.onClick({ stopPropagation() {} } as unknown as MouseEvent);
-    span.onKeyDown({
-      key: "Enter",
-      preventDefault() {},
-      stopPropagation() {},
-    } as unknown as KeyboardEvent);
-
-    expect(valueGetterCalls).toBe(callsAfterMount);
-    expect(focusableGetterCalls).toBe(focusableCallsAfterMount);
-
-    // 信号更新经 flush 后，组件内部的响应式 memo/effect 仍会重新求值（且只在宿主内求值）。
-    textCell.set("updated-truncated-equipment-name");
-    flush();
-    expect(valueGetterCalls).toBeGreaterThan(callsAfterMount);
-    const callsAfterFlush = valueGetterCalls;
-    span.onMouseEnter();
-    expect(valueGetterCalls).toBe(callsAfterFlush);
-  } finally {
-    dispose?.();
-    for (const [key, descriptor] of previous) {
-      if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
-      else Object.defineProperty(globalThis, key, descriptor);
-    }
+  if (triggerProps === null) {
+    throw new Error("未渲染 TruncatedText 触发节点");
   }
+  const span = triggerProps as {
+    "data-full-value": string;
+    onMouseEnter: () => void;
+    onFocus: () => void;
+    onClick: (event: MouseEvent) => void;
+    onKeyDown: (event: KeyboardEvent) => void;
+  };
+  expect(span["data-full-value"]).toBe("initial-truncated-equipment-name");
+  const callsAfterMount = valueGetterCalls;
+  const focusableCallsAfterMount = focusableGetterCalls;
+
+  // 离开 createRoot（无组件宿主）后触发事件，不能重新进入依赖 useContext 的懒 getter。
+  span.onMouseEnter();
+  span.onFocus();
+  span.onClick({ stopPropagation() {} } as unknown as MouseEvent);
+  span.onKeyDown({
+    key: "Enter",
+    preventDefault() {},
+    stopPropagation() {},
+  } as unknown as KeyboardEvent);
+
+  expect(valueGetterCalls).toBe(callsAfterMount);
+  expect(focusableGetterCalls).toBe(focusableCallsAfterMount);
+
+  // 信号更新经 flush 后，组件内部的响应式 memo/effect 仍会重新求值（且只在宿主内求值）。
+  textCell.set("updated-truncated-equipment-name");
+  flush();
+  expect(valueGetterCalls).toBeGreaterThan(callsAfterMount);
+  const callsAfterFlush = valueGetterCalls;
+  span.onMouseEnter();
+  expect(valueGetterCalls).toBe(callsAfterFlush);
 });

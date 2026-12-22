@@ -2,7 +2,7 @@
 
 import { expect } from "bun:test";
 import { jsonObjectAt, type RecordedRequest, type Reply } from "../../api/api-request-fixture";
-import { adminFixtureBody } from "../../api/t11-contract-fixture.test";
+import { adminFixtureBody } from "../../api/contract-text-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import {
   installT11Fetch,

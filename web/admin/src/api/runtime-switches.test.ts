@@ -1,17 +1,17 @@
 // 运行时开关的原因边界与读取、暂停命令契约样本回归。
 
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   AdminExternalAccessPauseResponseSchema,
   RuntimeSwitchListResponseSchema,
 } from "@auction/contracts/dto/admin/runtime-switches";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import {
   createAdminRequestHarness,
-  jsonObject,
   parseJsonObject,
   type RecordedRequest,
   removeAt,
@@ -19,6 +19,8 @@ import {
   TEST_SESSION_BODY,
   valueAt,
 } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
+import { jsonObject } from "./json-fixture";
 import {
   type ConsignmentMmNotificationsAttempt,
   type ExternalAccessPauseAttempt,
@@ -31,7 +33,6 @@ import {
   submitExternalAccessPause,
   validExternalAccessPauseReason,
 } from "./runtime-switches";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const READ_URL = "/api/v1/admin/runtime-switches";
 const COMMAND_URL = "/api/v1/admin/runtime-switches/external-access-paused";
@@ -40,10 +41,6 @@ const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
 const INVALID_RESPONSE = { ok: false, error: "invalid_response" } as const;
 
 const requests = createAdminRequestHarness();
-afterEach(() => {
-  requests.cleanup();
-});
-
 function requestLines(recorded: readonly RecordedRequest[]): (readonly [string, string])[] {
   return recorded.map((request) => [request.method, request.url] as const);
 }
@@ -252,7 +249,7 @@ test("暂停回执逐字段核对冻结意图", async () => {
     actor_id: "operator",
   };
   const submit = (accepted: Readonly<Record<string, unknown>>) =>
-    submitWithResponse(prepared, JSON.stringify({ code: "ok", message: "", data: { accepted } }));
+    submitWithResponse(prepared, envelopeText({ accepted }));
   const first = await submit(intent);
   expect(first.result).toMatchObject({ ok: true, value: { name: intent.name, revision: 8 } });
   const frozen = first.requests[1]?.body;
@@ -364,20 +361,16 @@ test("寄售 MM 互动通知总开关支持开启、关闭并拒绝不匹配的�
   const recorded = requests.installFetch([
     { body: JSON.stringify(TEST_SESSION_BODY) },
     {
-      body: JSON.stringify({
-        code: "ok",
-        message: "",
-        data: {
-          accepted: {
-            name: "consignment_mm_notifications_enabled",
-            revision: 1,
-            operation: "set",
-            value: true,
-            expires_at: null,
-            actor_id: "admin",
-            entrypoint: "admin",
-            reason: "enable consignment mm notifications",
-          },
+      body: envelopeText({
+        accepted: {
+          name: "consignment_mm_notifications_enabled",
+          revision: 1,
+          operation: "set",
+          value: true,
+          expires_at: null,
+          actor_id: "admin",
+          entrypoint: "admin",
+          reason: "enable consignment mm notifications",
         },
       }),
     },
@@ -399,20 +392,16 @@ test("寄售 MM 互动通知总开关支持开启、关闭并拒绝不匹配的�
   requests.installFetch([
     { body: JSON.stringify(TEST_SESSION_BODY) },
     {
-      body: JSON.stringify({
-        code: "ok",
-        message: "",
-        data: {
-          accepted: {
-            name: "consignment_mm_notifications_enabled",
-            revision: 2,
-            operation: "set",
-            value: false,
-            expires_at: null,
-            actor_id: "admin",
-            entrypoint: "admin",
-            reason: "enable consignment mm notifications",
-          },
+      body: envelopeText({
+        accepted: {
+          name: "consignment_mm_notifications_enabled",
+          revision: 2,
+          operation: "set",
+          value: false,
+          expires_at: null,
+          actor_id: "admin",
+          entrypoint: "admin",
+          reason: "enable consignment mm notifications",
         },
       }),
     },

@@ -6,20 +6,20 @@ import { createRoot, flush } from "solid-js";
 import { writeLocationPreservingScroll } from "../../router/history";
 
 import { installFakeWindow } from "../../router/test-window";
+import { cleanupAfterTest } from "../../testing/cleanup-fixture";
 import { useQueryState, writeQueryPairs } from ".";
 
 test("没有浏览器环境时不写入并返回 false", () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  try {
-    Reflect.deleteProperty(globalThis, "window");
-    expect(writeQueryPairs(["page"], [["page", "2"]], "push")).toBe(false);
-  } finally {
+  cleanupAfterTest(() => {
     if (previousWindow === undefined) {
       Reflect.deleteProperty(globalThis, "window");
     } else {
       Object.defineProperty(globalThis, "window", previousWindow);
     }
-  }
+  });
+  Reflect.deleteProperty(globalThis, "window");
+  expect(writeQueryPairs(["page"], [["page", "2"]], "push")).toBe(false);
 });
 
 test("显式同地址写入照常创建历史项，缺省仍跳过", () => {
@@ -59,41 +59,40 @@ test("同页导航和历史恢复筛选，页内写回、同址、片段与跨�
       (actor) => (actor === "" ? [] : [["actor", actor]]),
     ),
   }));
-  try {
-    flush();
-    expect(mounted.query.state.peek()).toBe("alice");
-    mounted.query.push("bob");
-    mounted.query.replace("carol");
-    expect(fake.writes.map(({ mode, url }) => [mode, url.search])).toEqual([
-      ["push", "?actor=bob"],
-      ["replace", "?actor=carol"],
-    ]);
-    expect(writeLocationPreservingScroll("/audit", "push")).toBe(true);
-    expect(mounted.query.state.peek()).toBe("");
-    fake.history.back();
-    expect(mounted.query.state.peek()).toBe("carol");
-    fake.history.forward();
-    expect(mounted.query.state.peek()).toBe("");
-
-    fake.rejectWrites(true);
-    mounted.query.push("dave");
-    expect(fake.location.search).toBe("");
-    fake.rejectWrites(false);
-    expect(writeLocationPreservingScroll("/audit", "push", { sameAddress: "write" })).toBe(true);
-    expect(writeLocationPreservingScroll("/audit#filters", "replace")).toBe(true);
-    expect(mounted.query.state.peek()).toBe("dave");
-
-    expect(writeLocationPreservingScroll("/users?actor=eve", "push")).toBe(true);
-    expect(mounted.query.state.peek()).toBe("dave");
-    fake.history.pushState(null, "", "/mails?actor=mallory");
-    fake.history.back();
-    expect(mounted.query.state.peek()).toBe("dave");
-    fake.history.back();
-    expect(mounted.query.state.peek()).toBe("");
-    expect(parsed).toEqual(["alice", "", "carol", "", ""]);
-  } finally {
+  cleanupAfterTest(() => {
     mounted.dispose();
     flush();
     restore();
-  }
+  });
+  flush();
+  expect(mounted.query.state.peek()).toBe("alice");
+  mounted.query.push("bob");
+  mounted.query.replace("carol");
+  expect(fake.writes.map(({ mode, url }) => [mode, url.search])).toEqual([
+    ["push", "?actor=bob"],
+    ["replace", "?actor=carol"],
+  ]);
+  expect(writeLocationPreservingScroll("/audit", "push")).toBe(true);
+  expect(mounted.query.state.peek()).toBe("");
+  fake.history.back();
+  expect(mounted.query.state.peek()).toBe("carol");
+  fake.history.forward();
+  expect(mounted.query.state.peek()).toBe("");
+
+  fake.rejectWrites(true);
+  mounted.query.push("dave");
+  expect(fake.location.search).toBe("");
+  fake.rejectWrites(false);
+  expect(writeLocationPreservingScroll("/audit", "push", { sameAddress: "write" })).toBe(true);
+  expect(writeLocationPreservingScroll("/audit#filters", "replace")).toBe(true);
+  expect(mounted.query.state.peek()).toBe("dave");
+
+  expect(writeLocationPreservingScroll("/users?actor=eve", "push")).toBe(true);
+  expect(mounted.query.state.peek()).toBe("dave");
+  fake.history.pushState(null, "", "/mails?actor=mallory");
+  fake.history.back();
+  expect(mounted.query.state.peek()).toBe("dave");
+  fake.history.back();
+  expect(mounted.query.state.peek()).toBe("");
+  expect(parsed).toEqual(["alice", "", "carol", "", ""]);
 });

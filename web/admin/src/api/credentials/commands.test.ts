@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   createAdminRequestHarness,
@@ -51,7 +52,7 @@ async function withReply<T>(
   const { host } = harness.registerHost();
   const requests = harness.installFetch([
     { body: JSON.stringify(TEST_SESSION_BODY) },
-    { body: JSON.stringify({ code: "ok", message: "", data }) },
+    { body: envelopeText(data) },
   ]);
   const result = await send(host);
   expect(requests.map(({ method, url }) => [method, url])).toEqual([
@@ -163,7 +164,7 @@ test("credential_import_reports_malformed_receipts_without_payload_or_persistenc
   const requests = request.installFetch([
     { body: JSON.stringify(TEST_SESSION_BODY) },
     // 成功状态下携带错误形状，且正文包含合成秘密，验证报告路径也不回显它。
-    { status: 201, body: JSON.stringify({ code: "ok", message: secret, data: null }) },
+    { status: 201, body: envelopeText(null, "ok", secret) },
     { body: "{}" },
   ]);
   const prepared = prepareAdminCredentialCreate({

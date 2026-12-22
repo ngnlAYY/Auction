@@ -10,7 +10,7 @@ import {
   installWriteFetch,
   type WriteReply,
 } from "../../../api/api-request-fixture";
-import { adminFixtureText } from "../../../api/t11-contract-fixture.test";
+import { adminFixtureText } from "../../../api/contract-text-fixture";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { PendingCommandHostContext } from "../../pending";

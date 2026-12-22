@@ -8,7 +8,7 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
-import { adminFixtureText } from "../../api/t11-contract-fixture.test";
+import { adminFixtureText } from "../../api/contract-text-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";

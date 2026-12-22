@@ -8,7 +8,8 @@ import {
 import { decode } from "@auction/contracts/wire";
 
 import { adminFailureFromBody } from "../api-request-fixture";
-import { adminFixtureText } from "../t11-contract-fixture.test";
+import { adminFixtureText } from "../contract-text-fixture";
+import { jsonObject } from "../json-fixture";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
   attempt,
@@ -20,7 +21,6 @@ import {
   delivery,
   detail,
   type JsonRecord,
-  jsonObject,
   OTHER_ID,
   PLAIN_DETAIL_ENVELOPE,
   parseFixture,

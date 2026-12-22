@@ -3,7 +3,8 @@
 import { expect, jest, test } from "bun:test";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err, ok } from "@auction/web-shared/result";
-import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   invalidateAfterCommand,
@@ -52,60 +53,59 @@ test.each([
     const secondRead = new AbortController();
     resetStoreForTest();
     if (failure === "超时") jest.useFakeTimers();
-    try {
-      stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
-        etags.push(new Headers(init?.headers).get("If-None-Match"));
-        if (etags.length === 1) {
-          return new Response("原快照", { headers: { ETag: '"old"' } });
-        }
-        if (etags.length === 2) {
-          const response = new Response(null, { status });
-          response.arrayBuffer = () =>
-            new Promise<ArrayBuffer>((_resolve, reject) => {
-              const interrupt = () => reject(new Error("正文中断"));
-              if (failure === "断流") {
-                interrupt();
-                return;
-              }
-              init?.signal?.addEventListener("abort", interrupt, { once: true });
-              // 进入正文读取时，传输层已通知调用方收到响应头。
-              if (failure === "取消") secondRead.abort();
-              else jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
-            });
-          return response;
-        }
-        throw new Error("断网");
-      });
-      const read = (signal = new AbortController().signal) =>
-        cachedPublicRead(
-          url,
-          LIVE_TTL_MILLIS,
-          "status-test",
-          (response) => ok(response.text()),
-          signal,
-        );
-      const first = await read();
-      expect(first).toEqual(ok({ value: "原快照", staleFallback: null }));
-      invalidateAll();
-
-      const second = await read(secondRead.signal);
-      if (status === 503) {
-        expect(second).toMatchObject(ok({ value: "原快照", staleFallback: expect.any(Number) }));
-      } else {
-        expect(second).toEqual(err(failure === "超时" ? "request_timeout" : "network_error"));
-      }
-
-      const third = await read();
-      if (status === 404 || status === 410) {
-        expect(third).toEqual(err("network_error"));
-        expect(etags).toEqual([null, '"old"', null]);
-      } else {
-        expect(third).toMatchObject(ok({ value: "原快照", staleFallback: expect.any(Number) }));
-        expect(etags).toEqual([null, '"old"', '"old"']);
-      }
-    } finally {
+    cleanupAfterTest(() => {
       resetStoreForTest();
       if (failure === "超时") jest.useRealTimers();
+    });
+    stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
+      etags.push(new Headers(init?.headers).get("If-None-Match"));
+      if (etags.length === 1) {
+        return new Response("原快照", { headers: { ETag: '"old"' } });
+      }
+      if (etags.length === 2) {
+        const response = new Response(null, { status });
+        response.arrayBuffer = () =>
+          new Promise<ArrayBuffer>((_resolve, reject) => {
+            const interrupt = () => reject(new Error("正文中断"));
+            if (failure === "断流") {
+              interrupt();
+              return;
+            }
+            init?.signal?.addEventListener("abort", interrupt, { once: true });
+            // 进入正文读取时，传输层已通知调用方收到响应头。
+            if (failure === "取消") secondRead.abort();
+            else jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
+          });
+        return response;
+      }
+      throw new Error("断网");
+    });
+    const read = (signal = new AbortController().signal) =>
+      cachedPublicRead(
+        url,
+        LIVE_TTL_MILLIS,
+        "status-test",
+        (response) => ok(response.text()),
+        signal,
+      );
+    const first = await read();
+    expect(first).toEqual(ok({ value: "原快照", staleFallback: null }));
+    invalidateAll();
+
+    const second = await read(secondRead.signal);
+    if (status === 503) {
+      expect(second).toMatchObject(ok({ value: "原快照", staleFallback: expect.any(Number) }));
+    } else {
+      expect(second).toEqual(err(failure === "超时" ? "request_timeout" : "network_error"));
+    }
+
+    const third = await read();
+    if (status === 404 || status === 410) {
+      expect(third).toEqual(err("network_error"));
+      expect(etags).toEqual([null, '"old"', null]);
+    } else {
+      expect(third).toMatchObject(ok({ value: "原快照", staleFallback: expect.any(Number) }));
+      expect(etags).toEqual([null, '"old"', '"old"']);
     }
   },
 );
@@ -114,33 +114,29 @@ test.each([404, 410])(
   "late_missing_response_evicts_the_post_command_snapshot：较早请求迟到的 %i 驱逐新快照",
   async (status) => {
     const delayed = Promise.withResolvers<Response>();
-    const missing = Response.json({ code: "not_found", message: "", data: null }, { status });
+    const missing = Response.json(envelope(null, "not_found"), { status });
     const etags: (string | null)[] = [];
     resetStoreForTest();
-    try {
-      stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
-        etags.push(new Headers(init?.headers).get("If-None-Match"));
-        if (etags.length === 1) return delayed.promise;
-        if (etags.length === 2) return new Response("新快照", { headers: { ETag: '"new"' } });
-        throw new Error("断网");
-      });
-      const before = readCachedLot();
-      invalidateAfterCommand();
-      const after = readCachedLot();
-      try {
-        expect(etags).toEqual([null, null]);
-        expect(await after).toEqual(ok({ value: "新快照", staleFallback: null }));
-        delayed.resolve(missing);
-        expect(await before).toEqual(err("not_found"));
-        expect(await readCachedLot()).toEqual(err("network_error"));
-        expect(etags).toEqual([null, null, null]);
-      } finally {
-        delayed.resolve(missing);
-        await Promise.allSettled([before, after]);
-      }
-    } finally {
-      resetStoreForTest();
-    }
+    cleanupAfterTest(resetStoreForTest);
+    stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
+      etags.push(new Headers(init?.headers).get("If-None-Match"));
+      if (etags.length === 1) return delayed.promise;
+      if (etags.length === 2) return new Response("新快照", { headers: { ETag: '"new"' } });
+      throw new Error("断网");
+    });
+    const before = readCachedLot();
+    invalidateAfterCommand();
+    const after = readCachedLot();
+    cleanupAfterTest(async () => {
+      delayed.resolve(missing);
+      await Promise.allSettled([before, after]);
+    });
+    expect(etags).toEqual([null, null]);
+    expect(await after).toEqual(ok({ value: "新快照", staleFallback: null }));
+    delayed.resolve(missing);
+    expect(await before).toEqual(err("not_found"));
+    expect(await readCachedLot()).toEqual(err("network_error"));
+    expect(etags).toEqual([null, null, null]);
   },
 );
 
@@ -160,89 +156,77 @@ async function verifyMissingHeadersEviction(status: number): Promise<void> {
     readingBody.resolve();
     return missingBody.promise;
   };
-  const errorBody = await Response.json({
-    code: "not_found",
-    message: "",
-    data: null,
-  }).arrayBuffer();
+  const errorBody = await okResponse(null, { code: "not_found" }).arrayBuffer();
   resetStoreForTest();
-  try {
-    let requests = 0;
-    stubFetch(async () => {
-      requests += 1;
-      if (requests === 1) return missingHeaders.promise;
-      if (requests === 2) return youngerResponse.promise;
-      if (requests === 3) return replacementResponse.promise;
-      throw new Error("断网");
-    });
-    const missingRead = readCachedLot();
-    invalidateAfterCommand();
-    const younger = readCachedLot();
-    const queuedReaders = [readCachedLot(), readCachedLot()];
-    expect(requests).toBe(2);
-    try {
-      missingHeaders.resolve(missing);
-      await readingBody.promise;
-      for (let round = 0; round < 12; round += 1) {
-        await Promise.resolve();
-      }
-      expect(requests).toBe(3);
-      replacementResponse.resolve(new Response("缺失头后重建"));
-      const rebuilt = ok({ value: "缺失头后重建", staleFallback: null });
-      expect(await Promise.all(queuedReaders)).toEqual([rebuilt, rebuilt]);
-      youngerResponse.resolve(new Response("驱逐前已在途"));
-      expect(await younger).toEqual(ok({ value: "驱逐前已在途", staleFallback: null }));
-      missingBody.resolve(errorBody);
-      expect(await missingRead).toEqual(err("not_found"));
-      expect(await readCachedLot()).toEqual(rebuilt);
-      expect(requests).toBe(3);
-    } finally {
-      youngerResponse.resolve(new Response("驱逐前已在途"));
-      replacementResponse.resolve(new Response("缺失头后重建"));
-      missingBody.resolve(errorBody);
-      await Promise.allSettled([missingRead, younger, ...queuedReaders]);
-    }
-  } finally {
-    resetStoreForTest();
+  cleanupAfterTest(resetStoreForTest);
+  let requests = 0;
+  stubFetch(async () => {
+    requests += 1;
+    if (requests === 1) return missingHeaders.promise;
+    if (requests === 2) return youngerResponse.promise;
+    if (requests === 3) return replacementResponse.promise;
+    throw new Error("断网");
+  });
+  const missingRead = readCachedLot();
+  invalidateAfterCommand();
+  const younger = readCachedLot();
+  const queuedReaders = [readCachedLot(), readCachedLot()];
+  expect(requests).toBe(2);
+  cleanupAfterTest(async () => {
+    youngerResponse.resolve(new Response("驱逐前已在途"));
+    replacementResponse.resolve(new Response("缺失头后重建"));
+    missingBody.resolve(errorBody);
+    await Promise.allSettled([missingRead, younger, ...queuedReaders]);
+  });
+  missingHeaders.resolve(missing);
+  await readingBody.promise;
+  for (let round = 0; round < 12; round += 1) {
+    await Promise.resolve();
   }
+  expect(requests).toBe(3);
+  replacementResponse.resolve(new Response("缺失头后重建"));
+  const rebuilt = ok({ value: "缺失头后重建", staleFallback: null });
+  expect(await Promise.all(queuedReaders)).toEqual([rebuilt, rebuilt]);
+  youngerResponse.resolve(new Response("驱逐前已在途"));
+  expect(await younger).toEqual(ok({ value: "驱逐前已在途", staleFallback: null }));
+  missingBody.resolve(errorBody);
+  expect(await missingRead).toEqual(err("not_found"));
+  expect(await readCachedLot()).toEqual(rebuilt);
+  expect(requests).toBe(3);
 }
 
 test("observed_missing_blocks_an_inflight_fallback_after_cancellation：已取消请求的 410 仍禁止在途读回退", async () => {
   const delayed = Promise.withResolvers<Response>();
   const rereadResponse = Promise.withResolvers<Response>();
-  const missing = Response.json({ code: "not_found", message: "", data: null }, { status: 410 });
-  const busy = Response.json({ code: "read_busy", message: "", data: null }, { status: 503 });
+  const missing = Response.json(envelope(null, "not_found"), { status: 410 });
+  const busy = Response.json(envelope(null, "read_busy"), { status: 503 });
   resetStoreForTest();
-  try {
-    let requests = 0;
-    stubFetch(async () => {
-      requests += 1;
-      if (requests === 1) return new Response("原快照", { headers: { ETag: '"old"' } });
-      if (requests === 2) return delayed.promise;
-      if (requests === 3) return rereadResponse.promise;
-      throw new Error("断网");
-    });
-    expect(await readCachedLot()).toEqual(ok({ value: "原快照", staleFallback: null }));
-    invalidateAll();
-    const controller = new AbortController();
-    const cancelled = readCachedLot(controller.signal);
-    controller.abort();
-    const reread = readCachedLot();
-    try {
-      // 此时仍能观察到已到达的状态；取消的是调用方，当前缓存仍须接收 410。
-      delayed.resolve(missing);
-      expect(await cancelled).toEqual(err("network_error"));
-      rereadResponse.resolve(busy);
-      expect(await reread).toEqual(err("read_busy"));
-      expect(await readCachedLot()).toEqual(err("network_error"));
-    } finally {
-      delayed.resolve(missing);
-      rereadResponse.resolve(busy);
-      await Promise.allSettled([cancelled, reread]);
-    }
-  } finally {
-    resetStoreForTest();
-  }
+  cleanupAfterTest(resetStoreForTest);
+  let requests = 0;
+  stubFetch(async () => {
+    requests += 1;
+    if (requests === 1) return new Response("原快照", { headers: { ETag: '"old"' } });
+    if (requests === 2) return delayed.promise;
+    if (requests === 3) return rereadResponse.promise;
+    throw new Error("断网");
+  });
+  expect(await readCachedLot()).toEqual(ok({ value: "原快照", staleFallback: null }));
+  invalidateAll();
+  const controller = new AbortController();
+  const cancelled = readCachedLot(controller.signal);
+  controller.abort();
+  const reread = readCachedLot();
+  cleanupAfterTest(async () => {
+    delayed.resolve(missing);
+    rereadResponse.resolve(busy);
+    await Promise.allSettled([cancelled, reread]);
+  });
+  // 此时仍能观察到已到达的状态；取消的是调用方，当前缓存仍须接收 410。
+  delayed.resolve(missing);
+  expect(await cancelled).toEqual(err("network_error"));
+  rereadResponse.resolve(busy);
+  expect(await reread).toEqual(err("read_busy"));
+  expect(await readCachedLot()).toEqual(err("network_error"));
 });
 
 function readCachedLot(signal = new AbortController().signal) {

@@ -1,6 +1,6 @@
 // 出站通知模板的正文检查、读响应自洽性与契约样本回归。
 
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   type AdminMailTemplateDto,
   AdminMailTemplateListResponseSchema,
@@ -10,6 +10,7 @@ import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy"
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import {
@@ -19,6 +20,7 @@ import {
   removeAt,
   TEST_SESSION_BODY,
 } from "./api-request-fixture";
+import { adminFixtureText } from "./contract-text-fixture";
 import {
   fetchMailTemplates,
   mailTemplateBodyProblem,
@@ -26,7 +28,6 @@ import {
   prepareMailTemplateAttemptOnce,
   submitMailTemplate,
 } from "./notification-templates";
-import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const LIST_URL = "/api/v1/admin/mail-templates";
 const TEMPLATE_URL = "/api/v1/admin/mail-templates/settlement_seller_payout";
@@ -37,10 +38,6 @@ const LIST_RESPONSE_SCHEMA = apiResponseSchema(AdminMailTemplateListResponseSche
 const UPDATE_RESPONSE_SCHEMA = apiResponseSchema(AdminMailTemplateUpdateResponseSchema);
 
 const requests = createAdminRequestHarness();
-afterEach(() => {
-  requests.cleanup();
-});
-
 function requestLines(recorded: readonly RecordedRequest[]): (readonly [string, string])[] {
   return recorded.map((request) => [request.method, request.url] as const);
 }
@@ -61,7 +58,7 @@ function payout(): AdminMailTemplateDto {
 }
 
 function templatesBody(template: AdminMailTemplateDto): string {
-  return JSON.stringify({ code: "ok", message: "", data: { templates: [template] } });
+  return envelopeText({ templates: [template] });
 }
 
 /** 先证明 DTO schema 接受该条目，再让读取入口拒绝；负例只取决于条目自洽校验。 */

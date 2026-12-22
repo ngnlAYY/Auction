@@ -12,13 +12,13 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err } from "@auction/web-shared/result";
 import { createAdminRequestHarness } from "../api-request-fixture";
-import { decodeAdminReceipt } from "../failure";
 import {
   adminFixtureText,
   bufferedAdminResponse,
   mustSucceed,
   withoutFixtureField,
-} from "../t10-contract-fixture.test";
+} from "../contract-text-fixture";
+import { decodeAdminReceipt } from "../failure";
 import { fetchAdminCredentials } from ".";
 import { decodeCredentialCheck, decodeCredentialData, decodeCredentialDelete } from "./decode";
 

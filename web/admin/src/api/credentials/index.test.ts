@@ -4,6 +4,7 @@ import { expect, jest, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   installBrowserRequest,
@@ -53,35 +54,34 @@ async function expectWriteBudget(
   const registration = registerTestHost();
   const memory = installMemoryWriteFetch();
   const lifetime = new AbortController();
-  try {
-    const pending = start(registration.host, lifetime.signal);
-    let done = false;
-    void pending.then(
-      () => {
-        done = true;
-      },
-      () => {
-        done = true;
-      },
-    );
-    await memory.writeStarted;
-    jest.advanceTimersByTime(budget - 1);
-    await settle();
-    expect(done).toBe(false);
-    jest.advanceTimersByTime(1);
-    await settle();
-    if (!done) {
-      throw new Error(`写请求未在 ${budget} 毫秒触发超时`);
-    }
-    expect(await pending).toEqual(expectedFailure);
-    expect(memory.requests).toEqual([SESSION_PATH, expectedPath]);
-  } finally {
+  cleanupAfterTest(() => {
     lifetime.abort();
     memory.restore();
     registration.release();
     restoreRequest();
     jest.useRealTimers();
+  });
+  const pending = start(registration.host, lifetime.signal);
+  let done = false;
+  void pending.then(
+    () => {
+      done = true;
+    },
+    () => {
+      done = true;
+    },
+  );
+  await memory.writeStarted;
+  jest.advanceTimersByTime(budget - 1);
+  await settle();
+  expect(done).toBe(false);
+  jest.advanceTimersByTime(1);
+  await settle();
+  if (!done) {
+    throw new Error(`写请求未在 ${budget} 毫秒触发超时`);
   }
+  expect(await pending).toEqual(expectedFailure);
+  expect(memory.requests).toEqual([SESSION_PATH, expectedPath]);
 }
 
 test("shared 邮件检查使用 18 秒预算", async () => {

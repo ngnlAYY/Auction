@@ -5,6 +5,7 @@ import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err } from "@auction/web-shared/result";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   hangUntilAbort,
@@ -162,7 +163,7 @@ test("返回后宿主已注销时结果未知", async () => {
   const host = registerTestHost();
   const memory = installMemoryWriteFetch(() => {
     host.release();
-    return Response.json({ code: "ok", message: "", data: {} });
+    return okResponse({});
   });
   expect(
     await sendPreparedJsonWrite(
@@ -220,10 +221,7 @@ test("宿主只采信本发送器登记的原始写回执", async () => {
   const isolated: Transport = await import("./transport?isolated-write-receipts");
   const host = registerTestHost();
   const memory = installMemoryWriteFetch(() =>
-    Response.json(
-      { code: "mail_template_conflict", message: "模板版本已变更", data: null, request_id: null },
-      { status: 409 },
-    ),
+    errorResponse(409, "mail_template_conflict", "模板版本已变更"),
   );
   const signal = new AbortController().signal;
   const original = await sendPreparedJsonWrite(

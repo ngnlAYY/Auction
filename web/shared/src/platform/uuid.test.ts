@@ -2,20 +2,16 @@
 
 import { expect, mock, test } from "bun:test";
 
+import { stubGlobal } from "../testing/cleanup-fixture";
 import { validUuid } from "../ui/validation";
 import { createUuidV4 } from "./uuid";
 
 function withCrypto<T>(crypto: Partial<Crypto> | undefined, run: () => T): T {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
-  Object.defineProperty(globalThis, "crypto", { configurable: true, value: crypto });
+  const restore = stubGlobal("crypto", crypto);
   try {
     return run();
   } finally {
-    if (original === undefined) {
-      Reflect.deleteProperty(globalThis, "crypto");
-    } else {
-      Object.defineProperty(globalThis, "crypto", original);
-    }
+    restore();
   }
 }
 
