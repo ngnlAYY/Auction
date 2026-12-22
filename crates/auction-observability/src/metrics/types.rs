@@ -11,8 +11,8 @@ use crate::metrics::label_enum::label_enum;
 pub enum MetricsError {
     /// 注册表或指标定义失败；通常表示程序自身的指标命名冲突。
     #[error("初始化 Prometheus 指标失败")]
-    Registry(#[source] prometheus::Error),
-    /// Prometheus 文本编码失败。
+    Registry(#[from] prometheus::Error),
+    /// Prometheus 文本编码失败；同为 `prometheus::Error`，编码处须显式构造本变体。
     #[error("编码 Prometheus 指标失败")]
     Encode(#[source] prometheus::Error),
     #[error("Prometheus 指标未启用")]

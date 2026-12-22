@@ -20,8 +20,7 @@ impl PrometheusBusinessRecorder {
                 "Total business events by fixed event and outcome.",
             ),
             &["event", "outcome"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let durations = HistogramVec::new(
             HistogramOpts::new(
                 "auction_business_event_duration_seconds",
@@ -29,8 +28,7 @@ impl PrometheusBusinessRecorder {
             )
             .buckets(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0]),
             &["event"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
 
         // 保留完整闭集零值并缓存共享句柄；逐笔记录无需 label 哈希、读锁或 Arc 克隆。
         let event_handles = BusinessEvent::ALL.map(|event| {
@@ -39,8 +37,8 @@ impl PrometheusBusinessRecorder {
         });
         let duration_handles =
             BusinessEvent::ALL.map(|event| durations.with_label_values(&[event.label()]));
-        registry.register(Box::new(events)).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(durations)).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(events))?;
+        registry.register(Box::new(durations))?;
 
         Ok(Arc::new(Self { events: event_handles, durations: duration_handles }))
     }

@@ -17,7 +17,7 @@ use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -31,7 +31,9 @@ use uuid::Uuid;
 
 use super::super::artifact::REQUIRED_BINARIES;
 use crate::support::digest::sha256_reader;
-use crate::support::files::{self, Facts, Kind, ancestor_problem};
+use crate::support::files::{
+    self, DirStepError, Facts, Kind, ancestor_problem, open_dir_step, openat,
+};
 
 /// 安装目录中程序的唯一权限。
 pub(crate) const PROGRAM_MODE: u32 = 0o755;
@@ -177,45 +179,24 @@ fn require_trusted_directory(path: &Path) -> anyhow::Result<(Vec<(PathBuf, Facts
     for (index, component) in components.iter().enumerate() {
         prefix.push(component);
         let name = CString::new(component.as_bytes()).context("安装目录路径项包含 NUL")?;
-        // SAFETY：父目录描述符固定，name 是单个普通路径分量，成功返回的描述符由当前调用独占。
-        let descriptor = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
+        let (next, metadata) = match open_dir_step(&directory, &name) {
+            Ok(step) => step,
+            Err(DirStepError::Open(error)) => {
+                return Err(error)
+                    .with_context(|| format!("打开安装目录祖先失败：{}", prefix.display()));
+            }
+            Err(DirStepError::Metadata(error)) => {
+                return Err(error)
+                    .with_context(|| format!("读取安装目录元数据失败：{}", prefix.display()));
+            }
+            Err(DirStepError::Recheck(error)) => {
+                return Err(error)
+                    .with_context(|| format!("复核安装目录项失败：{}", prefix.display()));
+            }
+            Err(DirStepError::Replaced) => {
+                anyhow::bail!("安装目录项在固定时被替换：{}", prefix.display());
+            }
         };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("打开安装目录祖先失败：{}", prefix.display()));
-        }
-        // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
-        let next = unsafe { File::from_raw_fd(descriptor) };
-        let metadata = next
-            .metadata()
-            .with_context(|| format!("读取安装目录元数据失败：{}", prefix.display()))?;
-        let mut entry = std::mem::MaybeUninit::<libc::stat>::zeroed();
-        // SAFETY: directory is pinned, name is one NUL-free component, and entry is writable stat storage.
-        if unsafe {
-            libc::fstatat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                entry.as_mut_ptr(),
-                libc::AT_SYMLINK_NOFOLLOW,
-            )
-        } != 0
-        {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("复核安装目录项失败：{}", prefix.display()));
-        }
-        // SAFETY: fstatat initialized entry after returning success.
-        let entry = unsafe { entry.assume_init() };
-        if entry.st_dev != metadata.dev()
-            || entry.st_ino != metadata.ino()
-            || entry.st_mode & libc::S_IFMT != libc::S_IFDIR
-        {
-            anyhow::bail!("安装目录项在固定时被替换：{}", prefix.display());
-        }
         let facts = Facts::of(&metadata);
         let last = index + 1 == components.len();
         let problem =
@@ -433,20 +414,7 @@ impl PinnedInstallDir {
 
     fn open_at(&self, name: &str, flags: i32, mode: u32) -> anyhow::Result<File> {
         let name = component(name)?;
-        // SAFETY：目录句柄有效，名称已限制为单分量；成功返回的描述符只交给 File 一次。
-        let descriptor = unsafe {
-            libc::openat(
-                self.directory.as_raw_fd(),
-                name.as_ptr(),
-                flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                mode,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
-        Ok(unsafe { File::from_raw_fd(descriptor) })
+        Ok(openat(&self.directory, &name, flags | libc::O_NOFOLLOW, mode)?)
     }
 }
 

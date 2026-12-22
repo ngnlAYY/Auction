@@ -2,14 +2,14 @@
 //! 和 0600 发布，并在报告成功前同步文件与父目录。`directory` 提供以目录描述符固定的私有目录
 //! （无覆盖或可替换发布、按身份删除、相对描述符派生子目录），`disk` 读取文件系统容量，
 //! `evidence` 写一次性证据文件，`file_lock` 是释放时显式解锁的锁持有者，`trust` 是祖先目录信任的
-//! 纯判定。
+//! 纯判定，`at` 是相对固定目录描述符的打开原语。
 
 use std::{
-    ffi::CString,
+    ffi::{CStr, CString},
     fs::{File, OpenOptions},
     io::{ErrorKind, Read},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
@@ -20,12 +20,14 @@ use std::{
 
 use anyhow::Context;
 
+mod at;
 mod directory;
 mod disk;
 mod evidence;
 mod file_lock;
 mod trust;
 
+pub(crate) use at::{DirStepError, open_dir_step, openat};
 pub(crate) use directory::{
     FileIdentity, MAX_READ_BYTES, PrivateDirectory, open_owner_only_regular,
 };
@@ -175,52 +177,52 @@ fn open_root_trusted(display: &Path, what: &str) -> anyhow::Result<File> {
 
 fn open_existing_dir_step(
     parent: &File,
-    name: &CString,
+    name: &CStr,
     display: &Path,
     what: &str,
 ) -> anyhow::Result<Option<File>> {
-    // SAFETY：parent 是已固定的目录描述符，name 是单个无 NUL 路径分量。
-    let descriptor = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if descriptor < 0 {
-        let error = std::io::Error::last_os_error();
-        if error.kind() == ErrorKind::NotFound {
-            return Ok(None);
+    match open_dir_step(parent, name) {
+        Ok((next, _)) => Ok(Some(next)),
+        Err(DirStepError::Open(error)) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(DirStepError::Open(error)) => {
+            Err(error).with_context(|| format!("打开{what}失败：{}", display.display()))
         }
-        return Err(error).with_context(|| format!("打开{what}失败：{}", display.display()));
+        Err(DirStepError::Metadata(error)) => {
+            Err(error).with_context(|| format!("读取{what}元数据失败：{}", display.display()))
+        }
+        Err(DirStepError::Recheck(error)) => {
+            Err(error).with_context(|| format!("复核{what}目录项失败：{}", display.display()))
+        }
+        Err(DirStepError::Replaced) => {
+            anyhow::bail!("{what}目录项在固定时被替换：{}", display.display())
+        }
     }
-    // SAFETY：openat 成功返回的新描述符由本次调用独占拥有。
-    let next = unsafe { File::from_raw_fd(descriptor) };
-    let metadata =
-        next.metadata().with_context(|| format!("读取{what}元数据失败：{}", display.display()))?;
-    let mut entry = std::mem::MaybeUninit::<libc::stat>::zeroed();
-    // SAFETY：parent 与 name 均有效，entry 指向可写 stat 缓冲区。
-    if unsafe {
-        libc::fstatat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            entry.as_mut_ptr(),
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("复核{what}目录项失败：{}", display.display()));
+}
+
+/// 错误链中是否含“不存在”的 I/O 错误；其他读取错误由调用方失败关闭。
+pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == ErrorKind::NotFound)
+    })
+}
+
+/// 删除文件；目标本就缺失视为成功。
+pub(crate) fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
-    // SAFETY：fstatat 返回成功后 entry 已初始化。
-    let entry = unsafe { entry.assume_init() };
-    if entry.st_dev != metadata.dev()
-        || entry.st_ino != metadata.ino()
-        || entry.st_mode & libc::S_IFMT != libc::S_IFDIR
-    {
-        anyhow::bail!("{what}目录项在固定时被替换：{}", display.display());
-    }
-    Ok(Some(next))
+}
+
+/// 以 `O_EXCL`、0600、不跟随符号链接的方式新建读写文件；已存在时返回 `AlreadyExists`。
+pub(crate) fn create_private(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
 }
 
 /// 以非阻塞方式取得进程级独占锁文件；锁随返回值释放（见 [`FileLock`]）。
@@ -333,4 +335,23 @@ pub(crate) fn read_bounded_private(path: &Path, limit: u64) -> anyhow::Result<Ve
         anyhow::bail!("私有文件超过 {limit} 字节上限：{}", path.display());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::ErrorKind;
+
+    use super::{create_private, remove_if_present};
+    use crate::support::temp_root::TempRoot;
+
+    #[test]
+    fn create_private_never_overwrites_and_removal_tolerates_absence() {
+        let root = TempRoot::new("create-private", 0o700);
+        let path = root.join("secret");
+
+        create_private(&path).expect("新建");
+        assert_eq!(create_private(&path).expect_err("已存在").kind(), ErrorKind::AlreadyExists);
+        remove_if_present(&path).expect("删除");
+        remove_if_present(&path).expect("缺失视为成功");
+    }
 }

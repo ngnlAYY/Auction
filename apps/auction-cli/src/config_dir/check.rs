@@ -9,7 +9,9 @@ use std::{
 
 use anyhow::Context;
 use auction_application::operations::MigrationCompatibilityMode;
-use auction_config::{AppConfig, Role, WebStackBinary, process_consignment_activation};
+use auction_config::{
+    AppConfig, DataKeyDomain, Role, WebStackBinary, process_consignment_activation,
+};
 use auction_storage::{strict_deployment_database_identity, validate_postgres_url};
 use serde::Serialize;
 
@@ -248,10 +250,7 @@ fn shared_database(
         anyhow::bail!("Public、Admin 与 Worker 必须指向同一个数据库目标");
     }
     for config in [admin, worker] {
-        if config.equipment_data_key_id() != public.equipment_data_key_id()
-            || config.equipment_data_key() != public.equipment_data_key()
-            || !same_retired_keys(config, public, auction_config::DataKeyDomain::Equipment)
-        {
+        if !config.same_data_keyring(public, DataKeyDomain::Equipment) {
             anyhow::bail!("Public、Admin 与 Worker 必须使用相同的 equipment 数据密钥环");
         }
     }
@@ -288,24 +287,20 @@ fn admin_worker(admin: &AppConfig, worker: &AppConfig) -> anyhow::Result<()> {
             anyhow::bail!("Admin worker_config_file 必须指向当前部署的 Worker 主配置");
         }
     }
-    if admin.user_login_data_key_id() != worker.user_login_data_key_id()
-        || admin.user_login_data_key() != worker.user_login_data_key()
+    if admin.data_key_current(DataKeyDomain::UserLogin)
+        != worker.data_key_current(DataKeyDomain::UserLogin)
     {
         anyhow::bail!("Admin 与 Worker 必须使用相同的 user_login_data_key 标识和材料");
     }
-    if admin.credential_data_key_id() != worker.credential_data_key_id()
-        || admin.credential_data_key() != worker.credential_data_key()
-        || !same_retired_keys(admin, worker, auction_config::DataKeyDomain::Credential)
-    {
+    if !admin.same_data_keyring(worker, DataKeyDomain::Credential) {
         anyhow::bail!("Admin 与 Worker 必须使用相同的 credential 数据密钥环");
     }
-    if !same_retired_keys(admin, worker, auction_config::DataKeyDomain::UserLogin) {
+    if admin.data_key_previous(DataKeyDomain::UserLogin)
+        != worker.data_key_previous(DataKeyDomain::UserLogin)
+    {
         anyhow::bail!("Admin 与 Worker 必须使用相同的 user_login 数据密钥环");
     }
-    if admin.mail_diagnostics_data_key_id() != worker.mail_diagnostics_data_key_id()
-        || admin.mail_diagnostics_data_key() != worker.mail_diagnostics_data_key()
-        || !same_retired_keys(admin, worker, auction_config::DataKeyDomain::MailDiagnostics)
-    {
+    if !admin.same_data_keyring(worker, DataKeyDomain::MailDiagnostics) {
         anyhow::bail!("Admin 与 Worker 必须使用相同的 mail_diagnostics 数据密钥环");
     }
     Ok(())
@@ -400,29 +395,6 @@ impl Permissions {
         }
         Ok(())
     }
-}
-
-/// 旧密钥材料与保留期逐项一致；只比较脱敏元数据与材料，不写日志。
-fn same_retired_keys(
-    left: &AppConfig,
-    right: &AppConfig,
-    domain: auction_config::DataKeyDomain,
-) -> bool {
-    let identity = |config: &AppConfig| {
-        config
-            .data_key_previous(domain)
-            .iter()
-            .map(|key| {
-                (
-                    key.id().to_owned(),
-                    key.material().to_owned(),
-                    key.retired_at(),
-                    key.retain_until(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    identity(left) == identity(right)
 }
 
 #[cfg(test)]

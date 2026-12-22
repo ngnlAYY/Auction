@@ -51,35 +51,29 @@ impl TracingCollector {
             enabled: Gauge::with_opts(Opts::new(
                 "auction_tracing_enabled",
                 "Whether process tracing is enabled.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             degraded: Gauge::with_opts(Opts::new(
                 "auction_tracing_export_degraded",
                 "Whether tracing export is degraded.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             dropped_spans: IntCounter::with_opts(Opts::new(
                 "auction_tracing_dropped_spans_total",
                 "Total spans dropped by the bounded tracing processor.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             export_failures: IntCounter::with_opts(Opts::new(
                 "auction_tracing_export_failures_total",
                 "Total tracing export failures.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             last_dropped_spans: AtomicU64::new(0),
             last_export_failures: AtomicU64::new(0),
             last_success: Gauge::with_opts(Opts::new(
                 "auction_tracing_export_last_success_timestamp_seconds",
                 "Unix timestamp of the last successful tracing export, or zero.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             last_failure: Gauge::with_opts(Opts::new(
                 "auction_tracing_export_last_failure_timestamp_seconds",
                 "Unix timestamp of the last failed tracing export, or zero.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
         })
     }
 

@@ -5,10 +5,11 @@ use auction_integrations::{BackupObject, BackupStoreError, R2BackupStore};
 
 use super::{
     model::{MonthMarker, Pending, UPLOAD_FORMAT, UploadRecord},
-    state::{State, missing},
+    state::State,
 };
 use crate::app::progress;
 use crate::support::digest::{is_lower_hex, sha256_bytes};
+use crate::support::files::is_not_found;
 
 const MARKER_FORMAT: &str = "auction-backup-month.v1";
 
@@ -37,7 +38,7 @@ pub(super) async fn exists(
             }
             return Ok(true);
         }
-        Err(error) if missing(&error) => {}
+        Err(error) if is_not_found(&error) => {}
         Err(error) => return Err(error),
     }
     for key in store.completion_records(&root).await? {
@@ -128,7 +129,7 @@ pub(super) fn save(state: &State, item: &Pending, completion: BackupObject) -> a
     // 同一状态锁下的缓存无覆盖发布；若上次已写入，保留原第一份完成事实。
     match state.months.read(&name) {
         Ok(_) => Ok(()),
-        Err(error) if missing(&error) => state.months.write(&name, &bytes, false),
+        Err(error) if is_not_found(&error) => state.months.write(&name, &bytes, false),
         Err(error) => Err(error),
     }
 }

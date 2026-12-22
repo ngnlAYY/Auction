@@ -2,7 +2,6 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -46,7 +45,6 @@ pub(super) fn validate_directory(path: &Path) -> Result<(), RuntimeFileStoreErro
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(RuntimeFileStoreError::InvalidPath);
     }
-    #[cfg(unix)]
     if metadata.mode() & 0o022 != 0 {
         return Err(RuntimeFileStoreError::InvalidPath);
     }
@@ -60,7 +58,6 @@ pub(super) fn validate_runtime_file(
     if !metadata.is_file() || metadata.file_type().is_symlink() {
         return Err(RuntimeFileStoreError::Io("runtime 配置必须是 regular 文件".to_owned()));
     }
-    #[cfg(unix)]
     {
         if metadata.mode() & 0o777 != 0o640 {
             return Err(RuntimeFileStoreError::Io("runtime 配置必须使用 0640 权限".to_owned()));
@@ -74,14 +71,8 @@ pub(super) fn validate_runtime_file(
     Ok(())
 }
 
-#[cfg(unix)]
 pub(super) fn set_private_mode(file: &File) -> Result<(), RuntimeFileStoreError> {
     file.set_permissions(fs::Permissions::from_mode(0o640)).map_err(io_message)
-}
-
-#[cfg(not(unix))]
-pub(super) fn set_private_mode(_file: &File) -> Result<(), RuntimeFileStoreError> {
-    Ok(())
 }
 
 pub(super) fn io_message(error: io::Error) -> RuntimeFileStoreError {

@@ -4,7 +4,7 @@ use std::{
     ffi::{CString, OsString},
     fs::{File, OpenOptions},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::IntoRawFd,
         unix::{
             ffi::{OsStrExt, OsStringExt},
             fs::{MetadataExt, OpenOptionsExt},
@@ -15,7 +15,9 @@ use std::{
 
 use anyhow::Context;
 
-use crate::support::files::{Facts, ancestor_problem, effective_uid};
+use crate::support::files::{
+    DirStepError, Facts, ancestor_problem, effective_uid, open_dir_step, openat,
+};
 
 pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
     if !path.is_absolute() {
@@ -43,43 +45,23 @@ pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
             anyhow::bail!("备份范围目录含非普通路径组件：{}", path.display());
         };
         let name = CString::new(name.as_bytes()).context("备份范围目录名含 NUL")?;
-        // SAFETY: directory is pinned and name is one NUL-free component.
-        let descriptor = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
+        let (next, metadata) = match open_dir_step(&directory, &name) {
+            Ok(step) => step,
+            Err(DirStepError::Open(error)) => {
+                return Err(error)
+                    .with_context(|| format!("打开备份范围目录祖先失败：{}", path.display()));
+            }
+            Err(DirStepError::Metadata(error)) => {
+                return Err(error).context("读取备份范围目录元数据失败");
+            }
+            Err(DirStepError::Recheck(error)) => {
+                return Err(error)
+                    .with_context(|| format!("复核备份范围目录项失败：{}", path.display()));
+            }
+            Err(DirStepError::Replaced) => {
+                anyhow::bail!("备份范围目录项在固定时被替换：{}", path.display());
+            }
         };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("打开备份范围目录祖先失败：{}", path.display()));
-        }
-        // SAFETY: openat returned a fresh descriptor owned by this call.
-        let next = unsafe { File::from_raw_fd(descriptor) };
-        let metadata = next.metadata().context("读取备份范围目录元数据失败")?;
-        let mut entry = std::mem::MaybeUninit::<libc::stat>::zeroed();
-        // SAFETY: directory and name are valid; entry points to writable stat storage.
-        if unsafe {
-            libc::fstatat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                entry.as_mut_ptr(),
-                libc::AT_SYMLINK_NOFOLLOW,
-            )
-        } != 0
-        {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("复核备份范围目录项失败：{}", path.display()));
-        }
-        // SAFETY: fstatat initialized entry after returning success.
-        let entry = unsafe { entry.assume_init() };
-        if entry.st_dev != metadata.dev()
-            || entry.st_ino != metadata.ino()
-            || entry.st_mode & libc::S_IFMT != libc::S_IFDIR
-        {
-            anyhow::bail!("备份范围目录项在固定时被替换：{}", path.display());
-        }
         if components.peek().is_some() {
             let facts = Facts::of(&metadata);
             if let Some(problem) = ancestor_problem(facts, euid) {
@@ -110,17 +92,7 @@ pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
 pub(super) fn read_directory_names(directory: &File) -> std::io::Result<Vec<OsString>> {
     // 复制描述符（F_DUPFD_CLOEXEC）与目录共享同一个打开文件描述，readdir 会推进调用方的目录
     // 偏移，第二次枚举就会得到空列表。这里改用独立打开的 "." 描述符（偏移从 0 开始）。
-    // SAFETY: directory 是有效目录描述符；"." 是固定的单分量名称。
-    let descriptor = unsafe {
-        libc::openat(
-            directory.as_raw_fd(),
-            c".".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-        )
-    };
-    if descriptor < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
+    let descriptor = openat(directory, c".", libc::O_RDONLY | libc::O_DIRECTORY, 0)?.into_raw_fd();
     // SAFETY: fdopendir 接管这个新建的独立描述符；成功时由 closedir 释放。
     let stream = unsafe { libc::fdopendir(descriptor) };
     if stream.is_null() {
@@ -158,17 +130,5 @@ pub(super) fn read_directory_names(directory: &File) -> std::io::Result<Vec<OsSt
 }
 
 pub(super) fn open_child_file(parent: &File, name: &CString) -> std::io::Result<File> {
-    // SAFETY: parent is an open directory and name is a validated single component.
-    let descriptor = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
-        )
-    };
-    if descriptor < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: openat returned a fresh descriptor owned by this call.
-    Ok(unsafe { File::from_raw_fd(descriptor) })
+    openat(parent, name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK, 0)
 }

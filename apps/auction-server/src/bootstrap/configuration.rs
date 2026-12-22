@@ -9,7 +9,9 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use auction_config::{AppConfig, HttpListenMode, WebStackBinary, process_consignment_activation};
+use auction_config::{
+    AppConfig, DataKeyDomain, HttpListenMode, WebStackBinary, process_consignment_activation,
+};
 use auction_process::{CONTROL_READY_PATH, HTTP_READY_PATH, ReadinessTarget};
 
 use super::{cli::ChildRole, filesystem};
@@ -115,13 +117,10 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
             bail!("三角色必须共用同一 runtime_config_file（或全部省略），且装备规则快照一致");
         }
         // 全部省略仍保留能力缺失语义；装备与凭据信封的三角色消费者不得持有不同密钥。
-        if plan.config.equipment_data_key_id() != worker.equipment_data_key_id()
-            || plan.config.equipment_data_key() != worker.equipment_data_key()
-            || !same_retired_keys(&plan.config, worker, auction_config::DataKeyDomain::Equipment)
-        {
+        if !plan.config.same_data_keyring(worker, DataKeyDomain::Equipment) {
             bail!("Public、Admin 与 Worker 必须使用相同的 equipment 数据密钥环");
         }
-        if !same_credential_keyring(&plan.config, worker) {
+        if !plan.config.same_data_keyring(worker, DataKeyDomain::Credential) {
             bail!("Public、Admin 与 Worker 必须使用相同的 credential 数据密钥环");
         }
         if auction_storage::strict_deployment_database_identity(
@@ -146,15 +145,9 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
     }
     if admin.auction != worker.auction
         || admin.worker_control_socket_path() != worker.worker.control.socket_path
-        || admin.user_login_data_key_id() != worker.user_login_data_key_id()
-        || admin.user_login_data_key() != worker.user_login_data_key()
-        || admin.credential_data_key_id() != worker.credential_data_key_id()
-        || admin.credential_data_key() != worker.credential_data_key()
-        || admin.mail_diagnostics_data_key_id() != worker.mail_diagnostics_data_key_id()
-        || admin.mail_diagnostics_data_key() != worker.mail_diagnostics_data_key()
-        || !same_retired_keys(admin, worker, auction_config::DataKeyDomain::UserLogin)
-        || !same_retired_keys(admin, worker, auction_config::DataKeyDomain::Credential)
-        || !same_retired_keys(admin, worker, auction_config::DataKeyDomain::MailDiagnostics)
+        || [DataKeyDomain::UserLogin, DataKeyDomain::Credential, DataKeyDomain::MailDiagnostics]
+            .into_iter()
+            .any(|domain| !admin.same_data_keyring(worker, domain))
     {
         bail!("Admin 与 Worker 的 runtime、策略、control 或数据密钥拓扑不一致");
     }
@@ -263,43 +256,11 @@ pub(super) async fn ensure_available(plans: &[RolePlan]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn same_credential_keyring(
-    left: &auction_config::AppConfig,
-    right: &auction_config::AppConfig,
-) -> bool {
-    left.credential_data_key_id() == right.credential_data_key_id()
-        && left.credential_data_key() == right.credential_data_key()
-        && same_retired_keys(left, right, auction_config::DataKeyDomain::Credential)
-}
-
-/// 旧密钥材料与保留期必须逐项一致，否则两个角色会按不同密钥环解释同一信封。
-fn same_retired_keys(
-    left: &auction_config::AppConfig,
-    right: &auction_config::AppConfig,
-    domain: auction_config::DataKeyDomain,
-) -> bool {
-    let identity = |config: &auction_config::AppConfig| {
-        config
-            .data_key_previous(domain)
-            .iter()
-            .map(|key| {
-                (
-                    key.id().to_owned(),
-                    key.material().to_owned(),
-                    key.retired_at(),
-                    key.retain_until(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    identity(left) == identity(right)
-}
-
 #[cfg(test)]
 mod consignment_tests {
     use std::fs;
 
-    use auction_config::{AppConfig, Role};
+    use auction_config::{AppConfig, DataKeyDomain, Role};
 
     use super::validate_consignment_artifact;
 
@@ -371,7 +332,7 @@ mod consignment_tests {
             AppConfig::load_from_path(Role::Public, dir.join("public_diff.toml")).unwrap();
         let _ = fs::remove_dir_all(&dir);
 
-        assert!(super::same_credential_keyring(&public_same, &worker));
-        assert!(!super::same_credential_keyring(&public_diff, &worker));
+        assert!(public_same.same_data_keyring(&worker, DataKeyDomain::Credential));
+        assert!(!public_diff.same_data_keyring(&worker, DataKeyDomain::Credential));
     }
 }

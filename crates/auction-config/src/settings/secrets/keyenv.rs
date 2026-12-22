@@ -1,6 +1,5 @@
 //! 本地 `.keyenv` 的 MoogleMail 双身份解析。
 
-#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs,
@@ -20,7 +19,6 @@ pub fn load_mooglemail_keyenv(path: impl AsRef<Path>) -> Result<MoogleMailKeyEnv
     let path = path.as_ref().to_owned();
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     options.custom_flags(libc::O_NONBLOCK);
     let file = options
         .open(&path)
@@ -35,7 +33,6 @@ pub fn load_mooglemail_keyenv(path: impl AsRef<Path>) -> Result<MoogleMailKeyEnv
             source: io::Error::new(io::ErrorKind::InvalidInput, "path is not a regular file"),
         });
     }
-    #[cfg(unix)]
     if metadata.permissions().mode() & 0o077 != 0 {
         return Err(ConfigError::MoogleMailKeyEnvInsecurePermissions { path });
     }

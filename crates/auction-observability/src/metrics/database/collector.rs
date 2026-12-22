@@ -22,9 +22,8 @@ pub(super) struct DatabaseMetrics {
 impl DatabaseMetrics {
     pub(super) fn build(registry: &Registry) -> Result<Self, MetricsError> {
         let counter = |name, help, labels: &[&str]| {
-            let value = IntCounterVec::new(Opts::new(name, help), labels)
-                .map_err(MetricsError::Registry)?;
-            registry.register(Box::new(value.clone())).map_err(MetricsError::Registry)?;
+            let value = IntCounterVec::new(Opts::new(name, help), labels)?;
+            registry.register(Box::new(value.clone()))?;
             Ok::<_, MetricsError>(value)
         };
         let histogram = |name, help, labels: &[&str]| {
@@ -32,15 +31,13 @@ impl DatabaseMetrics {
                 HistogramOpts::new(name, help)
                     .buckets(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0, 120.0]),
                 labels,
-            )
-            .map_err(MetricsError::Registry)?;
-            registry.register(Box::new(value.clone())).map_err(MetricsError::Registry)?;
+            )?;
+            registry.register(Box::new(value.clone()))?;
             Ok::<_, MetricsError>(value)
         };
         let gauge = |name, help, labels: &[&str]| {
-            let value =
-                IntGaugeVec::new(Opts::new(name, help), labels).map_err(MetricsError::Registry)?;
-            registry.register(Box::new(value.clone())).map_err(MetricsError::Registry)?;
+            let value = IntGaugeVec::new(Opts::new(name, help), labels)?;
+            registry.register(Box::new(value.clone()))?;
             Ok::<_, MetricsError>(value)
         };
         Ok(Self {

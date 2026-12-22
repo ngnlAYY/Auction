@@ -397,7 +397,6 @@ fn ensure_destination_absent(destination: &Path) -> Result<(), FirstRunError> {
 }
 
 /// 目标名称在发布瞬间仍必须不存在，避免并发部署覆盖已出现的目录。
-#[cfg(target_os = "linux")]
 fn publish_directory(source: &Path, destination: &Path) -> Result<(), FirstRunError> {
     let source =
         CString::new(source.as_os_str().as_bytes()).map_err(|_| FirstRunError::InvalidInput)?;
@@ -422,11 +421,6 @@ fn publish_directory(source: &Path, destination: &Path) -> Result<(), FirstRunEr
     } else {
         Err(FirstRunError::Io)
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn publish_directory(_source: &Path, _destination: &Path) -> Result<(), FirstRunError> {
-    Err(FirstRunError::InvalidInput)
 }
 
 fn valid_origin(value: &str) -> bool {

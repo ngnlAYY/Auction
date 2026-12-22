@@ -60,24 +60,21 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ReadinessRecorder>, M
             "Total HTTP readiness requests by cache use.",
         ),
         &["outcome"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     let checks = IntCounterVec::new(
         Opts::new(
             "auction_readiness_checks_total",
             "Total underlying HTTP readiness checks, excluding cache hits and coalesced waiters.",
         ),
         &["result"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     let duration = Histogram::with_opts(
         HistogramOpts::new(
             "auction_readiness_check_duration_seconds",
             "Duration of underlying HTTP readiness checks.",
         )
         .buckets(vec![0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 5.0, 15.0]),
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     for outcome in [
         ReadinessCacheOutcome::Hit,
         ReadinessCacheOutcome::Refresh,
@@ -91,9 +88,9 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ReadinessRecorder>, M
     {
         checks.with_label_values(&[result.label()]);
     }
-    registry.register(Box::new(requests.clone())).map_err(MetricsError::Registry)?;
-    registry.register(Box::new(checks.clone())).map_err(MetricsError::Registry)?;
-    registry.register(Box::new(duration.clone())).map_err(MetricsError::Registry)?;
+    registry.register(Box::new(requests.clone()))?;
+    registry.register(Box::new(checks.clone()))?;
+    registry.register(Box::new(duration.clone()))?;
     Ok(Arc::new(PrometheusReadinessRecorder { requests, checks, duration }))
 }
 

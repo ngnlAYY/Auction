@@ -115,54 +115,6 @@ impl AppConfig {
         warnings
     }
 
-    /// 返回装备 key 加密使用的数据密钥标识；只允许密钥装配根读取。
-    pub fn equipment_data_key_id(&self) -> Option<&str> {
-        self.secrets.equipment_data_key_id.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回装备 key 加密使用的数据密钥材料；调用方不得输出或持久化副本。
-    pub fn equipment_data_key(&self) -> Option<&str> {
-        self.secrets.equipment_data_key.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回用户登录 key 加密使用的数据密钥标识；只允许密钥装配根读取。
-    pub fn user_login_data_key_id(&self) -> Option<&str> {
-        self.secrets.user_login_data_key_id.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回用户登录 key 加密使用的数据密钥材料；调用方不得输出或持久化副本。
-    pub fn user_login_data_key(&self) -> Option<&str> {
-        self.secrets.user_login_data_key.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回外部凭据加密使用的数据密钥标识；只允许凭据装配根读取。
-    pub fn credential_data_key_id(&self) -> Option<&str> {
-        self.secrets.credential_data_key_id.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回外部凭据加密使用的数据密钥材料；调用方不得输出或持久化副本。
-    pub fn credential_data_key(&self) -> Option<&str> {
-        self.secrets.credential_data_key.as_ref().map(SecretString::expose_secret)
-    }
-
-    pub fn credential_data_key_configured(&self) -> bool {
-        self.credential_data_key_id().is_some() && self.credential_data_key().is_some()
-    }
-
-    /// 返回 MoogleMail 诊断归档的独立父密钥标识；只允许诊断装配根读取。
-    pub fn mail_diagnostics_data_key_id(&self) -> Option<&str> {
-        self.secrets.mail_diagnostics_data_key_id.as_ref().map(SecretString::expose_secret)
-    }
-
-    /// 返回 MoogleMail 诊断归档的独立父密钥材料；调用方不得输出或持久化副本。
-    pub fn mail_diagnostics_data_key(&self) -> Option<&str> {
-        self.secrets.mail_diagnostics_data_key.as_ref().map(SecretString::expose_secret)
-    }
-
-    pub fn mail_diagnostics_data_key_configured(&self) -> bool {
-        self.mail_diagnostics_data_key_id().is_some() && self.mail_diagnostics_data_key().is_some()
-    }
-
     /// 返回指定域当前写入密钥的标识与材料；未配置时返回 `None`。
     pub fn data_key_current(&self, domain: DataKeyDomain) -> Option<(&str, &str)> {
         let (id, material) = match domain {
@@ -191,6 +143,13 @@ impl AppConfig {
             DataKeyDomain::Credential => &self.secrets.credential_previous_data_keys,
             DataKeyDomain::MailDiagnostics => &self.secrets.mail_diagnostics_previous_data_keys,
         }
+    }
+
+    /// 当前密钥与保留解密的旧密钥（标识、材料、保留期）逐项一致；只比较，不写日志。两端不一致时
+    /// 会按不同密钥环解释同一信封。
+    pub fn same_data_keyring(&self, other: &Self, domain: DataKeyDomain) -> bool {
+        self.data_key_current(domain) == other.data_key_current(domain)
+            && self.data_key_previous(domain) == other.data_key_previous(domain)
     }
 
     /// 返回指定域装配密钥环的输入对：当前密钥（标识、材料）与保留解密的旧密钥（标识、材料）序列。

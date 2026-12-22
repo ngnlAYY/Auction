@@ -12,7 +12,7 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{ErrorKind, Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use super::super::disk::{DiskUsage, usage};
 use super::super::file_lock::FileLock;
-use super::super::{effective_uid, ensure_private_dir, sync_parent};
+use super::super::{effective_uid, ensure_private_dir, is_not_found, openat, sync_parent};
 use super::path_helpers::{
     name_component, open_trusted_ancestors, require_private_file, require_safe_path,
 };
@@ -94,14 +94,7 @@ impl PrivateDirectory {
         let parent_path = path.parent().context("私有目录路径缺少父目录")?;
         let parent = match open_trusted_ancestors(parent_path) {
             Ok(parent) => parent,
-            Err(error)
-                if !create
-                    && error.chain().any(|cause| {
-                        cause
-                            .downcast_ref::<std::io::Error>()
-                            .is_some_and(|io| io.kind() == ErrorKind::NotFound)
-                    }) =>
-            {
+            Err(error) if !create && is_not_found(&error) => {
                 return Ok(None);
             }
             Err(error) => return Err(error),
@@ -122,23 +115,15 @@ impl PrivateDirectory {
                 }
             }
         }
-        // SAFETY：parent fd 及单分量 name 已验证；禁止跟随替换成符号链接的最终目录项。
-        let descriptor = unsafe {
-            libc::openat(
-                parent.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if descriptor < 0 {
-            let error = std::io::Error::last_os_error();
-            if !create && error.kind() == ErrorKind::NotFound {
-                return Ok(None);
+        // 禁止跟随替换成符号链接的最终目录项。
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        let directory = match openat(&parent, &name, flags, 0) {
+            Ok(directory) => directory,
+            Err(error) if !create && error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(error).with_context(|| format!("打开私有目录失败：{}", path.display()));
             }
-            return Err(error).with_context(|| format!("打开私有目录失败：{}", path.display()));
-        }
-        // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
-        let directory = unsafe { File::from_raw_fd(descriptor) };
+        };
         let directory = Self::pinned(path.to_owned(), directory)?;
         directory.verify_path()?;
         Ok(Some(directory))
@@ -152,20 +137,9 @@ impl PrivateDirectory {
         let parent = open_trusted_ancestors(parent_path)?;
         let name = self.path.file_name().context("私有目录路径缺少名称")?;
         let name = CString::new(name.as_bytes()).context("私有目录名称包含 NUL")?;
-        // SAFETY: parent is pinned and name is one NUL-free component; the returned descriptor is owned below.
-        let descriptor = unsafe {
-            libc::openat(
-                parent.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("私有目录已不在原路径：{}", self.path.display()));
-        }
-        // SAFETY: openat returned a new descriptor owned by this call.
-        let current = unsafe { File::from_raw_fd(descriptor) };
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        let current = openat(&parent, &name, flags, 0)
+            .with_context(|| format!("私有目录已不在原路径：{}", self.path.display()))?;
         let current_metadata = current.metadata().context("读取当前私有目录元数据失败")?;
         let pinned = self.directory.metadata().context("读取私有目录元数据失败")?;
         let mut entry = std::mem::MaybeUninit::<libc::stat>::zeroed();
@@ -352,15 +326,7 @@ impl PrivateDirectory {
         // 成功改名已移走临时名；失败路径只回收本次 create_new 的临时名。
         let cleanup = if temporary_created {
             match self.unlink(&temporary_name) {
-                Err(error)
-                    if error.chain().any(|cause| {
-                        cause
-                            .downcast_ref::<std::io::Error>()
-                            .is_some_and(|io| io.kind() == ErrorKind::NotFound)
-                    }) =>
-                {
-                    Ok(())
-                }
+                Err(error) if is_not_found(&error) => Ok(()),
                 result => result,
             }
         } else {
@@ -413,20 +379,7 @@ impl PrivateDirectory {
     fn openat_raw(&self, name: &str, flags: i32, mode: libc::mode_t) -> std::io::Result<File> {
         let name = name_component(name)
             .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, format!("{error:#}")))?;
-        // SAFETY：目录句柄有效，名称已限制为单分量；成功返回的描述符只交给 File 一次。
-        let descriptor = unsafe {
-            libc::openat(
-                self.directory.as_raw_fd(),
-                name.as_ptr(),
-                flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                mode,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
-        Ok(unsafe { File::from_raw_fd(descriptor) })
+        openat(&self.directory, &name, flags | libc::O_NOFOLLOW, mode)
     }
 
     /// 以 0700 创建子目录；返回 false 表示已存在。创建后同步本目录，使新目录项在崩溃后可见。

@@ -43,65 +43,40 @@ label_enum! {
     }
 }
 
-/// 审计错误的安全 kind；分类由固定变体决定，不携带错误原文。
-#[derive(Debug, Clone, Copy)]
-pub enum AuditFailureKind {
-    SerializationConflict,
-    Deadlock,
-    QueryCanceled,
-    LockUnavailable,
-    ConnectionException,
-    PoolTimedOut,
-    ConnectionIo,
-    ConstraintViolation,
-    TriggerRejected,
-    PermissionDenied,
-    AuthenticationRejected,
-    SchemaMismatch,
-    InvalidAuditData,
-    DriverConfiguration,
-    DriverTls,
-    DriverInvalidArgument,
-    DriverProtocol,
-    DriverData,
-    DriverState,
-    UnknownSqlstate,
-    UnknownDriver,
-    ConnectionCapacity,
-    ServerShutdown,
-    ServerCrash,
-    ServerStarting,
+label_enum! {
+    [pub, pub ALL]
+    /// 审计错误的安全 kind；分类由固定变体决定，不携带错误原文。
+    #[derive(Debug, Clone, Copy)]
+    pub enum AuditFailureKind {
+        SerializationConflict => "serialization_conflict",
+        Deadlock => "deadlock",
+        QueryCanceled => "query_canceled",
+        LockUnavailable => "lock_unavailable",
+        ConnectionException => "connection_exception",
+        PoolTimedOut => "pool_timed_out",
+        ConnectionIo => "connection_io",
+        ConstraintViolation => "constraint_violation",
+        TriggerRejected => "trigger_or_routine_rejected",
+        PermissionDenied => "permission_denied",
+        AuthenticationRejected => "authentication_rejected",
+        SchemaMismatch => "schema_or_sql_mismatch",
+        InvalidAuditData => "invalid_audit_data",
+        DriverConfiguration => "driver_configuration",
+        DriverTls => "driver_tls",
+        DriverInvalidArgument => "driver_invalid_argument",
+        DriverProtocol => "driver_protocol",
+        DriverData => "driver_data",
+        DriverState => "driver_state",
+        UnknownSqlstate => "unknown_sqlstate",
+        UnknownDriver => "unknown_driver",
+        ConnectionCapacity => "connection_capacity",
+        ServerShutdown => "server_shutdown",
+        ServerCrash => "server_crash",
+        ServerStarting => "server_starting",
+    }
 }
 
 impl AuditFailureKind {
-    pub const ALL: [Self; 25] = [
-        Self::SerializationConflict,
-        Self::Deadlock,
-        Self::QueryCanceled,
-        Self::LockUnavailable,
-        Self::ConnectionException,
-        Self::PoolTimedOut,
-        Self::ConnectionIo,
-        Self::ConstraintViolation,
-        Self::TriggerRejected,
-        Self::PermissionDenied,
-        Self::AuthenticationRejected,
-        Self::SchemaMismatch,
-        Self::InvalidAuditData,
-        Self::DriverConfiguration,
-        Self::DriverTls,
-        Self::DriverInvalidArgument,
-        Self::DriverProtocol,
-        Self::DriverData,
-        Self::DriverState,
-        Self::UnknownSqlstate,
-        Self::UnknownDriver,
-        Self::ConnectionCapacity,
-        Self::ServerShutdown,
-        Self::ServerCrash,
-        Self::ServerStarting,
-    ];
-
     /// 返回固定 kind 对应的风险分类；unknown 是保守风险处置。
     pub const fn class(self) -> AuditFailureClass {
         match self {
@@ -121,37 +96,6 @@ impl AuditFailureKind {
             | Self::UnknownSqlstate
             | Self::UnknownDriver => AuditFailureClass::Unknown,
             _ => AuditFailureClass::Permanent,
-        }
-    }
-
-    /// 返回编译期固定的指标与日志 label。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::SerializationConflict => "serialization_conflict",
-            Self::Deadlock => "deadlock",
-            Self::QueryCanceled => "query_canceled",
-            Self::LockUnavailable => "lock_unavailable",
-            Self::ConnectionException => "connection_exception",
-            Self::PoolTimedOut => "pool_timed_out",
-            Self::ConnectionIo => "connection_io",
-            Self::ConstraintViolation => "constraint_violation",
-            Self::TriggerRejected => "trigger_or_routine_rejected",
-            Self::PermissionDenied => "permission_denied",
-            Self::AuthenticationRejected => "authentication_rejected",
-            Self::SchemaMismatch => "schema_or_sql_mismatch",
-            Self::InvalidAuditData => "invalid_audit_data",
-            Self::DriverConfiguration => "driver_configuration",
-            Self::DriverTls => "driver_tls",
-            Self::DriverInvalidArgument => "driver_invalid_argument",
-            Self::DriverProtocol => "driver_protocol",
-            Self::DriverData => "driver_data",
-            Self::DriverState => "driver_state",
-            Self::UnknownSqlstate => "unknown_sqlstate",
-            Self::UnknownDriver => "unknown_driver",
-            Self::ConnectionCapacity => "connection_capacity",
-            Self::ServerShutdown => "server_shutdown",
-            Self::ServerCrash => "server_crash",
-            Self::ServerStarting => "server_starting",
         }
     }
 }

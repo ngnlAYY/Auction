@@ -2,11 +2,11 @@
 
 use std::{
     collections::BTreeSet,
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{Seek, SeekFrom, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+        unix::fs::{DirBuilderExt, MetadataExt},
     },
     path::{Path, PathBuf},
     process::Stdio,
@@ -236,12 +236,7 @@ impl Extractor {
                     .create(parent)
                     .context("创建范围输出子目录失败")?;
             }
-            let file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(&target)
+            let file = files::create_private(&target)
                 .with_context(|| format!("创建范围输出文件失败：{}", target.display()))?;
             self.current = Some((path.to_owned(), file));
             self.files = self.files.saturating_add(1);

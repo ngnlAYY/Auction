@@ -46,8 +46,7 @@ pub(super) fn build(registry: &Registry) -> Result<MigrationReadinessRecorder, M
             "Total underlying migration readiness checks by fixed branch.",
         ),
         &["branch"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     // readiness 影子命名与 class 标签由共享框架统一。
     let shadow = IntCounterVec::new(
         Opts::new(
@@ -55,8 +54,7 @@ pub(super) fn build(registry: &Registry) -> Result<MigrationReadinessRecorder, M
             "Total shadow migration readiness decisions differing from strict history.",
         ),
         &["class"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     for branch in [
         MigrationReadinessBranch::Current,
         MigrationReadinessBranch::Behind,
@@ -69,7 +67,7 @@ pub(super) fn build(registry: &Registry) -> Result<MigrationReadinessRecorder, M
         checks.with_label_values(&[branch.label()]);
         shadow.with_label_values(&[branch.label()]);
     }
-    registry.register(Box::new(checks.clone())).map_err(MetricsError::Registry)?;
-    registry.register(Box::new(shadow.clone())).map_err(MetricsError::Registry)?;
+    registry.register(Box::new(checks.clone()))?;
+    registry.register(Box::new(shadow.clone()))?;
     Ok(MigrationReadinessRecorder { checks: Some(checks), shadow: Some(shadow) })
 }

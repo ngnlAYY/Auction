@@ -119,17 +119,15 @@ fn publish_pointer(
     let published = match result {
         Ok(published) => published,
         Err(error) => {
-            return match fs::remove_file(&temporary) {
+            return match files::remove_if_present(&temporary) {
                 Ok(()) => Err(error),
-                Err(cleanup) if cleanup.kind() == std::io::ErrorKind::NotFound => Err(error),
                 Err(cleanup) => Err(error.context(format!("且清理临时文件失败：{cleanup}"))),
             };
         }
     };
     if !published {
-        return match fs::remove_file(&temporary) {
+        return match files::remove_if_present(&temporary) {
             Ok(()) => Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error).context("清理未发布的入口指针临时文件失败"),
         };
     }

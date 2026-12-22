@@ -27,6 +27,9 @@ pub use worker::{
     run_until_shutdown,
 };
 
+mod heartbeat;
+pub use heartbeat::start_heartbeat_publishing;
+
 mod mail_templates;
 pub use mail_templates::start_mail_template_refresh;
 

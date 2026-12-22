@@ -1,12 +1,11 @@
 //! 主机 age 进程的公钥加密；有界消费 stderr，密文封存后永不重新加密。
 
-use std::{path::Path, process::Stdio};
+use std::path::Path;
 
 use anyhow::Context;
-use tokio::process::Command;
 
-use super::{model::Cipher, state::missing};
-use crate::support::files::{FileIdentity, PrivateDirectory};
+use super::model::Cipher;
+use crate::support::files::{FileIdentity, PrivateDirectory, is_not_found};
 use crate::support::process;
 
 /// 无记录而有已发布密文表示上次在封存后、checkpoint 前中断；认领原字节，不能重新加密。
@@ -27,14 +26,14 @@ pub(super) async fn seal(
     }
     match directory.open(file_name) {
         Ok(_) => return inspect(directory, file_name).await,
-        Err(error) if missing(&error) => {}
+        Err(error) if is_not_found(&error) => {}
         Err(error) => return Err(error),
     }
     let temporary = format!("{file_name}.partial");
     // 未封存临时文件从未允许上传；持锁后可以丢弃它并重做，已封存文件绝不重做。
     match directory.open(&temporary) {
         Ok(file) => directory.remove(&temporary, FileIdentity::of(&file.metadata()?))?,
-        Err(error) if missing(&error) => {}
+        Err(error) if is_not_found(&error) => {}
         Err(error) => return Err(error),
     }
     // main 在启动时设置的 umask 077 会由 age 继承；让 age 自行创建私有临时文件，
@@ -43,18 +42,8 @@ pub(super) async fn seal(
     if FileIdentity::of(&input_file.metadata()?) != plain_identity {
         anyhow::bail!("明文备份身份变化");
     }
-    let mut child = Command::new("age")
-        .args(["--encrypt", "--recipient", recipient, "--output"])
-        .arg(directory.path.join(&temporary))
-        .arg(input)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("age 加密无法启动")?;
-    let stderr = child.stderr.take().context("age stderr 不可用")?;
-    let (status, captured) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
+    let output = directory.path.join(&temporary);
+    let (status, captured) = process::age_encrypt(recipient, &output, input).await?;
     if !status.success() {
         // 失败残留只由本次调用创建；按目录句柄核对身份后清理，避免占用封存前的磁盘预算。
         if let Ok(file) = directory.open(&temporary)

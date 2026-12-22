@@ -287,7 +287,7 @@ pub(crate) fn build(registry: &Registry) -> Result<Arc<dyn ExternalMetricsObserv
         &metrics.forum_reply_delay_samples,
         &metrics.mail_notice_suppressed,
     ] {
-        registry.register(Box::new(metric.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(metric.clone()))?;
     }
     for metric in [
         &metrics.mail_gate_wait,
@@ -296,14 +296,10 @@ pub(crate) fn build(registry: &Registry) -> Result<Arc<dyn ExternalMetricsObserv
         &metrics.forum_topic_scan_pages,
         &metrics.forum_reply_delay_estimate,
     ] {
-        registry.register(Box::new(metric.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(metric.clone()))?;
     }
-    registry
-        .register(Box::new(metrics.mail_request_interval.clone()))
-        .map_err(MetricsError::Registry)?;
-    registry
-        .register(Box::new(metrics.forum_request_interval.clone()))
-        .map_err(MetricsError::Registry)?;
+    registry.register(Box::new(metrics.mail_request_interval.clone()))?;
+    registry.register(Box::new(metrics.forum_request_interval.clone()))?;
     Ok(Arc::new(metrics))
 }
 

@@ -34,6 +34,10 @@ Worker 经应用层 `ExternalMetricsObserver` 记录邮件与论坛的阶段预�
 
 socket 由 Worker 装配根经 `auction-http` 的 `UnixHttpListener` 在受信运行目录绑定：目录链校验、单实例锁 `<runtime_directory>/.worker-control.lock`、stale socket 清理、owner/group/0660 权限与退出时按身份删除都与 Public/Admin 的 Unix listener 共用同一实现，`group` 可写组名或数字 GID。本 crate 只在其上叠加 peer 过滤与路由：连接时用 `SO_PEERCRED` 检查 UID/GID 是否在 `allowed_peer_uids`/`allowed_peer_gids` 中，不在名单内直接断开，每次拒绝后有界退避 10 毫秒以免本地恶意连接使 accept 空转。Admin 经 `auction-integrations` 的 `WorkerControlClient`（5 秒超时）读取状态与触发轮询、经 `WorkerRemoteReadClient` 代读外部只读页面并转交邮件 Cookie 在线检查（协议常量与线上 DTO 由 `auction-application` 拥有）。`auction-cli service` 与 `auction-server` 直接向该 socket 发送 `GET /v1/health/ready` 判定就绪，其运行账号同样要在 allowlist 中。
 
+## 心跳发布
+
+`start_heartbeat_publishing` 由三个角色的装配根启动，按十秒周期调用传入的 `HeartbeatPublisher`，跳过漏掉的 tick；发布失败只记录带角色名的告警，不中断进程。心跳内容与发布语义见[crates/auction-observability/README.md#心跳与健康](../auction-observability/README.md#心跳与健康)。
+
 ## 通知模板刷新
 
 `start_mail_template_refresh` 由三个角色的装配根启动，按五秒周期把生效模板整体替换进进程内快照；定时器只负责唤醒，刷新与失败语义见[docs/contracts/database.md#出站通知模板](../../docs/contracts/database.md#出站通知模板)。

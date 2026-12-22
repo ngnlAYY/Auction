@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::super::{journal::Journal, model::RunReceipt};
 use super::model::{COMPLETED_FORMAT, CompletedRun, Pending};
 use crate::support::digest::sha256_bytes;
-use crate::support::files::{FileIdentity, PrivateDirectory};
+use crate::support::files::{FileIdentity, PrivateDirectory, is_not_found};
 
 pub(super) struct State {
     pub pending: PrivateDirectory,
@@ -35,7 +35,7 @@ impl State {
         match self.completed.read(&file) {
             Ok(existing) if existing == bytes => Ok(()),
             Ok(_) => anyhow::bail!("本地副本完成事实冲突"),
-            Err(error) if missing(&error) => self.completed.write(&file, &bytes, false),
+            Err(error) if is_not_found(&error) => self.completed.write(&file, &bytes, false),
             Err(error) => Err(error),
         }
     }
@@ -46,13 +46,13 @@ impl State {
         // 条目缺失就是已达到的目标状态，不能让整次运行因此永久失败。
         let file_handle = match self.pending.open(&file) {
             Ok(file) => file,
-            Err(error) if missing(&error) => return Ok(()),
+            Err(error) if is_not_found(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
         let identity = FileIdentity::of(&file_handle.metadata()?);
         match self.pending.remove(&file, identity) {
             Ok(()) => Ok(()),
-            Err(error) if missing(&error) => Ok(()),
+            Err(error) if is_not_found(&error) => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -71,14 +71,6 @@ pub(super) fn name(run_id: Uuid) -> String {
     format!("{run_id}.json")
 }
 
-pub(super) fn missing(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    })
-}
-
 pub(in crate::backup::scheduled) fn completed_for(
     journal: &Journal,
     receipt: &RunReceipt,
@@ -93,7 +85,7 @@ pub(in crate::backup::scheduled) fn completed_for(
     };
     let bytes = match directory.read(&name(receipt.run_id)) {
         Ok(bytes) => bytes,
-        Err(error) if missing(&error) => return Ok(false),
+        Err(error) if is_not_found(&error) => return Ok(false),
         Err(error) => return Err(error),
     };
     let completed: CompletedRun = serde_json::from_slice(&bytes).context("本地副本完成事实无效")?;
@@ -116,9 +108,9 @@ mod tests {
     use auction_config::BackupOffsiteConfig;
     use uuid::Uuid;
 
-    use super::{State, destination, missing, name};
+    use super::{State, destination, name};
     use crate::backup::scheduled::offsite::model::{COMPLETED_FORMAT, CompletedRun, OffsiteRecord};
-    use crate::support::files::PrivateDirectory;
+    use crate::support::files::{PrivateDirectory, is_not_found};
     use crate::support::temp_root::TempRoot;
 
     fn state(root: &TempRoot) -> State {
@@ -195,11 +187,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_only_matches_not_found_in_the_error_chain() {
+    fn is_not_found_only_matches_not_found_in_the_error_chain() {
         let not_found = anyhow::Error::new(Error::from(ErrorKind::NotFound)).context("读取失败");
-        assert!(missing(&not_found));
+        assert!(is_not_found(&not_found));
         let denied: anyhow::Result<()> =
             Err(Error::from(ErrorKind::PermissionDenied)).context("读取失败");
-        assert!(!missing(&denied.expect_err("权限")));
+        assert!(!is_not_found(&denied.expect_err("权限")));
     }
 }

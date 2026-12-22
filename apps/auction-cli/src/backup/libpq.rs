@@ -2,9 +2,9 @@
 //! passfile，绝不进入进程参数；继承的 PG* 环境全部清除，避免目标被机器环境改写。
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{Seek, SeekFrom, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -13,6 +13,7 @@ use anyhow::Context;
 use tokio::process::Command;
 
 use crate::database::decode_component;
+use crate::support::files;
 
 /// libpq 会读取的全部连接相关环境变量。
 const INHERITED: &[&str] = &[
@@ -253,13 +254,7 @@ impl Passfile {
         let passfile = Self { file: directory.join("pgpass"), directory };
         // 主机与端口已由 PGHOST/PGPORT 固定，passfile 只按库名与账号匹配。
         let line = format!("*:*:{}:{}:{}\n", escape(database), escape(username), escape(password));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&passfile.file)
-            .context("创建临时 passfile 失败")?;
+        let mut file = files::create_private(&passfile.file).context("创建临时 passfile 失败")?;
         file.write_all(line.as_bytes()).context("写入临时 passfile 失败")?;
         Ok(passfile)
     }

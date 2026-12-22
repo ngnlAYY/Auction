@@ -3,7 +3,6 @@
 use anyhow::Context;
 use auction_config::{AppConfig, HttpListenMode};
 use auction_http::HttpListener;
-#[cfg(target_os = "linux")]
 use auction_http::UnixListenerOptions;
 use tokio::net::TcpListener;
 
@@ -16,22 +15,15 @@ pub(crate) async fn bind(config: &AppConfig) -> anyhow::Result<HttpListener> {
             Ok(HttpListener::Tcp(TcpListener::bind(address).await?))
         }
         HttpListenMode::Unix => {
-            #[cfg(target_os = "linux")]
-            {
-                let listener = auction_http::UnixHttpListener::bind(UnixListenerOptions {
-                    runtime_directory: listener_config.runtime_directory.clone().into(),
-                    socket_path: listener_config.socket_path.clone().into(),
-                    group: listener_config.group.clone(),
-                    lock_file_name: ".public-api-listener.lock",
-                })
-                .await
-                .context("绑定 Public Unix 监听失败")?;
-                Ok(HttpListener::Unix(listener))
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                anyhow::bail!("Public Unix listener 只支持 Linux")
-            }
+            let listener = auction_http::UnixHttpListener::bind(UnixListenerOptions {
+                runtime_directory: listener_config.runtime_directory.clone().into(),
+                socket_path: listener_config.socket_path.clone().into(),
+                group: listener_config.group.clone(),
+                lock_file_name: ".public-api-listener.lock",
+            })
+            .await
+            .context("绑定 Public Unix 监听失败")?;
+            Ok(HttpListener::Unix(listener))
         }
     }
 }
