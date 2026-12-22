@@ -1,13 +1,12 @@
 // 出站通知模板客户端：读取全部模板，逐个保存正文或恢复内置默认正文。
 
 import {
-  ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY,
-  ADMIN_MAIL_TEMPLATE_UPDATE_FIELD_POLICY,
   type AdminMailTemplateDto,
   AdminMailTemplateListResponseSchema,
   type AdminMailTemplateUpdateRequest,
   AdminMailTemplateUpdateResponseSchema,
 } from "@auction/contracts/dto/admin/mail-templates";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
@@ -42,7 +41,7 @@ export async function fetchMailTemplates(
     host,
     "/api/v1/admin/mail-templates",
     apiResponseSchema(AdminMailTemplateListResponseSchema),
-    ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -191,7 +190,7 @@ export async function submitMailTemplate(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminMailTemplateUpdateResponseSchema),
-    ADMIN_MAIL_TEMPLATE_UPDATE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

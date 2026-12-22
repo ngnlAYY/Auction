@@ -2,11 +2,12 @@
 // 会话读取、登录、续期与注销都只消费稳定 code；CSRF、Basic Auth 秘密不进入日志或持久状态。
 // 写许可与重查回调只属于已挂载的认证外壳；每一层请求都必须携带登记时发给它的宿主句柄。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { AdminSessionResponseSchema } from "@auction/contracts/dto/admin/session";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode, jsonValue } from "@auction/contracts/wire";
 import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import {
@@ -18,9 +19,6 @@ import {
 } from "./failure";
 import { parseStrictRfc3339, retryAfterMillis } from "./session-time";
 import { sendGet, sendRequest } from "./transport";
-
-/** 决定会话授权或登出的回执必须拒绝任意层的重复键与非整数词法。 */
-const SESSION_JSON_POLICY: JsonFieldPolicy = { uniqueKeys: "all", numbers: "integers" };
 
 const SESSION_WITH_SERVER_TIME = "/api/v1/admin/session?include=server_time";
 const SESSION_ACTIVITY = "/api/v1/admin/session/activity";
@@ -347,7 +345,7 @@ export async function logoutAdmin(
   if (!isResponseOk(received.status)) {
     return err(await sessionFailure(received, signal, host));
   }
-  const parsed = parseJson(received.text(), SESSION_JSON_POLICY);
+  const parsed = parseJson(received.text(), ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(adminApiFailureClient(invalidResponseError(parsed.error)));
   }
@@ -453,7 +451,7 @@ async function sessionFailure(
 /** 解码成功会话；身份、CSRF 与三个时间都必须是可用值。 */
 function decodeAdminSessionResponse(body: string): Result<AdminSession, string> {
   // 决定会话授权的投影同样走严格策略；策略同时执行 serde 的容器深度预算。
-  const parsed = parseJson(body, SESSION_JSON_POLICY);
+  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }

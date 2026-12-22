@@ -1,20 +1,31 @@
 // 公开竞价日志的编号页、稳定排序和来源字段组合校验。
 
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 import { compareText } from "@auction/web-shared/text";
-import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { parseStrictRfc3339 } from "../../session/rfc3339";
-import { boolValue, forumPostUrl, int, nonempty, object, positive, string } from "..";
-import { validNumberedPage } from "./auction";
+import {
+  anyValue,
+  bidMechanism,
+  forumPostUrl,
+  int,
+  isBool,
+  matchesShape,
+  nonempty,
+  object,
+  positive,
+  string,
+  uuid,
+} from "..";
+import { NUMBERED_PAGE_RULES } from "./auction";
 
 /** 校验竞价日志编号页、逐条闭集和稳定降序事实。 */
 export function validBidLogPage(value: unknown): boolean {
   const page = object(value);
   if (page === null) return false;
   const bids = page.bids;
-  if (!jsonKeysOnly(page, ["bids", "page", "page_size", "total"], [])) return false;
-  return validNumberedPage(page) && Array.isArray(bids) && validOrderedBidLog(bids);
+  if (!matchesShape(page, { ...NUMBERED_PAGE_RULES, bids: anyValue })) return false;
+  return Array.isArray(bids) && validOrderedBidLog(bids);
 }
 
 interface ValidatedBidLogEntry {
@@ -54,37 +65,30 @@ function validatedBidLogEntry(value: unknown): ValidatedBidLogEntry | null {
   const bid = object(value);
   if (bid === null) return null;
   const valid =
-    jsonKeysOnly(
+    matchesShape(
       bid,
-      [
-        "id",
-        "auction_id",
-        "lot_id",
-        "lot_number",
-        "amount",
-        "equipment_name",
-        "equipment_category",
-        "bidder_name",
-        "valid",
-        "accepted_state_version",
-        "fact_index",
-        "mechanism",
-        "created_at",
-      ],
-      ["source", "source_post_number", "source_post_url", "defeated_proxy"],
+      {
+        id: uuid,
+        auction_id: uuid,
+        lot_id: uuid,
+        lot_number: positive,
+        amount: positive,
+        equipment_name: nonempty,
+        equipment_category: nonempty,
+        bidder_name: nonempty,
+        valid: isBool,
+        accepted_state_version: positive,
+        fact_index: positive,
+        mechanism: bidMechanism,
+        created_at: anyValue,
+      },
+      {
+        source: anyValue,
+        source_post_number: anyValue,
+        source_post_url: anyValue,
+        defeated_proxy: anyValue,
+      },
     ) &&
-    validUuid(string(bid.id) ?? "") &&
-    validUuid(string(bid.auction_id) ?? "") &&
-    validUuid(string(bid.lot_id) ?? "") &&
-    positive(bid.lot_number) &&
-    positive(bid.amount) &&
-    nonempty(bid.equipment_name) &&
-    nonempty(bid.equipment_category) &&
-    nonempty(bid.bidder_name) &&
-    boolValue(bid.valid) !== null &&
-    positive(bid.accepted_state_version) &&
-    positive(bid.fact_index) &&
-    (string(bid.mechanism) === "ordinary" || string(bid.mechanism) === "proxy") &&
     validBidLogSource(bid) &&
     validBidLogDefeatedProxy(bid);
   if (!valid) return null;
@@ -98,9 +102,7 @@ function validBidLogDefeatedProxy(value: JsonObject): boolean {
   const defeated = object(value.defeated_proxy);
   if (defeated === null) return false;
   return (
-    jsonKeysOnly(defeated, ["bidder_name", "maximum_amount"], []) &&
-    nonempty(defeated.bidder_name) &&
-    positive(defeated.maximum_amount) &&
+    matchesShape(defeated, { bidder_name: nonempty, maximum_amount: positive }) &&
     string(value.mechanism) === "proxy" &&
     int(value.fact_index) === 1 &&
     string(defeated.bidder_name) !== string(value.bidder_name)

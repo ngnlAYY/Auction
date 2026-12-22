@@ -70,9 +70,3 @@ export type AdminFeedbackDispositionResultResponse = v.InferOutput<
 export const AdminFeedbackDispositionResponseSchema = strictStruct({
   feedback: AdminFeedbackDispositionResultResponseSchema,
 });
-
-/** 解析处置回执必须传入的字段策略：重复键或非整数词法即失败；回执本身没有数字字段。 */
-export const ADMIN_FEEDBACK_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;

@@ -2,6 +2,7 @@
 // 报告只暴露后端允许管理端看到的事实。确认命令携带报告中的版本 fence，并由服务端
 // 重新锁定、校验证据和记录幂等结果；浏览器不能把按钮状态当作写入授权。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type AdminRecoveryActionResponse,
   type AdminRecoveryConfirmationRequest,
@@ -13,7 +14,6 @@ import {
 } from "@auction/contracts/dto/admin/recovery";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { isResponseOk } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -44,18 +44,6 @@ export type AdminRecoveryReport = AdminRecoveryReportResponse;
 export type AdminRecovery = AdminRecoveryResponse;
 export type AdminRecoveryConfirmationResult = AdminRecoveryConfirmationResultResponse;
 
-/** report 里的版本与允许命令会决定下一次提交，因此整份读取按 serde 的整数 visitor 解析。 */
-const ADMIN_RECOVERY_REPORT_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
-/** 命令回执的版本推进是后续操作与未知结果判定的依据。 */
-const ADMIN_RECOVERY_CONFIRMATION_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 /** 读取指定原拍卖的 recovery 报告；始终请求发送归属原因的扩展投影。 */
 export async function fetchAdminRecovery(
   host: AdminSessionHost,
@@ -81,7 +69,7 @@ export async function fetchAdminRecovery(
   const payload = decodeAdminReceipt(
     received,
     apiResponseSchema(AdminRecoveryReportResponseSchema),
-    ADMIN_RECOVERY_REPORT_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(payload.error);
@@ -201,7 +189,7 @@ export async function confirmAdminRecovery(
   const payload = decodeAdminReceipt(
     received,
     apiResponseSchema(AdminRecoveryConfirmationResponseSchema),
-    ADMIN_RECOVERY_CONFIRMATION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

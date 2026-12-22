@@ -3,13 +3,12 @@
 // fence，浏览器不推导状态机，幂等与审计归服务端所有。
 
 import {
-  ADMIN_DELIVERY_DECISION_FIELD_POLICY,
-  ADMIN_DELIVERY_LIST_FIELD_POLICY,
   ADMIN_DELIVERY_RECONCILE_FAILURE_CODES,
   type AdminDeliveryCommandRequest,
   AdminDeliveryCommandResponseSchema,
   AdminDeliveryListResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -242,7 +241,7 @@ export async function fetchDeliveries(
     host,
     url,
     strictDeliveryEnvelopeSchema(AdminDeliveryListResponseSchema),
-    ADMIN_DELIVERY_LIST_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -336,7 +335,7 @@ export async function executeDelivery(
   const payload = decodeAdminReceipt(
     response.value,
     strictDeliveryEnvelopeSchema(AdminDeliveryCommandResponseSchema),
-    ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

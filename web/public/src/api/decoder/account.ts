@@ -9,14 +9,17 @@ import {
   PublicMyProxyResponseSchema,
 } from "@auction/contracts/dto/public/account";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 import type { Result } from "@auction/web-shared/result";
-import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
+  anyValue,
+  bidMechanism,
   boolValue,
   decodeSuccess,
   int,
+  isBool,
+  matchesShape,
   nonemptyMode,
   nonnegative,
   object,
@@ -28,6 +31,7 @@ import {
   string,
   time,
   timeValue,
+  uuid,
 } from ".";
 
 /** 解码当前用户的竞价与代理历史页。 */
@@ -53,30 +57,20 @@ function validMyBids(value: unknown): boolean {
   const bids = decoded.bids;
   const proxies = decoded.proxies;
   return (
-    jsonKeysOnly(
-      decoded,
-      [
-        "bids",
-        "proxies",
-        "bid_total",
-        "proxy_total",
-        "page",
-        "bid_page",
-        "proxy_page",
-        "page_size",
-      ],
-      [],
-    ) &&
-    positive(decoded.page) &&
-    positive(decoded.bid_page) &&
-    positive(decoded.proxy_page) &&
-    positive(decoded.page_size) &&
+    matchesShape(decoded, {
+      bids: anyValue,
+      proxies: anyValue,
+      bid_total: nonnegative,
+      proxy_total: nonnegative,
+      page: positive,
+      bid_page: positive,
+      proxy_page: positive,
+      page_size: positive,
+    }) &&
     Array.isArray(bids) &&
     bids.every(validAccountBid) &&
     Array.isArray(proxies) &&
     proxies.every((proxy) => validOwnedProxy(proxy, null, false)) &&
-    nonnegative(decoded.bid_total) &&
-    nonnegative(decoded.proxy_total) &&
     // 服务端保证每页条数不超过页长与总数；客户端同样失败关闭。
     bids.length <= (int(decoded.page_size) ?? 0) &&
     proxies.length <= (int(decoded.page_size) ?? 0) &&
@@ -87,7 +81,7 @@ function validMyBids(value: unknown): boolean {
 
 function validMyProxy(value: unknown, lotId: string): boolean {
   const decoded = object(value);
-  if (decoded === null || !jsonKeysOnly(decoded, ["authorization"], [])) {
+  if (decoded === null || !matchesShape(decoded, { authorization: anyValue })) {
     return false;
   }
   const authorization = decoded.authorization;
@@ -108,34 +102,19 @@ function validOwnedBidWithEquipment(value: unknown, trimmedEquipment: boolean): 
     return false;
   }
   return (
-    jsonKeysOnly(
-      decoded,
-      [
-        "id",
-        "auction_id",
-        "lot_id",
-        "lot_number",
-        "amount",
-        "accepted_state_version",
-        "fact_index",
-        "mechanism",
-        "created_at",
-        "leading",
-        "equipment",
-      ],
-      [],
-    ) &&
-    validUuid(string(decoded.id) ?? "") &&
-    validUuid(string(decoded.auction_id) ?? "") &&
-    validUuid(string(decoded.lot_id) ?? "") &&
-    positive(decoded.lot_number) &&
-    positive(decoded.amount) &&
-    positive(decoded.accepted_state_version) &&
-    positive(decoded.fact_index) &&
-    (string(decoded.mechanism) === "ordinary" || string(decoded.mechanism) === "proxy") &&
-    time(decoded.created_at) &&
-    boolValue(decoded.leading) !== null &&
-    validOwnedEquipment(decoded.equipment, trimmedEquipment)
+    matchesShape(decoded, {
+      id: uuid,
+      auction_id: uuid,
+      lot_id: uuid,
+      lot_number: positive,
+      amount: positive,
+      accepted_state_version: positive,
+      fact_index: positive,
+      mechanism: bidMechanism,
+      created_at: time,
+      leading: isBool,
+      equipment: anyValue,
+    }) && validOwnedEquipment(decoded.equipment, trimmedEquipment)
   );
 }
 
@@ -147,48 +126,35 @@ function validOwnedProxy(value: unknown, lotId: string | null, trimmedEquipment:
   const bidPresent = Object.hasOwn(decoded, "bid");
   const bid = object(decoded.bid);
   if (
-    !jsonKeysOnly(
+    !matchesShape(
       decoded,
-      [
-        "authorization_id",
-        "auction_id",
-        "lot_id",
-        "lot_number",
-        "authorization_sequence",
-        "usage_number",
-        "mode",
-        "maximum_amount",
-        "quota",
-        "transitions",
-        "status",
-        "state_version",
-        "created_at",
-        "updated_at",
-        "equipment",
-        "capabilities",
-      ],
-      ["bid", "invalid_reason", "terminal_reason"],
+      {
+        authorization_id: uuid,
+        auction_id: uuid,
+        lot_id: uuid,
+        lot_number: positive,
+        authorization_sequence: positive,
+        usage_number: positive,
+        mode: proxyMode,
+        maximum_amount: positive,
+        quota: anyValue,
+        transitions: anyValue,
+        status: anyValue,
+        state_version: positive,
+        created_at: time,
+        updated_at: time,
+        equipment: anyValue,
+        capabilities: validCapabilities,
+      },
+      { bid: validOwnedBid, invalid_reason: anyValue, terminal_reason: anyValue },
     ) ||
-    !validUuid(string(decoded.authorization_id) ?? "") ||
-    !validUuid(string(decoded.auction_id) ?? "") ||
     (lotId !== null && string(decoded.lot_id) !== lotId) ||
-    !validUuid(string(decoded.lot_id) ?? "") ||
-    !positive(decoded.lot_number) ||
-    !positive(decoded.authorization_sequence) ||
-    !positive(decoded.usage_number) ||
-    !proxyMode(decoded.mode) ||
-    !positive(decoded.maximum_amount) ||
     !validQuota(decoded.quota, int(decoded.usage_number)) ||
-    !positive(decoded.state_version) ||
     !validOwnedLifecycle(decoded) ||
-    !validCapabilities(decoded.capabilities) ||
     !validTransitions(decoded.transitions, decoded) ||
-    !time(decoded.created_at) ||
-    !time(decoded.updated_at) ||
     // 服务端投影拒绝晚于创建时间的更新时间；浏览器信任边界保持同一顺序。
     (timeValue(decoded.created_at) ?? 0) > (timeValue(decoded.updated_at) ?? 0) ||
     !validOwnedEquipment(decoded.equipment, trimmedEquipment) ||
-    (bidPresent && !validOwnedBid(decoded.bid)) ||
     (bidPresent && string(bid?.mechanism) !== "proxy") ||
     (bidPresent &&
       (string(bid?.auction_id) !== string(decoded.auction_id) ||
@@ -271,29 +237,21 @@ export function validTransitions(value: unknown, authorization: JsonObject): boo
 
 function validTransition(value: JsonObject, number: number): boolean {
   if (
-    !jsonKeysOnly(
-      value,
-      [
-        "transition_number",
-        "kind",
-        "old_maximum_amount",
-        "new_maximum_amount",
-        "old_mode",
-        "new_mode",
-        "old_status",
-        "new_status",
-        "reason",
-        "resulting_state_version",
-        "created_at",
-      ],
-      [],
-    ) ||
+    !matchesShape(value, {
+      transition_number: anyValue,
+      kind: anyValue,
+      old_maximum_amount: anyValue,
+      new_maximum_amount: positive,
+      old_mode: anyValue,
+      new_mode: proxyMode,
+      old_status: anyValue,
+      new_status: proxyStatus,
+      reason: anyValue,
+      resulting_state_version: anyValue,
+      created_at: time,
+    }) ||
     int(value.transition_number) !== number ||
-    int(value.resulting_state_version) !== number ||
-    !positive(value.new_maximum_amount) ||
-    !proxyMode(value.new_mode) ||
-    !proxyStatus(value.new_status) ||
-    !time(value.created_at)
+    int(value.resulting_state_version) !== number
   ) {
     return false;
   }
@@ -400,7 +358,7 @@ function validOwnedEquipment(value: unknown, trimmed: boolean): boolean {
   const decoded = object(value);
   return (
     decoded !== null &&
-    jsonKeysOnly(decoded, ["name", "category"], []) &&
+    matchesShape(decoded, { name: anyValue, category: anyValue }) &&
     nonemptyMode(decoded.name, trimmed) &&
     nonemptyMode(decoded.category, trimmed)
   );
@@ -415,9 +373,7 @@ export function validQuota(value: unknown, usageNumber: number | null): boolean 
   const used = int(decoded.used);
   const limit = int(decoded.limit);
   return (
-    jsonKeysOnly(decoded, ["used", "limit"], []) &&
-    positive(decoded.used) &&
-    nonnegative(decoded.limit) &&
+    matchesShape(decoded, { used: positive, limit: nonnegative }) &&
     (limit === 0 || (used !== null && limit !== null && used <= limit)) &&
     (usageNumber === null || (used !== null && used >= usageNumber))
   );
@@ -432,10 +388,7 @@ function validCapabilities(value: unknown): boolean {
   const waiting = boolValue(decoded.waiting);
   const atMaximum = boolValue(decoded.at_maximum);
   return (
-    jsonKeysOnly(decoded, ["can_lower", "waiting", "at_maximum"], []) &&
-    canLower !== null &&
-    waiting !== null &&
-    atMaximum !== null &&
+    matchesShape(decoded, { can_lower: isBool, waiting: isBool, at_maximum: isBool }) &&
     !(atMaximum === true && (canLower === true || waiting === true))
   );
 }

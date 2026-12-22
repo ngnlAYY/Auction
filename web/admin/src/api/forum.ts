@@ -1,5 +1,6 @@
 // Admin 论坛状态只读请求；与 Public 共用 contracts DTO，不依赖 Public Web。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type PublicForumResponse,
   PublicForumResponseSchema,
@@ -8,7 +9,6 @@ import {
 } from "@auction/contracts/dto/public/catalog/forum";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -17,12 +17,6 @@ import { decodeAdminReceipt, getOkResponse, invalidResponseError, responseError 
 import type { AdminSessionHost } from "./session";
 import { sendGet } from "./transport";
 import { validAdminTime, validSuccessCode } from "./validation";
-
-/** 论坛回执用于决定页面能否继续同步，按整数词法并拒绝重复键。 */
-const ADMIN_FORUM_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
 
 /** 同步启用状态与当前拍卖的安全投影；没有镜像不等于同步失败。 */
 export interface AdminForumStatus {
@@ -72,7 +66,7 @@ function decodeSyncStatus(response: TransportResponse): Result<boolean, string> 
   const payload = decodeAdminReceipt(
     response,
     apiResponseSchema(PublicForumSyncStatusResponseSchema),
-    ADMIN_FORUM_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(payload.error);
@@ -91,7 +85,7 @@ function decodeThread(
   const payload = decodeAdminReceipt(
     response,
     apiResponseSchema(PublicForumResponseSchema),
-    ADMIN_FORUM_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(payload.error);

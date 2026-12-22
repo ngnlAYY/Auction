@@ -3,6 +3,7 @@
 // 因此不另建 schema 镜像；`resolved_at` 缺失仍按旧 wire 兼容读作 null。
 // 同步义务：上述 DTO 字段集变化时必须重新核对下方每条组合校验。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type AdminRealtimeEventListResponse,
   AdminRealtimeEventListResponseSchema,
@@ -63,12 +64,6 @@ const FAILURE_PAGE_FIELD_POLICY: JsonFieldPolicy = {
     ["data", "pagination", "page_size"],
     ["data", "pagination", "total"],
   ],
-};
-
-/** 重放回执决定命令结果；回执没有浮点字段，拒绝重复键与整份非整数词法。 */
-const REPLAY_RECEIPT_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
 };
 
 const I64_MAX = 9_223_372_036_854_775_807n;
@@ -339,7 +334,7 @@ export function decodeRealtimeReplayReceipt(
   const receipt = decodeAdminReceipt(
     response,
     apiResponseSchema(AdminRealtimeReplayResponseSchema),
-    REPLAY_RECEIPT_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!receipt.ok) {
     return err(receipt.error);

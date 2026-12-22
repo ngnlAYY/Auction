@@ -1,14 +1,13 @@
 // Admin 数据库权威业务世界客户端。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
-  ADMIN_WORLD_SET_ENABLED_RESPONSE_FIELD_POLICY,
   AdminWorldListResponseSchema,
   type AdminWorldResponse,
   type AdminWorldSetEnabledRequest,
   AdminWorldSetEnabledResponseSchema,
 } from "@auction/contracts/dto/admin/worlds";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
@@ -38,12 +37,6 @@ export interface AdminBusinessWorld {
   readonly policyRevision: number;
 }
 
-/** 列表里的 `policy_revision` 会作为后续启停命令的 CAS 输入，整数词法必须原样可回传。 */
-const ADMIN_WORLD_LIST_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 /**
  * 读取数据库权威的业务世界状态；它与重启生效的 Worker 入站配置保持独立。
  *
@@ -58,7 +51,7 @@ export async function fetchAdminBusinessWorlds(
     host,
     "/api/v1/admin/worlds",
     apiResponseSchema(AdminWorldListResponseSchema),
-    ADMIN_WORLD_LIST_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -148,7 +141,7 @@ export async function setAdminBusinessWorldEnabled(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminWorldSetEnabledResponseSchema),
-    ADMIN_WORLD_SET_ENABLED_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

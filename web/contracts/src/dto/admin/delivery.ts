@@ -125,13 +125,6 @@ export const AdminDeliveryListResponseSchema = strictStruct({
 
 export type AdminDeliveryListResponse = v.InferOutput<typeof AdminDeliveryListResponseSchema>;
 
-/** Admin delivery 列表携带后续处置使用的 fence；解析原文时必须传入，
- * 拒绝重复键与小数、指数、`-0` 等非整数词法。 */
-export const ADMIN_DELIVERY_LIST_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** Admin 对账判失败可选的固定原因码；历史投递与已提交命令上的既有失败码保持原样。 */
 export const ADMIN_DELIVERY_RECONCILE_FAILURE_CODES: readonly [
   "verified_not_sent",
@@ -209,14 +202,6 @@ export const AdminDeliveryActionAvailabilitySchema = v.union([
 export type AdminDeliveryActionAvailability = v.InferOutput<
   typeof AdminDeliveryActionAvailabilitySchema
 >;
-
-/** 处置准入、Sent 预览与命令结果用于判定能否继续操作；解析这些回执原文时必须传入。
- * `uniqueKeys` 拒绝任意层的重复键，`numbers` 拒绝小数、指数与 `-0`，避免回执在
- * schema 解码前被后一个同名值覆盖。 */
-export const ADMIN_DELIVERY_DECISION_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 /** 读取后端给出的阻断原因；可执行时为空。 */
 export function adminDeliveryActionAvailabilityBlocker(

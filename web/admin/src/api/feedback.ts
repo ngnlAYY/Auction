@@ -3,7 +3,6 @@
 // 一条反馈只能处置一次，没有撤销。浏览器只展示服务端的安全投影，不推断处置状态。
 
 import {
-  ADMIN_FEEDBACK_RESPONSE_FIELD_POLICY,
   type AdminFeedbackDispositionRequest,
   AdminFeedbackDispositionResponseSchema,
   type AdminFeedbackDispositionResultResponse,
@@ -11,10 +10,11 @@ import {
   type AdminFeedbackListResponse,
   AdminFeedbackListResponseSchema,
 } from "@auction/contracts/dto/admin/feedback";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { isResponseOk } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
@@ -67,12 +67,6 @@ const FEEDBACK_STATUSES: readonly AdminFeedbackStatus[] = ["open", "handled", "a
 const FEEDBACK_CATEGORIES: ReadonlySet<string> = new Set(["problem", "suggestion"]);
 const FEEDBACK_DISPOSITIONS: ReadonlySet<string> = new Set(["resolved", "declined"]);
 
-// 反馈投影只有计数与分页整数；整份文档都可用整数词法收口。
-const ADMIN_FEEDBACK_LIST_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 /** 备注发送前的失败关闭校验：空串合法，非空时单行、无首尾空白、无控制字符、UTF-8 不超过上限。 */
 export function validFeedbackNote(note: string): boolean {
   return note === "" || validSafeText(note, MAX_FEEDBACK_NOTE_BYTES);
@@ -114,7 +108,7 @@ function decodeFeedbackPage(
   page: number,
   pageSize: number,
 ): Result<AdminFeedbackPage, string> {
-  const parsed = parseJson(body, ADMIN_FEEDBACK_LIST_FIELD_POLICY);
+  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }
@@ -248,7 +242,7 @@ export async function submitAdminFeedbackDisposition(
   const decoded = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminFeedbackDispositionResponseSchema),
-    ADMIN_FEEDBACK_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!decoded.ok) {
     return err(writeOutcomeUnknown(decoded.error));

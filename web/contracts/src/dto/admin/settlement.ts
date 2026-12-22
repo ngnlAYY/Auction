@@ -15,7 +15,7 @@ import { AdminStrictPaginationResponseSchema } from "./pagination";
 
 /** 结算投影与列表投影共用的拍卖身份字段；生命周期可空字段与列表扩展字段各自追加，
  * 两份投影因此只剩可空性口径与 `scheduled_ends_at`/`lot_count` 的差别。 */
-const AUCTION_IDENTITY_ENTRIES = {
+export const AUCTION_IDENTITY_ENTRIES = {
   id: v.string(),
   world_id: v.string(),
   sequence: integer,
