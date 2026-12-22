@@ -15,7 +15,7 @@ import { AdminMailPollingDiagnosticsResponseSchema } from "@auction/contracts/dt
 import type { ApiResponse } from "@auction/contracts/dto/response";
 import { int32, integer, optionalNullable, struct } from "@auction/contracts/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { compareText, utf8ByteLength } from "@auction/web-shared/text";
+import { compareText, isAsciiDigits, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
 
@@ -254,7 +254,7 @@ function decodeMailEquipmentDiagnostic(
   if (
     value.schema_version !== 1 ||
     !validSafeText(value.equipment_id, 64) ||
-    !asciiDigits(value.equipment_id) ||
+    !isAsciiDigits(value.equipment_id) ||
     value.attachment_position < 1 ||
     value.attachment_position > 1000 ||
     !(
@@ -363,16 +363,6 @@ function validEquipmentEvidence(
     default:
       return false;
   }
-}
-
-function asciiDigits(value: string): boolean {
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function validMachineCode(value: string): boolean {

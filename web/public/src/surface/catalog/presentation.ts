@@ -4,7 +4,7 @@ import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { useSecondTick } from "@auction/web-shared/platform/clock";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { isAsciiDigits, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import type { BadgeTone } from "@auction/web-shared/ui/components/badge";
 import { currentLanguage, formatLocalizedTimeForLanguage, t } from "@auction/web-shared/ui/i18n";
 import { type Accessor, untrack } from "solid-js";
@@ -245,12 +245,12 @@ export function parseCreditAmount(input: string): number | null {
   const dot = numberText.indexOf(".");
   const whole = dot === -1 ? numberText : numberText.slice(0, dot);
   const fraction = dot === -1 ? null : numberText.slice(dot + 1);
-  if (whole === "" || !asciiDigits(whole)) {
+  if (!isAsciiDigits(whole)) {
     return null;
   }
   if (
     fraction !== null &&
-    (fraction === "" || utf8ByteLength(fraction) > maximumDecimals || !asciiDigits(fraction))
+    (fraction === "" || utf8ByteLength(fraction) > maximumDecimals || !isAsciiDigits(fraction))
   ) {
     return null;
   }
@@ -263,16 +263,6 @@ export function parseCreditAmount(input: string): number | null {
     return null;
   }
   return Number(amount);
-}
-
-function asciiDigits(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /** 倒计时展示投影：`empty` 表示截止时间缺失或无法解析，`urgent` 表示剩余不超过 15 分钟。 */
