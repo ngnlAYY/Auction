@@ -936,6 +936,7 @@ consignment-offer-withdraw = Withdraw offer
 consignment-offer-accept = Accept offer
 consignment-offer-reject = Reject
 consignment-offer-reject-confirm = Confirm rejection
+consignment-offer-reject-note-label = Rejection note (optional)
 consignment-offer-reject-reason-prefix = Rejection note:
 consignment-offer-view-order = View created order
 consignment-offers-received = Offers received

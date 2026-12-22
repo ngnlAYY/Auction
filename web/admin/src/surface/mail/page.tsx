@@ -250,7 +250,7 @@ export function page(): JSX.Element {
 
   return (
     <PendingCommandsContext value={deliveryCommands}>
-      <section class="ui-page" aria-labelledby="mail-title">
+      <section class="ui-page admin-mail-page" aria-labelledby="mail-title">
         <PageHeader title={t("page-mails-title")} headingId="mail-title" />
         <PendingCommandPanel owner={deliveryCommands} />
         <div class="ui-toolbar ui-toolbar--card">

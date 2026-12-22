@@ -932,6 +932,7 @@ consignment-offer-withdraw = 撤回砍价
 consignment-offer-accept = 同意砍价
 consignment-offer-reject = 拒绝
 consignment-offer-reject-confirm = 确认拒绝
+consignment-offer-reject-note-label = 拒绝理由（可选）
 consignment-offer-reject-reason-prefix = 拒绝理由：
 consignment-offer-view-order = 查看已生成订单
 consignment-offers-received = 收到的砍价
