@@ -58,9 +58,58 @@ crate::redacted_debug!(TokenText);
 pub struct TokenDigest([u8; 32]);
 
 impl TokenDigest {
+    /// 从持久化的 32 字节还原。
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
     /// 返回固定 32 字节摘要。
     pub const fn as_bytes(self) -> [u8; 32] {
         self.0
+    }
+}
+
+/// 正文整体通过 [`parse_deposit_body`] 后的预约码摘要；1..=20 个、互不相同。
+///
+/// 不变量 7：原码与正文不保留，只携带摘要。
+#[derive(Clone, PartialEq, Eq)]
+pub struct BodyTokenDigests(Vec<TokenDigest>);
+
+crate::redacted_debug!(BodyTokenDigests);
+
+impl BodyTokenDigests {
+    /// 按固定上限严格解析正文；任何一处不合规都返回 `None`。
+    pub fn from_body(body: &[u8]) -> Option<Self> {
+        let tokens = parse_deposit_body(body, DEPOSIT_ITEM_LIMIT, DEPOSIT_BYTE_LIMIT).ok()?;
+        Some(Self(tokens.iter().map(token_digest).collect()))
+    }
+
+    /// 从持久化的摘要拼接还原；长度、件数或重复不符返回 `None`。
+    pub fn from_concat(bytes: &[u8]) -> Option<Self> {
+        let (chunks, rest) = bytes.as_chunks::<32>();
+        if !rest.is_empty() || chunks.is_empty() || chunks.len() > DEPOSIT_ITEM_LIMIT {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        chunks
+            .iter()
+            .map(|chunk| seen.insert(*chunk).then_some(TokenDigest(*chunk)))
+            .collect::<Option<Vec<_>>>()
+            .map(Self)
+    }
+
+    /// 按正文顺序拼接，供持久化。
+    pub fn to_concat(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|digest| digest.0).collect()
+    }
+
+    /// 与给定预约摘要恰好一一对应；忽略顺序。
+    pub fn matches_exactly(&self, reservations: impl IntoIterator<Item = TokenDigest>) -> bool {
+        let mut expected: Vec<_> = reservations.into_iter().map(TokenDigest::as_bytes).collect();
+        let mut actual: Vec<_> = self.0.iter().map(|digest| digest.0).collect();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        expected == actual
     }
 }
 
@@ -102,7 +151,7 @@ pub fn is_system_rts(sender: &str, subject: &str) -> bool {
 
 /// 逐行解析寄售正文，保留原引用顺序。
 ///
-/// 生产链路目前没有调用方：收件决定只按世界、规范 EID 与卖家匹配预约，不解析正文。
+/// 收件链路经 [`BodyTokenDigests::from_body`] 使用，原文与原码不离开解析层。
 ///
 /// 不变量 6、7：超限、自由文本、重复引用与未知版本全部失败关闭，不截断或猜测。
 ///
@@ -184,8 +233,8 @@ fn strip_crlf(line: &[u8]) -> Result<&[u8], DepositError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEPOSIT_BYTE_LIMIT, DEPOSIT_ITEM_LIMIT, TOKEN_PREFIX, format_token, is_consign_subject,
-        parse_deposit_body, parse_token, token_digest,
+        BodyTokenDigests, DEPOSIT_BYTE_LIMIT, DEPOSIT_ITEM_LIMIT, TOKEN_PREFIX, format_token,
+        is_consign_subject, parse_deposit_body, parse_token, token_digest,
     };
     use crate::consignment::deposit::errors::DepositError;
 
@@ -342,6 +391,33 @@ mod tests {
             parse_deposit_body(&over, DEPOSIT_ITEM_LIMIT, DEPOSIT_BYTE_LIMIT),
             Err(DepositError::BodyTooLarge)
         );
+    }
+
+    #[test]
+    fn body_digests_round_trip_and_match_ignoring_order() {
+        let first = token_text(1);
+        let second = token_text(2);
+        let digest = |text: &str| token_digest(&parse_token(text).expect("规范令牌"));
+        let codes = BodyTokenDigests::from_body(format!("{first}\r\n{second}\r\n").as_bytes())
+            .expect("合规正文");
+        assert_eq!(BodyTokenDigests::from_concat(&codes.to_concat()), Some(codes.clone()));
+        assert!(codes.matches_exactly([digest(&second), digest(&first)]));
+        assert!(!codes.matches_exactly([digest(&first)]));
+        assert!(!codes.matches_exactly([digest(&first), digest(&second), digest(&second)]));
+        assert!(!codes.matches_exactly([digest(&first), digest(&token_text(3))]));
+    }
+
+    #[test]
+    fn body_digests_reject_bad_bodies_and_stored_shapes() {
+        let first = token_text(1);
+        for body in [String::new(), format!("{first} "), format!("{first}\n\n"), "hi".to_owned()] {
+            assert_eq!(BodyTokenDigests::from_body(body.as_bytes()), None, "{body:?}");
+        }
+        let distinct = |count: u8| (0..count).flat_map(|byte| [byte; 32]).collect::<Vec<_>>();
+        assert!(BodyTokenDigests::from_concat(&distinct(20)).is_some());
+        for stored in [Vec::new(), vec![0; 33], vec![0; 64], distinct(21)] {
+            assert_eq!(BodyTokenDigests::from_concat(&stored), None, "{}", stored.len());
+        }
     }
 
     #[test]

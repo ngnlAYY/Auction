@@ -872,7 +872,33 @@ fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
     assert_eq!(tokens.len(), 1);
     let code = auction_domain::consignment::format_token(*tokens[0].as_bytes());
     assert_eq!(code.as_str(), "C1-".to_owned() + &"A".repeat(43));
-    // 预约码归属、卖家与末件失败由寄售领域决定；协议层只保证原文与摘要未被丢弃。
+    // 领域观察只带码摘要；归属与件数由寄售领域决定。
+    let envelope = envelope_of(&observation, SenderIdentity::Verified);
+    let codes = envelope.body_codes.expect("合规正文应带摘要");
+    assert!(codes.matches_exactly(tokens.iter().map(auction_domain::consignment::token_digest)));
+}
+
+#[test]
+fn envelope_body_codes_follow_the_strict_body_rules() {
+    let code = "C1-".to_owned() + &"A".repeat(43);
+    let second = "C1-".to_owned() + &"B".repeat(42) + "A";
+    assert!(DETAIL_SINGLE.contains(&code));
+    let codes_for = |body: &str| {
+        let page = DETAIL_SINGLE.replace(&code, body);
+        envelope_of(&detail(&page, "900001"), SenderIdentity::Verified)
+    };
+    let two = codes_for(&format!("{code}\r\n{second}")).body_codes.expect("CRLF 正文应接受");
+    assert_eq!(two.to_concat().len(), 64);
+    // 网页复制的清单块等自由文本不放宽。
+    let extra = codes_for(&format!("{code}\n\nAttachment: Fixture Blade"));
+    assert!(extra.list_detail_consistent);
+    assert_eq!(extra.body_codes, None);
+
+    let missing = DETAIL_SINGLE.replace("<textarea", "<div").replace("</textarea>", "</div>");
+    assert_ne!(missing, DETAIL_SINGLE);
+    let envelope = envelope_of(&detail(&missing, "900001"), SenderIdentity::Verified);
+    assert!(!envelope.list_detail_consistent);
+    assert_eq!(envelope.body_codes, None);
 }
 
 #[test]
@@ -1164,9 +1190,10 @@ fn decide_observed(
     take_ready: bool,
     sender_verified: bool,
 ) -> auction_domain::consignment::deposit::EnvelopeRoute {
+    use auction_domain::consignment::deposit::{DEPOSIT_BYTE_LIMIT, DEPOSIT_ITEM_LIMIT};
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, LockedEnvelopeFacts, ReservationBinding, ReservationState,
-        SenderIdentity, decide_envelope,
+        SenderIdentity, TokenDigest, decide_envelope, parse_deposit_body, token_digest,
     };
     use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion, OriginalMailKey};
 
@@ -1180,6 +1207,17 @@ fn decide_observed(
         World::Main => "main",
         World::Isekai => "isekai",
     };
+    // 预约摘要取自本封正文的预约码，按附件顺序逐件对应；正文不合规时没有可对应的码，
+    // 这些信在领域里另因形状隔离，摘要只需互不相同。
+    let codes: Vec<_> = parse_deposit_body(
+        observed.observation().body.as_bytes(),
+        DEPOSIT_ITEM_LIMIT,
+        DEPOSIT_BYTE_LIMIT,
+    )
+    .unwrap_or_default()
+    .iter()
+    .map(token_digest)
+    .collect();
     let mut reservations = Vec::new();
     for item in &mut observation.items {
         item.seller_user_id = Some(seller);
@@ -1188,7 +1226,14 @@ fn decide_observed(
         let Some(eid) = item.canonical_eid.clone() else {
             continue;
         };
+        let token_digest = item
+            .ordinal
+            .checked_sub(1)
+            .and_then(|index| codes.get(usize::try_from(index).ok()?))
+            .copied()
+            .unwrap_or_else(|| TokenDigest::from_bytes([0; 32]));
         reservations.push(ReservationBinding {
+            token_digest,
             reservation_id: Uuid::from_u128(1_000 + u128::from(item.ordinal)),
             generation: 1,
             listing_id: Uuid::from_u128(2_000 + u128::from(item.ordinal)),

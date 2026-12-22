@@ -1,15 +1,15 @@
 //! 原信观察的受控持久化：原信 K、证据会话绑定、清单 JSON 与代管实物身份。
 //!
-//! 观察行只追加；相同观察身份重放必须逐字段一致。装备 URL、key、预约码与正文不进入
-//! 本表的安全投影。
+//! 观察行只追加；相同观察身份重放必须逐字段一致。装备 URL、key、预约原码与正文不进入
+//! 本表的安全投影；预约码只以摘要保存。
 
 use std::collections::BTreeMap;
 
 use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
-    EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner, LegacyReturnEvidence,
-    SenderIdentity,
+    BodyTokenDigests, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
+    LegacyReturnEvidence, SenderIdentity,
 };
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -95,6 +95,8 @@ pub(crate) struct StoredObservation {
     /// 观察时确定的资产数；0 表示确定为空，`None` 表示未知。
     pub(crate) asset_count: Option<u32>,
     pub(crate) items: Vec<EnvelopeItemObservation>,
+    /// 正文预约码摘要；`None` 表示未证明。
+    pub(crate) body_codes: Option<BodyTokenDigests>,
     pub(crate) season_window_id: Option<Uuid>,
     pub(crate) evidence_ref: Option<String>,
     /// 原始收件分钟文本。
@@ -132,6 +134,7 @@ pub(crate) async fn load_observation(
                 o.derived_facts,
                 o.observed_at, o.sender, o.recipient, o.returnable, o.takeable, o.credits,
                 o.cod, o.raw_count, o.manifest, o.season_window_id, o.evidence_ref,
+                o.body_code_digests,
                 original.received_minute_raw, original.first_seen_at
          FROM public.mail_envelope_observations AS o
          JOIN public.mail_evidence_sessions AS s ON s.id = o.session_id
@@ -169,6 +172,12 @@ pub(crate) async fn load_observation(
     let manifest_digest = digest(manifest_digest, "consignment_observation_manifest_digest")?;
     let subject_digest = digest(subject_digest, "consignment_observation_subject_digest")?;
     let body_digest = digest(body_digest, "consignment_observation_body_digest")?;
+    let body_codes = sqlx::Row::try_get::<Option<Vec<u8>>, _>(&row, "body_code_digests")?
+        .map(|bytes| {
+            BodyTokenDigests::from_concat(&bytes)
+                .ok_or_else(|| WriteError::invariant("consignment_observation_body_codes"))
+        })
+        .transpose()?;
     Ok(Some(StoredObservation {
         observation_id: sqlx::Row::try_get(&row, "id")?,
         world,
@@ -198,6 +207,7 @@ pub(crate) async fn load_observation(
         raw_count: sqlx::Row::try_get(&row, "raw_count")?,
         asset_count: derived.asset_count,
         items,
+        body_codes,
         season_window_id: sqlx::Row::try_get(&row, "season_window_id")?,
         evidence_ref: sqlx::Row::try_get(&row, "evidence_ref")?,
         received_minute_raw: derived.received_minute_raw,
@@ -291,6 +301,7 @@ pub(crate) fn observation_from_stored(
         takeable: stored.takeable,
         system_rts: stored.system_rts,
         legacy_auction_owner: stored.legacy_auction_owner,
+        body_codes: stored.body_codes.clone(),
         items: stored
             .items
             .iter()

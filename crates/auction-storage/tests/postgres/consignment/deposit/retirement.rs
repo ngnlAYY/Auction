@@ -25,7 +25,7 @@ const V1_WITHDRAW_COMMAND: &str = "41000000-0000-4000-8000-000000000007";
 const HOLD_ACCEPT_COMMAND: &str = "41000000-0000-5000-8000-00000000000a";
 const HOLD_COMMAND: &str = "41000000-0000-4000-8000-00000000000b";
 const HOLD_ID: &str = "a1000000-0000-4000-8000-00000000000b";
-const REISSUE_SUCCESSOR: &str = "82000000-0000-0000-0000-000000000003";
+pub(super) const REISSUE_SUCCESSOR: &str = "82000000-0000-0000-0000-000000000003";
 const REISSUE_DECOY: &str = "82000000-0000-0000-0000-000000000004";
 const RELEASE_COMMAND: &str = "9c00000a-0000-4000-8000-000000000002";
 const RELEASE_ID: &str = "9f000000-0000-4000-8000-000000000002";
@@ -356,7 +356,7 @@ fn hold_set_command_and_listing_event() -> String {
     )
 }
 
-fn listing_version_four_event(command_id: &str) -> String {
+pub(super) fn listing_version_four_event(command_id: &str) -> String {
     format!(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
@@ -368,7 +368,7 @@ fn listing_version_four_event(command_id: &str) -> String {
     )
 }
 
-fn successor_reservation() -> String {
+pub(super) fn successor_reservation() -> String {
     format!(
         "INSERT INTO public.consignment_deposit_reservations
             (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id,

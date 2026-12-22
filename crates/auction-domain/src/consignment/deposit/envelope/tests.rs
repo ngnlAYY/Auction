@@ -13,6 +13,7 @@ use crate::UserId;
 use crate::World;
 use crate::consignment::ListingEquipmentIdentity;
 use crate::consignment::ListingVersion;
+use crate::consignment::deposit::{BodyTokenDigests, ReservationToken, format_token, token_digest};
 use crate::delivery::OriginalMailKey;
 
 const NOW: Timestamp = Timestamp::UNIX_EPOCH;
@@ -41,8 +42,19 @@ fn item(ordinal: u32, eid: &str) -> EnvelopeItemObservation {
     }
 }
 
+fn entropy(index: u32) -> [u8; 32] {
+    [u8::try_from(index).expect("测试序号"); 32]
+}
+
+fn codes(indexes: &[u32]) -> BodyTokenDigests {
+    let lines: Vec<_> =
+        indexes.iter().map(|index| format_token(entropy(*index)).as_str().to_owned()).collect();
+    BodyTokenDigests::from_body(lines.join("\n").as_bytes()).expect("测试正文")
+}
+
 fn reservation(index: u32, eid: &str) -> ReservationBinding {
     ReservationBinding {
+        token_digest: token_digest(&ReservationToken::from_entropy(entropy(index))),
         reservation_id: Uuid::from_u128(1_000 + u128::from(index)),
         generation: 1,
         listing_id: Uuid::from_u128(2_000 + u128::from(index)),
@@ -73,6 +85,8 @@ fn observation(items: Vec<EnvelopeItemObservation>) -> EnvelopeObservation {
         takeable: Some(true),
         system_rts: false,
         legacy_auction_owner: None,
+        body_codes: (!items.is_empty())
+            .then(|| codes(&items.iter().map(|item| item.ordinal).collect::<Vec<_>>())),
         items,
     }
 }
@@ -162,10 +176,10 @@ fn one_non_tradeable_item_returns_the_whole_envelope() {
 
 #[test]
 fn last_item_without_reservation_returns_whole_envelope_without_accepting() {
-    let route = decide_envelope(&facts(
-        observation(vec![item(1, "42"), item(2, "43")]),
-        vec![reservation(1, "42")],
-    ));
+    let mut observed = observation(vec![item(1, "42"), item(2, "43")]);
+    // 正文只写了唯一那张预约的码：码与预约对得上，件数对不上。
+    observed.body_codes = Some(codes(&[1]));
+    let route = decide_envelope(&facts(observed, vec![reservation(1, "42")]));
     let EnvelopeRoute::Consignment(EnvelopeDecision::Return(manifest)) = route else {
         panic!("应整封退回，实际 {route:?}");
     };
@@ -311,5 +325,62 @@ fn empty_verified_mail_archives_without_assets() {
     assert_eq!(
         decide_envelope(&facts(observation(Vec::new()), Vec::new())),
         EnvelopeRoute::Consignment(EnvelopeDecision::ArchiveEmpty)
+    );
+}
+
+#[test]
+fn body_code_order_is_independent_of_attachment_order() {
+    let mut observed = observation(vec![item(1, "42"), item(2, "43")]);
+    observed.body_codes = Some(codes(&[2, 1]));
+    let route = decide_envelope(&facts(observed, vec![reservation(1, "42"), reservation(2, "43")]));
+    assert!(matches!(route, EnvelopeRoute::Consignment(EnvelopeDecision::Accept(_))));
+}
+
+#[test]
+fn invalid_or_mismatched_codes_return_the_whole_envelope() {
+    let cases = [
+        ("unproven body", None, ReturnItemReason::ReservationBodyInvalid),
+        ("wrong code", Some(codes(&[1, 9])), ReturnItemReason::ReservationCodeMismatch),
+        ("missing code", Some(codes(&[1])), ReturnItemReason::ReservationCodeMismatch),
+        ("extra code", Some(codes(&[1, 2, 3])), ReturnItemReason::ReservationCodeMismatch),
+    ];
+    for (name, body_codes, expected) in cases {
+        // 取得是否就绪都得到退回，不得停在“取得未证明”。
+        for (takeable, take_ready) in [(Some(true), true), (None, false)] {
+            let mut observed = observation(vec![item(1, "42"), item(2, "43")]);
+            observed.body_codes = body_codes.clone();
+            observed.takeable = takeable;
+            let mut locked = facts(observed, vec![reservation(1, "42"), reservation(2, "43")]);
+            locked.capabilities.take_ready = take_ready;
+            let route = decide_envelope(&locked);
+            let EnvelopeRoute::Consignment(EnvelopeDecision::Return(manifest)) = route else {
+                panic!("{name} 应整封退回，实际 {route:?}");
+            };
+            assert!(manifest.items.iter().all(|item| item.reason == expected), "{name}");
+        }
+    }
+}
+
+#[test]
+fn mismatched_codes_without_safe_return_quarantine_as_return_unproven() {
+    let mut observed = observation(vec![item(1, "42")]);
+    observed.body_codes = Some(codes(&[9]));
+    observed.returnable = false;
+    assert_eq!(
+        decide_envelope(&facts(observed, vec![reservation(1, "42")])),
+        EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(QuarantineReason::ReturnUnproven))
+    );
+}
+
+#[test]
+fn unreadable_body_is_quarantined_before_any_code_check() {
+    let mut observed = observation(vec![item(1, "42")]);
+    observed.body_codes = None;
+    observed.list_detail_consistent = false;
+    assert_eq!(
+        decide_envelope(&facts(observed, vec![reservation(1, "42")])),
+        EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(
+            QuarantineReason::ListDetailConflict
+        ))
     );
 }

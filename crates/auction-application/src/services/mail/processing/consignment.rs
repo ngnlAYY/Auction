@@ -191,6 +191,7 @@ mod tests {
     use crate::ports::consignment::{DecideEnvelopeCommand, EnvelopeDisposition, EnvelopeReceipt};
     use crate::ports::mail::MailMessage;
     use crate::ports::test_support::block_on;
+    use crate::services::mail::observation_fixture::{body_codes, code_digest};
 
     const SELLER_UUID: u128 = 7;
 
@@ -236,6 +237,7 @@ mod tests {
     fn holding(world: World, eid: &str) -> EnvelopeObservation {
         EnvelopeObservation {
             asset_count: Some(1),
+            body_codes: body_codes(&[1]),
             items: vec![EnvelopeItemObservation {
                 ordinal: 1,
                 kind: EnvelopeItemKind::Equipment,
@@ -263,6 +265,7 @@ mod tests {
             equipment: ListingEquipmentIdentity::new(world.as_str(), eid).expect("测试装备身份"),
             expires_at: now() + auction_time::Duration::hours(1),
             state: ReservationState::Active,
+            token_digest: code_digest(1),
         }
     }
 
@@ -449,6 +452,28 @@ mod tests {
                 command.decision,
                 EnvelopeDecision::Quarantine(QuarantineReason::TakeUnproven),
                 "{takeable:?} / {take_ready}"
+            );
+        }
+    }
+
+    /// 正文预约码不匹配或未证明时，整封规划为 Return。
+    #[test]
+    fn wrong_body_code_plans_a_whole_return() {
+        let world = World::Main;
+        let mail = message(world, "consign", "Seller");
+        for body_codes in [body_codes(&[2]), None] {
+            let command = first(plan(ConsignmentMailInput {
+                reservations: vec![binding(world, "42")],
+                ..input(
+                    &mail,
+                    Some(key(world, "107")),
+                    EnvelopeObservation { body_codes, ..holding(world, "42") },
+                )
+            }));
+            assert!(
+                matches!(command.decision, EnvelopeDecision::Return(_)),
+                "{:?}",
+                command.decision
             );
         }
     }

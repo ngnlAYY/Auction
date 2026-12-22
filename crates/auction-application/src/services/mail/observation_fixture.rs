@@ -1,7 +1,9 @@
 //! 邮件服务测试共用的原信观察基准样本。
 
-use auction_domain::consignment::deposit::EnvelopeObservation;
-use auction_domain::consignment::deposit::SenderIdentity;
+use auction_domain::consignment::deposit::{
+    BodyTokenDigests, EnvelopeObservation, ReservationToken, SenderIdentity, TokenDigest,
+    format_token, token_digest,
+};
 use uuid::Uuid;
 
 /// 一封空附件、可退回、可领取的已核验寄售信；各测试用结构更新语法覆盖自己关心的字段。
@@ -24,6 +26,19 @@ pub(crate) fn observation() -> EnvelopeObservation {
         takeable: Some(true),
         system_rts: false,
         legacy_auction_owner: None,
+        body_codes: None,
         items: Vec::new(),
     }
+}
+
+/// 以单字节种子造预约码的摘要，与 [`body_codes`] 同种子一一对应。
+pub(crate) fn code_digest(seed: u8) -> TokenDigest {
+    token_digest(&ReservationToken::from_entropy([seed; 32]))
+}
+
+/// 按种子逐行写出正文并经严格解析得到摘要集合。
+pub(crate) fn body_codes(seeds: &[u8]) -> Option<BodyTokenDigests> {
+    let lines: Vec<_> =
+        seeds.iter().map(|seed| format_token([*seed; 32]).as_str().to_owned()).collect();
+    BodyTokenDigests::from_body(lines.join("\n").as_bytes())
 }

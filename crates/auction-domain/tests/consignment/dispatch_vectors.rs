@@ -618,6 +618,7 @@ fn envelope_facts(system_rts: bool) -> LockedEnvelopeFacts {
             takeable: Some(true),
             system_rts,
             legacy_auction_owner: None,
+            body_codes: None,
             items: Vec::new(),
         },
         reservations: Vec::new(),

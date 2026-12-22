@@ -2,7 +2,7 @@
 
 pub(crate) mod maintenance;
 #[cfg(test)]
-mod observation_fixture;
+pub(crate) mod observation_fixture;
 pub(crate) mod processing;
 pub(crate) mod user;
 

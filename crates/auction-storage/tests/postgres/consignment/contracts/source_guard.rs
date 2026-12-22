@@ -56,6 +56,7 @@ pub(in crate::consignment) async fn insert_system_return(
         takeable: Some(false),
         system_rts: true,
         legacy_auction_owner: None,
+        body_codes: None,
         items: Vec::new(),
     };
     sqlx::query(

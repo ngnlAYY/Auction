@@ -232,7 +232,7 @@ async fn read_envelope_binding(
         let rows = sqlx::query(
             "SELECT r.id, r.listing_id, r.seller_user_id, r.world_id, r.canonical_eid,
                     r.generation, r.expires_at, r.state, r.season_window_id,
-                    l.state_version
+                    r.token_digest, l.state_version
              FROM public.consignment_deposit_reservations AS r
              JOIN public.consignment_listings AS l ON l.id = r.listing_id
              WHERE r.world_id = $1 AND r.seller_user_id = $2 AND r.state = 'active'

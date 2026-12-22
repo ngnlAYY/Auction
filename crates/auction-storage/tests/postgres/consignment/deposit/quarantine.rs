@@ -19,7 +19,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::envelopes::{observation, quarantine_command, repository, seed_base, worker_command};
-use super::support::claim_fence;
+use super::support::{CODE_SEED, body_codes, claim_fence};
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 use crate::support::rows::EquipmentRow;
@@ -47,7 +47,7 @@ async fn current_fence(
     }
 }
 
-fn release_request(
+pub(super) fn release_request(
     command_id: CommandId,
     quarantine_id: Uuid,
     kind: ReleaseKind,
@@ -94,17 +94,19 @@ async fn append_release_observation_with(
         quarantine_version,
         empty,
         Some("FakeBot"),
+        (!empty).then_some(&[CODE_SEED][..]),
     )
     .await
 }
 
-async fn append_release_observation_for(
+pub(super) async fn append_release_observation_for(
     repository: &auction_storage::DepositRepository,
     pool: &sqlx::PgPool,
     quarantine_id: Uuid,
     _quarantine_version: u64,
     empty: bool,
     recipient: Option<&str>,
+    codes: Option<&[u8]>,
 ) -> Uuid {
     // 首次隔离已在同一事务自动排入系统重检；补证测试直接领取该工作。
     let _claim = repository
@@ -172,13 +174,13 @@ async fn append_release_observation_for(
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ($1, '12345', 'main', '555', 'release-observation', $2, 'fake-mailbox',
                  NULL, NULL, '2026-01-01T05:00:00Z', 'parser-release', NULL,
                  decode(repeat('72', 32), 'hex'), decode(repeat('73', 32), 'hex'),
                  decode(repeat('6a', 32), 'hex'), 'FakeSellerOne', $6,
                  true, true, 0, 0, $3, $4, $5,
-                 NULL)",
+                 NULL, $7)",
     )
     .bind(source_id)
     .bind(Uuid::parse_str(super::support::SESSION).expect("会话"))
@@ -186,6 +188,7 @@ async fn append_release_observation_for(
     .bind(&manifest)
     .bind(&derived)
     .bind(recipient)
+    .bind(codes.map(|seeds| body_codes(seeds).to_concat()))
     .run(pool, "写入补证观察")
     .await;
     let mut observation = super::envelopes::observation(!empty);
@@ -197,6 +200,7 @@ async fn append_release_observation_for(
         observation.takeable = Some(false);
         observation.items.clear();
     }
+    observation.body_codes = codes.map(body_codes);
     let receipt = repository
         .append_quarantine_observation(AppendQuarantineObservationCommand {
             command_id: worker_command("append-release-observation"),
@@ -226,7 +230,7 @@ async fn insert_source_observation(
              mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
              evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
              returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-             season_window_id)
+             season_window_id, body_code_digests)
          VALUES ($1, '12345', 'main', '555', $2, $3, 'fake-mailbox', NULL, NULL,
                  $4, 'parser-v1', NULL, decode(repeat('72', 32), 'hex'),
                  decode(repeat('73', 32), 'hex'), decode(repeat($5, 32), 'hex'),
@@ -241,13 +245,14 @@ async fn insert_source_observation(
                    \"received_minute_raw\":\"2026-01-01T05:00\",
                    \"items\":[{\"ordinal\":1,\"world\":\"main\",\"tradeable\":true,
                                \"history_ok\":true}]}'::jsonb,
-                 NULL)",
+                 NULL, $6)",
     )
     .bind(observation_id)
     .bind(remote_observation_id)
     .bind(Uuid::parse_str(super::support::SESSION).expect("会话"))
     .bind(at(observed_at))
     .bind(digest)
+    .bind(body_codes(&[CODE_SEED]).to_concat())
     .run(pool, "写入源观察")
     .await;
 }
@@ -614,9 +619,16 @@ async fn postgres_release_return_without_recipient_is_rejected_as_unproven() {
         .await
         .expect("首次隔离");
     let quarantine = first.quarantine.expect("隔离引用");
-    let observation_id =
-        append_release_observation_for(&repository, pool, quarantine.quarantine_id, 1, false, None)
-            .await;
+    let observation_id = append_release_observation_for(
+        &repository,
+        pool,
+        quarantine.quarantine_id,
+        1,
+        false,
+        None,
+        Some(&[CODE_SEED][..]),
+    )
+    .await;
     let error = repository
         .release_quarantine(release_request(
             CommandId::from_uuid(Uuid::new_v4()),

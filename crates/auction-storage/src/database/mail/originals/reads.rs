@@ -9,7 +9,7 @@ use auction_domain::World;
 use auction_domain::consignment::deposit::{
     AuctionRecoveryEvidence, AuctionRecoveryKind, AuctionReturnEvidence, AuctionReturnKind,
     EnvelopeItemKind, LegacyAuctionOwner, LockedReleaseFacts, MatchedDepositItem, ReleaseKind,
-    ReleaseSource, ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity,
+    ReleaseSource, ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity, TokenDigest,
 };
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingState, ListingVersion, OriginalMailKey,
@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::identity::{MailKeyColumns, StoredQuarantine, StoredRelease};
 use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
+use super::quarantine::token_digest_from_db;
 use super::release::release_kind_from_db;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::outcome::conflict;
@@ -70,7 +71,12 @@ pub(crate) async fn release_facts(
     let season_open = season_acceptance_open(connection, quarantine.mail_key.world(), now).await?;
     let matched =
         matched_release_items(connection, &quarantine.mail_key, seller, &observation, now).await?;
-    let accept_deadline = matched.iter().map(|(_, deadline)| *deadline).min();
+    let accept_deadline = matched.iter().map(|(_, deadline, _)| *deadline).min();
+    // 只认首次读取持久化的摘要；要求逐件全部匹配到预约，避免部分匹配碰巧与码集合相等。
+    let reservation_codes_matched = observation.body_codes.as_ref().is_some_and(|codes| {
+        matched.len() == observation.items.len()
+            && codes.matches_exactly(matched.iter().map(|(_, _, digest)| *digest))
+    });
     let readiness = readiness_row(connection, quarantine.mail_key.world(), now).await?;
     let return_safe = observation.returnable == Some(true)
         && readiness.as_ref().is_some_and(|(_, return_ready)| *return_ready);
@@ -101,7 +107,8 @@ pub(crate) async fn release_facts(
             .recipient
             .as_deref()
             .is_some_and(|recipient| !recipient.is_empty()),
-        matched_items: matched.into_iter().map(|(item, _)| item).collect(),
+        matched_items: matched.into_iter().map(|(item, _, _)| item).collect(),
+        reservation_codes_matched,
         return_manifest: Some(ReturnManifest {
             items: observation
                 .items
@@ -306,7 +313,7 @@ async fn matched_release_items(
     seller_user_id: Option<UserId>,
     observation: &StoredObservation,
     now: Timestamp,
-) -> Result<Vec<(MatchedDepositItem, Timestamp)>, WriteError> {
+) -> Result<Vec<(MatchedDepositItem, Timestamp, TokenDigest)>, WriteError> {
     let columns = MailKeyColumns::from_key(key);
     let mut matched = Vec::new();
     for item in &observation.items {
@@ -320,7 +327,7 @@ async fn matched_release_items(
         let Some(seller) = seller_user_id else { continue };
         let row = sqlx::query(
             "SELECT r.id, r.generation, r.listing_id, r.seller_user_id, r.world_id,
-                    r.canonical_eid, r.expires_at, l.state AS listing_state,
+                    r.canonical_eid, r.expires_at, r.token_digest, l.state AS listing_state,
                     l.state_version
              FROM public.consignment_deposit_reservations AS r
              JOIN public.consignment_listings AS l ON l.id = r.listing_id
@@ -342,6 +349,7 @@ async fn matched_release_items(
         }
         let version: i64 = row.try_get("state_version")?;
         let generation: i64 = row.try_get("generation")?;
+        let token_digest: Vec<u8> = row.try_get("token_digest")?;
         matched.push((
             MatchedDepositItem {
                 ordinal: item.ordinal,
@@ -360,6 +368,7 @@ async fn matched_release_items(
                 credential_ref: item.protected_ref,
             },
             expires_at,
+            token_digest_from_db(&token_digest)?,
         ));
     }
     Ok(matched)

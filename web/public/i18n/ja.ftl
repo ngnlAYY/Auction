@@ -769,6 +769,7 @@ consignment-deposit-world = 受取ワールド
 consignment-deposit-bot = 受取 Bot
 consignment-deposit-subject = 件名
 consignment-deposit-body = 予約コード
+consignment-deposit-body-hint = 予約コードはメール本文に 1 行に 1 つずつ貼り付けてください。複数の装備をまとめて送れます。それ以外は何も書かないでください。書くとメール全体が返送されます。
 consignment-deposit-expires = 予約期限
 consignment-deposit-copy = コードをコピー
 consignment-deposit-copied = 予約コードをコピーしました。

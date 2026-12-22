@@ -11,7 +11,10 @@ use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion, Orig
 use auction_domain::{CommandId, UserId, World};
 use auction_time::Timestamp;
 
-use super::support::{ENVELOPE, LISTING, OBSERVATION, RESERVATION, USER_1, parse_uuid};
+use super::support::{
+    CODE_SEED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, USER_1, body_codes, code_digest,
+    parse_uuid,
+};
 
 pub(in crate::consignment) fn key() -> OriginalMailKey {
     OriginalMailKey::new("12345", World::Main, "555").expect("原信键")
@@ -36,6 +39,7 @@ pub(in crate::consignment) fn observation(duplicate: bool) -> EnvelopeObservatio
         takeable: Some(true),
         system_rts: false,
         legacy_auction_owner: None,
+        body_codes: Some(body_codes(&[CODE_SEED])),
         items: vec![EnvelopeItemObservation {
             ordinal: 1,
             kind: EnvelopeItemKind::Equipment,
@@ -84,6 +88,7 @@ pub(in crate::consignment) fn accepted_command(
         equipment: equipment(),
         expires_at: reservation_expires_at,
         state: ReservationState::Active,
+        token_digest: code_digest(CODE_SEED),
     };
     let facts = LockedEnvelopeFacts {
         mail_key: Some(key()),
