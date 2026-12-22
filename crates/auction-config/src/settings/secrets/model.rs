@@ -335,101 +335,72 @@ impl AppSecrets {
         )?;
         Ok(Self {
             database_url: resolve_database_url(secret.database, secret.database_url)?,
-            backup_heartbeat_success_url: secret
-                .backup_heartbeat_success_url
-                .filter(|value| !value.is_empty())
-                .map(|value| SecretString::new("backup_heartbeat_success_url", value))
-                .transpose()?,
-            backup_heartbeat_failure_url: secret
-                .backup_heartbeat_failure_url
-                .filter(|value| !value.is_empty())
-                .map(|value| SecretString::new("backup_heartbeat_failure_url", value))
-                .transpose()?,
-            worker_heartbeat_url: secret
-                .worker_heartbeat_url
-                .filter(|value| !value.is_empty())
-                .map(|value| SecretString::new("worker_heartbeat_url", value))
-                .transpose()?,
-            operations_alert_webhook_url: secret
-                .operations_alert_webhook_url
-                .filter(|value| !value.is_empty())
-                .map(|value| SecretString::new("operations_alert_webhook_url", value))
-                .transpose()?,
-            backup_r2_access_key_id: secret
-                .backup_r2_access_key_id
-                .map(|value| SecretString::new("backup_r2_access_key_id", value))
-                .transpose()?,
-            backup_r2_secret_access_key: secret
-                .backup_r2_secret_access_key
-                .map(|value| SecretString::new("backup_r2_secret_access_key", value))
-                .transpose()?,
-            ehentai_cookie: secret
-                .ehentai_cookie
-                .map(|value| SecretString::new("ehentai_cookie", value))
-                .transpose()?,
-            mooglemail_cookie: secret
-                .mooglemail_cookie
-                .map(|value| SecretString::new("mooglemail_cookie", value))
-                .transpose()?,
-            public_otlp_headers: secret
-                .public_otlp_headers
-                .map(|value| SecretString::new("public_otlp_headers", value))
-                .transpose()?,
-            worker_otlp_headers: secret
-                .worker_otlp_headers
-                .map(|value| SecretString::new("worker_otlp_headers", value))
-                .transpose()?,
-            admin_otlp_headers: secret
-                .admin_otlp_headers
-                .map(|value| SecretString::new("admin_otlp_headers", value))
-                .transpose()?,
-            admin_actor: secret
-                .admin_actor
-                .map(|value| SecretString::new("admin_actor", value))
-                .transpose()?,
-            admin_secret: secret
-                .admin_secret
-                .map(|value| SecretString::new("admin_secret", value))
-                .transpose()?,
-            equipment_data_key_id: secret
-                .equipment_data_key_id
-                .map(|value| SecretString::new("equipment_data_key_id", value))
-                .transpose()?,
-            equipment_data_key: secret
-                .equipment_data_key
-                .map(|value| SecretString::new("equipment_data_key", value))
-                .transpose()?,
-            user_login_data_key_id: secret
-                .user_login_data_key_id
-                .map(|value| SecretString::new("user_login_data_key_id", value))
-                .transpose()?,
+            backup_heartbeat_success_url: optional(
+                "backup_heartbeat_success_url",
+                secret.backup_heartbeat_success_url.filter(|value| !value.is_empty()),
+            )?,
+            backup_heartbeat_failure_url: optional(
+                "backup_heartbeat_failure_url",
+                secret.backup_heartbeat_failure_url.filter(|value| !value.is_empty()),
+            )?,
+            worker_heartbeat_url: optional(
+                "worker_heartbeat_url",
+                secret.worker_heartbeat_url.filter(|value| !value.is_empty()),
+            )?,
+            operations_alert_webhook_url: optional(
+                "operations_alert_webhook_url",
+                secret.operations_alert_webhook_url.filter(|value| !value.is_empty()),
+            )?,
+            backup_r2_access_key_id: optional(
+                "backup_r2_access_key_id",
+                secret.backup_r2_access_key_id,
+            )?,
+            backup_r2_secret_access_key: optional(
+                "backup_r2_secret_access_key",
+                secret.backup_r2_secret_access_key,
+            )?,
+            ehentai_cookie: optional("ehentai_cookie", secret.ehentai_cookie)?,
+            mooglemail_cookie: optional("mooglemail_cookie", secret.mooglemail_cookie)?,
+            public_otlp_headers: optional("public_otlp_headers", secret.public_otlp_headers)?,
+            worker_otlp_headers: optional("worker_otlp_headers", secret.worker_otlp_headers)?,
+            admin_otlp_headers: optional("admin_otlp_headers", secret.admin_otlp_headers)?,
+            admin_actor: optional("admin_actor", secret.admin_actor)?,
+            admin_secret: optional("admin_secret", secret.admin_secret)?,
+            equipment_data_key_id: optional("equipment_data_key_id", secret.equipment_data_key_id)?,
+            equipment_data_key: optional("equipment_data_key", secret.equipment_data_key)?,
+            user_login_data_key_id: optional(
+                "user_login_data_key_id",
+                secret.user_login_data_key_id,
+            )?,
             consignment_proof_signing,
-            user_login_data_key: secret
-                .user_login_data_key
-                .map(|value| SecretString::new("user_login_data_key", value))
-                .transpose()?,
-            credential_data_key_id: secret
-                .credential_data_key_id
-                .map(|value| SecretString::new("credential_data_key_id", value))
-                .transpose()?,
-            credential_data_key: secret
-                .credential_data_key
-                .map(|value| SecretString::new("credential_data_key", value))
-                .transpose()?,
-            mail_diagnostics_data_key_id: secret
-                .mail_diagnostics_data_key_id
-                .map(|value| SecretString::new("mail_diagnostics_data_key_id", value))
-                .transpose()?,
-            mail_diagnostics_data_key: secret
-                .mail_diagnostics_data_key
-                .map(|value| SecretString::new("mail_diagnostics_data_key", value))
-                .transpose()?,
+            user_login_data_key: optional("user_login_data_key", secret.user_login_data_key)?,
+            credential_data_key_id: optional(
+                "credential_data_key_id",
+                secret.credential_data_key_id,
+            )?,
+            credential_data_key: optional("credential_data_key", secret.credential_data_key)?,
+            mail_diagnostics_data_key_id: optional(
+                "mail_diagnostics_data_key_id",
+                secret.mail_diagnostics_data_key_id,
+            )?,
+            mail_diagnostics_data_key: optional(
+                "mail_diagnostics_data_key",
+                secret.mail_diagnostics_data_key,
+            )?,
             equipment_previous_data_keys,
             user_login_previous_data_keys,
             credential_previous_data_keys,
             mail_diagnostics_previous_data_keys,
         })
     }
+}
+
+/// 可省略的敏感字段：给出时必须非空白。
+fn optional(
+    field: &'static str,
+    value: Option<String>,
+) -> Result<Option<SecretString>, ConfigError> {
+    value.map(|value| SecretString::new(field, value)).transpose()
 }
 
 /// 装配 处置证明签名密钥环；成对缺失、未知 key ID 或非法材料一律拒绝启动。

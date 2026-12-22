@@ -37,8 +37,7 @@ impl ProcessResourceCollector {
         let cpu_seconds = Counter::with_opts(Opts::new(
             "process_cpu_seconds_total",
             "Total user and system CPU time spent in seconds.",
-        ))
-        .map_err(MetricsError::Registry)?;
+        ))?;
         let open_fds = gauge("process_open_fds", "Number of open file descriptors.")?;
         let max_fds = gauge("process_max_fds", "Maximum number of open file descriptors.")?;
         let virtual_memory =
@@ -48,8 +47,7 @@ impl ProcessResourceCollector {
         let start_time = Gauge::with_opts(Opts::new(
             "process_start_time_seconds",
             "Start time of the process since unix epoch in seconds.",
-        ))
-        .map_err(MetricsError::Registry)?;
+        ))?;
         let threads = gauge("process_threads", "Number of OS threads in the process.")?;
 
         // 启动时间在进程生命周期内不变，只在注册时读取一次。

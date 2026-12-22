@@ -173,7 +173,7 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn MailScanObserver>, Me
         }
     }
     for counter in [&metrics.plan, &metrics.prefix, &metrics.verification, &metrics.shadow] {
-        registry.register(Box::new(counter.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(counter.clone()))?;
     }
     Ok(Arc::new(metrics))
 }

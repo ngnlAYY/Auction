@@ -5,9 +5,9 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Seek, SeekFrom},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -153,13 +153,7 @@ async fn archive_with(
 ) -> anyhow::Result<Outcome> {
     let temp = temp_path(directory, segment, CIPHER_SUFFIX);
     process::remove_stale(&temp, "WAL 临时文件")?;
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&temp)
+    let file = files::create_private(&temp)
         .with_context(|| format!("创建 WAL 密文临时文件失败：{}", temp.display()))?;
     let mut temporary = TempPathGuard::new(temp.clone());
     let result = publish(

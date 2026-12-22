@@ -3,10 +3,7 @@
 use std::{
     ffi::CString,
     fs::File,
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::{ffi::OsStrExt, fs::MetadataExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -18,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use self::directory::{open_child_file, read_directory_names};
 use self::path_validation::validate_component;
 use crate::support::digest::sha256_bytes;
-use crate::support::files::{Facts, FileIdentity, Kind};
+use crate::support::files::{Facts, FileIdentity, Kind, is_not_found, openat};
 
 // 收集来源目录的逐级固定入口。
 #[cfg(test)]
@@ -159,14 +156,7 @@ pub(crate) fn collect(plan: &Plan) -> anyhow::Result<Collected> {
             SourceSpec::Directory { kind, root, missing_ok } => {
                 let root_handle = match open_directory(root) {
                     Ok(directory) => Some(directory),
-                    Err(error)
-                        if error
-                            .downcast_ref::<std::io::Error>()
-                            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                            && *missing_ok =>
-                    {
-                        None
-                    }
+                    Err(error) if is_not_found(&error) && *missing_ok => None,
 
                     Err(error) => {
                         return Err(error)
@@ -294,22 +284,9 @@ fn walk(
             .with_context(|| format!("打开备份范围文件失败：{}", path.display()))?;
         let metadata = file.metadata().context("读取备份范围文件元数据失败")?;
         if metadata.is_dir() {
-            // SAFETY: directory_handle 是固定有效的父目录描述符；component 来自以 NUL 结尾的
-            // CString（满足 openat 的 C 字符串要求），且是单个已校验路径分量。返回值 <0 已在
-            // 下方处理。
-            let descriptor = unsafe {
-                libc::openat(
-                    directory_handle.as_raw_fd(),
-                    component.as_ptr(),
-                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                )
-            };
-            if descriptor < 0 {
-                return Err(std::io::Error::last_os_error())
-                    .with_context(|| format!("打开备份范围子目录失败：{}", path.display()));
-            }
-            // SAFETY: openat 成功后 descriptor 是本次调用独占的新描述符（仅在 >=0 时接管）。
-            let child = unsafe { File::from_raw_fd(descriptor) };
+            let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+            let child = openat(&directory_handle, &component, flags, 0)
+                .with_context(|| format!("打开备份范围子目录失败：{}", path.display()))?;
             let child_metadata = child.metadata().context("读取备份范围子目录元数据失败")?;
             if !child_metadata.is_dir()
                 || child_metadata.dev() != metadata.dev()

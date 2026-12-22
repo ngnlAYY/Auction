@@ -21,7 +21,7 @@ use crate::backup::wal::model::{
 };
 use crate::backup::wal::staging::{replace_staged_file, temp_path};
 use crate::support::digest::sha256_reader;
-use crate::support::files;
+use crate::support::files::{self, remove_if_present};
 
 /// WAL 上传证据的权限：上传器以 auction 运行、PostgreSQL archive_command 以 postgres 运行，
 /// 证据不含秘密，必须让 archive 账号可读，否则重试时 classify 会因权限失败而阻塞 pg_wal。
@@ -223,14 +223,6 @@ pub(super) fn prune_wal_upload_receipts(
             .push(Failed {
                 name: "-".to_owned(), reason: format!("同步暂存目录失败：{error:#}")
             });
-    }
-}
-
-pub(super) fn remove_if_present(path: &Path) -> std::io::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
     }
 }
 

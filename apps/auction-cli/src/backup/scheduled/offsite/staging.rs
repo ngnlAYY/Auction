@@ -12,9 +12,9 @@ use super::{
     encryption,
     model::{Cipher, Pending},
     replica,
-    state::{State, missing},
+    state::State,
 };
-use crate::support::files::{FileIdentity, PrivateDirectory};
+use crate::support::files::{FileIdentity, PrivateDirectory, is_not_found};
 
 pub(in crate::backup::scheduled) const DIRECTORY: &str = "offsite-staging";
 
@@ -56,7 +56,7 @@ pub(super) async fn seal(
         if cipher.is_none() {
             match staging.open(name) {
                 Ok(_) => {}
-                Err(error) if missing(&error) => {
+                Err(error) if is_not_found(&error) => {
                     reserve = reserve
                         .checked_add(encrypted_upper_bound(plain_bytes)?)
                         .context("待上传空间预算溢出")?;
@@ -107,7 +107,7 @@ pub(super) fn remove(
         let partial = format!("{}.partial", cipher.file_name);
         match staging.open(&partial) {
             Ok(file) => staging.remove(&partial, FileIdentity::of(&file.metadata()?))?,
-            Err(error) if missing(&error) => {}
+            Err(error) if is_not_found(&error) => {}
             Err(error) => return Err(error),
         }
     }
@@ -126,13 +126,13 @@ fn sweep_quarantine(directory: &PrivateDirectory) -> anyhow::Result<()> {
         }
         let file = match directory.open(&name) {
             Ok(file) => file,
-            Err(error) if missing(&error) => continue,
+            Err(error) if is_not_found(&error) => continue,
             Err(error) => return Err(error),
         };
         let identity = FileIdentity::of(&file.metadata()?);
         match directory.remove(&name, identity) {
             Ok(()) => {}
-            Err(error) if missing(&error) => {}
+            Err(error) if is_not_found(&error) => {}
             Err(error) => return Err(error),
         }
     }
@@ -147,7 +147,7 @@ fn remove_cipher(staging: &PrivateDirectory, cipher: &Cipher) -> anyhow::Result<
             }
             staging.remove(&cipher.file_name, cipher.identity)
         }
-        Err(error) if missing(&error) => Ok(()),
+        Err(error) if is_not_found(&error) => Ok(()),
         Err(error) => Err(error),
     }
 }

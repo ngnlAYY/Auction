@@ -7,7 +7,6 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Read};
-#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::OnceLock;
 
@@ -71,7 +70,6 @@ fn activation_for(
 fn read_receipt(path: &std::path::Path) -> Result<Option<Vec<u8>>, ConfigError> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     let file = match options.open(path) {
         Ok(file) => file,

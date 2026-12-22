@@ -11,7 +11,7 @@ use super::{
     journal::Journal,
     model::{FORMAT, Outcome, RunReceipt},
 };
-use crate::support::files::{FileIdentity, PrivateDirectory};
+use crate::support::files::{FileIdentity, PrivateDirectory, is_not_found};
 
 pub(super) async fn clean(
     journal: &Journal,
@@ -197,7 +197,7 @@ fn validate_files(output: &PrivateDirectory, receipt: &RunReceipt) -> anyhow::Re
                         anyhow::bail!("备份范围文件已被替换或改变大小");
                     }
                 }
-                Err(error) if super::super::scope::is_not_found(&error) => {}
+                Err(error) if is_not_found(&error) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -220,7 +220,7 @@ fn remove_optional(
             }
             output.remove(name, *identity)
         }
-        Err(error) if super::super::scope::is_not_found(&error) => Ok(()),
+        Err(error) if is_not_found(&error) => Ok(()),
         Err(error) => Err(error),
     }
 }

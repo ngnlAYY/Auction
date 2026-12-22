@@ -319,52 +319,14 @@ pub(super) async fn configure_state(
         credential_keyring.clone(),
     )?;
 
-    // 审计失败按类别向共享影子框架记样本；进程级安装一次。
-    auction_storage::install_audit_shadow_recorder(metrics.shadow());
-    let store = Arc::new(
-        DatabaseStore::connect(database_url, database_profile(config)?)
-            .await
-            .context("连接 Public 数据库失败")?
-            .with_database_recorder(metrics.database())
-            .with_runtime_switches(switches.clone())
-            .with_migration_compatibility_mode(config.readiness.migration_compatibility_mode)
-            .with_migration_readiness_recorder(metrics.migration_readiness()),
-    );
-    let runtime_switch_task = auction_process::TaskGuard::new(
-        auction_jobs::start_runtime_switch_refresh(store.clone(), switches.clone()).await,
-    );
-    // 出价事务创建被超提醒时用的通知模板保存在数据库：启动时先读一次，之后周期刷新。
-    let mail_template_task = auction_process::TaskGuard::new(
-        auction_jobs::start_mail_template_refresh(store.clone(), store.live_mail_templates()).await,
-    );
-    metrics.register_runtime_switch_metrics(switches.clone()).context("注册运行时开关指标失败")?;
-    metrics
-        .register_pool_metrics(store.pool_metrics_source())
-        .context("注册 Public 数据库连接池指标失败")?;
-    metrics
-        .register_audit_metrics(store.audit_metrics_source())
-        .context("注册 Public 审计指标失败")?;
+    let (store, refresh_tasks) = connect_store(config, database_url, &metrics, &switches).await?;
     let poll_interval = Duration::from_millis(config.realtime.poll_interval_millis);
     let relay_health = Arc::new(PublicRealtimeRelayHealth::new(poll_interval));
     let process_health = Arc::new(PublicProcessHealth {
         database: Arc::clone(&store),
         relay: Arc::clone(&relay_health),
     });
-    let heartbeat_store: Arc<dyn HeartbeatStore> = store.clone();
-    let heartbeat_health: Arc<dyn HeartbeatHealthReader> = process_health.clone();
-    let heartbeat = Arc::new(HeartbeatPublisher::new(
-        heartbeat_store,
-        HeartbeatPublisherConfig {
-            service_name: ServiceName::Public,
-            process_role: ProcessRole::Public,
-            instance_id: Uuid::new_v4().to_string(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            started_at: Timestamp::now(),
-            ttl: auction_time::Duration::seconds(30),
-        },
-        heartbeat_health,
-        tracing_health,
-    ));
+    let heartbeat = heartbeat_publisher(&store, process_health.clone(), tracing_health);
     if let Err(error) = heartbeat.publish_starting().await {
         tracing::warn!(error = %error, "发布 Public starting 心跳失败");
     }
@@ -398,45 +360,7 @@ pub(super) async fn configure_state(
     let commands: Arc<dyn CompetitionCommandPort> =
         Arc::new(DatabaseCompetitionCommands::new(store.clone()));
     let session = public_session_port(config, &store)?;
-    let realtime_metrics = auction_observability::RealtimeRecorder::register(&metrics)
-        .context("注册 Public 实时延迟指标失败")?;
-    let hub = RealtimeHub::new(config.realtime.client_buffer)
-        .map_err(anyhow::Error::msg)?
-        .with_metrics(realtime_metrics);
-    let hub = Arc::new(hub);
-    let sink: Arc<dyn RealtimeEventSink> = Arc::new(RealtimeHubSink::new(Arc::clone(&hub)));
-    let ownership = Arc::new(
-        store
-            .acquire_realtime_consumer_ownership(&config.realtime.consumer_key)
-            .await
-            .context("取得 Public 实时消费者所有权失败")?,
-    );
-    // 目录扫描与游标写入共用持锁 session；断线后只能经 recover 重取锁，不回退到连接池。
-    let stream_store: Arc<dyn RealtimeStreamStore> = ownership.clone();
-    let consumer_store: Arc<dyn RealtimeConsumerStore> = ownership.clone();
-    // 竞价事件的序号在提交后分配；relay 每轮用普通池连接兜底补齐，不占用持锁 session。
-    let sequence_allocator: Arc<dyn RealtimeSequenceAllocator> = store.clone();
-    let realtime_relay = Arc::new(
-        RealtimeRelay::new(
-            stream_store,
-            consumer_store,
-            sink,
-            sequence_allocator,
-            RealtimeRelayConfig {
-                consumer_key: config.realtime.consumer_key.clone(),
-                stream_prefix: "auction:".to_owned(),
-                stream_batch_size: config.realtime.stream_batch_size,
-                event_batch_size: config.realtime.event_batch_size,
-            },
-        )
-        .map_err(anyhow::Error::msg)?,
-    );
-    let realtime_relay = Arc::new(ConfiguredRealtimeRelay {
-        relay: realtime_relay,
-        health: relay_health,
-        ownership,
-        store: store.clone(),
-    });
+    let (hub, realtime_relay) = realtime_relay(config, &store, &metrics, relay_health).await?;
     let readiness: Arc<dyn ProcessReadinessPort> = Arc::new(
         auction_http::HttpReadinessProbe::new(
             process_health,
@@ -495,8 +419,114 @@ pub(super) async fn configure_state(
         ),
         Some(heartbeat),
         Some(realtime_relay),
-        Some([runtime_switch_task, mail_template_task]),
+        Some(refresh_tasks),
     ))
+}
+
+/// 连接 Public 数据库、启动两个周期刷新任务并注册依赖连接的指标。
+async fn connect_store(
+    config: &AppConfig,
+    database_url: &str,
+    metrics: &ProcessMetrics,
+    switches: &auction_application::runtime_switches::RuntimeSwitches,
+) -> anyhow::Result<(Arc<DatabaseStore>, [auction_process::TaskGuard<()>; 2])> {
+    // 审计失败按类别向共享影子框架记样本；进程级安装一次。
+    auction_storage::install_audit_shadow_recorder(metrics.shadow());
+    let store = Arc::new(
+        DatabaseStore::connect(database_url, database_profile(config)?)
+            .await
+            .context("连接 Public 数据库失败")?
+            .with_database_recorder(metrics.database())
+            .with_runtime_switches(switches.clone())
+            .with_migration_compatibility_mode(config.readiness.migration_compatibility_mode)
+            .with_migration_readiness_recorder(metrics.migration_readiness()),
+    );
+    let runtime_switch_task = auction_process::TaskGuard::new(
+        auction_jobs::start_runtime_switch_refresh(store.clone(), switches.clone()).await,
+    );
+    // 出价事务创建被超提醒时用的通知模板保存在数据库：启动时先读一次，之后周期刷新。
+    let mail_template_task = auction_process::TaskGuard::new(
+        auction_jobs::start_mail_template_refresh(store.clone(), store.live_mail_templates()).await,
+    );
+    metrics.register_runtime_switch_metrics(switches.clone()).context("注册运行时开关指标失败")?;
+    metrics
+        .register_pool_metrics(store.pool_metrics_source())
+        .context("注册 Public 数据库连接池指标失败")?;
+    metrics
+        .register_audit_metrics(store.audit_metrics_source())
+        .context("注册 Public 审计指标失败")?;
+    Ok((store, [runtime_switch_task, mail_template_task]))
+}
+
+fn heartbeat_publisher(
+    store: &Arc<DatabaseStore>,
+    process_health: Arc<PublicProcessHealth>,
+    tracing_health: Arc<dyn auction_observability::TracingHealthReader>,
+) -> Arc<HeartbeatPublisher> {
+    let heartbeat_store: Arc<dyn HeartbeatStore> = store.clone();
+    let heartbeat_health: Arc<dyn HeartbeatHealthReader> = process_health;
+    Arc::new(HeartbeatPublisher::new(
+        heartbeat_store,
+        HeartbeatPublisherConfig {
+            service_name: ServiceName::Public,
+            process_role: ProcessRole::Public,
+            instance_id: Uuid::new_v4().to_string(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            started_at: Timestamp::now(),
+            ttl: auction_time::Duration::seconds(30),
+        },
+        heartbeat_health,
+        tracing_health,
+    ))
+}
+
+/// 装配实时分发与中继；消费者所有权在装配阶段取得，取不到即启动失败。
+async fn realtime_relay(
+    config: &AppConfig,
+    store: &Arc<DatabaseStore>,
+    metrics: &ProcessMetrics,
+    relay_health: Arc<PublicRealtimeRelayHealth>,
+) -> anyhow::Result<(Arc<RealtimeHub>, Arc<ConfiguredRealtimeRelay>)> {
+    let realtime_metrics = auction_observability::RealtimeRecorder::register(metrics)
+        .context("注册 Public 实时延迟指标失败")?;
+    let hub = RealtimeHub::new(config.realtime.client_buffer)
+        .map_err(anyhow::Error::msg)?
+        .with_metrics(realtime_metrics);
+    let hub = Arc::new(hub);
+    let sink: Arc<dyn RealtimeEventSink> = Arc::new(RealtimeHubSink::new(Arc::clone(&hub)));
+    let ownership = Arc::new(
+        store
+            .acquire_realtime_consumer_ownership(&config.realtime.consumer_key)
+            .await
+            .context("取得 Public 实时消费者所有权失败")?,
+    );
+    // 目录扫描与游标写入共用持锁 session；断线后只能经 recover 重取锁，不回退到连接池。
+    let stream_store: Arc<dyn RealtimeStreamStore> = ownership.clone();
+    let consumer_store: Arc<dyn RealtimeConsumerStore> = ownership.clone();
+    // 竞价事件的序号在提交后分配；relay 每轮用普通池连接兜底补齐，不占用持锁 session。
+    let sequence_allocator: Arc<dyn RealtimeSequenceAllocator> = store.clone();
+    let realtime_relay = Arc::new(
+        RealtimeRelay::new(
+            stream_store,
+            consumer_store,
+            sink,
+            sequence_allocator,
+            RealtimeRelayConfig {
+                consumer_key: config.realtime.consumer_key.clone(),
+                stream_prefix: "auction:".to_owned(),
+                stream_batch_size: config.realtime.stream_batch_size,
+                event_batch_size: config.realtime.event_batch_size,
+            },
+        )
+        .map_err(anyhow::Error::msg)?,
+    );
+    let realtime_relay = Arc::new(ConfiguredRealtimeRelay {
+        relay: realtime_relay,
+        health: relay_health,
+        ownership,
+        store: store.clone(),
+    });
+    Ok((hub, realtime_relay))
 }
 
 pub(super) fn spawn_realtime_relay(
@@ -539,21 +569,6 @@ pub(super) fn spawn_realtime_relay(
                     let (ownership, store) = (&configured.ownership, &configured.store);
                     recover_after_batch_failure(ownership, store, &mut pacing, &error).await;
                 }
-            }
-        }
-    })
-}
-
-pub(super) fn spawn_heartbeat(publisher: Arc<HeartbeatPublisher>) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(10));
-        // 心跳只报告当前状态；数据库恢复后不补发过期 tick，避免集中查询和写入。
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        interval.tick().await;
-        loop {
-            interval.tick().await;
-            if let Err(error) = publisher.publish_current().await {
-                tracing::warn!(error = %error, "发布 Public 心跳失败");
             }
         }
     })

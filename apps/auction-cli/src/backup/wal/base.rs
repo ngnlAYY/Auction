@@ -6,9 +6,9 @@
 
 use std::{
     ffi::OsString,
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -201,12 +201,7 @@ async fn publish(
 ) -> anyhow::Result<Outcome> {
     let temp = temp_path(directory, backup_id, BASE_CIPHER_SUFFIX);
     process::remove_stale(&temp, "基础备份临时文件")?;
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&temp)
+    let file = files::create_private(&temp)
         .with_context(|| format!("创建基础备份密文临时文件失败：{}", temp.display()))?;
     let mut temporary = TempPathGuard::new(temp.clone());
     write_cipher(tools, directory, backup_id, file, started, &mut temporary).await

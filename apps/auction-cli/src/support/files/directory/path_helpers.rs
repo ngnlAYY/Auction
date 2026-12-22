@@ -4,12 +4,9 @@ use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
     io::ErrorKind,
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::{
-            ffi::OsStrExt,
-            fs::{MetadataExt, OpenOptionsExt},
-        },
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Component, Path, PathBuf},
 };
@@ -17,7 +14,7 @@ use std::{
 use anyhow::Context;
 
 use super::super::{
-    effective_uid,
+    effective_uid, openat,
     trust::{Facts, Kind, ancestor_problem, first_untrusted},
 };
 pub(super) fn open_trusted_ancestors(path: &Path) -> anyhow::Result<File> {
@@ -46,20 +43,9 @@ pub(super) fn open_trusted_ancestors(path: &Path) -> anyhow::Result<File> {
         };
         prefix.push(component);
         let name = CString::new(component.as_bytes()).context("私有目录祖先名称包含 NUL")?;
-        // SAFETY：父目录描述符固定，name 是一个普通路径分量。
-        let descriptor = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("打开私有目录祖先失败：{}", prefix.display()));
-        }
-        // SAFETY：openat 成功，descriptor 由当前调用独占拥有。
-        let next = unsafe { File::from_raw_fd(descriptor) };
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        let next = openat(&directory, &name, flags, 0)
+            .with_context(|| format!("打开私有目录祖先失败：{}", prefix.display()))?;
         let metadata = next
             .metadata()
             .with_context(|| format!("读取私有目录祖先失败：{}", prefix.display()))?;
@@ -131,20 +117,9 @@ pub(crate) fn open_owner_only_regular(path: &Path) -> anyhow::Result<File> {
     let parent = open_trusted_ancestors(parent_path)?;
     let name = path.file_name().context("文件路径缺少文件名")?;
     let name = CString::new(name.as_bytes()).context("文件名包含 NUL")?;
-    // SAFETY：parent 是已逐级固定的目录描述符，name 是单个无 NUL 路径分量。
-    let descriptor = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
-        )
-    };
-    if descriptor < 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("打开文件失败：{}", path.display()));
-    }
-    // SAFETY：openat 成功，descriptor 由本次调用独占拥有。
-    let file = unsafe { File::from_raw_fd(descriptor) };
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = openat(&parent, &name, flags, 0)
+        .with_context(|| format!("打开文件失败：{}", path.display()))?;
     require_private_file(&file)?;
     Ok(file)
 }

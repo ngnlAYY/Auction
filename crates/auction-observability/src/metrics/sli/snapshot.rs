@@ -50,8 +50,7 @@ impl Collector {
         let flow_available = IntGaugeVec::new(
             Opts::new("auction_sli_flow_available", "流程是否有完整的可发布快照。"),
             &["flow"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         Ok(Self {
             snapshot,
             switches,

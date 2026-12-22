@@ -5,11 +5,9 @@ use std::{
     fs,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::Path,
-    process::Stdio,
 };
 
 use anyhow::Context;
-use tokio::process::Command;
 
 use crate::support::{files, process};
 
@@ -18,18 +16,7 @@ pub(crate) async fn seal_file(input: &Path, output: &Path, recipient: &str) -> a
     files::require_private_target(output)?;
     let temporary = partial(output);
     process::remove_stale(&temporary, "残留临时文件")?;
-    let mut child = Command::new("age")
-        .args(["--encrypt", "--recipient", recipient, "--output"])
-        .arg(&temporary)
-        .arg(input)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("age 加密无法启动")?;
-    let stderr = child.stderr.take().context("age stderr 不可用")?;
-    let (status, captured) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
+    let (status, captured) = process::age_encrypt(recipient, &temporary, input).await?;
     if !status.success() {
         let _ = fs::remove_file(&temporary);
         // 保留 age 的退出状态与 stderr：收件人错误、磁盘满与 I/O 失败必须可区分。

@@ -1,7 +1,5 @@
 //! 应用配置文件定位、读取和输入模型装配。
 
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
@@ -24,17 +22,15 @@ use crate::settings::{
 };
 
 /// 同源 Worker 角色文件的非敏感路径，供 Admin 装配 runtime 文件存储时加载部署基值。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct RuntimeWorkerConfigSource {
-    path: [u8; libc::PATH_MAX as usize],
-    len: usize,
+    path: PathBuf,
 }
 
 impl RuntimeWorkerConfigSource {
     /// 有界读取 Worker 非敏感角色文件。
     pub(crate) fn read(&self) -> Result<RuntimeWorkerConfigFile<'_>, ConfigError> {
-        let path = Path::new(OsStr::from_bytes(&self.path[..self.len]));
-        RuntimeWorkerConfigFile::read(path)
+        RuntimeWorkerConfigFile::read(&self.path)
     }
 }
 
@@ -306,17 +302,14 @@ fn load_runtime_worker_source(
     path: &Path,
     runtime_path: Option<&Path>,
 ) -> Result<RuntimeWorkerConfigSource, ConfigError> {
-    let encoded = path.as_os_str().as_bytes();
-    let mut buffer = [0; libc::PATH_MAX as usize];
-    buffer
-        .get_mut(..encoded.len())
-        .ok_or(ConfigError::InvalidRuntimeWorkerConfig("worker_config_file 路径过长"))?
-        .copy_from_slice(encoded);
+    if path.as_os_str().len() > libc::PATH_MAX as usize {
+        return Err(ConfigError::InvalidRuntimeWorkerConfig("worker_config_file 路径过长"));
+    }
     let runtime_path = runtime_path.ok_or(ConfigError::InvalidRuntimeWorkerConfig(
         "worker_config_file 要求 Admin 同时配置 runtime_config_file",
     ))?;
     RuntimeWorkerConfigFile::read(path)?.parse(runtime_path)?;
-    Ok(RuntimeWorkerConfigSource { path: buffer, len: encoded.len() })
+    Ok(RuntimeWorkerConfigSource { path: path.to_owned() })
 }
 
 impl<'a> RuntimeWorkerConfigFile<'a> {

@@ -33,8 +33,7 @@ impl AuditMetricsCollector {
                 "Total shadow audit readiness decisions differing from legacy.",
             ),
             &["class"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         for class in AuditFailureClass::ALL {
             shadow.with_label_values(&[class.label()]);
         }
@@ -46,13 +45,11 @@ impl AuditMetricsCollector {
                     "Total observed audit SQL failures, including rolled-back retry attempts.",
                 ),
                 &["class", "sqlstate_class", "kind"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             blocked: Gauge::with_opts(Opts::new(
                 "auction_audit_readiness_blocked",
                 "Whether the configured audit failure policy blocks readiness.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             shadow,
             last_failures: (0..AuditFailureKind::ALL.len() * AuditSqlstateClass::ALL.len())
                 .map(|_| AtomicU64::new(0))

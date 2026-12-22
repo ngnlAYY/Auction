@@ -143,21 +143,6 @@ where
     }
 }
 
-pub(super) fn spawn_heartbeat(publisher: Arc<HeartbeatPublisher>) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(10));
-        // 心跳只描述当前状态；数据库恢复后跳过漏掉的 tick，避免集中重复发布。
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        ticker.tick().await;
-        loop {
-            ticker.tick().await;
-            if let Err(error) = publisher.publish_current().await {
-                tracing::warn!(error = %error, "发布 Worker 心跳失败");
-            }
-        }
-    })
-}
-
 /// 只在 Worker readiness 正常时向外部服务报到；地址只存在于敏感配置与打卡器内。
 /// 受限客户端在循环外构造一次，每分钟的打卡复用同一连接池与 TLS 根证书库。
 pub(super) fn spawn_external_heartbeat(

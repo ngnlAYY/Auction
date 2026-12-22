@@ -1,7 +1,7 @@
 //! 单角色有效配置的安全投影：只输出路径、开关、数量与非敏感策略，绝不输出连接串、
 //! Cookie、数据密钥、OTLP headers 或 Admin 凭据。
 
-use auction_config::{AppConfig, HttpListenMode, Role, RoleSessionConfig};
+use auction_config::{AppConfig, DataKeyDomain, HttpListenMode, Role, RoleSessionConfig};
 use auction_storage::validate_postgres_url;
 use serde_json::{Value, json};
 
@@ -134,10 +134,10 @@ fn projection(config: &AppConfig) -> anyhow::Result<Value> {
         "admin_runtime_loaded": config.admin_runtime.is_some(),
         "keys": {
             "admin_credentials": config.admin_credentials_configured(),
-            "equipment_data_key": config.equipment_data_key_id().is_some(),
-            "user_login_data_key": config.user_login_data_key_id().is_some(),
-            "credential_data_key": config.credential_data_key_configured(),
-            "mail_diagnostics_data_key": config.mail_diagnostics_data_key_configured(),
+            "equipment_data_key": config.data_key_current(DataKeyDomain::Equipment).is_some(),
+            "user_login_data_key": config.data_key_current(DataKeyDomain::UserLogin).is_some(),
+            "credential_data_key": config.data_key_current(DataKeyDomain::Credential).is_some(),
+            "mail_diagnostics_data_key": config.data_key_current(DataKeyDomain::MailDiagnostics).is_some(),
             "retired_data_key_counts": {
                 "equipment": config.data_key_previous(auction_config::DataKeyDomain::Equipment).len(),
                 "user_login": config.data_key_previous(auction_config::DataKeyDomain::UserLogin).len(),

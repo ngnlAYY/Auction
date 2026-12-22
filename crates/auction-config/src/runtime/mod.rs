@@ -2,9 +2,7 @@
 //! 文件，写入使用临时文件、rename 与目录同步，并由独立锁文件阻止多 writer 交错。
 //! 数据库命令账本和恢复状态仍由 `auction-storage` 持有。
 
-#[cfg(unix)]
 use std::os::fd::AsRawFd;
-#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
     fs::{self, File, OpenOptions},
@@ -121,7 +119,6 @@ impl TomlRuntimeFileStore {
     }
 
     /// 首次部署在私有临时目录中复用正式读取校验；发布前不创建运行时锁文件。
-    #[cfg(unix)]
     pub(crate) fn validate_initial_file(path: &Path) -> Result<(), RuntimeFileStoreError> {
         Self::new(path, false, None)?.read_snapshot().map(|_| ())
     }
@@ -212,7 +209,6 @@ impl TomlRuntimeFileStore {
         if !directory_metadata.is_dir() {
             return Err(RuntimeFileStoreError::InvalidPath);
         }
-        #[cfg(unix)]
         if directory_metadata.mode() & 0o022 != 0 {
             return Err(RuntimeFileStoreError::InvalidPath);
         }
@@ -246,7 +242,6 @@ impl TomlRuntimeFileStore {
             drop(temporary);
             let latest = fs::symlink_metadata(&stable_path).map_err(io_message)?;
             validate_runtime_file(&latest, Some(owner_uid))?;
-            #[cfg(unix)]
             if latest.dev() != current.dev() || latest.ino() != current.ino() {
                 return Err(RuntimeFileStoreError::Io(
                     "runtime 配置文件在替换前发生变化".to_owned(),

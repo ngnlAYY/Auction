@@ -33,17 +33,16 @@ impl RealtimeRecorder {
         let skipped = IntCounterVec::new(
             Opts::new("auction_realtime_observations_skipped_total", "时间无效的延迟观测数。"),
             &["scope", "stage"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         // 无样本时保留零 count；p99 不应解释为零耗时。
         relay.with_label_values(&[AUCTION_SCOPE]);
         push.with_label_values(&[AUCTION_SCOPE]);
         for stage in ["relay", "push"] {
             skipped.with_label_values(&[AUCTION_SCOPE, stage]);
         }
-        registry.register(Box::new(relay.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(push.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(skipped.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(relay.clone()))?;
+        registry.register(Box::new(push.clone()))?;
+        registry.register(Box::new(skipped.clone()))?;
         Ok(Self(Arc::new(Metrics { relay: Some(relay), push: Some(push), skipped: Some(skipped) })))
     }
 

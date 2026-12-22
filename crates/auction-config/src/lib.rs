@@ -7,7 +7,6 @@ mod reader;
 mod runtime;
 mod scheduling;
 mod settings;
-#[cfg(unix)]
 mod setup;
 
 pub use runtime::{
@@ -18,5 +17,4 @@ pub use scheduling::{
     MailPollStartup, PhasedMailSchedule, StandardCronSchedule, StandardCronScheduleError,
 };
 pub use settings::*;
-#[cfg(unix)]
 pub use setup::{FirstRunConfig, FirstRunError, managed_runtime_directory, valid_control_group};

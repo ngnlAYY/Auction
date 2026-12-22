@@ -5,8 +5,8 @@
 //! 本身不含秘密，可随异机副本一起上传。
 
 use std::{
-    fs::{self, OpenOptions},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use self::temporary::{PlaintextGuard, ScopePairTemps, remove_if_present};
 use crate::support::digest::{sha256_bytes, sha256_file, sha256_reader};
-use crate::support::files::{self, FileIdentity};
+use crate::support::files::{self, FileIdentity, is_not_found};
 
 mod bundle;
 mod collect;
@@ -94,12 +94,7 @@ pub(crate) async fn create(
     let plaintext_for_task = plaintext.clone();
     let (collected, digest, mut guard) = tokio::task::spawn_blocking(move || {
         let collected = collect::collect(&plan)?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&plaintext_for_task)
+        let mut file = files::create_private(&plaintext_for_task)
             .with_context(|| format!("创建范围暂存文件失败：{}", plaintext_for_task.display()))?;
         // 只有本次成功创建后才武装清理，失败时不得删除他人预置的同名文件。
         let guard = PlaintextGuard::new(plaintext_for_task);
@@ -144,7 +139,7 @@ pub(crate) async fn create(
     };
     let sidecar_bytes = sidecar.to_bytes()?;
     files::write_private(&sidecar_temporary, &sidecar_bytes)?;
-    let _staged_bundle = validate_staged_bundle(&bundle_temporary, &bundle_path)?;
+    let _staged_bundle = open_staged_pair(&bundle_temporary, &bundle_path, "密文")?;
     let _staged_sidecar = files::open_private_regular(&sidecar_temporary)?;
 
     // The staged sidecar is durable before publishing the bundle. A retry can finish this pair
@@ -180,25 +175,28 @@ fn path_exists(path: &Path) -> anyhow::Result<bool> {
     }
 }
 
-fn validate_staged_bundle(path: &Path, published: &Path) -> anyhow::Result<std::fs::File> {
+/// 打开发布前的暂存文件：须为单链接，或与已发布文件同一 inode 的第二个硬链接。`label`
+/// 只用于错误文案，自带与中文之间所需的空格。
+fn open_staged_pair(path: &Path, published: &Path, label: &str) -> anyhow::Result<std::fs::File> {
     let file = files::open_regular(path)?;
-    let metadata = file.metadata().context("读取备份范围暂存密文元数据失败")?;
+    let metadata = file.metadata().with_context(|| format!("读取备份范围暂存{label}元数据失败"))?;
     validate_scope_file_metadata(&metadata, path)?;
     match metadata.nlink() {
         1 => {}
         2 => {
             let published_file = files::open_regular(published)?;
-            let published_metadata =
-                published_file.metadata().context("读取已发布备份范围密文元数据失败")?;
+            let published_metadata = published_file
+                .metadata()
+                .with_context(|| format!("读取已发布备份范围{label}元数据失败"))?;
             validate_scope_file_metadata(&published_metadata, published)?;
             if published_metadata.nlink() != 2
                 || metadata.dev() != published_metadata.dev()
                 || metadata.ino() != published_metadata.ino()
             {
-                anyhow::bail!("备份范围暂存密文的第二个硬链接不匹配：{}", path.display());
+                anyhow::bail!("备份范围暂存{label}的第二个硬链接不匹配：{}", path.display());
             }
         }
-        _ => anyhow::bail!("备份范围暂存密文必须是单链接或配对发布的硬链接：{}", path.display()),
+        _ => anyhow::bail!("备份范围暂存{label}必须是单链接或配对发布的硬链接：{}", path.display()),
     }
     Ok(file)
 }
@@ -303,7 +301,7 @@ fn recover_scope_pair_blocking(
             if record.age_recipient_sha256 != recipient_sha256 {
                 anyhow::bail!("待恢复的备份范围 sidecar 与当前 age 收件人不一致");
             }
-            match validate_staged_bundle(&temporary_bundle, &bundle_path) {
+            match open_staged_pair(&temporary_bundle, &bundle_path, "密文") {
                 Ok(_) => {}
                 Err(error) if is_not_found(&error) => {}
                 Err(error) => return Err(error),
@@ -329,7 +327,7 @@ fn recover_scope_pair_blocking(
                 remove_if_present(&temporary_sidecar)?;
                 continue;
             }
-            let _staged_bundle = validate_staged_bundle(&temporary_bundle, &bundle_path)?;
+            let _staged_bundle = open_staged_pair(&temporary_bundle, &bundle_path, "密文")?;
             fs::hard_link(&temporary_bundle, &bundle_path)
                 .with_context(|| format!("恢复备份范围密文失败：{}", bundle_path.display()))?;
             files::sync_parent(&bundle_path)?;
@@ -338,7 +336,7 @@ fn recover_scope_pair_blocking(
         let metadata = bundle_file.metadata()?;
         validate_scope_file_metadata(&metadata, &expected_bundle)?;
         if metadata.nlink() == 2 {
-            let _staged_bundle = validate_staged_bundle(&temporary_bundle, &bundle_path)?;
+            let _staged_bundle = open_staged_pair(&temporary_bundle, &bundle_path, "密文")?;
         } else if metadata.nlink() != 1 {
             anyhow::bail!("待恢复的备份范围密文链接数无效：{}", expected_bundle.display());
         }
@@ -351,7 +349,7 @@ fn recover_scope_pair_blocking(
         {
             anyhow::bail!("待恢复的备份范围密文与 sidecar 不一致：{}", expected_bundle.display());
         }
-        let _staged_sidecar = sidecar::open_staged(&temporary_sidecar, &sidecar_path)?;
+        let _staged_sidecar = open_staged_pair(&temporary_sidecar, &sidecar_path, " sidecar ")?;
         if let Err(error) = fs::hard_link(&temporary_sidecar, &sidecar_path)
             && error.kind() != std::io::ErrorKind::AlreadyExists
         {
@@ -365,7 +363,7 @@ fn recover_scope_pair_blocking(
     }
 
     for orphan in orphan_bundles {
-        match validate_staged_bundle(&orphan, &bundle_path) {
+        match open_staged_pair(&orphan, &bundle_path, "密文") {
             Ok(_) => remove_if_present(&orphan)?,
             Err(error) if is_not_found(&error) => {}
             Err(error) => return Err(error),
@@ -450,15 +448,6 @@ pub(crate) fn is_scope_artifact_name(name: &str) -> bool {
     name.ends_with(sidecar::SIDECAR_SUFFIX)
         || name.ends_with(sidecar::BUNDLE_SUFFIX)
         || (name.starts_with('.') && name.ends_with(".scope.lock"))
-}
-
-/// sidecar 是否存在只由文件缺失区分；其他读取错误必须失败关闭。
-pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-    })
 }
 
 #[cfg(test)]

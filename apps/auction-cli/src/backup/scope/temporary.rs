@@ -2,17 +2,14 @@
 
 use std::{
     ffi::CString,
-    fs::{self, File},
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::MetadataExt,
-    },
+    fs::File,
+    os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
 use anyhow::Context;
 
-use crate::support::files;
+use crate::support::files::{self, openat};
 
 /// 在已固定的 `0700` 私有目录内创建 `0600` 临时文件并立即解除目录项，只返回匿名 inode 句柄：
 /// `SIGKILL`/OOM 中止时内核立即回收，绝不在 `/tmp` 或目标目录遗留明文秘密。
@@ -32,24 +29,12 @@ pub(super) fn create_unlinked_private_temp(
     for _ in 0..8 {
         let name = format!("{prefix}{}.partial", uuid::Uuid::new_v4());
         let name_c = CString::new(name).with_context(|| format!("{label}临时文件名含 NUL"))?;
-        // SAFETY: `directory` 已核实为当前账号私有目录，`name_c` 为单段无 NUL 文件名。
-        let descriptor = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name_c.as_ptr(),
-                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                0o600,
-            )
+        let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
+        let file = match openat(directory, &name_c, flags, 0o600) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error).with_context(|| format!("创建{label}失败")),
         };
-        if descriptor < 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                continue;
-            }
-            return Err(error).with_context(|| format!("创建{label}失败"));
-        }
-        // SAFETY: `openat` 返回本调用独占的新打开描述符。
-        let file = unsafe { File::from_raw_fd(descriptor) };
         let metadata = file.metadata().with_context(|| format!("读取{label}元数据失败"))?;
         if !metadata.is_file()
             || metadata.uid() != files::effective_uid()
@@ -105,13 +90,8 @@ impl Drop for ScopePairTemps {
 }
 
 pub(super) fn remove_if_present(path: &Path) -> anyhow::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            Err(error).with_context(|| format!("清理范围暂存文件失败：{}", path.display()))
-        }
-    }
+    files::remove_if_present(path)
+        .with_context(|| format!("清理范围暂存文件失败：{}", path.display()))
 }
 
 /// 明文暂存在任何退出路径上都被删除；封存成功后立即主动删除。
@@ -129,14 +109,8 @@ impl PlaintextGuard {
         if !self.armed {
             return Ok(());
         }
-        match fs::remove_file(&self.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("删除范围明文暂存失败：{}", self.path.display()));
-            }
-        }
+        files::remove_if_present(&self.path)
+            .with_context(|| format!("删除范围明文暂存失败：{}", self.path.display()))?;
         // 目录同步成功前保持 armed：同步失败时 Drop 会再次 unlink（已缺失视为成功）并重试同步，
         // 否则未落盘的删除在掉电后可能让明文复活。
         files::sync_parent(&self.path).inspect(|()| self.armed = false)
@@ -147,11 +121,7 @@ impl Drop for PlaintextGuard {
     fn drop(&mut self) {
         if self.armed {
             // 已删除也同步一次：显式 remove 的同步失败会在这里重试落盘。
-            let gone = match fs::remove_file(&self.path) {
-                Ok(()) => true,
-                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-            };
-            if gone {
+            if files::remove_if_present(&self.path).is_ok() {
                 let _ = files::sync_parent(&self.path);
             }
         }

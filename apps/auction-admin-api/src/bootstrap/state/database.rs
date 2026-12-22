@@ -5,11 +5,9 @@ use std::sync::Arc;
 use anyhow::Context;
 use auction_application::admin::{
     AdminAuctionCreatePort, AdminAuctionCreateService, AdminAuctionSchedulePort,
-    AdminAuctionScheduleService, AdminCredentialCheckPort, AdminCredentialCheckService,
-    AdminCredentialOpener, AdminCredentialPort, AdminCredentialService, AdminIntakePort,
-    AdminIntakeService, AdminLotUpdatePort, AdminLotUpdateService, AdminMailPort, AdminRulesPort,
-    AdminRuntimeConfigPort, AdminRuntimeConfigService, AdminUserPort, AdminUserService,
-    AdminWorldPort, AdminWorldService, DeliverySentProofService, SettlementCatalogReader,
+    AdminAuctionScheduleService, AdminLotUpdatePort, AdminLotUpdateService, AdminMailPort,
+    AdminRulesPort, AdminWorldPort, AdminWorldService, DeliverySentProofService,
+    SettlementCatalogReader,
 };
 use auction_application::auction::{AuctionLifecycleCommandPort, AuctionLifecyclePolicy};
 use auction_application::consignment::{
@@ -21,14 +19,10 @@ use auction_application::operations::OperationsAlertStore;
 use auction_application::public::{AdminSessionConfig, AdminSessionPort, AdminSessionStore};
 use auction_application::recovery::{RecoveryCommandPort, RecoveryCommandService};
 use auction_application::sessions::AdminSessionService;
-use auction_config::{AppConfig, ConsignmentActivation, TomlRuntimeFileStore};
+use auction_config::{AppConfig, ConsignmentActivation};
 use auction_http::{AdminApiState, AdminConsignmentCapabilities, AdminPorts};
+use auction_integrations::ConsignmentReservationCrypto;
 use auction_integrations::mooglemail::FrozenFirstDispatchContent;
-use auction_integrations::{
-    ConsignmentReservationCrypto, CredentialSealer, CredentialVerifier, EquipmentKeySealer,
-    MoogleMailLoginKeyIssuer, MoogleMailLoginKeyReader, build_keyring,
-    consignment_reservation_crypto,
-};
 use auction_observability::{
     HealthReader, HealthService, HeartbeatHealthReader, HeartbeatPublisher,
     HeartbeatPublisherConfig, HeartbeatStore, ProcessRole, ServiceName,
@@ -42,9 +36,11 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::super::config;
+use super::credentials::{CredentialPorts, credential_ports, intake_port, user_port};
+use super::runtime_files::runtime_config_service;
 
 #[derive(Clone, Copy)]
-struct SystemClock;
+pub(super) struct SystemClock;
 
 impl auction_application::core::Clock for SystemClock {
     fn now(&self) -> Timestamp {
@@ -75,196 +71,17 @@ pub(super) async fn configure_state(
             None,
         ));
     };
-    // 审计失败按类别向共享影子框架记样本；进程级安装一次。
-    auction_storage::install_audit_shadow_recorder(metrics.shadow());
-    let store = Arc::new(
-        DatabaseStore::connect(database_url, database_profile(config)?)
-            .await
-            .context("连接 Admin 数据库失败")?
-            .with_database_recorder(metrics.database())
-            .with_runtime_switches(switches.clone())
-            .with_shadow_recorder(metrics.shadow())
-            .with_migration_compatibility_mode(config.readiness.migration_compatibility_mode)
-            .with_migration_readiness_recorder(metrics.migration_readiness()),
-    );
-    let runtime_switch_task = auction_process::TaskGuard::new(
-        auction_jobs::start_runtime_switch_refresh(store.clone(), switches.clone()).await,
-    );
-    // 生命周期迁移创建被超提醒时用的通知模板保存在数据库：启动时先读一次，之后周期刷新。
-    let mail_template_task = auction_process::TaskGuard::new(
-        auction_jobs::start_mail_template_refresh(store.clone(), store.live_mail_templates()).await,
-    );
-    metrics.register_runtime_switch_metrics(switches.clone()).context("注册运行时开关指标失败")?;
-    metrics
-        .register_pool_metrics(store.pool_metrics_source())
-        .context("注册 Admin 数据库连接池指标失败")?;
-    metrics
-        .register_audit_metrics(store.audit_metrics_source())
-        .context("注册 Admin 审计指标失败")?;
+    let (store, refresh_tasks) = connect_store(config, database_url, &metrics, &switches).await?;
     let actor = config.admin_actor().context("敏感配置缺少 admin_actor")?;
     let secret = config.admin_secret().context("敏感配置缺少 admin_secret")?;
-    let lifecycle_store = Arc::clone(&store);
-    let admin_rules_store = Arc::clone(&store);
-    let admin_runtime: Option<Arc<dyn AdminRuntimeConfigPort>> = if let Some(path) =
-        config.runtime_config_path.clone()
-    {
-        let files = Arc::new(
-            TomlRuntimeFileStore::new(
-                path,
-                config.tracing_headers().is_some(),
-                config.runtime_worker_budget,
-            )
-            .map_err(|error| anyhow::Error::msg(error.to_string()))?,
-        );
-        let commands = Arc::clone(&store);
-        let service = Arc::new(
-            AdminRuntimeConfigService::new(commands, files, Arc::new(SystemClock))
-                .with_worker_cold_configs(store.clone()),
-        );
-        // 恢复失败可能发生在候选文件已经替换之后；结果未知时不得带旧安全配置监听。
-        service
-            .recover()
-            .await
-            .context("恢复 runtime 配置失败；停止启动，请按恢复手册核对文件与命令账本")?;
-        let restored = service.current().await.context("读取恢复后的 runtime 配置")?;
-        if config
-            .admin_runtime
-            .as_ref()
-            .is_none_or(|loaded| loaded.fingerprint() != restored.fingerprint)
-        {
-            anyhow::bail!(
-                "runtime 文件与已加载的启动配置不一致；请重新执行部署重启，加载最新的 Admin/Worker 配置"
-            );
-        }
-        Some(service)
-    } else {
-        None
-    };
-    let equipment_keyring = build_keyring(
-        auction_config::DataKeyDomain::Equipment,
-        config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
-    )
-    .context("Admin equipment 域数据密钥配置无效")?;
-    let admin_intake = match equipment_keyring {
-        Some(keyring) => {
-            // URL 来源经 Worker control 执行；Admin 不持有 Cookie、HTTP 客户端或第二套
-            // 请求限速器。socket 路径无效时装配明确不可用的端口，不回退到本地直连。
-            // 构造失败（socket 路径非法或 client 构建失败）时本进程永久不可用，必须留下
-            // 日志线索，否则运维会把 URL 来源误判为“暂时不可用”而不是配置错误。
-            let remote: Arc<dyn auction_application::operations::WorkerRemoteReadPort> =
-                match auction_integrations::WorkerRemoteReadClient::new(
-                    config.worker_control_socket_path(),
-                    std::time::Duration::from_secs(
-                        auction_application::operations::WORKER_REMOTE_READ_TIMEOUT_SECONDS,
-                    ),
-                ) {
-                    Ok(client) => Arc::new(client),
-                    Err(error) => {
-                        tracing::warn!(
-                            error = %error,
-                            "装配 Worker URL 来源读取端口失败，按永久不可用处理"
-                        );
-                        Arc::new(auction_application::operations::UnavailableWorkerRemoteRead)
-                    }
-                };
-            let source = auction_integrations::WorkerEquipmentSourceReader::new(remote);
-            let sealer = EquipmentKeySealer::new(Arc::clone(keyring.current()));
-            let intake: Arc<dyn AdminIntakePort> = Arc::new(AdminIntakeService::new(
-                Arc::clone(&store),
-                Arc::new(source),
-                Arc::new(sealer),
-                Arc::new(SystemClock),
-                config::admin_intake_policy(config),
-            ));
-            Some(intake)
-        }
-        None => None,
-    };
-    let user_login_keyring = build_keyring(
-        auction_config::DataKeyDomain::UserLogin,
-        config.data_key_inputs(auction_config::DataKeyDomain::UserLogin),
-    )
-    .context("Admin user_login 域数据密钥配置无效")?;
-    let admin_users: Option<Arc<dyn AdminUserPort>> = match user_login_keyring {
-        Some(keyring) => {
-            let issuer = Arc::new(MoogleMailLoginKeyIssuer::new(Arc::clone(keyring.current())));
-            let opener =
-                Arc::new(MoogleMailLoginKeyReader::new(Arc::clone(&store), Arc::clone(&keyring)));
-            Some(Arc::new(AdminUserService::new(Arc::clone(&store), issuer, opener)))
-        }
-        None => None,
-    };
-    let mut credential_check: Option<Arc<dyn AdminCredentialCheckPort>> = None;
-    let credential_keyring = build_keyring(
-        auction_config::DataKeyDomain::Credential,
-        config.data_key_inputs(auction_config::DataKeyDomain::Credential),
-    )
-    .context("Admin credential 域数据密钥配置无效")?;
-    // 不变量 7：与 Admin 凭据服务复用同一份密钥环；激活后缺失即拒绝启动，未激活时忽略密钥环，
-    // 不回显密钥材料。
-    let deposit_crypto = consignment_reservation_crypto(
-        activation == ConsignmentActivation::Enabled,
-        credential_keyring.clone(),
-    )?;
-    let admin_credentials: Option<Arc<dyn AdminCredentialPort>> = match credential_keyring {
-        Some(keyring) => {
-            let sealer = Arc::new(CredentialSealer::new(Arc::clone(&keyring)));
-            let acquirer = Arc::new(
-                auction_integrations::CredentialAcquirer::production(Arc::clone(keyring.current()))
-                    .context("初始化凭据获取客户端失败")?,
-            );
-            let opener: Arc<dyn AdminCredentialOpener> = sealer.clone();
-            // 邮件 Cookie 的在线检查经 Worker control 交给 Worker 执行，与邮件循环共用同账号在途锁和
-            // 账号忙熔断；socket 路径无效时装配明确不可用的端口，不回退为 Admin 直连。
-            // 构造失败时同样按永久不可用处理并要求人工修正配置；不要静默吞掉原因。
-            let mail_check: Arc<
-                dyn auction_application::operations::WorkerMailCredentialCheckPort,
-            > = match auction_integrations::WorkerRemoteReadClient::new(
-                config.worker_control_socket_path(),
-                std::time::Duration::from_secs(
-                    auction_application::operations::WORKER_MAIL_CREDENTIAL_CHECK_TIMEOUT_SECONDS,
-                ),
-            ) {
-                Ok(client) => Arc::new(client),
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error,
-                        "装配 Worker 邮件凭据在线检查端口失败，按永久不可用处理"
-                    );
-                    Arc::new(auction_application::operations::UnavailableWorkerMailCredentialCheck)
-                }
-            };
-            let verifier = Arc::new(
-                CredentialVerifier::production(opener, mail_check)
-                    .context("初始化凭据检查客户端失败")?,
-            );
-            credential_check = Some(Arc::new(AdminCredentialCheckService::new(
-                Arc::clone(&store),
-                verifier,
-                Arc::new(SystemClock),
-            )));
-            Some(Arc::new(AdminCredentialService::new(Arc::clone(&store), sealer, acquirer)))
-        }
-        None => None,
-    };
+    let admin_runtime = runtime_config_service(config, &store).await?;
+    let admin_intake = intake_port(config, &store)?;
+    let admin_users = user_port(config, &store)?;
+    let CredentialPorts { credentials: admin_credentials, check: credential_check, deposit_crypto } =
+        credential_ports(config, activation, &store)?;
     let heartbeat_store: Arc<dyn HeartbeatStore> = store.clone();
     let health: Arc<dyn HealthReader> = Arc::new(HealthService::new(heartbeat_store));
-    let heartbeat_store: Arc<dyn HeartbeatStore> = store.clone();
-    let heartbeat_health: Arc<dyn HeartbeatHealthReader> = store.clone();
-    let heartbeat = Arc::new(HeartbeatPublisher::new(
-        heartbeat_store,
-        HeartbeatPublisherConfig {
-            service_name: ServiceName::Admin,
-            process_role: ProcessRole::Admin,
-            instance_id: Uuid::new_v4().to_string(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            started_at: Timestamp::now(),
-            ttl: TimeDelta::seconds(30),
-        },
-        heartbeat_health,
-        tracing_health,
-    ));
-    let session_store: Arc<dyn AdminSessionStore> = store.clone();
+    let heartbeat = heartbeat_publisher(&store, tracing_health);
     let settlement_catalog: Arc<dyn SettlementCatalogReader> = store.clone();
     let admin_worlds: Arc<dyn AdminWorldPort> =
         Arc::new(AdminWorldService::new(Arc::clone(&store)));
@@ -281,48 +98,14 @@ pub(super) async fn configure_state(
         delivery_sent_confirmation,
     ));
     let operations_alert: Arc<dyn OperationsAlertStore> = store.clone();
-    let recovery_command_store = Arc::clone(&store);
-    let auction_config::RoleSessionConfig::Timed(session_settings) = config.session else {
-        anyhow::bail!("Admin 会话配置不可用");
-    };
-    let session_config = AdminSessionConfig {
-        idle_ttl: TimeDelta::seconds(session_settings.idle_ttl_seconds as i64),
-        absolute_ttl: TimeDelta::seconds(session_settings.absolute_ttl_seconds as i64),
-    };
-    let session: Arc<dyn AdminSessionPort> = Arc::new(
-        AdminSessionService::new(
-            session_store,
-            actor.to_owned(),
-            secret.as_bytes().to_vec(),
-            session_config,
-            Timestamp::now(),
-        )
-        .await
-        .context("初始化 Admin 会话授权失败")?,
-    );
-    let lifecycle_policy = AuctionLifecyclePolicy::new(
-        config.admin_runtime.as_ref().is_some_and(|runtime| runtime.allow_manual_early_open),
-        config.admin_runtime.as_ref().is_some_and(|runtime| runtime.allow_manual_early_settlement),
-    );
-    // 人工开拍与 Worker 开拍必须用同一排期日历计算后继，避免早鸟场次身份分叉。
-    let lifecycle: Arc<dyn AuctionLifecycleCommandPort> = Arc::new(
-        DatabaseAuctionLifecycleCommands::new(
-            lifecycle_store,
-            lifecycle_policy,
-            config.auction.policy()?,
-        )
-        .with_schedule_calendar(config.auction.schedule_calendar()?),
-    );
-    let auction_create: Arc<dyn AdminAuctionCreatePort> = Arc::new(
-        AdminAuctionCreateService::new(Arc::clone(&store), config.auction.policy()?)
-            .with_schedule_calendar(config.auction.schedule_calendar()?),
-    );
+    let session = session_port(config, &store, actor, secret).await?;
+    let (lifecycle, auction_create) = auction_ports(config, &store)?;
     let auction_schedule: Arc<dyn AdminAuctionSchedulePort> =
         Arc::new(AdminAuctionScheduleService::new(Arc::clone(&store)));
     let admin_rules: Arc<dyn AdminRulesPort> =
-        Arc::new(DatabaseAdminRulesCommands::new(admin_rules_store, Arc::new(SystemClock)));
+        Arc::new(DatabaseAdminRulesCommands::new(Arc::clone(&store), Arc::new(SystemClock)));
     let recovery_commands: Arc<dyn RecoveryCommandPort> =
-        Arc::new(RecoveryCommandService::new(recovery_command_store));
+        Arc::new(RecoveryCommandService::new(Arc::clone(&store)));
     let state = AdminApiState::new(
         AdminPorts {
             session: Some(session),
@@ -388,7 +171,116 @@ pub(super) async fn configure_state(
     if let Err(error) = heartbeat.publish_current().await {
         tracing::warn!(error = %error, "发布 Admin ready 心跳失败");
     }
-    Ok((state, Some(heartbeat), Some([runtime_switch_task, mail_template_task])))
+    Ok((state, Some(heartbeat), Some(refresh_tasks)))
+}
+
+/// 连接 Admin 数据库、启动两个周期刷新任务并注册依赖连接的指标。
+async fn connect_store(
+    config: &AppConfig,
+    database_url: &str,
+    metrics: &auction_observability::ProcessMetrics,
+    switches: &auction_application::runtime_switches::RuntimeSwitches,
+) -> anyhow::Result<(Arc<DatabaseStore>, [auction_process::TaskGuard<()>; 2])> {
+    // 审计失败按类别向共享影子框架记样本；进程级安装一次。
+    auction_storage::install_audit_shadow_recorder(metrics.shadow());
+    let store = Arc::new(
+        DatabaseStore::connect(database_url, database_profile(config)?)
+            .await
+            .context("连接 Admin 数据库失败")?
+            .with_database_recorder(metrics.database())
+            .with_runtime_switches(switches.clone())
+            .with_shadow_recorder(metrics.shadow())
+            .with_migration_compatibility_mode(config.readiness.migration_compatibility_mode)
+            .with_migration_readiness_recorder(metrics.migration_readiness()),
+    );
+    let runtime_switch_task = auction_process::TaskGuard::new(
+        auction_jobs::start_runtime_switch_refresh(store.clone(), switches.clone()).await,
+    );
+    // 生命周期迁移创建被超提醒时用的通知模板保存在数据库：启动时先读一次，之后周期刷新。
+    let mail_template_task = auction_process::TaskGuard::new(
+        auction_jobs::start_mail_template_refresh(store.clone(), store.live_mail_templates()).await,
+    );
+    metrics.register_runtime_switch_metrics(switches.clone()).context("注册运行时开关指标失败")?;
+    metrics
+        .register_pool_metrics(store.pool_metrics_source())
+        .context("注册 Admin 数据库连接池指标失败")?;
+    metrics
+        .register_audit_metrics(store.audit_metrics_source())
+        .context("注册 Admin 审计指标失败")?;
+    Ok((store, [runtime_switch_task, mail_template_task]))
+}
+
+fn heartbeat_publisher(
+    store: &Arc<DatabaseStore>,
+    tracing_health: Arc<dyn auction_observability::TracingHealthReader>,
+) -> Arc<HeartbeatPublisher> {
+    let heartbeat_store: Arc<dyn HeartbeatStore> = store.clone();
+    let heartbeat_health: Arc<dyn HeartbeatHealthReader> = store.clone();
+    Arc::new(HeartbeatPublisher::new(
+        heartbeat_store,
+        HeartbeatPublisherConfig {
+            service_name: ServiceName::Admin,
+            process_role: ProcessRole::Admin,
+            instance_id: Uuid::new_v4().to_string(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            started_at: Timestamp::now(),
+            ttl: TimeDelta::seconds(30),
+        },
+        heartbeat_health,
+        tracing_health,
+    ))
+}
+
+async fn session_port(
+    config: &AppConfig,
+    store: &Arc<DatabaseStore>,
+    actor: &str,
+    secret: &str,
+) -> anyhow::Result<Arc<dyn AdminSessionPort>> {
+    let session_store: Arc<dyn AdminSessionStore> = store.clone();
+    let auction_config::RoleSessionConfig::Timed(session_settings) = config.session else {
+        anyhow::bail!("Admin 会话配置不可用");
+    };
+    let session_config = AdminSessionConfig {
+        idle_ttl: TimeDelta::seconds(session_settings.idle_ttl_seconds as i64),
+        absolute_ttl: TimeDelta::seconds(session_settings.absolute_ttl_seconds as i64),
+    };
+    Ok(Arc::new(
+        AdminSessionService::new(
+            session_store,
+            actor.to_owned(),
+            secret.as_bytes().to_vec(),
+            session_config,
+            Timestamp::now(),
+        )
+        .await
+        .context("初始化 Admin 会话授权失败")?,
+    ))
+}
+
+/// 人工生命周期与场次创建端口。
+fn auction_ports(
+    config: &AppConfig,
+    store: &Arc<DatabaseStore>,
+) -> anyhow::Result<(Arc<dyn AuctionLifecycleCommandPort>, Arc<dyn AdminAuctionCreatePort>)> {
+    let lifecycle_policy = AuctionLifecyclePolicy::new(
+        config.admin_runtime.as_ref().is_some_and(|runtime| runtime.allow_manual_early_open),
+        config.admin_runtime.as_ref().is_some_and(|runtime| runtime.allow_manual_early_settlement),
+    );
+    // 人工开拍与 Worker 开拍必须用同一排期日历计算后继，避免早鸟场次身份分叉。
+    let lifecycle: Arc<dyn AuctionLifecycleCommandPort> = Arc::new(
+        DatabaseAuctionLifecycleCommands::new(
+            Arc::clone(store),
+            lifecycle_policy,
+            config.auction.policy()?,
+        )
+        .with_schedule_calendar(config.auction.schedule_calendar()?),
+    );
+    let auction_create: Arc<dyn AdminAuctionCreatePort> = Arc::new(
+        AdminAuctionCreateService::new(Arc::clone(store), config.auction.policy()?)
+            .with_schedule_calendar(config.auction.schedule_calendar()?),
+    );
+    Ok((lifecycle, auction_create))
 }
 
 fn configure_consignment<S: ListingCommandStore + 'static>(
