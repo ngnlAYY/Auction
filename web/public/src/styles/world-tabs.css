@@ -23,15 +23,9 @@
     margin: 0;
   }
 
-  /* 当前世界：与“装备分组”的当前项一样用强调色边框；已关闭的世界只作为不可点的当前项出现。 */
-  .public-world-filter .public-auction-filter__tab:disabled {
-    cursor: default;
-    opacity: 1;
-  }
-
   /* 与相邻的看板、历史筛选行同一断点：粗指针平板也已是平铺行，本行必须同步。 */
   @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-    /* 手机上是带标签的一行：标签列与看板筛选区对齐，按钮连成一组，当前项填强调色。 */
+    /* 手机上是带标签的一行：标签列与看板筛选区对齐。 */
     /* 与手机上的看板筛选区一致：不画卡片，控件直接落在页面背景上。 */
     .public-world-toolbar {
       display: flex;
@@ -65,46 +59,6 @@
       inline-size: calc(var(--filter-label-size) + var(--space-2));
       color: var(--color-text-muted);
       font-size: var(--text-sm);
-    }
-
-    .public-world-toolbar .public-auction-filter__tab {
-      min-inline-size: 3.75rem;
-      min-block-size: 2.25rem;
-      margin: 0 0 0 calc(-1 * var(--border-width));
-      padding: 0 var(--space-3);
-      border: var(--border-width) solid var(--color-border-control);
-      border-radius: 0;
-      background: var(--color-surface);
-      box-shadow: none;
-      color: var(--color-text);
-      font-size: var(--text-sm);
-      white-space: nowrap;
-    }
-
-    .public-world-toolbar .public-auction-filter__tab:first-of-type {
-      margin-inline-start: 0;
-      border-start-start-radius: var(--radius-control);
-      border-end-start-radius: var(--radius-control);
-    }
-
-    .public-world-toolbar .public-auction-filter__tab:last-of-type {
-      border-start-end-radius: var(--radius-control);
-      border-end-end-radius: var(--radius-control);
-    }
-
-    .public-world-toolbar .public-auction-filter__tab[aria-current="true"] {
-      position: relative;
-      z-index: 1;
-      border-color: var(--color-accent);
-      background-color: var(--color-accent);
-      color: var(--color-accent-contrast);
-      font-weight: var(--font-weight-semibold);
-    }
-
-    /* 本文件的 border 简写写在 page 层、优先级最高，会盖掉共用样式里 @layer 内的焦点边框；
-     * 这里补回同一条焦点提示。当前项的边框/底色已是强调色，由共用全局 outline 继续标识焦点。 */
-    .public-world-toolbar .public-auction-filter__tab:focus-visible {
-      border-color: var(--color-accent);
     }
   }
 }

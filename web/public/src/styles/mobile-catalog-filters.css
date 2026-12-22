@@ -50,13 +50,7 @@
       --filter-level-size: 6.5rem;
     }
 
-    /* 世界与分组各占一行，都用标签按钮；分组的手机下拉框隐藏。 */
-    .public-auction-live
-      .public-auction-group-toolbar
-      > .public-catalog-category-picker.public-mobile {
-      display: none;
-    }
-
+    /* 世界与分组各占一行，都用分段按钮。 */
     .public-auction-live .public-auction-group-toolbar > nav.public-auction-filter {
       display: flex;
       grid-column: 1 / -1;
@@ -73,42 +67,6 @@
       inline-size: calc(var(--filter-label-size) + var(--space-2));
       color: var(--color-text-muted);
       font-size: var(--text-sm);
-    }
-
-    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab {
-      min-inline-size: 3.75rem;
-      min-block-size: var(--size-target);
-      margin: 0 0 0 calc(-1 * var(--border-width));
-      padding: 0 var(--space-3);
-      border: var(--border-width) solid var(--color-border-control);
-      border-radius: 0;
-      background: var(--color-surface);
-      box-shadow: none;
-      color: var(--color-text);
-      font-size: var(--text-sm);
-      white-space: nowrap;
-    }
-
-    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:first-of-type {
-      margin-inline-start: 0;
-      border-start-start-radius: var(--radius-control);
-      border-end-start-radius: var(--radius-control);
-    }
-
-    .public-auction-live .public-auction-group-toolbar .public-auction-filter__tab:last-of-type {
-      border-start-end-radius: var(--radius-control);
-      border-end-end-radius: var(--radius-control);
-    }
-
-    .public-auction-live
-      .public-auction-group-toolbar
-      .public-auction-filter__tab[aria-current="true"] {
-      position: relative;
-      z-index: 1;
-      border-color: var(--color-accent);
-      background-color: var(--color-accent);
-      color: var(--color-accent-contrast);
-      font-weight: var(--font-weight-semibold);
     }
 
     /*
@@ -222,8 +180,6 @@
     .public-auction-live .public-auction-type-toolbar {
       position: relative;
     }
-
-    /* 遮罩位于吸顶栏之上、分类面板之下；两者都在拍品抽屉和弹窗下方。 */
 
     /* 面板与筛选区等宽：“全部”独占第一行，七个分类排成两列，计数靠右。 */
     .public-auction-live .public-auction-type-toolbar .public-catalog-category-menu__panel {

@@ -45,7 +45,7 @@ function expectAlertPage(tree: TestElement, present: boolean): void {
       tree,
       (element) =>
         element.tag === "p" &&
-        element.getAttribute("class") === "admin-command-notices__status" &&
+        element.getAttribute("class") === "admin-command-notices__status ui-sr-only" &&
         element.getAttribute("role") === "status",
     ),
   ).toHaveLength(1);

@@ -38,12 +38,12 @@ export function CompetitionNotices(): JSX.Element {
 
   return (
     <>
-      <div class="public-command-notices__status" role="status" aria-atomic="true">
+      <div class="public-command-notices__status ui-sr-only" role="status" aria-atomic="true">
         <Show when={unknown().length > 0 || hasAnnounced()}>
           <span>{title()}</span>
         </Show>
       </div>
-      <div class="public-command-notices__status" role="status" aria-atomic="true">
+      <div class="public-command-notices__status ui-sr-only" role="status" aria-atomic="true">
         <For each={latest()} keyed={(receipt) => receipt.commandId}>
           {(entry) => (
             <span>{`${entry().target.lotName} · ${commandReceiptMessage(entry())}`}</span>

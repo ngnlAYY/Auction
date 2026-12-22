@@ -75,14 +75,6 @@
     gap: var(--space-2);
   }
 
-  .console-ticker__dot {
-    inline-size: 6px;
-    block-size: 6px;
-    flex: none;
-    border-radius: var(--radius-full);
-    background: var(--color-success);
-  }
-
   .console-ticker__live,
   .console-ticker__auction {
     overflow: hidden;
@@ -142,7 +134,7 @@
     white-space: nowrap;
   }
 
-  .console-ticker :is(.ui-picker__select, .public-world-switcher select, .public-connection-refresh) {
+  .console-ticker :is(.ui-picker__select, .public-connection-refresh) {
     min-block-size: 1.75rem;
     padding-block: 0;
     font-size: var(--text-sm);
@@ -458,18 +450,6 @@
     --console-status-color: var(--color-text-muted);
   }
 
-  .console-status--dot-only .console-status__label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    overflow: hidden;
-    padding: 0;
-    border: 0;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   @media (forced-colors: active) {
     .console-status::before {
       background: CanvasText;
@@ -532,14 +512,6 @@
   }
 
   /* ===== 页面节奏与卡片 ===== */
-  .public-auction-page,
-  .admin-dashboard-page {
-    display: flex;
-    min-inline-size: 0;
-    flex-direction: column;
-    gap: var(--console-page-gap);
-  }
-
   .console-kpi {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -649,8 +621,6 @@
       display: none;
     }
 
-    .console-ticker .public-shell__nav-toggle,
-    .console-ticker .admin-shell__nav-toggle,
     .console-ticker__menu {
       display: inline-flex;
     }

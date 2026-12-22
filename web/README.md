@@ -276,7 +276,7 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 
 ### 类名前缀与原语
 
-类名用小写连字符与 BEM，前缀表明归属：`ui-` 是共享原语，`console-` 是控制台外壳，`public-`、`admin-` 是 surface 专属；`shared-` 只留给 Markdown 渲染与 stale-build 横幅。可复用的外观先找共享原语，缺口补进共享文件而不是在 surface 里另写一份。主要原语（修饰类写在括号里，组件在 `web/shared/src/ui/components/`）：
+类名用小写连字符与 BEM，前缀表明归属：`ui-` 是共享原语，`console-` 是控制台外壳，`public-`、`admin-` 是 surface 专属；`shared-` 只留给 Markdown 渲染。可复用的外观先找共享原语，缺口补进共享文件而不是在 surface 里另写一份。主要原语（修饰类写在括号里，组件在 `web/shared/src/ui/components/`）：
 
 | 原语 | 说明 |
 | --- | --- |
@@ -285,14 +285,14 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 | `ui-check`、`ui-switch` | 勾选框与开关外观（`__track`）；两者都是原生 `checkbox`，是否立即生效由页面决定 |
 | `ui-segmented`、`ui-chip` | 互斥分段（`__item`，选中为实心主色）与多选芯片（`--removable`，选中为淡底加主色边） |
 | `ui-picker` | 语言与主题选择器（`__label`、`__select`、`__error`）；修饰类 `--language`、`--theme` 只供页面区分，不带样式，内部是 `ui-input ui-input--select` |
-| `ui-page`、`ui-page-header` | 页面根（`--narrow`、`--form`、`--prose`、`--tight`）与页头（`__row`、`__title`、`__back`、`__lede`、`__actions`、`__badges`、`--hidden`）；组件 `PageHeader` 的返回链接走路由内导航，`hidden` 时视觉隐藏只留给辅助技术 |
-| `ui-panel` | 有框面板（`--raised`、`--flush`、`--status-ok`/`--status-warn`/`--status-error`；`__header`、`__title`、`__note`、`__footer`）；含表单、键值与表格的分区用它 |
-| `ui-section` | 无框分区（`--divided`、`__header`），用于纯文档与说明 |
-| `ui-kv`、`ui-stat` | 键值（`--aligned`、`--stat`；`__row`、`__term`、`__value`）与指标（`--card`、`--ok`/`--warn`/`--error`；`__label`、`__value`、`__hint`）；键值行用组件 `KvRow`（`kv.tsx`，外层 `dl` 由调用方书写） |
+| `ui-page`、`ui-page-header` | 页面根（`--narrow`、`--form`）与页头（`__row`、`__title`、`__back`、`__lede`、`__actions`、`__badges`、`--hidden`）；组件 `PageHeader` 的返回链接走路由内导航，`hidden` 时视觉隐藏只留给辅助技术 |
+| `ui-panel` | 有框面板（`--raised`、`--status-ok`/`--status-warn`；`__header`、`__title`、`__note`）；含表单、键值与表格的分区用它 |
+| `ui-section` | 无框分区，用于纯文档与说明 |
+| `ui-kv`、`ui-stat` | 键值（`--aligned`、`--stat`；`__row`、`__term`、`__value`）与指标（`--card`；`__label`、`__value`）；键值行用组件 `KvRow`（`kv.tsx`，外层 `dl` 由调用方书写） |
 | `ui-toolbar`、`ui-tabs` | 工具条（`--card` 套面板外观，筛选项不少于 3 个或带高级折叠时使用；`__actions`）与页内标签页（`__tab`，选中带 `aria-current`） |
 | `ui-disclosure` | 折叠块（`--panel`、`--link`；`__summary`、`__body`、`__meta`），触控布局内摘要不低于 `--size-target` |
-| `ui-table`、`ui-table-wrap` | 表格与外框：`--roomy`（多行表）、`--sticky-head`、`--fit`；单元格类 `__num`、`__actions`、`__wrap`、`__empty`、`__sort`，行标记 `__row--mark` |
-| `ui-card-table` | 手机卡片表，须与 `ui-table` 同用；修饰类 `--compact`、`--cols-2`，单元格类 `__title`、`__full`、`__wide`、`__actions`、`__corner`，行类 `__dialog-row` |
+| `ui-table`、`ui-table-wrap` | 表格与外框：`--roomy`（多行表）、`--sticky-head`、`--fit`；单元格类 `__num`、`__actions`、`__wrap`、`__empty`、`__sort` |
+| `ui-card-table` | 手机卡片表，须与 `ui-table` 同用；修饰类 `--compact`、`--cols-2`，单元格类 `__title`、`__full`、`__wide`、`__actions`，行类 `__dialog-row` |
 | `ui-badge`、`ui-code` | 徽标（`--ok`、`--info`、`--warn`、`--danger`，另有 `--md`、`--count`、`--wrap`）与编号（`--muted`、`--chip`）；徽标类名一律经 `badgeClass(tone)`（`badge.ts`）生成，业务状态到语气的映射写在各页的 `labels.ts`，CSS 里不出现业务名 |
 | `ui-async-state`（`AsyncState`） | 数据读取状态块，`kind` 为 `loading`、`empty`、`idle`、`error`、`unavailable`、`not-found`，形态 `variant` 为独立卡片（默认）或 `embedded`；角色由组件按 `kind` 决定，`retry` 与 `action` 渲染为 `ui-button`；外观是实线、左对齐、按语气着色的左强调条卡片，`embedded` 无边无底，用于卡片、抽屉、弹窗与分区内部；不用虚线、不居中、不加图标 |
 | `ui-notice`（`Notice`） | 区块内语气提示：`--info`、`--success`、`--warning`、`--danger`，带 `__title`、`__actions`；危险与警告为 `role="alert"`，其余为 `status` |
@@ -301,11 +301,11 @@ Admin 的写回执测试使用[写回执裁定样本](../crates/auction-contract
 | `ui-sr-only` | 只给辅助技术的内容；只用于无条件隐藏的元素 |
 | `ui-toast-region`、`ui-toast` | 浮动反馈，`--success`、`--warning`、`--danger` |
 | `ui-popover`、`ui-columns-menu`、`ui-tooltip` | 弹出层、列设置菜单（`TableColumns`）与提示 |
-| `ui-dialog`（`Dialog`） | 模态弹窗：`__panel`（`--wide` 对应 `size="wide"`）、`__header`、`__title`、`__body`、`__actions`（`DialogActions`，取消在前；只有取消与确认两个按钮时用 `ConfirmActions`）；桌面居中，触控布局贴底 |
+| `ui-dialog`（`Dialog`） | 模态弹窗：`__panel`（`--wide` 对应 `size="wide"`）、`__header`、`__title`、`__actions`（`DialogActions`，取消在前；只有取消与确认两个按钮时用 `ConfirmActions`）；桌面居中，触控布局贴底 |
 | `ui-drawer`（`Drawer`） | 抽屉与底部面板：`--end`（右侧，宽度经 `--drawer-inline-size` 设置）、`--bottom`；`__scrim`、`__head`、`__title`、`__body`、`__foot`；经 `Portal` 渲染，暴露 `[role="dialog"][aria-modal="true"]` 接入根壳层的焦点陷阱 |
-| `ui-overlay-close` | 弹窗、抽屉与横幅共用的关闭键（`--sm`）；`ui-dialog__close` 暂作别名 |
+| `ui-overlay-close` | 弹窗、抽屉与横幅共用的关闭键（`--sm`）；`Dialog` 的关闭键另带 `ui-dialog__close` 类名供页面定位 |
 | `ui-pager`、`ui-truncated-text` | 分页器（`Pager`）与截断文本（只有一套 DOM） |
-| `console-*` | 外壳：`console-ticker`（含 `__action`、`__menu`）、`console-sidebar`、`console-nav`（`console-nav--menu` 是手机导航菜单，只在触控布局内由各 surface 按展开状态显示）、`console-status`（`--ok`、`--warn`、`--danger`、`--idle`、`--dot-only`）、`console-kpi`、`console-skip` |
+| `console-*` | 外壳：`console-ticker`（含 `__action`、`__menu`）、`console-sidebar`、`console-nav`（`console-nav--menu` 是手机导航菜单，只在触控布局内由各 surface 按展开状态显示）、`console-status`（`--ok`、`--warn`、`--danger`、`--idle`）、`console-kpi`、`console-skip` |
 
 ### 交互状态
 
@@ -363,7 +363,7 @@ surface 专属规则只放在下列位置，且只用共享变量；新增这类
 | `web/admin/src/surface/realtime/filters.tsx` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本，同一条书签在不同浏览器的提示文字可能不同 |
 | Admin 的文本输入 | 输入里未配对的代理项（畸形 UTF-16，键盘输入与正常粘贴不会产生）：原样序列化，请求可能被服务端以 400 拒绝。首次设置表单例外，提交前替换为 U+FFFD |
 | `web/public/src/styles/mobile-topbar.css` | 手机顶栏改为两行应用栏：第一行是当前场次与所在世界（放不下时先截断世界名），第二行是状态标签与倒计时（倒计时不截断）；不显示品牌名；`48rem`–`64rem` 的触屏平板同走这一布局；菜单、刷新与会话入口命中区为 `--size-target`，语言与主题移到设置页，顶栏没有任何切换器；菜单与刷新是无边框图标 |
-| `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板由本文件把世界筛选渲染为独占一行的相连按钮组 |
+| `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板里，世界筛选（分段按钮）独占一行 |
 | `web/public/src/styles/mobile-catalog-filters.css` | 手机上看板筛选区排成带标签的三行（分组按钮、窄等级输入框与复选项、类型下拉框与列设置）；列设置面板改为整宽多列网格 |
 | `web/public/src/surface/query/world-scope.ts`、`web/public/src/surface/board/world.tsx`、`web/public/src/styles/world-tabs.css` | 世界切换是页面里的按钮组（`WorldTabs`，“世界 [全部世界][主世界][异世界]”），顶栏与页面里都没有世界下拉框；状态与写回逻辑在外壳的控制器里。按钮只列配置里开放的世界，只有一个可选时整组不显示；关闭的世界不作为选项，但它的历史在跨世界页仍可见。往期拍卖、出价记录、履约进度是跨世界页：有“全部世界”，`world` 缺省 = 全部；看板与论坛同步只有各个世界，缺省 = 主世界。导航链接把显式选择的世界带到目标页。历史成交价是例外：世界是该页“筛选条件”面板里的一项搜索条件（默认全部世界，点“应用”生效），不参与导航继承；未提交任何筛选条件时不自动查询 |
 | `web/public/src/surface/reads/history/`、`web/public/src/styles/history-toolbar.css` | 历史成交价：① 本页分组缺省为平铺的一张表；地址栏省略的是 `history_group=flat`，选择按装备名分组时显式写出 `history_group=equipment`。② 没有任何有效筛选条件或条件非法/重复时不发起查询，空条件时展示搜索引导卡片。③ 顶部筛选卡片只放装备名称、“筛选条件”与“应用”（展开的高级筛选面板融入卡片内分隔区，有已应用条件时下方呈现可逐项移除的条件标签条与一键清空），名称分词说明在筛选栏只作无障碍描述与悬停提示（未搜索时也在引导卡片展示）；全部结果排序与本页分组仅在已发起搜索后呈现在结果区顶部的视图栏。④ 按装备名分组时组头已是完整名称，行内装备列只显示拍品编号 |
