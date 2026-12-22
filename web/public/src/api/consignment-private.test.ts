@@ -15,7 +15,7 @@ import {
   OWNED_PATH,
   pageData,
   receipt,
-} from "../surface/consignment/private-fixture.test";
+} from "../surface/consignment/private-fixture";
 import {
   failure,
   fakeFetch,
@@ -23,7 +23,7 @@ import {
   LISTING_B,
   LISTINGS_PATH,
   response,
-} from "../surface/consignment/read-fixture.test";
+} from "../surface/consignment/read-fixture";
 import { fetchConsignmentCommand } from "./consignment-owned";
 import {
   fetchOwnedConsignmentListingsV2,

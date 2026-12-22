@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { fireEvent, settle } from "../solid-dom-fixture";
 import { installManualSleep } from "../view-fixture";
-import { expectReasonFeedback, withAlertsPage } from "./alerts-page-fixture.test";
+import { expectReasonFeedback, withAlertsPage } from "./alerts-page-fixture";
 import { validAlertReasonLength } from "./reason";
 
 test("alert_reason_limit_counts_utf8_bytes_of_the_trimmed_payload", () => {

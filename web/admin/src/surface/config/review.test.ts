@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { required } from "../solid-dom-fixture";
 import { configPage, settle } from "./config-page-fixture";
-import { loadConfigFixture } from "./config-render-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+import { loadConfigFixture } from "./config-render-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 import { configChangeNeedsRestart, configChanges } from "./review";
 
 test("review_equates_absent_and_empty_bot_players_in_both_directions", () => {

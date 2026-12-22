@@ -12,10 +12,10 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { CASE, DELIVERY, returnDetail } from "../../api/returns-fixture";
-import { adminContract } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { adminContract } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { type PendingCommandHost, requirePendingCommandHost } from "../pending";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { createComponent, settle } from "../solid-dom-fixture";
 import { currentTestDocument } from "../test-dom-fixture";
 

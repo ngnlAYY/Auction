@@ -17,8 +17,8 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
-import { installDialogFocus } from "../shell/dialog-focus-fixture.test";
+} from "../commands/competition-fixture";
+import { installDialogFocus } from "../shell/dialog-focus-fixture";
 import { reject, success } from "../shell/session-fixture";
 
 const STORED_AUCTION = new Map([["hv.public.current-auction.main", AUCTION_ID]]);

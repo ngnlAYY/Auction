@@ -2,9 +2,9 @@
 
 import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { createComponent } from "../../solid-dom-fixture";
-import { present, withEditor } from "../editor-fixture.test";
+import { present, withEditor } from "../editor-fixture";
 import type { AdminAuctionNotice } from "./model";
 
 test("final_confirmation_names_the_world_and_round_without_assuming_minutes", async () => {

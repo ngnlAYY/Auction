@@ -8,7 +8,7 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "./commands/competition-fixture.test";
+} from "./commands/competition-fixture";
 import { ALICE, reject, success } from "./shell/session-fixture";
 
 test.each([

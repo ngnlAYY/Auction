@@ -7,9 +7,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err, ok } from "@auction/web-shared/result";
 import { type Accessor, Show } from "solid-js";
-import { success } from "../../../api/auction-contract-fixture.test";
+import { success } from "../../../api/auction-contract-fixture";
 import type { AdminAuction, AdminAuctionCapabilities } from "../../../api/auctions";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { createComponent } from "../../solid-dom-fixture";
 import {
   assertEditorSubmitRemoved,
@@ -24,7 +24,7 @@ import {
   submitForm,
   takeWrite,
   withEditor,
-} from "../editor-fixture.test";
+} from "../editor-fixture";
 import type { AuctionDrafts } from "./index";
 import type { AdminAuctionNotice } from "./model";
 

@@ -2,16 +2,16 @@
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { flush } from "solid-js";
-import { accepted, defaultProjection, objectAt, valueAt } from "../config-projection-fixture.test";
+import { accepted, defaultProjection, objectAt, valueAt } from "../config-projection-fixture";
 import {
   beginConfigTestLock,
   endConfigTestLock,
   setConfigLocale,
-} from "../config-test-scope-fixture.test";
+} from "../config-test-scope-fixture";
 import { runtimeConfigFormSetBoolean, runtimeConfigFormSetInput } from "../model";
 import { runtimeConfigFormToDocument } from "../model/document";
 import { colorLevelPath } from "../validation";
-import { readEditorForm, renderEditor } from "./editor-fixture.test";
+import { readEditorForm, renderEditor } from "./editor-fixture";
 
 function colorRule(minimum: number) {
   return {

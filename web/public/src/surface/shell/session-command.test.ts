@@ -26,7 +26,7 @@ import {
   findElement,
   loadCommandScopeFixture,
   TEST_AUCTION,
-} from "../catalog/command-scope-fixture.test";
+} from "../catalog/command-scope-fixture";
 import { CompetitionCommandsContext } from "../commands/host";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
 import { load, save } from "../watches/cache";

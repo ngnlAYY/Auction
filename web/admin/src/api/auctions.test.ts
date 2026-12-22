@@ -17,7 +17,7 @@ import {
   SESSION_REPLY,
   SESSION_REQUEST,
   success,
-} from "./auction-contract-fixture.test";
+} from "./auction-contract-fixture";
 import {
   createAdminAuction,
   fetchAdminAuctions,

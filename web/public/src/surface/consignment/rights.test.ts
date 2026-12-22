@@ -14,7 +14,7 @@ import {
   fakeFetch,
   type RequestRecord,
   response,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const FIXTURES = new URL(
   "../../../../../crates/auction-contracts/tests/fixtures/public/",

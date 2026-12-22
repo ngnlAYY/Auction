@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import { compileRoutes, resolveRoute } from "@auction/web-shared/router/pattern";
 
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { ADMIN_ROUTES, consignmentListingPage, consignmentPage } from "../router/route";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 import {
   adminListing,

@@ -8,8 +8,8 @@ import { flush } from "solid-js";
 
 import { findElement, required } from "../solid-dom-fixture";
 import { configPage, maybeButton, settle } from "./config-page-fixture";
-import { accepted, jsonObject } from "./config-projection-fixture.test";
-import { loadConfigFixture } from "./config-render-fixture.test";
+import { accepted, jsonObject } from "./config-projection-fixture";
+import { loadConfigFixture } from "./config-render-fixture";
 
 const fixture = await loadConfigFixture();
 const READ_PATH = "/api/v1/admin/runtime-switches";

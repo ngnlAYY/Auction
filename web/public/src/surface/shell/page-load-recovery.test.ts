@@ -19,9 +19,9 @@ import {
   type SentRequest,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
-import { installDialogFocus } from "./dialog-focus-fixture.test";
-import { DomElement, deferLotPage, deferPublicPage } from "./navigation-fixture.test";
+} from "../commands/competition-fixture";
+import { installDialogFocus } from "./dialog-focus-fixture";
+import { DomElement, deferLotPage, deferPublicPage } from "./navigation-fixture";
 import { reject } from "./session-fixture";
 
 const TARGET = `/lots/${LOT_ID}?world=main#details`;

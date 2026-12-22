@@ -21,7 +21,7 @@ import {
   text,
   VIEW_KEY,
   withLayout,
-} from "./session-render-fixture.test";
+} from "./session-render-fixture";
 
 const KEY_HIDDEN = "确认当前登录状态之前，暂不显示生成的 Key。";
 

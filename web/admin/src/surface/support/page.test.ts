@@ -2,8 +2,8 @@
 
 import { expect, jest, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { byId, input, okReply, submit, withPage } from "../browser-page-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { byId, input, okReply, submit, withPage } from "../browser-page-fixture";
 import { settle } from "../solid-dom-fixture";
 import { onlyElement } from "../view-fixture";
 

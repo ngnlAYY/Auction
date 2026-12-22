@@ -6,7 +6,7 @@ import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import { jsonObjectAt, parseJsonObject } from "./api-request-fixture";
 import { fetchAdminSettlementCatalog } from "./settlement-catalog";
-import { adminContract, readAdminFixture, requireOk } from "./settlement-fixture.test";
+import { adminContract, readAdminFixture, requireOk } from "./settlement-fixture";
 
 function catalogWithinSameMillisecond() {
   return {

@@ -3,8 +3,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { adminAuditFilterAbsoluteTime } from "../../api/audit";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { withUtc } from "../auctions/auction-time-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { withUtc } from "../auctions/auction-time-fixture";
 import {
   byId,
   click,
@@ -19,7 +19,7 @@ import {
   submit,
   textParts,
   withPage,
-} from "../browser-page-fixture.test";
+} from "../browser-page-fixture";
 import { type TestDocument, valueUpdates } from "../solid-dom-fixture";
 import { auditTimeInput } from "./filter-state";
 

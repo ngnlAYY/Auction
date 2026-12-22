@@ -2,9 +2,9 @@
 
 import { expect, test } from "bun:test";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { settle } from "../solid-dom-fixture";
-import { withAdminTree } from "./settlement-tree-fixture.test";
+import { withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 

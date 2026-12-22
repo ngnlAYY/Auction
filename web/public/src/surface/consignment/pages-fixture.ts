@@ -13,8 +13,8 @@ export {
   insert,
   insertNode,
   setProp,
-} from "../catalog/command-scope-fixture.test";
-export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
+} from "../catalog/command-scope-fixture";
+export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture";
 export { ALICE };
 
 /** 寄售页编译都要带上的共享组件源码。 */

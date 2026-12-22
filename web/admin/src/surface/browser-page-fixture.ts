@@ -15,9 +15,9 @@ import {
   type Reply,
   recordRequest,
 } from "../api/api-request-fixture";
-import { loadRenderModule } from "../solid-render-fixture.test";
+import { loadRenderModule } from "../solid-render-fixture";
 import { cleanupScope } from "../test-scope-fixture";
-import { createAdminTranslator, installAdminTranslation } from "./admin-locale-fixture.test";
+import { createAdminTranslator, installAdminTranslation } from "./admin-locale-fixture";
 import { PendingCommandHostContext, usePendingCommandHost } from "./pending";
 import {
   createComponent,

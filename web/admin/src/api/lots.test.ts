@@ -14,7 +14,7 @@ import {
   SESSION_REPLY,
   SESSION_REQUEST,
   success,
-} from "./auction-contract-fixture.test";
+} from "./auction-contract-fixture";
 import { fetchAdminLots, prepareAdminLotUpdateOnce, updateAdminLot } from "./lots";
 import type { AdminSessionHost } from "./session";
 

@@ -8,7 +8,7 @@ import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
 
-import { fixtureText, success } from "../auction-contract-fixture.test";
+import { fixtureText, success } from "../auction-contract-fixture";
 import { jsonArray, jsonObject } from "../json-fixture";
 import {
   decodeRealtimeEventPage,

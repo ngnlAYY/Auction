@@ -1,7 +1,7 @@
 // 登录与状态路由的首次挂载和历史遍历。
 
 import { expect, test } from "bun:test";
-import { hasClass, mountCompetition, waitFor } from "../commands/competition-fixture.test";
+import { hasClass, mountCompetition, waitFor } from "../commands/competition-fixture";
 
 const STATUS = { path: "/status", className: "public-status-page" };
 const LOGIN = { path: "/login", className: "public-account-login-form" };

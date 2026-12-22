@@ -15,7 +15,7 @@ import {
 import { mustSucceed } from "../../api/contract-text-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
 import { spyOnAfterTest } from "../../test-scope-fixture";
-import { adminLocaleSession } from "../admin-locale-fixture.test";
+import { adminLocaleSession } from "../admin-locale-fixture";
 import type { TestDocument } from "../solid-dom-fixture";
 import { createComponent, settle } from "../solid-dom-fixture";
 import {

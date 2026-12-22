@@ -12,7 +12,7 @@ import {
   settleEditor,
   submitForm,
   takeWrite,
-} from "../auctions/editor-fixture.test";
+} from "../auctions/editor-fixture";
 import {
   assertEditedPrice,
   assertLotConflict,
@@ -27,7 +27,7 @@ import {
   PRICE,
   REPRICE,
   withLotEdit,
-} from "./lot-edit-fixture.test";
+} from "./lot-edit-fixture";
 
 test("reprice_draft_survives_failed_refresh_and_successful_retry", () =>
   withLotEdit(async (context) => {

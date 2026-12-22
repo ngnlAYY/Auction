@@ -5,7 +5,7 @@ import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import type { LocaleSession, t } from "@auction/web-shared/ui/i18n/session";
 import { type Context, createComponent, type Element, getObserver } from "solid-js";
 import { cleanupScope } from "../../test-scope-fixture";
-import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture.test";
+import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture";
 
 let releaseCurrent: (() => void) | null = null;
 let queue = Promise.resolve();

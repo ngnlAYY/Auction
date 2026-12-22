@@ -4,9 +4,9 @@ import { expect, test } from "bun:test";
 import { writeLocationPreservingScroll } from "@auction/web-shared/router";
 import { type AdminAuditFilter, adminAuditFilterDefault } from "../../api/audit";
 import { parseStrictRfc3339 } from "../../api/session-time";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { type AuditField, auditFilterStateDefault } from "../audit/filter-state";
-import { byId, okReply, withPage } from "../browser-page-fixture.test";
+import { byId, okReply, withPage } from "../browser-page-fixture";
 import {
   type AuditQuery,
   auditQueryPageRequest,

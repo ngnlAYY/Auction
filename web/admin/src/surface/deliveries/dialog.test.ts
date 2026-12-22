@@ -8,7 +8,7 @@ import type {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createComponent } from "solid-js";
 import { setAt } from "../../api/api-request-fixture";
-import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture.test";
+import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture";
 import {
   businessRequests,
   DETAIL_GET,
@@ -17,7 +17,7 @@ import {
   jsonReply,
   unavailableReply,
   withHttp,
-} from "./delivery-http-fixture.test";
+} from "./delivery-http-fixture";
 import { selectedReconcileAction } from "./dialog-policy";
 import { type DeliveryDialogKind, deliveryReconcileDraftForDelivery } from "./model";
 

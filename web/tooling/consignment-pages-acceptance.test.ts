@@ -31,7 +31,7 @@ import {
 } from "../public/src/api/consignment-orders";
 import { relistConsignmentListing, relistRejected } from "../public/src/api/consignment-relist";
 import { claimRight, rightWriteRejected } from "../public/src/api/consignment-rights";
-import { detail as purchasableDetail } from "../public/src/surface/consignment/order-fixture.test";
+import { detail as purchasableDetail } from "../public/src/surface/consignment/order-fixture";
 import { orderHref } from "../public/src/surface/consignment/order-labels";
 import {
   ALICE,
@@ -43,7 +43,7 @@ import {
   OWNED_PATH,
   listing as ownedListing,
   VIEWS,
-} from "../public/src/surface/consignment/private-fixture.test";
+} from "../public/src/surface/consignment/private-fixture";
 import {
   controlEvent,
   failure,
@@ -52,7 +52,7 @@ import {
   response,
   STATUS_PATH,
   status,
-} from "../public/src/surface/consignment/read-fixture.test";
+} from "../public/src/surface/consignment/read-fixture";
 import { PUBLIC_PAGES, PUBLIC_ROUTES } from "../public/src/surface/router/route";
 
 const webRoot = resolve(import.meta.dir, "..");

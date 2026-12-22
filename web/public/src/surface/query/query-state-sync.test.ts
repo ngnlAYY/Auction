@@ -8,7 +8,7 @@ import { flush } from "solid-js";
 import { auctionParameter } from "./auction";
 import { type PublicBoardQuery, publicBoardQueryDefault } from "./board";
 import { initialPublicLocation, readPublicQuery } from "./location";
-import { expectCurrentAddress, mountQueryStates } from "./query-state-fixture.test";
+import { expectCurrentAddress, mountQueryStates } from "./query-state-fixture";
 import { commitAuctionSelection, setPublicQuery, updatePublicQueryState } from "./state";
 
 test("writing_from_one_query_state_refreshes_the_others：一个实例写回后其他实例读到新值", () => {

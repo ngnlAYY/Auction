@@ -6,7 +6,7 @@ import {
   equipmentJsonWithBase,
   OVERWRITTEN_INVALID_STATS,
 } from "../../api/intake-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   type EditorTest,
@@ -15,7 +15,7 @@ import {
   settleEditor,
   submitForm,
   withEditor,
-} from "../auctions/editor-fixture.test";
+} from "../auctions/editor-fixture";
 import { createComponent } from "../solid-dom-fixture";
 import { validCanonicalEquipmentJson } from "./validation";
 

@@ -14,10 +14,10 @@ import {
   settle,
   withDeliveryDom,
   withTestTimezone,
-} from "../delivery-dom-fixture.test";
-import { previewData } from "../delivery-http-fixture.test";
+} from "../delivery-dom-fixture";
+import { previewData } from "../delivery-http-fixture";
 import { runPreview } from "./preview";
-import { deferredPreview, stalePreview, withPreviewApi } from "./preview-api-fixture.test";
+import { deferredPreview, stalePreview, withPreviewApi } from "./preview-api-fixture";
 import { detail, evidence, filledDraft, firstOf } from "./sent-proof-fixture";
 import { type SentProofSubmission, sentProofReviewDefault } from "./state";
 

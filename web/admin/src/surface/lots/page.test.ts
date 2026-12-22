@@ -6,9 +6,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 import { For, untrack } from "solid-js";
-import { AUCTION_ID, fixtureText, success } from "../../api/auction-contract-fixture.test";
+import { AUCTION_ID, fixtureText, success } from "../../api/auction-contract-fixture";
 import { jsonObject } from "../../api/json-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   commandId,
   type EditorScope,
@@ -19,7 +19,7 @@ import {
   submitForm,
   takeWrite,
   withEditor,
-} from "../auctions/editor-fixture.test";
+} from "../auctions/editor-fixture";
 import { createComponent } from "../solid-dom-fixture";
 
 const OTHER_AUCTION = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a21";

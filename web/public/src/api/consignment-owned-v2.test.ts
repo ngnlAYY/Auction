@@ -3,8 +3,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { ALICE, OWNED_PATH } from "../surface/consignment/private-fixture.test";
-import { fakeFetch } from "../surface/consignment/read-fixture.test";
+import { ALICE, OWNED_PATH } from "../surface/consignment/private-fixture";
+import { fakeFetch } from "../surface/consignment/read-fixture";
 import {
   fetchOwnedConsignmentListingsV2,
   fetchOwnedConsignmentListingV2,

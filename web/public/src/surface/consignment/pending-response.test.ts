@@ -20,8 +20,8 @@ import {
   requestBody,
   STORED_OPERATION,
   withdrawReceipt,
-} from "./private-fixture.test";
-import { failure, fakeFetch, response, STATUS_PATH, settle, status } from "./read-fixture.test";
+} from "./private-fixture";
+import { failure, fakeFetch, response, STATUS_PATH, settle, status } from "./read-fixture";
 
 async function assertWriteRelease(
   operation: Operation,

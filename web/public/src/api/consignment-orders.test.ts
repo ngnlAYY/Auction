@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
-import { ALICE } from "../surface/consignment/private-fixture.test";
+import { ALICE } from "../surface/consignment/private-fixture";
 import {
   fakeFetch,
   throwingHeaders,
   withStringifyFailure,
-} from "../surface/consignment/read-fixture.test";
+} from "../surface/consignment/read-fixture";
 import { COMMAND_NOT_SENT } from "./commands";
 import {
   type ConsignmentCatalogQuery,

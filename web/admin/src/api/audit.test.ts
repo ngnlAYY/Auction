@@ -6,7 +6,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
-import { fixtureText, requestFixture, success } from "./auction-contract-fixture.test";
+import { fixtureText, requestFixture, success } from "./auction-contract-fixture";
 import { adminAuditFilterDefault, fetchAdminAudit } from "./audit";
 
 function record() {

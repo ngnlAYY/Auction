@@ -12,7 +12,7 @@ import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/u
 import { children, createComponent, createEffect, createRoot, type Element, flush } from "solid-js";
 
 import type { PublicSession } from "../../api/session";
-import { findElement, TestElement } from "../catalog/command-scope-fixture.test";
+import { findElement, TestElement } from "../catalog/command-scope-fixture";
 import {
   PublicCommandOwnerContext,
   type PublicSessionResource,

@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
-import { loadRenderModule } from "../solid-render-fixture.test";
+import { loadRenderModule } from "../solid-render-fixture";
 import {
   createComponent,
   installTestDocument,

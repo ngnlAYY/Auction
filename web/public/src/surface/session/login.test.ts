@@ -12,7 +12,7 @@ import {
   mountCompetition,
   renderedText,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { reject } from "../shell/session-fixture";
 import { useRegistrationAccounts } from "./login";
 

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { A, B, MISSING, SessionSequence, UNAVAILABLE } from "./boundary-fixture.test";
+import { A, B, MISSING, SessionSequence, UNAVAILABLE } from "./boundary-fixture";
 import { type Event, stateView } from "./index";
 import {
   logoutTicket,

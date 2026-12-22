@@ -5,9 +5,9 @@ import { err, ok } from "@auction/web-shared/result";
 import { createComponent } from "solid-js";
 import { adminApiFailureClient } from "../../../api/failure";
 import { spyOnAfterTest } from "../../../test-scope-fixture";
-import { DELIVERY_RENDER, settle, withDeliveryDom } from "../delivery-dom-fixture.test";
+import { DELIVERY_RENDER, settle, withDeliveryDom } from "../delivery-dom-fixture";
 import { selectableEvidence } from "./evidence";
-import { deferredPreview, withPreviewApi } from "./preview-api-fixture.test";
+import { deferredPreview, withPreviewApi } from "./preview-api-fixture";
 import { detail, evidence, filledDraft, firstOf, requestAndPreview } from "./sent-proof-fixture";
 import {
   type ReviewedSentProof,

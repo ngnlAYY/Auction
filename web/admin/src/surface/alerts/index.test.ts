@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { parseJsonObject, TEST_SESSION_BODY } from "../../api/api-request-fixture";
-import { buttonsNamed } from "../dashboard/admin-page-fixture.test";
+import { buttonsNamed } from "../dashboard/admin-page-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { installManualSleep, onlyNode } from "../view-fixture";
 import {
@@ -11,7 +11,7 @@ import {
   reasonLiveRegions,
   textStartingWith,
   withAlertsPage,
-} from "./alerts-page-fixture.test";
+} from "./alerts-page-fixture";
 
 function pendingPanel(tree: TestElement): TestElement {
   return onlyNode(

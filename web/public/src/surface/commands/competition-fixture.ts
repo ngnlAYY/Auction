@@ -6,7 +6,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 import { invalidateCookieSync, type PublicSession } from "../../api/session";
 import { resetStoreForTest } from "../../api/swr-cache";
-import { type DomElement, mountPublicApp } from "../shell/navigation-fixture.test";
+import { type DomElement, mountPublicApp } from "../shell/navigation-fixture";
 import { ALICE, loginReceipt, reject, success } from "../shell/session-fixture";
 
 export const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";

@@ -5,7 +5,7 @@ import { AdminProxyEventListResponseSchema } from "@auction/contracts/dto/admin/
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { fixtureText, LOT_ID, requestFixture, success } from "./auction-contract-fixture.test";
+import { fixtureText, LOT_ID, requestFixture, success } from "./auction-contract-fixture";
 import { fetchAdminProxyEvents } from "./proxy-events";
 
 function readPage(body: string, beacons = 0) {

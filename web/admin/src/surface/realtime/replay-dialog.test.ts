@@ -9,13 +9,13 @@ import {
   type Reply,
 } from "../../api/api-request-fixture";
 import { adminFixtureBody } from "../../api/contract-text-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   buttonsNamed,
   installPageFetch,
   pageReply,
   withAdminPage,
-} from "../dashboard/admin-page-fixture.test";
+} from "../dashboard/admin-page-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { installManualSleep, onlyNode } from "../view-fixture";
 

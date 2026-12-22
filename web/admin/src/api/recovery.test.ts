@@ -12,7 +12,7 @@ import {
   checkedContract,
   readAdminFixture,
   requireOk,
-} from "./settlement-fixture.test";
+} from "./settlement-fixture";
 
 const AUCTION_ID = "00000000-0000-4000-8000-000000000002";
 const REPORT_PATH =

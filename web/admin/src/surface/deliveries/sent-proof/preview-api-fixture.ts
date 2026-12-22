@@ -4,7 +4,7 @@ import { spyOn } from "bun:test";
 import { err, type Result } from "@auction/web-shared/result";
 import type { previewDeliverySentProof } from "../../../api/delivery";
 import { type AdminApiFailure, adminApiFailureClient } from "../../../api/failure";
-import { settle } from "../delivery-dom-fixture.test";
+import { settle } from "../delivery-dom-fixture";
 
 type Request = Parameters<typeof previewDeliverySentProof>;
 type Reply = Awaited<ReturnType<typeof previewDeliverySentProof>>;

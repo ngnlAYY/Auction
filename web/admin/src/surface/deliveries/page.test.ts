@@ -4,8 +4,8 @@ import { expect, test } from "bun:test";
 import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
-import { parseFixture } from "../../api/delivery/delivery-fixture.test";
-import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture.test";
+import { parseFixture } from "../../api/delivery/delivery-fixture";
+import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture";
 import {
   bodyOf,
   businessRequests,
@@ -14,7 +14,7 @@ import {
   detailFixtureWire,
   jsonReply,
   withHttp,
-} from "./delivery-http-fixture.test";
+} from "./delivery-http-fixture";
 import { firstOf } from "./sent-proof/sent-proof-fixture";
 
 const LIST = "/api/v1/admin/deliveries?page=1&page_size=50&include=settlement_returns";

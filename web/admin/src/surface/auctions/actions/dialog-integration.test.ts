@@ -8,12 +8,12 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { err } from "@auction/web-shared/result";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { writeOutcomeUnknown } from "../../../api/failure";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { preserveProperty, spyOnAfterTest } from "../../../test-scope-fixture";
 import type { PendingCommands } from "../../pending";
 import { createComponent } from "../../solid-dom-fixture";
-import { present, settleEditor, withEditor } from "../editor-fixture.test";
-import { AUCTION_ID, auctionWire } from "./auction-actions-fixture.test";
+import { present, settleEditor, withEditor } from "../editor-fixture";
+import { AUCTION_ID, auctionWire } from "./auction-actions-fixture";
 import type { AdminAuctionNotice } from "./model";
 
 const OTHER_AUCTION_ID = "20f99cb5-7b75-4853-bc49-9c71df78382d";

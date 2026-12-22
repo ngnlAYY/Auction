@@ -3,10 +3,10 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import type { Reply } from "../../api/api-request-fixture";
-import { fixtureText, SESSION_REPLY, success } from "../../api/auction-contract-fixture.test";
+import { fixtureText, SESSION_REPLY, success } from "../../api/auction-contract-fixture";
 import { jsonObject } from "../../api/json-fixture";
 import type { AdminDocumentKind, AdminRules } from "../../api/rules";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   click,
   okReply,
@@ -14,7 +14,7 @@ import {
   submit,
   textParts,
   withPage,
-} from "../browser-page-fixture.test";
+} from "../browser-page-fixture";
 import { createComponent, required, settle } from "../solid-dom-fixture";
 
 async function checkPublicationRead(kind: AdminDocumentKind, remount: boolean): Promise<void> {

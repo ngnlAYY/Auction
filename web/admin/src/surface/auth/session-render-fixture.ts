@@ -5,7 +5,7 @@ import { createRouter, type Router } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { createRoot, flush } from "solid-js";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../router/route";
 import { createComponent, mountNode, required, type TestElement } from "../solid-dom-fixture";
@@ -16,7 +16,7 @@ import {
   installAuthDocument,
   settleAuth,
 } from "./auth-environment-fixture";
-import { installAuthLocale } from "./auth-locale-fixture.test";
+import { installAuthLocale } from "./auth-locale-fixture";
 import {
   installFetch,
   response,

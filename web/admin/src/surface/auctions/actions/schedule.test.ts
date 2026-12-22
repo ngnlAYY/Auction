@@ -6,11 +6,11 @@ import { decode } from "@auction/contracts/wire";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { err } from "@auction/web-shared/result";
 import { writeFailureFromReply } from "../../../api/api-request-fixture";
-import { success } from "../../../api/auction-contract-fixture.test";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { success } from "../../../api/auction-contract-fixture";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { spyOnAfterTest } from "../../../test-scope-fixture";
 import { createComponent } from "../../solid-dom-fixture";
-import { withUtc } from "../auction-time-fixture.test";
+import { withUtc } from "../auction-time-fixture";
 import {
   type EditorTest,
   editField,
@@ -18,8 +18,8 @@ import {
   settleEditor,
   submitForm,
   withEditor,
-} from "../editor-fixture.test";
-import { auctionWire } from "./auction-actions-fixture.test";
+} from "../editor-fixture";
+import { auctionWire } from "./auction-actions-fixture";
 import type { AdminAuctionNotice } from "./model";
 import type { ScheduleDraft } from "./schedule";
 

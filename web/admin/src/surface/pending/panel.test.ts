@@ -5,9 +5,9 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { createComponent, createRoot, flush } from "solid-js";
 import { writeFailureFromReply } from "../../api/api-request-fixture";
 import type { AdminWriteFailure } from "../../api/failure";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import {
   click,
   createElement,

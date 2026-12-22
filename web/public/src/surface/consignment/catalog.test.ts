@@ -3,8 +3,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createComponent } from "solid-js";
-import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
-import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
+import { findElement, type TestElement } from "../catalog/command-scope-fixture";
+import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture";
 import {
   controlEvent,
   DOMText,
@@ -18,8 +18,8 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
-import { loadCatalog } from "./render-fixture.test";
+} from "./read-fixture";
+import { loadCatalog } from "./render-fixture";
 
 test.each([
   ["关闭", () => response(status(false)), "The consignment market is disabled", 0, false],
