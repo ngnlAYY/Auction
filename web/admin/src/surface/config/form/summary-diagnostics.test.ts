@@ -3,12 +3,12 @@
 import { expect, spyOn, test } from "bun:test";
 import { createRoot, flush } from "solid-js";
 import { cleanupScope } from "../../../test-scope-fixture";
-import { adminBundle, adminFtl } from "../../admin-locale-fixture.test";
+import { adminBundle, adminFtl } from "../../admin-locale-fixture";
 import { removeNode } from "../../solid-dom-fixture";
 import { settle } from "../config-page-fixture";
-import { defaultProjection } from "../config-projection-fixture.test";
-import { acquireConfigTranslation, setConfigLocale } from "../config-test-scope-fixture.test";
-import { readEditorForm, renderEditor } from "./editor-fixture.test";
+import { defaultProjection } from "../config-projection-fixture";
+import { acquireConfigTranslation, setConfigLocale } from "../config-test-scope-fixture";
+import { readEditorForm, renderEditor } from "./editor-fixture";
 
 test("static_number_summary_renders_the_full_text_with_real_translations", async () => {
   const scope = cleanupScope();

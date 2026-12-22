@@ -2,7 +2,7 @@
 
 import { expect } from "bun:test";
 import { createRoot, flush } from "solid-js";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
 import { createComponent, mountNode, required } from "../solid-dom-fixture";
 import {
@@ -11,7 +11,7 @@ import {
   installManualTimers,
   settleAuth,
 } from "./auth-environment-fixture";
-import { installAuthLocale } from "./auth-locale-fixture.test";
+import { installAuthLocale } from "./auth-locale-fixture";
 import { type AdminSessionHandle, useSession } from "./effects";
 import {
   failure,

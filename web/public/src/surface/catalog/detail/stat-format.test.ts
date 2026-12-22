@@ -5,7 +5,7 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import { ok } from "@auction/web-shared/result";
 import { formatOneDecimal } from "@auction/web-shared/text";
 import { decodeLotDetail } from "../../../api/decoder/lot";
-import { LOT_ID, lotDetailReceipt } from "../../commands/competition-fixture.test";
+import { LOT_ID, lotDetailReceipt } from "../../commands/competition-fixture";
 
 const { statValueLabel, statRows, splitStatValue } = await import("./stat-format");
 

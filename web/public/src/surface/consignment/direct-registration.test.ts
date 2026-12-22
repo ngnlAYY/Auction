@@ -16,7 +16,7 @@ import {
   receipt,
   requestBody,
   submitRegistration,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -27,7 +27,7 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const DIRECT_PATH = "/api/v1/consignment/direct-listings";
 const DIRECT_COMMANDS = "/api/v1/consignment/direct-commands";

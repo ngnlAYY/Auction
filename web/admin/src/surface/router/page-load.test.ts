@@ -8,7 +8,7 @@ import {
   waitForPageTitle,
 } from "../auth/auth-environment-fixture";
 import { failure, response, sessionBody } from "../auth/effects-session-fixture";
-import { accepted, decodeConfigData } from "../config/config-projection-fixture.test";
+import { accepted, decodeConfigData } from "../config/config-projection-fixture";
 import { runtimeConfigFormFromResponse, runtimeConfigFormSetInput } from "../config/model";
 import { captureEvent, required } from "../solid-dom-fixture";
 import {

@@ -13,7 +13,7 @@ import {
   classifyAdminWriteFailure,
   observedResponseStatus,
 } from "./failure";
-import { runHistoryCase } from "./failure-history-fixture.test";
+import { runHistoryCase } from "./failure-history-fixture";
 import { writeRejectionCatalog } from "./rejection";
 
 // 普通码表中，14 个账本重放码另用后端契约样本测试。

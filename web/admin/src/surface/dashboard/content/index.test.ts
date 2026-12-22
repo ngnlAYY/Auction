@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { completePayload, dashboardSnapshot } from "../../../api/dashboard/dashboard-fixture";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { findAll } from "../../solid-dom-fixture";
 import { onlyNode, withAdminView } from "../../view-fixture";
 import { deriveDashboard } from "./derived";

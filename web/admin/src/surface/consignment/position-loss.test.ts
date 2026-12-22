@@ -5,11 +5,11 @@ import { expect, test } from "bun:test";
 import { pageComponent } from "@auction/web-shared/router";
 
 import { installFixtureFetch, parseJsonObject, recordRequest } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { sessionBody } from "../auth/effects-session-fixture";
-import { withLayout } from "../auth/session-render-fixture.test";
-import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { withLayout } from "../auth/session-render-fixture";
+import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,

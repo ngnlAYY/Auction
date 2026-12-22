@@ -22,7 +22,7 @@ import {
   generatedUser,
   VIEW_KEY,
   withLayout,
-} from "./session-render-fixture.test";
+} from "./session-render-fixture";
 
 const COMMAND_PAGE = "/test-authenticated-commands";
 const RETRY_ORIGINAL = "原样重试";

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { orderAmountRows, purchaseQuote } from "./order-amounts";
-import { buyerOrder, sellerOrder } from "./order-fixture.test";
+import { buyerOrder, sellerOrder } from "./order-fixture";
 
 test("main 付 P 且无载体本金，isekai 载体 COD 为 P + 1 并含 1 Credit", () => {
   expect(purchaseQuote("main", 101)).toEqual({ price: 101, carrierCredit: 0, codGross: 101 });

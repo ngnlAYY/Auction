@@ -20,7 +20,7 @@ import {
   classifyAdminWriteFailure,
   observedResponseStatus,
 } from "./failure";
-import { runHistoryCase } from "./failure-history-fixture.test";
+import { runHistoryCase } from "./failure-history-fixture";
 import {
   type AdminWriteOperation,
   type PreparedJsonCommand,

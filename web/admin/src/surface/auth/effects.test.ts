@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { flush } from "solid-js";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { installManualTimers, settleAuth as settle } from "./auth-environment-fixture";
-import { authenticated, verifyBroadcastLogin } from "./effects-mount-fixture.test";
+import { authenticated, verifyBroadcastLogin } from "./effects-mount-fixture";
 import { type FetchReply, failure, transport } from "./effects-session-fixture";
 import type { LogoutOutcome, RenewalOutcome } from "./session";
 

@@ -16,7 +16,7 @@ import {
   requestFixture,
   success,
   withoutField,
-} from "./auction-contract-fixture.test";
+} from "./auction-contract-fixture";
 import { fetchAdminForumStatus } from "./forum";
 
 const SYNC = ["GET", "/api/v1/admin/forum/sync-status"] as const;

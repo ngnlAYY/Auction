@@ -1,7 +1,7 @@
 // 场次排期与生命周期对话框的失败、重读和新命令时序。
 
 import { expect, test } from "bun:test";
-import { withUtc } from "../auction-time-fixture.test";
+import { withUtc } from "../auction-time-fixture";
 import {
   type CapturedWrite,
   commandId,
@@ -11,7 +11,7 @@ import {
   settleEditor,
   submitForm,
   takeWrite,
-} from "../editor-fixture.test";
+} from "../editor-fixture";
 import {
   AUCTION_ID,
   acceptAuctionCommand,
@@ -22,7 +22,7 @@ import {
   openAuction,
   refreshAuctionDraft,
   withAuctionActions,
-} from "./auction-actions-fixture.test";
+} from "./auction-actions-fixture";
 
 const CLOSE_CONFLICT = "关闭";
 const SCHEDULE = "修改拍卖时间";

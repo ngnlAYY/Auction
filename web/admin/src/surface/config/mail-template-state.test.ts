@@ -20,9 +20,9 @@ import {
   noticeLine,
   settle,
 } from "./config-page-fixture";
-import { accepted, apiFailure, jsonObject } from "./config-projection-fixture.test";
-import { loadConfigFixture } from "./config-render-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+import { accepted, apiFailure, jsonObject } from "./config-projection-fixture";
+import { loadConfigFixture } from "./config-render-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 import { type TemplateListRead, useTemplateEditState } from "./mail-template-state";
 
 const KEY = "auction_no_attachments";

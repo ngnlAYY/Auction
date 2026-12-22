@@ -9,7 +9,7 @@ import { installBrowserRequest, spyOnBrowserFetch } from "../../api/api-request-
 
 import { adminFixtureText } from "../../api/contract-text-fixture";
 import { jsonObject } from "../../api/json-fixture";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import { createSetupDraft, type SetupDraft, setupDraftSet } from "./draft";
 import { ConfigurationForm } from "./form";
 

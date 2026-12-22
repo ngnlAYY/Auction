@@ -15,7 +15,7 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { fetchAdminReadiness } from "../../api/status";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
 import { findAll, type TestDocument, type TestElement } from "../solid-dom-fixture";
 import { withAdminView } from "../view-fixture";

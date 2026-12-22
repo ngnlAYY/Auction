@@ -21,7 +21,7 @@ import { children, createComponent, createEffect, createRoot, flush, untrack } f
 
 import { solidRenderer } from "../../../tooling/test-solid-render";
 import { PublicRefreshGenerationContext } from "./board/refresh";
-import { TestElement } from "./catalog/command-scope-fixture.test";
+import { TestElement } from "./catalog/command-scope-fixture";
 import { DOMText } from "./consignment/page-mount-fixture";
 import { PublicContentLoadingContext } from "./loading";
 import {
@@ -38,7 +38,7 @@ export {
   createTextNode,
   insert,
   insertNode,
-} from "./catalog/command-scope-fixture.test";
+} from "./catalog/command-scope-fixture";
 
 export function setProp(node: TestElement, name: string, value: unknown): void {
   if (name === "classList" && typeof value === "object" && value !== null) {

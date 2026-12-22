@@ -5,8 +5,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import type { LocaleCode, LocaleError } from "@auction/web-shared/ui/i18n";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { createRoot, flush } from "solid-js";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import {
   createComponent,
   mountNode,

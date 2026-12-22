@@ -5,8 +5,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import type { JSX } from "@solidjs/web";
 import { flush } from "solid-js";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { click, input, okReply, submit, withPage } from "../browser-page-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { click, input, okReply, submit, withPage } from "../browser-page-fixture";
 import { createComponent, enableSolidComponentDiagnostics } from "../solid-dom-fixture";
 
 function diagnostics() {

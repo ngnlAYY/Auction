@@ -12,12 +12,12 @@ import {
   readAdminFixture,
   requireOk,
   settlementLongHoldBody,
-} from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+} from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, settle } from "../solid-dom-fixture";
 import type { RecoveryConfirmationDraft } from "./recovery";
-import { withAdminTree } from "./settlement-tree-fixture.test";
+import { withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 const REPORT_PATH = `/api/v1/admin/auctions/${AUCTION_ID}/settlement-report`;

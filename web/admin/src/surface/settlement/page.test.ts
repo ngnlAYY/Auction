@@ -3,12 +3,12 @@
 import { expect, test } from "bun:test";
 import { AdminSettlementReportResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
-import { requireOk } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { requireOk } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { settle } from "../solid-dom-fixture";
 import { reportForSelection, resolveCatalogSelection } from "./page-model";
-import { withAdminTree } from "./settlement-tree-fixture.test";
+import { withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "00000000-0000-0000-0000-000000000001";
 

@@ -13,7 +13,7 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { reject, success } from "../shell/session-fixture";
 
 const OPEN_AT = "2025-11-15T08:00:00Z";

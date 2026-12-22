@@ -5,9 +5,9 @@ import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n";
 import { createRoot, type Element, flush, untrack } from "solid-js";
 import { createAdminRequestHarness } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
-import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture.test";
+import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture";
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
 import { ADMIN_ROUTES } from "../router/route";
 import {

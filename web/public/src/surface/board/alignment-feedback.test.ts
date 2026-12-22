@@ -11,7 +11,7 @@ import {
   mountCompetition,
   renderedText,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { success } from "../shell/session-fixture";
 
 const OPEN_AT = "2036-01-01T00:00:00Z";

@@ -6,7 +6,7 @@ import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import type { RecordedRequest } from "../../api/api-request-fixture";
 import { parseJsonObject } from "../../api/api-request-fixture";
 import { completePayload } from "../../api/dashboard/dashboard-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { installManualSleep, onlyNode } from "../view-fixture";
 import {
@@ -14,7 +14,7 @@ import {
   installPageFetch,
   pageReply,
   withAdminPage,
-} from "./admin-page-fixture.test";
+} from "./admin-page-fixture";
 
 const DASHBOARD_URL = "/api/v1/admin/dashboard?include=collection_wait";
 const MAIL_URL = "/api/v1/admin/mail/polling";

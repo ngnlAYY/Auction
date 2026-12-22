@@ -12,8 +12,8 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
-import { adminContract, requireOk } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { adminContract, requireOk } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   type PendingCommandHost,
   PendingCommandsContext,
@@ -23,7 +23,7 @@ import { usePendingCommands } from "../pending/sources";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, createElement, insert, settle } from "../solid-dom-fixture";
 import type { RecoveryConfirmationDraft, RecoveryRead } from "./recovery";
-import { cardLabels, requireElement, withAdminTree } from "./settlement-tree-fixture.test";
+import { cardLabels, requireElement, withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "00000000-0000-4000-8000-000000000002";
 const RECOVERY_ID = "00000000-0000-4000-8000-000000000001";

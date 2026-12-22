@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { createComponent } from "solid-js";
 
 import { loadPages, mountPage } from "./pages-fixture";
-import { ALICE } from "./private-fixture.test";
-import { failure, fakeFetch, response, settle } from "./read-fixture.test";
+import { ALICE } from "./private-fixture";
+import { failure, fakeFetch, response, settle } from "./read-fixture";
 
 const CASE = (
   JSON.parse(

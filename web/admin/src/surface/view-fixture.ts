@@ -3,9 +3,9 @@
 import { expect, spyOn } from "bun:test";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n";
 import { createComponent, createRoot, flush, untrack } from "solid-js";
-import { loadRenderModule } from "../solid-render-fixture.test";
+import { loadRenderModule } from "../solid-render-fixture";
 import { cleanupScope } from "../test-scope-fixture";
-import { adminLocaleSession, installAdminTranslation } from "./admin-locale-fixture.test";
+import { adminLocaleSession, installAdminTranslation } from "./admin-locale-fixture";
 import {
   installTestDocument,
   mountNode,

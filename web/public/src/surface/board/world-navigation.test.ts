@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { flush } from "solid-js";
 import { resetStoreForTest } from "../../api/swr-cache";
-import { type DomElement, mountNavigation } from "../shell/navigation-fixture.test";
+import { type DomElement, mountNavigation } from "../shell/navigation-fixture";
 import { ALICE, reject, success } from "../shell/session-fixture";
 
 const HISTORICAL_ID = "67e55044-10b1-426f-9247-bb680e5fe0c8";

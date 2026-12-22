@@ -44,7 +44,7 @@ import {
   PublicReadinessContext,
   SelectedWorldContext,
 } from "../shell/contexts";
-import { findElement, loadCommandScopeFixture, TEST_AUCTION } from "./command-scope-fixture.test";
+import { findElement, loadCommandScopeFixture, TEST_AUCTION } from "./command-scope-fixture";
 
 const {
   board: { mountAuctionBoard },

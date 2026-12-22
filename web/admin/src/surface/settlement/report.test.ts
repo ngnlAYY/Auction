@@ -12,12 +12,12 @@ import {
   readAdminFixture,
   requireOk,
   settlementLongHoldBody,
-} from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+} from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, settle, TestElement } from "../solid-dom-fixture";
 import type { RecoveryConfirmationDraft } from "./recovery";
-import { cardLabels, requireElement, withAdminTree } from "./settlement-tree-fixture.test";
+import { cardLabels, requireElement, withAdminTree } from "./settlement-tree-fixture";
 
 function textNodes(node: unknown): string[] {
   if (typeof node === "string") {

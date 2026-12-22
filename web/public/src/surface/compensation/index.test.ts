@@ -11,7 +11,7 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { success } from "../shell/session-fixture";
 
 const ENDPOINT = "/api/v1/compensation-pool";

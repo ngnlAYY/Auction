@@ -5,7 +5,7 @@ import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { type Component, createRoot, flush } from "solid-js";
 import { installFixtureFetch, recordRequest } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import {
   type AuthTestDocument,
@@ -13,7 +13,7 @@ import {
   settleAuth,
   waitForPageTitle,
 } from "../auth/auth-environment-fixture";
-import { installAuthLocale } from "../auth/auth-locale-fixture.test";
+import { installAuthLocale } from "../auth/auth-locale-fixture";
 import {
   installFetch,
   Stub,
@@ -21,7 +21,7 @@ import {
   type Transport,
   transport,
 } from "../auth/effects-session-fixture";
-import { configReadReply, defaultProjection } from "../config/config-projection-fixture.test";
+import { configReadReply, defaultProjection } from "../config/config-projection-fixture";
 import { createComponent, createElement, insert } from "../solid-dom-fixture";
 import { ADMIN_ROUTES } from "./route";
 import { SOURCE_ROUTE, type SourceObservation, WRITE_PATH } from "./route-load-fixture";

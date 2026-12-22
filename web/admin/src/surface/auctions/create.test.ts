@@ -3,11 +3,11 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { success } from "../../api/auction-contract-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { success } from "../../api/auction-contract-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { createComponent } from "../solid-dom-fixture";
 import type { AdminAuctionNotice } from "./actions/model";
-import { withUtc } from "./auction-time-fixture.test";
+import { withUtc } from "./auction-time-fixture";
 import {
   commandId,
   editField,
@@ -15,7 +15,7 @@ import {
   submitForm,
   takeWrite,
   withEditor,
-} from "./editor-fixture.test";
+} from "./editor-fixture";
 
 test("creates_only_positive_json_safe_sequence_numbers", () =>
   withUtc(async () => {

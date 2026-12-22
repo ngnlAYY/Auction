@@ -5,7 +5,7 @@ import { err } from "@auction/web-shared/result";
 import { flush } from "solid-js";
 import { cleanupScope, preserveProperty, spyOnAfterTest } from "../../test-scope-fixture";
 import { required } from "../solid-dom-fixture";
-import { configDocumentPage } from "./config-document-fixture.test";
+import { configDocumentPage } from "./config-document-fixture";
 import { clickButton, deferredReply, maybeButton, settle } from "./config-page-fixture";
 import {
   accepted,
@@ -13,8 +13,8 @@ import {
   configReadReply,
   defaultProjection,
   objectAt,
-} from "./config-projection-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+} from "./config-projection-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 import { runtimeConfigFormSignature } from "./model";
 
 const LEASE = "operations.forum.lease_duration_seconds";

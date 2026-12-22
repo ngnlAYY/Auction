@@ -3,10 +3,10 @@
 import { expect, test } from "bun:test";
 import { ok } from "@auction/web-shared/result";
 import { formatLocalizedTimeForLanguage } from "@auction/web-shared/ui/i18n";
-import { fixtureText } from "../../api/auction-contract-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { fixtureText } from "../../api/auction-contract-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { createComponent } from "../solid-dom-fixture";
-import { type EditorScope, present, settleEditor, withEditor } from "./editor-fixture.test";
+import { type EditorScope, present, settleEditor, withEditor } from "./editor-fixture";
 
 test("auction_list_requests_a_fresh_snapshot_after_intake_settles", async () => {
   const { page } = await loadRenderModule<typeof import(".")>(

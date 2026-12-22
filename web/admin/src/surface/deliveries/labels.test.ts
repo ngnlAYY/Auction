@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import {
   DELIVERY_STATUS_VALUES,
   deliveryStatusBadgeClass,

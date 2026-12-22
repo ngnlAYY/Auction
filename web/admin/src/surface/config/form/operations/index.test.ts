@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import type { FluentBundle, FluentVariable } from "@fluent/bundle";
 
-import { adminBundle } from "../../../admin-locale-fixture.test";
+import { adminBundle } from "../../../admin-locale-fixture";
 
 function format(bundle: FluentBundle, key: string, args?: Record<string, FluentVariable>): string {
   const message = bundle.getMessage(key);

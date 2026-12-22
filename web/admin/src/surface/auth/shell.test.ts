@@ -14,7 +14,7 @@ import { cleanupScope } from "../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../router/route";
 import { createComponent, mountNode } from "../solid-dom-fixture";
 import { installAuthDocument, settleAuth } from "./auth-environment-fixture";
-import { installAuthLocale } from "./auth-locale-fixture.test";
+import { installAuthLocale } from "./auth-locale-fixture";
 import { installFetch, transport } from "./effects-session-fixture";
 import { sessionFixture } from "./session/session-fixture";
 import { AdminAuthenticatedShell } from "./shell";

@@ -8,7 +8,7 @@ import {
   installWriteFetch,
   type WriteReply,
 } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
 import { PendingCommandHostContext } from "../pending";
 import { createPendingHarness } from "../pending/pending-command-fixture";
@@ -23,7 +23,7 @@ import {
   required,
   type TestElement,
 } from "../solid-dom-fixture";
-import { configLocaleSession, provide } from "./config-test-scope-fixture.test";
+import { configLocaleSession, provide } from "./config-test-scope-fixture";
 
 const { AdminSessionHostContext } = await loadRenderModule<typeof import("../auth/shell")>(
   new URL("../auth/shell.tsx", import.meta.url).pathname,

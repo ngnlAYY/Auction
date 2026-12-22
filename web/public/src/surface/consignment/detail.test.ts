@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createComponent, flush } from "solid-js";
-import { detail, LISTINGS_PATH } from "./order-fixture.test";
+import { detail, LISTINGS_PATH } from "./order-fixture";
 import {
   controlEvent,
   DOMText,
@@ -18,8 +18,8 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
-import { loadDetail } from "./render-fixture.test";
+} from "./read-fixture";
+import { loadDetail } from "./render-fixture";
 
 test.each([
   ["关闭", () => response(status(false)), "The consignment market is disabled"],

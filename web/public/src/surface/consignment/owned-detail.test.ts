@@ -20,7 +20,7 @@ import {
   requestBody,
   WITHDRAW_PATH,
   withdrawReceipt,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -32,7 +32,7 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const DETAIL = `/consignment/me/${LISTING_A}`;
 // 明显的假标识，不对应任何真实 position 或损失案件。

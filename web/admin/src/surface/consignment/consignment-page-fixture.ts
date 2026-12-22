@@ -8,8 +8,8 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { withAdminTree } from "../settlement/settlement-tree-fixture";
 import { requestPath } from "./consignment-fixture";
 
 /** 写命令发出前会话复核 GET 的路径部分。 */

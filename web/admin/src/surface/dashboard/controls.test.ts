@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { parseJsonObject, type Reply, TEST_SESSION_BODY } from "../../api/api-request-fixture";
 import { completePayload } from "../../api/dashboard/dashboard-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { onlyNode } from "../view-fixture";
 import {
@@ -12,7 +12,7 @@ import {
   installPageFetch,
   pageReply,
   withAdminPage,
-} from "./admin-page-fixture.test";
+} from "./admin-page-fixture";
 
 const DASHBOARD = "/api/v1/admin/dashboard?include=collection_wait";
 const SESSION = "/api/v1/admin/session?include=server_time";

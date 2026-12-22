@@ -12,7 +12,7 @@ import {
   type WriteReply,
 } from "../../../api/api-request-fixture";
 import { adminFixtureText } from "../../../api/contract-text-fixture";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { PendingCommandHostContext } from "../../pending";
 import { createPendingHarness } from "../../pending/pending-command-fixture";
@@ -25,8 +25,8 @@ import {
   required,
   type TestElement,
 } from "../../solid-dom-fixture";
-import { loadConfigFixture } from "../config-render-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "../config-test-scope-fixture.test";
+import { loadConfigFixture } from "../config-render-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "../config-test-scope-fixture";
 import { ConfigDraftContext, useConfigDraft } from "../draft";
 import {
   runtimeConfigFormDefault,

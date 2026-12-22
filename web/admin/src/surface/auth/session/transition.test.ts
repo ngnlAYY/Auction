@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { expectReplacementRequiresDiscovery } from "./boundary-fixture.test";
+import { expectReplacementRequiresDiscovery } from "./boundary-fixture";
 import { stateView } from "./index";
 import {
   apply,

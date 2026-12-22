@@ -13,9 +13,9 @@ import {
   mountCompetition,
   settle,
   waitFor,
-} from "../../commands/competition-fixture.test";
-import { installDialogFocus } from "../../shell/dialog-focus-fixture.test";
-import { DomElement } from "../../shell/navigation-fixture.test";
+} from "../../commands/competition-fixture";
+import { installDialogFocus } from "../../shell/dialog-focus-fixture";
+import { DomElement } from "../../shell/navigation-fixture";
 import { reject, success } from "../../shell/session-fixture";
 
 const OTHER_WORLD = "0190f2b4-1c2d-4e5f-8a6b-000000000001";

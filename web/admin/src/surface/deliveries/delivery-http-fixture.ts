@@ -16,7 +16,7 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
-import { readDeliveryFixture } from "../../api/delivery/delivery-fixture.test";
+import { readDeliveryFixture } from "../../api/delivery/delivery-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
 import { settle } from "../solid-dom-fixture";
 

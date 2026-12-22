@@ -14,12 +14,12 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../../commands/competition-fixture.test";
+} from "../../commands/competition-fixture";
 import { mountReadPage } from "../../pagination/browser-fixture";
 import { success } from "../../shell/session-fixture";
 import { Fulfillment } from "../fulfillment";
 import { BidLog } from ".";
-import { mountRoundPage } from "./page-tree-fixture.test";
+import { mountRoundPage } from "./page-tree-fixture";
 
 function settledAuction(sequence: number) {
   return {

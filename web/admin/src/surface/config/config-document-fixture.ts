@@ -6,9 +6,9 @@ import type { WriteReply } from "../../api/api-request-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
 import { createElement } from "../solid-dom-fixture";
 import { configPage } from "./config-page-fixture";
-import { CONFIG_PROJECTION_QUERY } from "./config-projection-fixture.test";
-import { loadConfigFixture } from "./config-render-fixture.test";
-import { provide } from "./config-test-scope-fixture.test";
+import { CONFIG_PROJECTION_QUERY } from "./config-projection-fixture";
+import { loadConfigFixture } from "./config-render-fixture";
+import { provide } from "./config-test-scope-fixture";
 import { type ConfigDraft, ConfigDraftContext, useConfigDraft } from "./draft";
 
 const fixture = await loadConfigFixture();

@@ -18,9 +18,9 @@ import {
   maybeButton,
   settle,
 } from "./config-page-fixture";
-import { accepted, apiFailure, jsonObject } from "./config-projection-fixture.test";
-import { loadConfigFixture } from "./config-render-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+import { accepted, apiFailure, jsonObject } from "./config-projection-fixture";
+import { loadConfigFixture } from "./config-render-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 
 const fixture = await loadConfigFixture();
 const READ_PATH = "/api/v1/admin/runtime-switches";

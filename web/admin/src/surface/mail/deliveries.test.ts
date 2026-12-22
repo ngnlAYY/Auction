@@ -7,7 +7,7 @@ import type {
 } from "@auction/contracts/dto/admin/delivery";
 import { createComponent } from "solid-js";
 import { setAt } from "../../api/api-request-fixture";
-import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture.test";
+import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture";
 import {
   bodyOf,
   businessRequests,
@@ -16,7 +16,7 @@ import {
   jsonReply,
   unavailableReply,
   withHttp,
-} from "../deliveries/delivery-http-fixture.test";
+} from "../deliveries/delivery-http-fixture";
 
 test("linked_mail_uses_the_fence_decision_for_retry", async () => {
   const { LinkedDeliveryFixture } = await DELIVERY_RENDER.mailDeliveries();

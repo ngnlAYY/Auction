@@ -11,7 +11,7 @@ import {
   response,
   STATUS_PATH,
   status,
-} from "../surface/consignment/read-fixture.test";
+} from "../surface/consignment/read-fixture";
 import { clearConsignmentReadCacheForTests, fetchConsignmentStatus } from "./consignment-status";
 
 test("公开状态读取匿名、启用目录缓存与 ETag 再验证且成功严格解码", async () => {

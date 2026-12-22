@@ -29,7 +29,7 @@ import {
   checkedContract,
   readAdminFixture,
   requireOk,
-} from "./settlement-fixture.test";
+} from "./settlement-fixture";
 
 const DEFAULT_FILTERS = {
   openOnly: false,

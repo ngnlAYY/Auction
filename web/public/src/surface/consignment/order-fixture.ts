@@ -6,7 +6,7 @@ import type {
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import type { OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
 
-import { LISTING_A, response } from "./read-fixture.test";
+import { LISTING_A, response } from "./read-fixture";
 
 export const LISTINGS_PATH = "/api/v2/consignment/listings";
 export const ORDERS_PATH = "/api/v2/me/consignment/orders";

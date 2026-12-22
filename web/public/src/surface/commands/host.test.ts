@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { invalidateCookieSync, logoutPublic, requestPublicSessionCheck } from "../../api/session";
-import type { DomElement } from "../shell/navigation-fixture.test";
+import type { DomElement } from "../shell/navigation-fixture";
 import { ALICE, BOB, brokenBody, reject, success } from "../shell/session-fixture";
 import {
   AUCTION_ID,
@@ -23,7 +23,7 @@ import {
   type SentRequest,
   settle,
   waitFor,
-} from "./competition-fixture.test";
+} from "./competition-fixture";
 
 const NOTICE = "public-command-notices";
 const ENTRY_STATUS = "public-command-notices__entry-status";

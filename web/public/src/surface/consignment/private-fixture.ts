@@ -13,10 +13,10 @@ import { createComponent } from "solid-js";
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 import type { createPublicShellSession } from "../shell/session";
 import { ALICE, BOB } from "../shell/session-fixture";
-import { detail } from "./order-fixture.test";
+import { detail } from "./order-fixture";
 import { mountPublicPage, settle } from "./page-mount-fixture";
 import { SHARED_SOURCES } from "./pages-fixture";
-import { controlEvent, LISTING_A, LISTINGS_PATH, type RequestRecord } from "./read-fixture.test";
+import { controlEvent, LISTING_A, LISTINGS_PATH, type RequestRecord } from "./read-fixture";
 
 export { ALICE, BOB };
 

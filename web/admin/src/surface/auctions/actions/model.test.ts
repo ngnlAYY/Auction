@@ -9,7 +9,7 @@ import {
   requestFixture,
   SESSION_REPLY,
   SESSION_REQUEST,
-} from "../../../api/auction-contract-fixture.test";
+} from "../../../api/auction-contract-fixture";
 import type { AdminAuctionCapabilities } from "../../../api/auctions";
 import {
   executeAdminAuctionLifecycle,

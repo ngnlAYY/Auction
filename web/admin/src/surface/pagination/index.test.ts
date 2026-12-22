@@ -8,7 +8,7 @@ import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanu
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { PageSizePicker } from "@auction/web-shared/ui/components/pager/size";
 import { createRoot, flush } from "solid-js";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 
 interface Element {
   readonly tag: unknown;

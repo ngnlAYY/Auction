@@ -11,7 +11,7 @@ import {
   jsonObject,
   objectAt,
   valueAt,
-} from "../config-projection-fixture.test";
+} from "../config-projection-fixture";
 import {
   LIST_FIELDS as OPERATIONAL_LIST_FIELDS,
   SIGNED_NUMBER_FIELDS as OPERATIONAL_SIGNED_NUMBER_FIELDS,

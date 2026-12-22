@@ -5,7 +5,7 @@ import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
 import { parseJsonObject } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
-import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 import { button, failure, present, reply, success } from "./consignment-fixture";
 import { serveRoutes, withConsignmentPage } from "./consignment-page-fixture";

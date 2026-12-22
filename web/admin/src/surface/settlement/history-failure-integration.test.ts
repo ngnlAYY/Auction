@@ -5,15 +5,15 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { installFixtureFetch, recordRequest } from "../../api/api-request-fixture";
-import { adminContract } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { adminContract } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import * as pageSizePreference from "../pagination/preferences";
 import type { AdminActionFeedback } from "../presentation";
 import { createComponent, settle } from "../solid-dom-fixture";
 import { currentTestDocument } from "../test-dom-fixture";
 import type { RecoveryConfirmationDraft } from "./recovery";
-import { requireElement, withAdminTree } from "./settlement-tree-fixture.test";
+import { requireElement, withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 const OLD_AUCTION_ID = "00000000-0000-4000-8000-000000000020";

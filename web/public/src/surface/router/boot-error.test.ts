@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { LANGUAGE_STORAGE_KEY } from "@auction/web-shared/ui/i18n";
-import { dispatch, waitFor } from "../commands/competition-fixture.test";
-import { installDialogFocus } from "../shell/dialog-focus-fixture.test";
-import { mountPublicApp } from "../shell/navigation-fixture.test";
+import { dispatch, waitFor } from "../commands/competition-fixture";
+import { installDialogFocus } from "../shell/dialog-focus-fixture";
+import { mountPublicApp } from "../shell/navigation-fixture";
 import { reject, success } from "../shell/session-fixture";
 import { PUBLIC_LOCALE_CATALOG } from "./locale-catalog";
 

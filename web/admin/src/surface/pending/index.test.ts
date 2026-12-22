@@ -11,9 +11,9 @@ import {
   writeNotSent,
   writeOutcomeUnknown,
 } from "../../api/failure";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import { adminApiErrorMessage } from "../presentation";
 import { createElement, findAll, insert, installTestDocument } from "../solid-dom-fixture";
 import { createPendingHarness, settlePending, waitForAttempt } from "./pending-command-fixture";

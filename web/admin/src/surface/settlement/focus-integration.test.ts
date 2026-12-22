@@ -10,12 +10,12 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
-import { adminContract } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { adminContract } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { createComponent, createElement, insert, insertNode, settle } from "../solid-dom-fixture";
 import { currentTestDocument } from "../test-dom-fixture";
-import { requireElement, withAdminTree } from "./settlement-tree-fixture.test";
+import { requireElement, withAdminTree } from "./settlement-tree-fixture";
 
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 const MAIN = "/settlement?world=main&page_size=10";
