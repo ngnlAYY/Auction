@@ -1,6 +1,4 @@
-//! 结算义务的来源：拍卖或寄售合同，二者恰一。
-
-use crate::{AuctionId, CommandId, ConsignmentContractId, DomainError, LotId, SubmissionId};
+//! 寄售合同种类。
 
 crate::closed_enum! {
     [parse = parse]
@@ -14,45 +12,9 @@ crate::closed_enum! {
     }
 }
 
-/// 义务来源：恰一个。拍卖保留原命令与投稿；寄售只引用真实合同。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementOrigin {
-    Auction {
-        auction_id: AuctionId,
-        lot_id: LotId,
-        origin_command_id: CommandId,
-        submission_id: Option<SubmissionId>,
-    },
-    Consignment {
-        contract_id: ConsignmentContractId,
-        kind: ConsignmentContractKind,
-    },
-}
-
-impl SettlementOrigin {
-    /// 任一标识为零 UUID 即拒绝（不变量 6：非法身份失败关闭）。
-    pub fn validate(&self) -> Result<(), DomainError> {
-        let valid = match self {
-            Self::Auction { auction_id, lot_id, origin_command_id, submission_id } => {
-                !auction_id.is_nil()
-                    && !lot_id.is_nil()
-                    && !origin_command_id.is_nil()
-                    && !submission_id.is_some_and(SubmissionId::is_nil)
-            }
-            Self::Consignment { contract_id, .. } => !contract_id.is_nil(),
-        };
-        if valid {
-            Ok(())
-        } else {
-            Err(DomainError::InvalidSettlementObligation("义务来源标识无效"))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{ConsignmentContractKind, SettlementOrigin};
-    use crate::{AuctionId, CommandId, ConsignmentContractId, LotId};
+    use super::ConsignmentContractKind;
 
     #[test]
     fn kind_names_round_trip_and_unknown_is_rejected() {
@@ -60,28 +22,5 @@ mod tests {
             assert_eq!(ConsignmentContractKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(ConsignmentContractKind::parse("Sale"), None);
-    }
-
-    #[test]
-    fn origin_rejects_nil_identifiers() {
-        let nil = uuid::Uuid::nil();
-        let consignment = SettlementOrigin::Consignment {
-            contract_id: ConsignmentContractId::new(),
-            kind: ConsignmentContractKind::Sale,
-        };
-        assert!(consignment.validate().is_ok());
-        let nil_contract = SettlementOrigin::Consignment {
-            contract_id: ConsignmentContractId::from_uuid(nil),
-            kind: ConsignmentContractKind::Sale,
-        };
-        assert!(nil_contract.validate().is_err());
-        let auction = |lot: LotId| SettlementOrigin::Auction {
-            auction_id: AuctionId::new(),
-            lot_id: lot,
-            origin_command_id: CommandId::new(),
-            submission_id: None,
-        };
-        assert!(auction(LotId::new()).validate().is_ok());
-        assert!(auction(LotId::from_uuid(nil)).validate().is_err());
     }
 }

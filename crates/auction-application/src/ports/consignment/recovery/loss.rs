@@ -254,12 +254,6 @@ pub trait PositionLossStore: Send + Sync {
         &self,
         command: ConfirmPositionLossCommand,
     ) -> ConsignmentFuture<'_, PositionLossReceipt>;
-
-    /// 追加损失案件的人工结果。
-    fn record_loss_case_outcome(
-        &self,
-        command: RecordLossCaseOutcomeCommand,
-    ) -> ConsignmentFuture<'_, LossCaseOutcomeReceipt>;
 }
 
 /// 卖家本人可查的损失回执：案件编号、当前状态与最近一份回执。

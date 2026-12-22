@@ -103,12 +103,12 @@ pub fn decide_purchase(
     })
 }
 
-fn party_may_trade(party: &PurchaseParty) -> bool {
+pub(in crate::consignment) fn party_may_trade(party: &PurchaseParty) -> bool {
     party.active && party.eligible
 }
 
 /// 只有 main（无季界）与 isekai 的开放季允许新成交；预停、关闭、未知与世界和季态不符一律拒绝。
-fn season_allows_purchase(world: World, season: SeasonState) -> bool {
+pub(in crate::consignment) fn season_allows_purchase(world: World, season: SeasonState) -> bool {
     matches!(
         (world, season),
         (World::Main, SeasonState::NotSeasonal) | (World::Isekai, SeasonState::Open)

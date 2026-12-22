@@ -23,10 +23,7 @@ use crate::ports::consignment::{
     SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
     WithdrawDepositReceipt, WriteStart, WriteStartOutcome,
 };
-use crate::ports::consignment::{
-    ConsignmentError, ListingDelistReason, validate_listing_client_command_id,
-    validate_listing_request_id,
-};
+use crate::ports::consignment::{ConsignmentError, ListingDelistReason, validate_listing_command};
 use crate::ports::core::RequestHash;
 use crate::services::consignment::deposit::encoding::{
     canonical_append_observation, canonical_apply_mail_proof, canonical_decide_envelope,
@@ -87,17 +84,8 @@ impl DepositCommandService {
         expected_version: ListingVersion,
         request_id: Option<String>,
     ) -> Result<ReservationReceipt, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
-        let mut command = IssueReservationCommand {
-            command_id,
-            seller_user_id,
-            listing_id,
-            expected_version,
-            request_hash: RequestHash::new([0; 32]),
-            request_id,
-        };
-        command.request_hash = canonical_issue_reservation(&command).request_hash();
+        let command =
+            issue_command(seller_user_id, command_id, listing_id, expected_version, request_id)?;
         self.reservations.issue_reservation(command).await
     }
 
@@ -112,17 +100,8 @@ impl DepositCommandService {
         expected_version: ListingVersion,
         request_id: Option<String>,
     ) -> Result<Option<ReservationReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
-        let mut command = IssueReservationCommand {
-            command_id,
-            seller_user_id,
-            listing_id,
-            expected_version,
-            request_hash: RequestHash::new([0; 32]),
-            request_id,
-        };
-        command.request_hash = canonical_issue_reservation(&command).request_hash();
+        let command =
+            issue_command(seller_user_id, command_id, listing_id, expected_version, request_id)?;
         self.reservations
             .replay_issue_reservation(
                 command.seller_user_id,
@@ -133,7 +112,7 @@ impl DepositCommandService {
             .await
     }
 
-    /// Worker 或命令子事实退休预约；系统 ID 由预约、代与失效事实派生。
+    /// 按失效事实退休预约；系统 ID 由预约、代与失效事实派生。目前没有生产调用方。
     pub async fn expire_reservation(
         &self,
         reservation_id: Uuid,
@@ -219,8 +198,7 @@ impl DepositCommandService {
         expected_version: u64,
         request_id: Option<String>,
     ) -> Result<crate::ports::consignment::RecheckReceipt, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         let mut command = RecheckQuarantineCommand {
             command_id,
             admin_actor,
@@ -238,8 +216,7 @@ impl DepositCommandService {
         &self,
         input: ReleaseQuarantineAdminInput,
     ) -> Result<ReleaseReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         let mut command = ReleaseQuarantineCommand {
             command_id: input.command_id,
             actor: DepositActor::Admin(input.admin_actor),
@@ -396,8 +373,7 @@ impl DepositCommandService {
         expected_version: ListingVersion,
         request_id: Option<String>,
     ) -> Result<WithdrawDepositReceipt, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         let mut command = WithdrawDepositCommand {
             command_id,
             seller_user_id,
@@ -424,18 +400,14 @@ impl DepositCommandService {
         reason: ListingDelistReason,
         request_id: Option<String>,
     ) -> Result<crate::ports::consignment::OperationsHoldReceipt, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
-        let mut command = SetOperationsHoldCommand {
+        let command = set_hold_command(
             admin_actor,
             command_id,
             listing_id,
             expected_version,
-            request_hash: RequestHash::new([0; 32]),
-            request_id,
             reason,
-        };
-        command.request_hash = canonical_set_hold(&command).request_hash();
+            request_id,
+        )?;
         self.controls.set_operations_hold(command).await
     }
 
@@ -451,18 +423,14 @@ impl DepositCommandService {
         reason: ListingDelistReason,
         request_id: Option<String>,
     ) -> Result<Option<crate::ports::consignment::OperationsHoldReceipt>, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
-        let mut command = SetOperationsHoldCommand {
+        let command = set_hold_command(
             admin_actor,
             command_id,
             listing_id,
             expected_version,
-            request_hash: RequestHash::new([0; 32]),
-            request_id,
             reason,
-        };
-        command.request_hash = canonical_set_hold(&command).request_hash();
+            request_id,
+        )?;
         self.controls
             .replay_set_operations_hold(
                 command.admin_actor,
@@ -483,8 +451,7 @@ impl DepositCommandService {
         hold_id: Uuid,
         request_id: Option<String>,
     ) -> Result<crate::ports::consignment::OperationsHoldReceipt, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         let mut command = ReleaseOperationsHoldCommand {
             admin_actor,
             command_id,
@@ -541,4 +508,48 @@ impl DepositCommandService {
         command.request_hash = canonical_season_close(&command).request_hash();
         self.seasons.close_season(command).await
     }
+}
+
+/// 校验命令 ID 与请求号，组装带规范摘要的预约签发命令；首次提交与重放共用。
+fn issue_command(
+    seller_user_id: UserId,
+    command_id: CommandId,
+    listing_id: Uuid,
+    expected_version: ListingVersion,
+    request_id: Option<String>,
+) -> Result<IssueReservationCommand, ConsignmentError> {
+    validate_listing_command(command_id, request_id.as_deref())?;
+    let mut command = IssueReservationCommand {
+        command_id,
+        seller_user_id,
+        listing_id,
+        expected_version,
+        request_hash: RequestHash::new([0; 32]),
+        request_id,
+    };
+    command.request_hash = canonical_issue_reservation(&command).request_hash();
+    Ok(command)
+}
+
+/// 同上，组装 Admin 下架或止售命令。
+fn set_hold_command(
+    admin_actor: String,
+    command_id: CommandId,
+    listing_id: Uuid,
+    expected_version: ListingVersion,
+    reason: ListingDelistReason,
+    request_id: Option<String>,
+) -> Result<SetOperationsHoldCommand, ConsignmentError> {
+    validate_listing_command(command_id, request_id.as_deref())?;
+    let mut command = SetOperationsHoldCommand {
+        admin_actor,
+        command_id,
+        listing_id,
+        expected_version,
+        request_hash: RequestHash::new([0; 32]),
+        request_id,
+        reason,
+    };
+    command.request_hash = canonical_set_hold(&command).request_hash();
+    Ok(command)
 }

@@ -12,14 +12,17 @@ use auction_time::{Duration, Timestamp};
 
 use super::deposit::PositionState;
 use super::errors::ListingError;
-use super::purchase::{PurchaseFacts, PurchaseFunding, PurchaseGrant, PurchaseParty};
-use super::{ListingMode, ListingPrice, ListingState, PRICING_VERSION, SeasonState, quote_v1};
-use crate::World;
+use super::purchase::{
+    PurchaseFacts, PurchaseFunding, PurchaseGrant, PurchaseParty, party_may_trade,
+    season_allows_purchase,
+};
+use super::{ListingMode, ListingPrice, ListingState, PRICING_VERSION, quote_v1};
 
 /// 默认砍价有效时长（72 小时）。
 pub const OFFER_TTL: Duration = Duration::hours(72);
 
 crate::closed_enum! {
+    [parse = from_name]
     /// 砍价记录的持久状态闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum OfferState {
@@ -36,22 +39,16 @@ impl FromStr for OfferState {
     type Err = ListingError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "pending" => Ok(Self::Pending),
-            "accepted" => Ok(Self::Accepted),
-            "rejected" => Ok(Self::Rejected),
-            "withdrawn" => Ok(Self::Withdrawn),
-            "expired" => Ok(Self::Expired),
-            "cancelled" => Ok(Self::Cancelled),
-            _ => Err(ListingError::InvalidTransition {
-                from: "unknown",
-                action: "decode_offer_state",
-            }),
-        }
+        // 不变量 6、7：现有错误闭集用固定动作码区分编码失败，不回显原始输入。
+        Self::from_name(value).ok_or(ListingError::InvalidTransition {
+            from: "unknown",
+            action: "decode_offer_state",
+        })
     }
 }
 
 crate::closed_enum! {
+    [parse = from_name]
     /// 砍价被系统自动取消的原因闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum OfferCancelReason {
@@ -66,16 +63,11 @@ impl FromStr for OfferCancelReason {
     type Err = ListingError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "listing_sold" => Ok(Self::ListingSold),
-            "listing_inactive" => Ok(Self::ListingInactive),
-            "offers_disabled" => Ok(Self::OffersDisabled),
-            "price_changed" => Ok(Self::PriceChanged),
-            _ => Err(ListingError::InvalidTransition {
-                from: "unknown",
-                action: "decode_offer_cancel_reason",
-            }),
-        }
+        // 不变量 6、7：现有错误闭集用固定动作码区分编码失败，不回显原始输入。
+        Self::from_name(value).ok_or(ListingError::InvalidTransition {
+            from: "unknown",
+            action: "decode_offer_cancel_reason",
+        })
     }
 }
 
@@ -272,7 +264,7 @@ pub fn decide_accept_offer_consigned(
         .and_then(|position| position.generation)
         .filter(|generation| *generation >= 1)
         .ok_or(OfferRejection::CustodyUnproven)?;
-    if !season_allows_sale(listing.world, facts.season) {
+    if !season_allows_purchase(listing.world, facts.season) {
         return Err(OfferRejection::SeasonClosed);
     }
     if facts.buyer.is_authenticated_bot || facts.seller.is_authenticated_bot {
@@ -366,17 +358,6 @@ pub fn decide_accept_offer_direct(
         return Err(OfferRejection::ParticipantIneligible);
     }
     Ok(())
-}
-
-fn party_may_trade(party: &PurchaseParty) -> bool {
-    party.active && party.eligible
-}
-
-fn season_allows_sale(world: World, season: SeasonState) -> bool {
-    matches!(
-        (world, season),
-        (World::Main, SeasonState::NotSeasonal) | (World::Isekai, SeasonState::Open)
-    )
 }
 
 #[cfg(test)]

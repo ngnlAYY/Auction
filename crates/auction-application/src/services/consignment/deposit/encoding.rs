@@ -74,9 +74,7 @@ impl CommandEncoding {
         actor: &DepositActor,
         target: CommandTarget<'_>,
     ) -> Self {
-        let mut encoding = Self { bytes: COMMAND_PREFIX_V2.to_vec() };
-        encoding.text(operation);
-        encoding.text(actor.kind());
+        let mut encoding = Self::raw(operation, actor.kind());
         match actor {
             DepositActor::PublicUser(user_id) => encoding.bytes(user_id.as_uuid().as_bytes()),
             DepositActor::Admin(actor_ref) => encoding.text(actor_ref),
@@ -119,11 +117,17 @@ impl CommandEncoding {
     /// 服务命令头部；与 [`Self::with_operation`] 对 `Worker`/`System` 写出的字节相同，供操作名或
     /// actor 类型不在拍卖闭集内的派发、退件接管与恢复流复用。
     pub fn service(operation: &str, actor_kind: &str, target: Uuid) -> Self {
+        let mut encoding = Self::raw(operation, actor_kind);
+        encoding.text(DepositActor::DEPOSIT_SERVICE_REF);
+        encoding.uuid(target);
+        encoding
+    }
+
+    /// 只写前缀、操作与 actor 类型；actor 引用与目标布局不同的命令流由调用方续写。
+    pub(in crate::services::consignment) fn raw(operation: &str, actor_kind: &str) -> Self {
         let mut encoding = Self { bytes: COMMAND_PREFIX_V2.to_vec() };
         encoding.text(operation);
         encoding.text(actor_kind);
-        encoding.text(DepositActor::DEPOSIT_SERVICE_REF);
-        encoding.uuid(target);
         encoding
     }
 
@@ -149,8 +153,7 @@ impl CommandEncoding {
 
     /// 追加长度前缀 UTF-8。
     pub fn text(&mut self, value: &str) {
-        self.u64(value.len() as u64);
-        self.bytes(value.as_bytes());
+        write_text(&mut self.bytes, value);
     }
 
     /// 追加稳定原信键。
@@ -580,7 +583,8 @@ fn write_invalidation_fact(output: &mut Vec<u8>, invalidation: ReservationInvali
     }
 }
 
-fn write_text(output: &mut Vec<u8>, value: &str) {
+/// 长度前缀 UTF-8 追加到业务键或规范字节。
+pub(in crate::services::consignment) fn write_text(output: &mut Vec<u8>, value: &str) {
     output.extend_from_slice(&(value.len() as u64).to_be_bytes());
     output.extend_from_slice(value.as_bytes());
 }

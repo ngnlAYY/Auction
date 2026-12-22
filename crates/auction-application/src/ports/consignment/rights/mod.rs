@@ -6,7 +6,7 @@ mod notice_work;
 mod store;
 
 pub use crypto::{ChallengeAad, RightChallengeCrypto, RightCryptoError, SealedChallengeSecret};
-pub use notice::{RightNoticeDisposition, RightNoticeKind, RightNoticeRequest};
+pub use notice::{RightNoticeDisposition, RightNoticeKind};
 pub use notice_work::{
     ClaimedRightNotice, RightNoticeFuture, RightNoticeLease, RightNoticeSecret,
     RightNoticeStoreError, RightNoticeWorkStore,

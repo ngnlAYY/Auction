@@ -11,7 +11,7 @@ use crate::ports::consignment::{
     AdminLossCaseRecord, ConfirmPositionLossCommand, ConsignmentError, ListingDelistReason,
     LossCaseAdmin, LossCaseOutcome, LossCaseOutcomeReceipt, LossLastKnownRef, LossProofReceipt,
     PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand, RecordLossProofCommand,
-    validate_listing_client_command_id, validate_listing_request_id,
+    validate_listing_command,
 };
 use crate::ports::core::RequestHash;
 use crate::services::consignment::recovery::encoding::{
@@ -62,8 +62,7 @@ impl LossCaseAdminService {
         &self,
         input: RecordLossOutcomeInput,
     ) -> Result<LossCaseOutcomeReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         let mut command = RecordLossCaseOutcomeCommand {
             admin_actor: input.admin_actor,
             command_id: input.command_id,
@@ -135,8 +134,7 @@ impl PositionLossConfirmService {
         &self,
         input: ConfirmPositionLossInput,
     ) -> Result<PositionLossReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         let mut command = ConfirmPositionLossCommand {
             admin_actor: input.admin_actor,
             command_id: input.command_id,
@@ -159,8 +157,7 @@ impl PositionLossConfirmService {
         &self,
         input: RecordLossProofInput,
     ) -> Result<LossProofReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         if !valid_text(&input.source_kind, 64)
             || !valid_text(&input.observation_ref, 128)
             || LossLastKnownRef::new(input.observation_ref.clone()).is_err()

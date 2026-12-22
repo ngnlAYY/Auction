@@ -14,6 +14,7 @@ pub const DEFAULT_DISPLAY_TTL_DAYS: i64 = 30;
 pub const DEFAULT_DEPOSIT_TTL_DAYS: i64 = 7;
 
 crate::closed_enum! {
+    [parse = from_name]
     /// 登记时确定的挂单模式。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ListingMode {
@@ -28,16 +29,14 @@ impl FromStr for ListingMode {
     type Err = ListingError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "direct" => Ok(Self::Direct),
-            "consigned" => Ok(Self::Consigned),
-            // 不变量 6、7：现有错误闭集用固定动作码区分编码失败，不回显原始输入。
-            _ => Err(ListingError::InvalidTransition { from: "unknown", action: "decode_mode" }),
-        }
+        // 不变量 6、7：现有错误闭集用固定动作码区分编码失败，不回显原始输入。
+        Self::from_name(value)
+            .ok_or(ListingError::InvalidTransition { from: "unknown", action: "decode_mode" })
     }
 }
 
 crate::closed_enum! {
+    [parse = from_name]
     /// 一口价挂单状态。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ListingState {
@@ -89,20 +88,9 @@ impl FromStr for ListingState {
     type Err = ListingError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "resolving" => Ok(Self::Resolving),
-            "displayed" => Ok(Self::Displayed),
-            "awaiting_deposit" => Ok(Self::AwaitingDeposit),
-            "deposit_accepted" => Ok(Self::DepositAccepted),
-            "available" => Ok(Self::Available),
-            "sale_pending" => Ok(Self::SalePending),
-            "held_off_market" => Ok(Self::HeldOffMarket),
-            "withdrawal_pending" => Ok(Self::WithdrawalPending),
-            "rejected" => Ok(Self::Rejected),
-            "expired" => Ok(Self::Expired),
-            "closed" => Ok(Self::Closed),
-            _ => Err(ListingError::InvalidTransition { from: "unknown", action: "decode_state" }),
-        }
+        // 不变量 6、7：现有错误闭集用固定动作码区分编码失败，不回显原始输入。
+        Self::from_name(value)
+            .ok_or(ListingError::InvalidTransition { from: "unknown", action: "decode_state" })
     }
 }
 

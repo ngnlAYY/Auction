@@ -8,11 +8,11 @@ use std::collections::HashSet;
 use sha2::{Digest, Sha256};
 
 use crate::consignment::deposit::errors::DepositError;
+use crate::consignment::prefixed_token::{format_prefixed, parse_prefixed};
+use crate::consignment::rights::TextFault;
 
 /// 预约令牌前缀。
 pub const TOKEN_PREFIX: &str = "C1-";
-/// 预约令牌正文的固定字符数。
-pub const TOKEN_BODY_LEN: usize = 43;
 /// 完整令牌文本的 ASCII 字节数。
 pub const TOKEN_TEXT_LEN: usize = 46;
 /// 随机量字节数。
@@ -21,8 +21,6 @@ pub const TOKEN_RANDOM_BYTES: usize = 32;
 pub const DEPOSIT_ITEM_LIMIT: usize = 20;
 /// 寄售正文固定原始字节上限。
 pub const DEPOSIT_BYTE_LIMIT: usize = 2_048;
-
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// 32 字节预约随机量。
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -68,35 +66,17 @@ impl TokenDigest {
 
 /// 把 32 字节随机量编码为固定令牌文本。
 pub fn format_token(entropy: [u8; TOKEN_RANDOM_BYTES]) -> TokenText {
-    let body = encode_body(&entropy);
-    let mut text = String::with_capacity(TOKEN_TEXT_LEN);
-    text.push_str(TOKEN_PREFIX);
-    for byte in body {
-        text.push(char::from(byte));
-    }
-    TokenText(text)
+    TokenText(format_prefixed(TOKEN_PREFIX, &entropy))
 }
 
 /// 严格解析规范令牌文本；不接受 `=`、其他长度、未知前缀或非规范填充位。
 pub fn parse_token(text: &str) -> Result<ReservationToken, DepositError> {
-    let bytes = text.as_bytes();
-    if bytes.contains(&b'=') {
-        return Err(DepositError::TokenAlphabet);
-    }
-    if bytes.len() != TOKEN_TEXT_LEN {
-        return Err(DepositError::TokenLength);
-    }
-    if !bytes.starts_with(TOKEN_PREFIX.as_bytes()) {
-        return Err(DepositError::TokenPrefix);
-    }
-    let body = &bytes[TOKEN_PREFIX.len()..];
-    let entropy = decode_body(body)?;
-    // 解码后重新编码逐字比较，拒绝任何非唯一编码。
-    let canonical = format_token(entropy);
-    if canonical.as_str() != text {
-        return Err(DepositError::TokenNonCanonical);
-    }
-    Ok(ReservationToken(entropy))
+    parse_prefixed(TOKEN_PREFIX, text).map(ReservationToken).map_err(|fault| match fault {
+        TextFault::Prefix => DepositError::TokenPrefix,
+        TextFault::Length => DepositError::TokenLength,
+        TextFault::Alphabet => DepositError::TokenAlphabet,
+        TextFault::NonCanonical => DepositError::TokenNonCanonical,
+    })
 }
 
 /// 计算规范令牌文本 ASCII 的 SHA-256。
@@ -121,6 +101,8 @@ pub fn is_system_rts(sender: &str, subject: &str) -> bool {
 }
 
 /// 逐行解析寄售正文，保留原引用顺序。
+///
+/// 生产链路目前没有调用方：收件决定只按世界、规范 EID 与卖家匹配预约，不解析正文。
 ///
 /// 不变量 6、7：超限、自由文本、重复引用与未知版本全部失败关闭，不截断或猜测。
 ///
@@ -196,66 +178,6 @@ fn strip_crlf(line: &[u8]) -> Result<&[u8], DepositError> {
         Some((b'\r', rest)) if !rest.contains(&b'\r') => Ok(rest),
         Some((_, _)) if line.contains(&b'\r') => Err(DepositError::BodyIsolatedCr),
         _ => Ok(line),
-    }
-}
-
-fn encode_body(entropy: &[u8; TOKEN_RANDOM_BYTES]) -> [u8; TOKEN_BODY_LEN] {
-    let mut output = [b'A'; TOKEN_BODY_LEN];
-    let mut buffer = 0_u32;
-    let mut bits = 0_u32;
-    let mut written = 0;
-    for byte in entropy {
-        buffer = (buffer << 8) | u32::from(*byte);
-        bits += 8;
-        while bits >= 6 {
-            bits -= 6;
-            output[written] = ALPHABET[((buffer >> bits) & 0x3f) as usize];
-            written += 1;
-        }
-        buffer &= (1_u32 << bits) - 1;
-    }
-    if bits > 0 {
-        output[written] = ALPHABET[((buffer << (6 - bits)) & 0x3f) as usize];
-    }
-    output
-}
-
-fn decode_body(body: &[u8]) -> Result<[u8; TOKEN_RANDOM_BYTES], DepositError> {
-    let mut output = [0_u8; TOKEN_RANDOM_BYTES];
-    let mut written = 0;
-    let mut buffer = 0_u32;
-    let mut bits = 0_u32;
-    for byte in body {
-        let value = decode_char(*byte).ok_or(DepositError::TokenAlphabet)?;
-        buffer = (buffer << 6) | u32::from(value);
-        bits += 6;
-        while bits >= 8 {
-            bits -= 8;
-            if written >= TOKEN_RANDOM_BYTES {
-                return Err(DepositError::TokenLength);
-            }
-            output[written] = ((buffer >> bits) & 0xff) as u8;
-            written += 1;
-        }
-        buffer &= (1_u32 << bits) - 1;
-    }
-    if bits > 0 && buffer != 0 {
-        return Err(DepositError::TokenNonCanonical);
-    }
-    if written != TOKEN_RANDOM_BYTES {
-        return Err(DepositError::TokenLength);
-    }
-    Ok(output)
-}
-
-fn decode_char(byte: u8) -> Option<u8> {
-    match byte {
-        b'A'..=b'Z' => Some(byte - b'A'),
-        b'a'..=b'z' => Some(byte - b'a' + 26),
-        b'0'..=b'9' => Some(byte - b'0' + 52),
-        b'-' => Some(62),
-        b'_' => Some(63),
-        _ => None,
     }
 }
 

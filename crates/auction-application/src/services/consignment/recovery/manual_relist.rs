@@ -10,8 +10,7 @@ use auction_domain::{CommandId, UserId};
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    ConsignmentError, CustodyRelistStore, RelistCommand, RelistReceipt,
-    validate_listing_client_command_id, validate_listing_request_id,
+    ConsignmentError, CustodyRelistStore, RelistCommand, RelistReceipt, validate_listing_command,
 };
 use crate::ports::core::RequestHash;
 use crate::services::consignment::recovery::encoding::canonical_relist;
@@ -65,8 +64,7 @@ fn relist_command(
     expected_version: ListingVersion,
     request_id: Option<String>,
 ) -> Result<RelistCommand, ConsignmentError> {
-    validate_listing_client_command_id(command_id)?;
-    validate_listing_request_id(request_id.as_deref())?;
+    validate_listing_command(command_id, request_id.as_deref())?;
     let mut command = RelistCommand {
         command_id,
         seller_user_id,

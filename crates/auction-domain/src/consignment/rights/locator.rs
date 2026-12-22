@@ -4,8 +4,8 @@
 
 use sha2::{Digest, Sha256};
 
-use super::encoding::{RANDOM_BYTES, TEXT_LEN, format_prefixed, parse_prefixed};
 use super::errors::RightsError;
+use crate::consignment::prefixed_token::{RANDOM_BYTES, TEXT_LEN, format_prefixed, parse_prefixed};
 
 /// 定位符前缀。
 pub const LOCATOR_PREFIX: &str = "R1-";

@@ -11,6 +11,7 @@ mod note;
 mod notification;
 mod offer;
 mod order_stage;
+mod prefixed_token;
 mod pricing;
 pub mod purchase;
 pub mod recovery;
