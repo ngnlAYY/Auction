@@ -17,8 +17,10 @@ use crate::settings::errors::ConfigError;
 use crate::settings::validation::paths::{
     resolve_config_path, resolve_secrets_path, resolve_worker_paths,
 };
+use crate::settings::worker_validation::forum::parse_public_base_url;
 use crate::settings::{
-    AuctionConfig, CONFIG_FILE_ENV, MoogleMailWorkerConfig, Role, RoleSessionConfig, SessionConfig,
+    AuctionConfig, CONFIG_FILE_ENV, ForumSyncWorkerConfig, MoogleMailWorkerConfig, Role,
+    RoleSessionConfig, SessionConfig,
 };
 
 /// 同源 Worker 角色文件的非敏感路径，供 Admin 装配 runtime 文件存储时加载部署基值。
@@ -183,6 +185,7 @@ impl AppConfig {
         let common = load_common_file(&common_config_path)?;
         let CommonFileConfig {
             log_filter,
+            public_base_url,
             metrics,
             readiness,
             database_profiles,
@@ -192,7 +195,8 @@ impl AppConfig {
             consignment,
             web,
         } = common;
-        let worker = resolve_worker_paths(config_path.as_deref(), worker)?;
+        let mut worker = resolve_worker_paths(config_path.as_deref(), worker)?;
+        inherit_public_base_url(&mut worker.forum, public_base_url)?;
         let secrets_path = Some(resolve_secrets_path(config_path.as_deref(), secrets_file));
         let runtime_config_path =
             runtime_config_file.map(|path| resolve_config_path(config_path.as_deref(), path));
@@ -235,6 +239,30 @@ impl AppConfig {
             mode,
         )
     }
+}
+
+/// 把公共文件的公开地址并入论坛区块，使三角色从同一字段读取有效值。
+///
+/// 即时出价由 Public 冻结提醒正文，慢速代理由 Worker 冻结；两边地址不同会让同一场次的
+/// 提醒指向不同站点，因此 Worker 角色值与公共值的 origin 不一致时失败关闭。
+fn inherit_public_base_url(
+    forum: &mut ForumSyncWorkerConfig,
+    common: Option<String>,
+) -> Result<(), ConfigError> {
+    let Some(common) = common else {
+        return Ok(());
+    };
+    let origin = parse_public_base_url(&common)?.origin();
+    if let Some(value) = &forum.public_base_url {
+        if parse_public_base_url(value)?.origin() != origin {
+            return Err(ConfigError::InvalidForumConfig(
+                "worker.forum.public_base_url 与 common.toml 的 public_base_url 必须是同一 origin",
+            ));
+        }
+        return Ok(());
+    }
+    forum.public_base_url = Some(common);
+    Ok(())
 }
 
 /// 角色文件只接受该角色真正消费的区块。
@@ -561,6 +589,47 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
             }
             error => panic!("期望 invalid_runtime_config，收到 {error}"),
         }
+    }
+
+    #[test]
+    fn common_public_base_url_is_shared_by_public_and_worker() {
+        let fixture = AlertFixture::new();
+        fixture.write_runtime(&AdminRuntimeDocument::default());
+        let public_path = fixture.directory.join("public.toml");
+        fs::write(&public_path, "common_file = \"common.toml\"\nsecrets_file = \"secrets.toml\"\n")
+            .unwrap();
+        let common = |contents: &str| {
+            fs::write(fixture.directory.join("common.toml"), contents).unwrap();
+        };
+        fixture.write_worker(false, false, false, "main");
+        let url = |role, path: &PathBuf| {
+            AppConfig::load_from_path(role, path)
+                .map(|config| config.public_base_url().map(str::to_owned))
+        };
+
+        assert_eq!(url(Role::Public, &public_path).unwrap(), None);
+        common("public_base_url = \"https://auction.example.invalid\"\n");
+        let expected = Some("https://auction.example.invalid".to_owned());
+        assert_eq!(url(Role::Public, &public_path).unwrap(), expected);
+        assert_eq!(url(Role::Worker, &fixture.worker_path).unwrap(), expected);
+
+        let worker = fs::read_to_string(&fixture.worker_path).unwrap();
+        let with_forum = |value: &str| {
+            fs::write(
+                &fixture.worker_path,
+                format!("{worker}[worker.forum]\npublic_base_url = \"{value}\"\n"),
+            )
+            .unwrap();
+        };
+        with_forum("HTTPS://AUCTION.EXAMPLE.INVALID:443/");
+        assert!(url(Role::Worker, &fixture.worker_path).is_ok());
+        with_forum("https://other.example.invalid");
+        assert_matches!(
+            url(Role::Worker, &fixture.worker_path),
+            Err(ConfigError::InvalidForumConfig(reason)) if reason.contains("同一 origin")
+        );
+        common("public_base_url = \"http://auction.example.invalid\"\n");
+        assert_matches!(url(Role::Public, &public_path), Err(ConfigError::InvalidForumConfig(_)));
     }
 
     #[test]

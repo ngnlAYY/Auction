@@ -10,6 +10,7 @@ use auction_time::Timestamp;
 use super::UNDISPOSED;
 use crate::database::RowField;
 use crate::database::SqlContext;
+use crate::database::forum::topic_never_created_sql;
 
 pub(super) async fn mail_snapshot(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
@@ -92,13 +93,25 @@ pub(super) async fn forum_snapshot(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
     now: Timestamp,
 ) -> Result<OperationsAlertForumSnapshot, ApplicationError> {
-    // 主题发布失败是终态；私信只有进入 manual_reconcile 才算失败，未开始发送的退役不算。
-    let row = sqlx::query(
-        "SELECT
-            (SELECT COUNT(*) FROM public.auction_forum_sync WHERE status = 'failed')::bigint
-                AS sync_failed,
+    // 领取侧永远不再处理的失败行没有可处置的动作，不构成持续告警：开拍前已取消的场次，以及已结算
+    // 且从未建过主题或未启用终态刷新的场次。行内失败码原样保留，仍可经 `forum recovery` 查到。
+    // 私信只有进入 manual_reconcile 才算失败，未开始发送的退役不算。
+    let row = sqlx::query(concat!(
+        "WITH failed_sync AS (
+            SELECT sync.updated_at
+            FROM public.auction_forum_sync AS sync
+            JOIN public.auctions AS auction ON auction.id = sync.auction_id
+            WHERE sync.status = 'failed'
+              AND NOT (auction.status = 'cancelled' AND auction.opened_at IS NULL)
+              AND NOT (auction.status = 'settled'
+                       AND (NOT sync.terminal_refresh_enabled OR ",
+        topic_never_created_sql!("sync"),
+        "))
+         )
+         SELECT
+            (SELECT COUNT(*) FROM failed_sync)::bigint AS sync_failed,
             COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
-                FROM public.auction_forum_sync WHERE status = 'failed'), 0) AS oldest_sync_age,
+                FROM failed_sync), 0) AS oldest_sync_age,
             (SELECT COUNT(*) FROM public.lot_watch_pm_deliveries
                 WHERE status = 'manual_reconcile')::bigint AS message_failed,
             COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
@@ -128,7 +141,7 @@ pub(super) async fn forum_snapshot(
                         AND sync.terminal_synced_version IS NULL))
              ORDER BY sync.remote_page_count DESC, sync.auction_id
              LIMIT 1) AS remote_page_limit",
-    )
+    ))
     .bind(now)
     .fetch_one(pool)
     .await

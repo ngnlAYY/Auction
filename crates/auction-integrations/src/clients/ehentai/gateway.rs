@@ -78,8 +78,8 @@ impl auction_application::forum::ForumTargetProfileReader for EhentaiGateway {
                     || auction_application::settlement::InternalEvidenceError::Unavailable,
                 ))?;
                 let result = self.client.read_target_profile(&target_uid, session.cookie()).await;
-                // 资料读取已明确证明当前 Cookie 失效（登录页或 owner 撤销）时停止复用：
-                // 不撤销会在后续读取中反复送出同一失效凭据。
+                // 只有登录页能证明当前 Cookie 失效，此时停止复用，否则后续读取会反复送出同一失效
+                // 凭据。owner 复核失败返回 Unavailable，不能据此把仍有效的 Cookie 持久标记为失效。
                 if matches!(
                     &result,
                     Err(auction_application::settlement::InternalEvidenceError::Revoked)

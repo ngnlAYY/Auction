@@ -19,6 +19,7 @@ pub(super) mod snapshot;
 pub(super) mod validation;
 
 use claims::claim_due_postgres;
+pub(crate) use claims::topic_never_created_sql;
 use publishing::{fail_postgres, publish_postgres};
 use snapshot::load_snapshot_postgres;
 use validation::{

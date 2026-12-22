@@ -167,6 +167,7 @@ impl DatabaseStore {
     }
 
     /// 注入通知正文使用的公开站点 origin；只影响新通知的冻结正文，不改变已入队载荷。
+    /// 即时出价的被超提醒由 Public 渲染并冻结，慢速代理的由 Worker 完成，两个进程都须注入。
     pub fn with_public_base_url(mut self, url: Option<String>) -> Self {
         self.public_base_url = url;
         self

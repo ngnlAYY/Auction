@@ -1,7 +1,9 @@
-//! 仅遍历当前发送账号的 Sent；分页来自实际链接，完整遍历后才判定唯一副本。
+//! 仅遍历当前发送账号的 Sent；分页来自实际链接，读完最前的有界窗口后才判定窗口内唯一副本。
+//!
+//! Sent 默认按时间倒序，刚发出的私信在最前面；发件箱只增不减，不能要求每次读完全部分页。
+//! 窗口外的目标只会得到“未找到”，不会被当成未发送，也不授权重发（不变量 4）。
 
-use std::collections::HashSet;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 
 use auction_application::forum::{ForumPmError, ForumPmMessage, ForumPmReceipt};
 use scraper::ElementRef;
@@ -22,7 +24,8 @@ struct Candidate {
 }
 
 struct SentPage {
-    pages: Vec<Url>,
+    /// 分页 offset 到规范 URL；同一 offset 的规范 URL 唯一。
+    pages: BTreeMap<u64, Url>,
     candidates: BTreeMap<String, Candidate>,
 }
 
@@ -36,11 +39,16 @@ impl EhentaiClient {
     ) -> Result<Option<ForumPmReceipt>, ForumPmError> {
         let initial = self.pm_url(&[("act", "Msg"), ("CODE", "01"), ("VID", "sent")])?;
         let (initial, _) = read_link(&initial, initial.as_str(), &["act", "CODE", "VID"])?;
-        let mut pages = VecDeque::from([initial.clone()]);
-        let mut discovered = HashSet::from([initial]);
+        let mut pending = BTreeMap::from([(0, initial)]);
+        let mut visited = HashSet::new();
         let mut candidates: BTreeMap<String, Candidate> = BTreeMap::new();
         let mut total_bytes = 0_usize;
-        while let Some(target) = pages.pop_front() {
+        // PM 回读有独立的固定页数预算，与主题扫描的 maximum_topic_pages 无关。始终先读 offset 最小
+        // 的未读页，“末页”等跳转链接不会占用窗口。
+        while visited.len() < MAXIMUM_SCAN_PAGES
+            && let Some((offset, target)) = pending.pop_first()
+        {
+            visited.insert(offset);
             let source = self
                 .scan_get(
                     target.clone(),
@@ -52,15 +60,7 @@ impl EhentaiClient {
                 .await?;
             add_bytes(&mut total_bytes, source.len())?;
             let page = parse_list(&source, &target, message, sender)?;
-            for next in page.pages {
-                if discovered.insert(next.clone()) {
-                    // PM 回读有独立的固定页数预算，与主题扫描的 maximum_topic_pages 无关。
-                    if discovered.len() > MAXIMUM_SCAN_PAGES {
-                        return Err(ForumPmError::Protocol);
-                    }
-                    pages.push_back(next);
-                }
-            }
+            pending.extend(page.pages.into_iter().filter(|(offset, _)| !visited.contains(offset)));
             for (msid, candidate) in page.candidates {
                 if let Some(previous) = candidates.get(&msid) {
                     if previous.recipient != candidate.recipient
@@ -145,7 +145,7 @@ fn parse_list(
         return Err(ForumPmError::Protocol);
     }
     let links = pm_selector!("a[href]")?;
-    let mut pages = HashSet::new();
+    let mut pages = BTreeMap::new();
     let mut candidates: BTreeMap<String, Candidate> = BTreeMap::new();
     for link in document.select(links) {
         let reference = link.attr("href").ok_or(ForumPmError::Protocol)?;
@@ -184,26 +184,21 @@ fn parse_list(
                 return Err(ForumPmError::Protocol);
             }
         } else if is_sent_list_link(target, reference) {
-            let Some(url) = sent_page_link(target, reference)? else {
+            let Some((offset, url)) = sent_page_link(target, reference)? else {
                 continue;
             };
-            pages.insert(url);
-            if pages.len() > MAXIMUM_SCAN_PAGES {
-                return Err(ForumPmError::Protocol);
-            }
+            pages.insert(offset, url);
         }
     }
-    let mut pages = pages.into_iter().collect::<Vec<_>>();
-    pages.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     Ok(SentPage { pages, candidates })
 }
 
 /// 把 Sent 列表链接规范为要跟随的真实分页；第 0 页（含各排序变体）返回 `None`。
 ///
-/// 表头排序链接以空 `st=` 指向第 0 页的另一种排序，侧栏入口也是第 0 页；按默认排序
-/// 读完全部 `st>0` 分页即为完整遍历，排序变体只会重复读取同一批邮件。字段格式仍严格
+/// 表头排序链接以空 `st=` 指向第 0 页的另一种排序，侧栏入口也是第 0 页；只按默认排序
+/// 从最前的 `st>0` 分页依次读取，排序变体只会重复读取同一批邮件。字段格式仍严格
 /// 校验，规范化时去掉 `sort` 并把 `st` 写成规范十进制，保证同一页只入队一次。
-fn sent_page_link(base: &Url, reference: &str) -> Result<Option<Url>, ForumPmError> {
+fn sent_page_link(base: &Url, reference: &str) -> Result<Option<(u64, Url)>, ForumPmError> {
     let (mut url, mut pairs) = read_link(base, reference, &["act", "CODE", "VID", "sort", "st"])?;
     require_sent(&pairs, "01")?;
     if pairs.get("sort").is_some_and(|v| {
@@ -229,7 +224,7 @@ fn sent_page_link(base: &Url, reference: &str) -> Result<Option<Url>, ForumPmErr
     pairs.insert("st".to_owned(), offset.to_string());
     url.set_query(None);
     url.query_pairs_mut().extend_pairs(pairs.iter());
-    Ok(Some(url))
+    Ok(Some((offset, url)))
 }
 
 fn is_sent_list_link(base: &Url, reference: &str) -> bool {
@@ -287,7 +282,7 @@ fn verify_detail(
     let body_selector = pm_selector!(".postcolor")?;
     let mut bodies = document.select(body_selector);
     let body = bodies.next().ok_or(ForumPmError::Protocol)?;
-    if bodies.next().is_some() || plain_body(body)? != normalize(&message.body) {
+    if bodies.next().is_some() || plain_body(body, &message.body)? != normalize(&message.body) {
         return Err(ForumPmError::Protocol);
     }
     let titles = pm_selector!(".maintitle, .pformstrip, .formsubtitle, .tableheader, strong, b")?;

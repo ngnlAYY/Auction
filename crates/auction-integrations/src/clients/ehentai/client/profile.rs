@@ -84,7 +84,8 @@ impl EhentaiClient {
         self.check_ownership(cookie).await.map_err(safe_diagnostics::warn_map(
             "forum_profile",
             "check_owner",
-            || profile_failure(ProfileStage::Owner, InternalEvidenceError::Revoked),
+            // owner 探测失败不证明 Cookie 失效；与 pm_get 的读前读后复核同样按暂时不可用处理。
+            || profile_failure(ProfileStage::Owner, InternalEvidenceError::Unavailable),
         ))?;
         let observed_at = auction_time::Timestamp::now();
         let protocol_version = "forum_target_profile_mid_v1";

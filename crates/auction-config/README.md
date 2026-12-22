@@ -42,6 +42,7 @@ TOML 配置的加载、合并与校验：角色文件、公共文件、敏感文
 - **tracing**：启用时须有 endpoint 与非零采样率；进程环境中存在 `OTEL_EXPORTER_OTLP_HEADERS` 或 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 时拒绝启动，导出头只能来自敏感文件。
 - **Worker**：启用 MoogleMail 时必须有凭据来源（数据库凭据所需的 `credential_data_key`、`.keyenv` 或 `mooglemail_cookie`）以及 `user_login_data_key`；启用论坛时必须有 `ehentai_cookie` 或 `credential_data_key`；两者还需要 `equipment_data_key`，但 loader 不检查这一项，缺失时由 Worker 启动失败；启用告警邮件（`notify_enabled`，旧 `enabled` 别名同时置位）时须配置收件人、告警 world 必须在已启用的 MoogleMail 世界内，且 Worker 运行时要求 MoogleMail 投递可用；告警邮件与 Webhook 都要求扫描（`scan_enabled`）开启。
 - **HTTP**：origin allowlist 启用时不能为空（TCP 模式可从 listener 推导，端口 0 无法推导必须显式配置）；`trusted_unix_proxy` 只能用于 Unix listener；Unix listener 的路径须规范、不以 `/` 结尾，socket 路径另限 100 字节；Public/Admin 启用 metrics 时 listener 必须是 loopback TCP 或 Unix socket（`/metrics` 与业务共用 listener，不能直接暴露到公网）。
+- **`public_base_url`**：common 的公开站点 origin 在加载角色文件时并入 `worker.forum.public_base_url`，三角色经 `AppConfig::public_base_url` 读取同一有效值；Worker 角色值与公共值不是同一 origin 时拒绝加载。字段说明见[ops/config/README.md#commontoml](../../ops/config/README.md#commontoml)。
 - **`log_filter`**：用与 tracing 初始化相同的语法（`auction_application::log_filter`：逗号分隔的 `级别` 或 `target=级别`）预先校验，首次设置表单同样适用。
 - **cron 时区**：省略前缀时使用进程本地时区。首尾空白先统一去除；日历表达式先展开字段，再按墙上时间匹配（`*`、`?` 与 `*/步长` 都算通配；日与星期都受限时取并集）：时、分各只有一个取值的固定时刻，在夏令时跳过该时刻时选择缺失区间后的首个真实时刻（缺口超过两小时的当天不触发），回拨时只取较早的一次；其他表达式跳过不存在的时刻、保留回拨中的两次匹配。搜索范围为 8 年，日历上不存在的日期（如 2 月 31 日）视为永不触发并被配置校验拒绝。`@every` 使用 UTC 时长，与夏令时无关。语法兼容不表示与其他 cron 实现的夏令时策略相同。
 

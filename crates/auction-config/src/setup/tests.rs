@@ -63,6 +63,8 @@ fn first_run_disables_consignment_while_omitted_section_defaults_to_enabled() {
     let mut common: toml::Table =
         toml::from_str(&fs::read_to_string(&common_path).unwrap()).unwrap();
     assert_eq!(common["consignment"]["enabled"].as_bool(), Some(false));
+    // Public 不读取 Worker 角色文件，公开地址必须写进公共文件，即时出价的被超提醒才带链接。
+    assert_eq!(common["public_base_url"].as_str(), Some(fixture().public_origin.as_str()));
     assert_eq!(common["consignment"].as_table().unwrap().len(), 17);
     let load = |role: Role| {
         AppConfig::load_from_path(role, config_dir.join(format!("{}.toml", role.name())))

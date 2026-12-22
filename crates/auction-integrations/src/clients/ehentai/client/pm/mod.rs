@@ -30,6 +30,7 @@ use form::PmForm;
 use protocol::validate_message;
 
 // 全次扫描预算独立于每响应上限；Worker 另以 item timeout 包住准备、发送及回读。
+// Sent 只读 offset 最小的前若干页；窗口之外的分页既不读取也不算协议错误。
 const MAXIMUM_SCAN_PAGES: usize = 8;
 const MAXIMUM_SCAN_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMUM_CANDIDATES: usize = 8;

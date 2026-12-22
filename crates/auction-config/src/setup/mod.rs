@@ -230,6 +230,7 @@ impl FirstRunConfig {
         // 且合并部署（auction-server）不支持寄售，先关闭，待部署页栈与密钥齐备后再在 common.toml 开启。
         set(&mut common, &["consignment", "enabled"], Value::Boolean(false))?;
         set(&mut common, &["log_filter"], Value::String(self.log_filter.clone()))?;
+        set(&mut common, &["public_base_url"], Value::String(self.public_origin.clone()))?;
         set(&mut common, &["metrics", "enabled"], Value::Boolean(self.metrics_enabled))?;
         // 整组序列化，避免新增排期字段（包括早鸟期）被示例默认值静默替换。
         set(

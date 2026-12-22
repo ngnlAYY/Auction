@@ -4,7 +4,10 @@ use auction_application::auction::AuctionReader;
 use auction_application::forum::{
     FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord, ForumCommandStatus, ForumPublishedLayout,
     ForumPublishedThread, ForumRenderedPost, ForumRenderedThread, ForumReplyIntake,
-    ForumReplyPhase, ForumReplyStore, ForumSyncStore,
+    ForumReplyPhase, ForumReplyStore, ForumSyncClaim, ForumSyncRecoveryPort, ForumSyncStore,
+};
+use auction_application::operations::{
+    OperationsAlertCollectionOverdueRead, OperationsAlertSourceReader,
 };
 use auction_domain::{AuctionId, AuctionStatus, LotStatus, World};
 use auction_time::{Duration, Timestamp};
@@ -394,6 +397,214 @@ async fn postgres_preview_reads_take_the_planned_end_from_the_frozen_policy() {
         .expect("可见预览场公开倒计时");
     assert_eq!(countdown.scheduled_end_at, Some(planned_end_at));
     assert_eq!(countdown.intake_closes_at, snapshot.scheduled_open_at);
+}
+
+async fn claim_sync(
+    store: &auction_storage::DatabaseStore,
+    now: Timestamp,
+    startup_recovery_before: Option<Timestamp>,
+) -> Vec<ForumSyncClaim> {
+    ForumSyncStore::claim_due(
+        store,
+        "worker-recovery-test".to_owned(),
+        now,
+        now + Duration::minutes(5),
+        startup_recovery_before,
+        vec![World::Main],
+        10,
+    )
+    .await
+    .expect("领取论坛同步任务")
+}
+
+async fn seed_main_preview(pool: &sqlx::PgPool, suffix: &str, sequence: i64) -> Uuid {
+    seed_auction_with_lot(
+        pool,
+        AuctionSeed {
+            suffix,
+            world: "main",
+            sequence,
+            status: "preview",
+            preview_opened_at: Some(Timestamp::now() - Duration::minutes(10)),
+            opened_at: None,
+            lot_status: "pending",
+        },
+    )
+    .await
+}
+
+/// 不变量 4、5：长退避的失败行只在 Worker 启动水位下各重试一次，且带着原失败码回到只读对账或
+/// 创建前路径；待人工写入授权的行无论如何不被领取。全部失败行都能在恢复清单里看到。
+#[tokio::test]
+async fn postgres_startup_recovery_retries_failed_topics_once_per_start() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    let auction_id = seed_main_preview(pool, "startup-recovery", 121).await;
+
+    let mut claim =
+        claim_sync(&store, Timestamp::now() + Duration::seconds(1), None).await.remove(0);
+    for code in ["protocol_drift", "reconcile_fixed_layout_conflict"] {
+        let retry_at = Timestamp::now() + Duration::days(365);
+        ForumSyncStore::fail(&store, claim, retry_at, code.to_owned(), "fixture".to_owned())
+            .await
+            .expect("记录确定性失败");
+        let listed = store.list_write_recovery(10).await.expect("读取恢复清单");
+        assert_eq!(
+            listed
+                .iter()
+                .map(|item| (item.auction_id, item.failure_code.as_str()))
+                .collect::<Vec<_>>(),
+            [(auction_id, code)]
+        );
+
+        let now = Timestamp::now() + Duration::seconds(1);
+        assert!(claim_sync(&store, now, None).await.is_empty(), "{code}: 退避期内不做周期重试");
+        // 水位早于失败时刻等价于本次启动已经重试过，同一进程不得反复领取。
+        let passed = Some(Timestamp::now() - Duration::hours(1));
+        assert!(claim_sync(&store, now, passed).await.is_empty(), "{code}: 每次启动只重试一次");
+        let mut recovered = claim_sync(&store, now, Some(now)).await;
+        assert_eq!(recovered.len(), 1, "{code}: 启动恢复必须重新领取");
+        claim = recovered.remove(0);
+        assert_eq!(claim.previous_failure_code.as_deref(), Some(code));
+    }
+
+    ForumSyncStore::fail(
+        &store,
+        claim,
+        Timestamp::now(),
+        "write_authorization_required".to_owned(),
+        "fixture".to_owned(),
+    )
+    .await
+    .expect("记录待人工授权");
+    let now = Timestamp::now() + Duration::seconds(1);
+    assert!(claim_sync(&store, now, Some(now)).await.is_empty(), "未授权不得重新领取");
+}
+
+/// 预览期建帖失败后又取消的场次永远不会再发布，不能让失败告警长期触发；仍可发布的场次照常计数。
+#[tokio::test]
+async fn postgres_forum_sync_alert_ignores_previews_cancelled_before_opening() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    let auction_id = seed_main_preview(pool, "cancelled-failure", 131).await;
+    let claim = claim_sync(&store, Timestamp::now() + Duration::seconds(1), None).await.remove(0);
+    ForumSyncStore::fail(
+        &store,
+        claim,
+        Timestamp::now() + Duration::days(365),
+        "protocol_drift".to_owned(),
+        "fixture".to_owned(),
+    )
+    .await
+    .expect("记录建帖失败");
+    assert_eq!(forum_sync_failed_count(&store).await, 1);
+
+    let mut tx = pool.begin().await.expect("开启取消测试事务");
+    sqlx::query(
+        "UPDATE public.auctions
+         SET status = 'cancelled', cancelled_at = now(), cancelled_reason = 'cancelled in preview',
+             cancelled_by = 'test-admin', state_version = 3
+         WHERE id = $1",
+    )
+    .bind(auction_id)
+    .run(&mut *tx, "取消预览场次")
+    .await;
+    sqlx::query("DELETE FROM public.auction_intake_targets WHERE auction_id = $1")
+        .bind(auction_id)
+        .run(&mut *tx, "清理取消场次的收件目标")
+        .await;
+    tx.commit().await.expect("提交取消测试事务");
+
+    assert_eq!(forum_sync_failed_count(&store).await, 0);
+    let now = Timestamp::now() + Duration::seconds(1);
+    assert!(claim_sync(&store, now, Some(now)).await.is_empty(), "已取消的预览场不再建帖");
+    assert_eq!(store.list_write_recovery(10).await.expect("读取恢复清单").len(), 1, "事实保留");
+}
+
+async fn forum_sync_failed_count(store: &auction_storage::DatabaseStore) -> i64 {
+    let snapshot = store
+        .snapshot(Timestamp::now(), OperationsAlertCollectionOverdueRead::Skip)
+        .await
+        .expect("读取告警快照");
+    snapshot.forum.expect("论坛水位").sync_failed_count
+}
+
+/// 不变量 4：从未建过主题的失败行一经领取就会真实发帖，因此场次离开 live 后重启不补帖，结算后任何
+/// 分支都不领取且不再告警；主题可能已存在的失败行仍可领取做只读对账。
+#[tokio::test]
+async fn postgres_ended_auctions_never_get_a_late_first_topic() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    let started = Timestamp::now() - Duration::hours(1);
+    let auction_id = seed_auction_with_lot(
+        pool,
+        AuctionSeed {
+            suffix: "ended-failure",
+            world: "main",
+            sequence: 141,
+            status: "live",
+            preview_opened_at: Some(started),
+            opened_at: Some(started),
+            lot_status: "live",
+        },
+    )
+    .await;
+    let claim = claim_sync(&store, Timestamp::now() + Duration::seconds(1), None).await.remove(0);
+    let retry_at = Timestamp::now() + Duration::days(365);
+    ForumSyncStore::fail(
+        &store,
+        claim,
+        retry_at,
+        "protocol_drift".to_owned(),
+        "fixture".to_owned(),
+    )
+    .await
+    .expect("记录建帖前失败");
+
+    for (status, lot_status, alerting) in [("final", "live", 1), ("settled", "unsold", 0)] {
+        let mut tx = pool.begin().await.expect("开启状态推进事务");
+        sqlx::query("UPDATE public.lots SET status = $2 WHERE auction_id = $1")
+            .bind(auction_id)
+            .bind(lot_status)
+            .run(&mut *tx, "推进 lot 状态")
+            .await;
+        sqlx::query("UPDATE public.auctions SET status = $2 WHERE id = $1")
+            .bind(auction_id)
+            .bind(status)
+            .run(&mut *tx, "推进场次状态")
+            .await;
+        tx.commit().await.expect("提交状态推进事务");
+        let now = Timestamp::now() + Duration::seconds(1);
+        assert!(claim_sync(&store, now, Some(now)).await.is_empty(), "{status}: 重启不得补帖");
+        assert_eq!(forum_sync_failed_count(&store).await, alerting, "{status}");
+    }
+
+    let set_code = async |code: &str| {
+        sqlx::query(
+            "UPDATE public.auction_forum_sync SET last_error_code = $2 WHERE auction_id = $1",
+        )
+        .bind(auction_id)
+        .bind(code)
+        .run(pool, "改写失败码")
+        .await;
+    };
+    // 会周期重试的失败码到期后同样不得给已结算场次发帖。
+    set_code("equipment_links_failed").await;
+    let due = retry_at + Duration::days(1);
+    assert!(claim_sync(&store, due, None).await.is_empty(), "结算后周期重试不得补帖");
+
+    set_code("reconcile_protocol_drift").await;
+    assert_eq!(forum_sync_failed_count(&store).await, 1, "仍会对账的失败行继续告警");
+    let now = Timestamp::now() + Duration::seconds(1);
+    let recovered = claim_sync(&store, now, Some(now)).await;
+    assert_eq!(recovered.len(), 1, "主题可能已存在时仍须只读对账");
+    assert_eq!(recovered[0].previous_failure_code.as_deref(), Some("reconcile_protocol_drift"));
 }
 
 fn reply_record(auction_id: AuctionId, post_id: &str, post_number: i32) -> ForumBidCommandRecord {

@@ -1,8 +1,20 @@
 //! 真实客户端只访问回环替身；通知载荷覆盖层与真实采集结构分开。
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
-use auction_application::forum::{ForumPmMessage, ForumPmSender, ForumRenderedPost};
+use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
+use auction_application::core::{ApplicationError, ApplicationFuture};
+use auction_application::forum::{
+    ForumCredentialAvailability, ForumPmMessage, ForumPmSender, ForumRenderedPost,
+    ForumTargetProfileReader,
+};
+use auction_application::settlement::{InternalEvidenceError, MailRuntimeBinding};
 use auction_domain::World;
 use auction_integrations::{
     ehentai::{
@@ -15,6 +27,9 @@ use auction_integrations::{
     },
 };
 use auction_test_support::forum::{Fault, ForumDouble};
+use auction_time::Timestamp;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use uuid::Uuid;
 
 fn cookie() -> EhentaiCookie {
     EhentaiCookie::from_bytes(b"ipb_member_id=fixture; ipb_pass_hash=fixture").unwrap()
@@ -192,6 +207,151 @@ async fn pm_reconciliation_follows_real_pagination_and_ignores_sort_links() {
     assert_eq!(requests.iter().filter(|path| path.contains("CODE=01")).count(), 2, "{requests:?}");
     assert_eq!(requests.iter().filter(|path| path.contains("st=50")).count(), 1, "{requests:?}");
     assert!(!requests.iter().any(|path| path.contains("sort=")), "{requests:?}");
+}
+
+/// 把 Sent 列表挂成 `pages` 页，每页都带全部页码链接；目标私信只留在 `target_page`。
+fn mount_pm_sent_pages(server: &ForumDouble, pages: u64, target_page: u64) {
+    let list = include_str!("../fixtures/forum/pm-sent-list.html");
+    // 倒序给出链接，证明读取顺序由偏移决定而不是文档顺序。
+    let links = (1..pages)
+        .rev()
+        .map(|page| {
+            format!(
+                "<a href=\"https://forums.e-hentai.org/index.php?act=Msg&amp;CODE=01\
+                 &amp;VID=sent&amp;st={}\">{}</a>",
+                page * 50,
+                page + 1
+            )
+        })
+        .collect::<String>();
+    let page_with_target = list.replace("<!-- INBOX TABLE -->", &links);
+    let other = page_with_target.replace("夹具私信主题", "unrelated subject");
+    assert_ne!(page_with_target, other, "夹具主题必须可替换");
+    for page in 0..pages {
+        let html = if page == target_page { &page_with_target } else { &other };
+        server.set_pm_sent_page(page * 50, html.clone());
+    }
+}
+
+/// 本次运行读取过的 Sent 列表偏移，按请求顺序。
+fn pm_sent_offsets(server: &ForumDouble) -> Vec<u64> {
+    server
+        .requests()
+        .iter()
+        .filter(|path| path.contains("CODE=01"))
+        .map(|path| {
+            let query = path.split_once('?').map_or("", |(_, query)| query);
+            query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("st="))
+                .map_or(0, |offset| offset.parse().unwrap())
+        })
+        .collect()
+}
+
+/// 保护不变量 4：Sent 箱超过扫描窗口时，窗口内的回执仍可证明，窗口外只算“未证明”而不报错重试。
+#[tokio::test]
+async fn pm_reconciliation_reads_only_the_newest_window_of_a_long_sent_box() {
+    let server = ForumDouble::start().await.unwrap();
+    let message = message();
+    server.set_pm_payload(&message.title, &message.body);
+    let window = (0..8).map(|page| page * 50).collect::<Vec<u64>>();
+
+    mount_pm_sent_pages(&server, 13, 1);
+    let receipt = gateway(&server).reconcile(World::Main, &message, "1000001").await.unwrap();
+    assert_eq!(receipt.unwrap().sent_message_id, "1558026");
+    assert_eq!(pm_sent_offsets(&server), window);
+
+    let server = ForumDouble::start().await.unwrap();
+    server.set_pm_payload(&message.title, &message.body);
+    mount_pm_sent_pages(&server, 13, 8);
+    let receipt = gateway(&server).reconcile(World::Main, &message, "1000001").await.unwrap();
+    assert!(receipt.is_none(), "窗口外的私信不能被当作已证明");
+    assert_eq!(pm_sent_offsets(&server), window);
+    assert_eq!(server.write_requests(), 0);
+}
+
+/// owner 第 `fail_from` 次复核起失败，但不报告永久失效；用于只在资料解析之后触发复核失败。
+struct FailingOwnership {
+    checks: AtomicUsize,
+    fail_from: usize,
+}
+
+impl AdminCredentialRuntimeOwnership for FailingOwnership {
+    fn check(&self) -> ApplicationFuture<'_, ()> {
+        let check = self.checks.fetch_add(1, Ordering::SeqCst) + 1;
+        Box::pin(async move {
+            if check >= self.fail_from {
+                return Err(ApplicationError::CapabilityUnavailable("owner 复核失败"));
+            }
+            Ok(())
+        })
+    }
+
+    fn is_valid(&self) -> bool {
+        true
+    }
+
+    fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
+        None
+    }
+
+    fn revoke_internal_use(&self) {}
+}
+
+#[derive(Default)]
+struct CountingInvalidation(AtomicUsize);
+
+impl AdminCredentialRuntimeWriter for CountingInvalidation {
+    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// 资料页读取成功、随后的 owner 复核失败：只算暂时不可用，不得把有效 Cookie 持久标记为失效。
+#[tokio::test]
+async fn profile_owner_recheck_failure_keeps_the_forum_cookie() {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let mut config = EhentaiClientConfig::production().unwrap();
+    config.endpoint = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+    config.minimum_request_interval = Duration::from_millis(1);
+    let page = "<html><body><div class=\"page\"><div><div class=\"borderwrap\">\
+                <div id=\"profilename\">FixturePlayer</div><div id=\"profile-options\"></div></div>\
+                <a href=\"index.php?act=Msg&amp;CODE=4&amp;MID=100\">Send a Personal Message</a>\
+                </div></div></body></html>";
+    let serve = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = [0_u8; 4096];
+        assert!(stream.read(&mut request).await.unwrap() > 0);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n{page}",
+            page.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+    });
+    // 前两次是资料 GET 自身的读前、读后复核；第三次在资料解析成功之后。
+    let ownership = Arc::new(FailingOwnership { checks: AtomicUsize::new(0), fail_from: 3 });
+    let invalidation = Arc::new(CountingInvalidation::default());
+    let gateway = EhentaiGateway::new(
+        Arc::new(EhentaiClient::with_config(config).unwrap()),
+        EhentaiCredentialSet::from_owned_runtime_cookies(
+            vec![(Uuid::from_u128(1), "ehentai:shared".to_owned(), cookie())],
+            invalidation.clone(),
+            ownership.clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let error = gateway.read_target_profile("100".to_owned(), deadline).await.unwrap_err();
+    serve.await.unwrap();
+    assert_eq!(error, InternalEvidenceError::Unavailable);
+    assert_eq!(ownership.checks.load(Ordering::SeqCst), 3);
+    assert_eq!(invalidation.0.load(Ordering::SeqCst), 0, "不得回写 Cookie 失效");
+    assert!(gateway.has_available_forum_credential(World::Main));
 }
 
 #[tokio::test]
