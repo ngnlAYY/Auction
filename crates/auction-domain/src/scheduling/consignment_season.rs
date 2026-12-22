@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::early_bird::AuctionEarlyBirdConfig;
+use super::early_bird::parse_season_starts;
 use super::source::resolve_local;
 use super::wall_clock::parse_timezone;
 use crate::World;
@@ -128,7 +129,8 @@ impl ConsignmentCalendar {
         if world == World::Main {
             return Err(SeasonError::NotSeasonal);
         }
-        let season_starts = parse_season_starts(season_starts)?;
+        let season_starts =
+            parse_season_starts(season_starts).ok_or(SeasonError::InvalidSeasonStarts)?;
         let timezone_name = timezone.iana_name().ok_or(SeasonError::InvalidTimezone)?.to_owned();
         Ok(Self { world, timezone_name, timezone, season_starts })
     }
@@ -273,37 +275,6 @@ pub fn season_state(
         return SeasonState::Preclose;
     }
     SeasonState::Open
-}
-
-fn parse_season_starts(values: &[String]) -> Result<Vec<(i8, i8)>, SeasonError> {
-    if values.is_empty() || values.len() > 12 {
-        return Err(SeasonError::InvalidSeasonStarts);
-    }
-    let mut parsed = Vec::with_capacity(values.len());
-    for value in values {
-        let bytes = value.as_bytes();
-        if bytes.len() != 5
-            || bytes[2] != b'-'
-            || !bytes[..2].iter().chain(&bytes[3..]).all(u8::is_ascii_digit)
-        {
-            return Err(SeasonError::InvalidSeasonStarts);
-        }
-        let month = value
-            .get(0..2)
-            .and_then(|value| value.parse::<i8>().ok())
-            .ok_or(SeasonError::InvalidSeasonStarts)?;
-        let day = value
-            .get(3..5)
-            .and_then(|value| value.parse::<i8>().ok())
-            .ok_or(SeasonError::InvalidSeasonStarts)?;
-        civil::Date::new(2001, month, day).map_err(|_| SeasonError::InvalidSeasonStarts)?;
-        if parsed.contains(&(month, day)) {
-            return Err(SeasonError::InvalidSeasonStarts);
-        }
-        parsed.push((month, day));
-    }
-    parsed.sort_unstable();
-    Ok(parsed)
 }
 
 fn write_text(output: &mut Vec<u8>, value: &str) {

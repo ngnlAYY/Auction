@@ -2,12 +2,10 @@
 
 use std::fmt::{Display, Formatter};
 
-use serde::{
-    Deserialize, Deserializer, Serialize, Serializer,
-    de::{self, Visitor},
-};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::DomainError;
+use crate::bidding::deserialize_amount;
 
 /// 允许出现零值的非负结算金额。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,31 +64,6 @@ impl<'de> Deserialize<'de> for SettlementAmount {
     where
         D: Deserializer<'de>,
     {
-        struct SettlementAmountVisitor;
-
-        impl Visitor<'_> for SettlementAmountVisitor {
-            type Value = SettlementAmount;
-
-            fn expecting(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a non-negative settlement amount")
-            }
-
-            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                SettlementAmount::new(value).map_err(E::custom)
-            }
-
-            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                let value = i64::try_from(value).map_err(E::custom)?;
-                SettlementAmount::new(value).map_err(E::custom)
-            }
-        }
-
-        deserializer.deserialize_i64(SettlementAmountVisitor)
+        deserialize_amount(deserializer, "a non-negative settlement amount", Self::new)
     }
 }

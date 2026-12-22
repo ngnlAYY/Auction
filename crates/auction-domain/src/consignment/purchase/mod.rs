@@ -9,6 +9,7 @@ mod reprice;
 mod sale;
 
 pub use decision::{PurchaseGrant, decide_purchase};
+pub(super) use decision::{party_may_trade, season_allows_purchase};
 pub use facts::{
     PurchaseFacts, PurchaseFunding, PurchaseInput, PurchaseListing, PurchaseParty, PurchasePosition,
 };

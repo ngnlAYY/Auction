@@ -173,6 +173,15 @@ pub(crate) fn validate_listing_request_id(
     Ok(())
 }
 
+/// 写用例入口的固定校验顺序：先命令 ID，再请求号。
+pub(crate) fn validate_listing_command(
+    command_id: CommandId,
+    request_id: Option<&str>,
+) -> Result<(), ConsignmentError> {
+    validate_listing_client_command_id(command_id)?;
+    validate_listing_request_id(request_id)
+}
+
 /// 运营私有说明，只进入 Admin 私有视图，永不进入公开 DTO。
 ///
 /// 说明须为单行，拒绝控制字符及 `U+0085`、`U+2028`、`U+2029`。

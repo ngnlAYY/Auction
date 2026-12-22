@@ -10,8 +10,7 @@ use auction_domain::{CommandId, UserId};
 use super::encoding::{canonical_purchase, canonical_reprice_v2, request_hash};
 use crate::ports::consignment::{
     ConsignmentError, PurchaseCommand, PurchaseOutcome, PurchaseStore, RepriceV2Command,
-    RepriceV2Outcome, RepriceV2Store, validate_listing_client_command_id,
-    validate_listing_request_id,
+    RepriceV2Outcome, RepriceV2Store, validate_listing_command,
 };
 use crate::ports::settlement::consignment_funding::FundingPreflightFact;
 
@@ -59,8 +58,7 @@ impl PurchaseCommandService {
         input: RepriceInput,
         request_id: Option<String>,
     ) -> Result<RepriceV2Outcome, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
-        validate_listing_request_id(request_id.as_deref())?;
+        validate_listing_command(command_id, request_id.as_deref())?;
         let seller_user_id = input.seller_user_id;
         let canonical = canonical_reprice_v2(
             seller_user_id,
@@ -87,8 +85,7 @@ fn purchase_command(
     input: PurchaseInput,
     request_id: Option<String>,
 ) -> Result<PurchaseCommand, ConsignmentError> {
-    validate_listing_client_command_id(command_id)?;
-    validate_listing_request_id(request_id.as_deref())?;
+    validate_listing_command(command_id, request_id.as_deref())?;
     let canonical = canonical_purchase(
         buyer_user_id,
         input.listing_id,

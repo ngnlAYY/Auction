@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::ports::consignment::{
     ConsignmentError, DepositActor, OrderAdminOperation, OrderAdminStore, OrderResolveAction,
     OrderResolveReceipt, RecheckOrderCommand, RecheckOrderReceipt, ResolveOrderCommand,
-    validate_listing_client_command_id, validate_listing_request_id,
+    validate_listing_command,
 };
 use crate::ports::core::RequestHash;
 use crate::services::consignment::deposit::encoding::{CommandEncoding, CommandTarget};
@@ -84,8 +84,7 @@ impl OrderAdminService {
         &self,
         input: RecheckOrderInput,
     ) -> Result<RecheckOrderReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         let mut command = RecheckOrderCommand {
             admin_actor: input.admin_actor,
             command_id: input.command_id,
@@ -103,8 +102,7 @@ impl OrderAdminService {
         &self,
         input: ResolveOrderInput,
     ) -> Result<OrderResolveReceipt, ConsignmentError> {
-        validate_listing_client_command_id(input.command_id)?;
-        validate_listing_request_id(input.request_id.as_deref())?;
+        validate_listing_command(input.command_id, input.request_id.as_deref())?;
         let mut command = ResolveOrderCommand {
             admin_actor: input.admin_actor,
             command_id: input.command_id,

@@ -19,6 +19,7 @@ pub(crate) mod recovery;
 mod returns;
 pub(crate) mod rights;
 mod scan;
+mod sealed;
 mod work;
 
 pub use commands::*;

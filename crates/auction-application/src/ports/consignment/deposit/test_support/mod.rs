@@ -5,8 +5,6 @@
 
 mod control;
 mod ports;
-mod read;
-mod reads_v2;
 mod records;
 mod replay;
 
@@ -34,7 +32,7 @@ pub(crate) use records::{
     ListingRecord, ReservationRecord, SellerRecord, WriteRecord,
 };
 
-/// 单一内存假实现；同时实现全部端口 trait。
+/// 单一内存假实现；实现全部写端口 trait，不实现读取端口。
 pub(crate) struct FakeDepositStore {
     state: Mutex<FakeState>,
 }

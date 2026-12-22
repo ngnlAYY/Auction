@@ -10,7 +10,7 @@ use crate::ports::consignment::{
     RecordLossProofCommand, RelistCommand,
 };
 use crate::services::consignment::deposit::encoding::{
-    COMMAND_PREFIX_V2, CommandEncoding, CommandTarget,
+    COMMAND_PREFIX_V2, CommandEncoding, CommandTarget, write_text,
 };
 
 /// 卖家重列：目标挂单，输入为预期版本。
@@ -78,8 +78,7 @@ pub fn loss_proof_business_key(
 ) -> Vec<u8> {
     let mut key = position_id.as_bytes().to_vec();
     for text in [evidence_source, observation_identity] {
-        key.extend_from_slice(&(text.len() as u64).to_be_bytes());
-        key.extend_from_slice(text.as_bytes());
+        write_text(&mut key, text);
     }
     key
 }
@@ -88,9 +87,7 @@ pub fn loss_proof_business_key(
 /// 证据身份随命令业务键确定，由系统派生而不由调用方给定；同业务键重放得到同一证据 ID。
 pub fn loss_proof_id(position_id: Uuid, evidence_source: &str, observation_identity: &str) -> Uuid {
     let mut input = COMMAND_PREFIX_V2.to_vec();
-    let domain = "loss_proof_id";
-    input.extend_from_slice(&(domain.len() as u64).to_be_bytes());
-    input.extend_from_slice(domain.as_bytes());
+    write_text(&mut input, "loss_proof_id");
     input.extend_from_slice(&loss_proof_business_key(
         position_id,
         evidence_source,

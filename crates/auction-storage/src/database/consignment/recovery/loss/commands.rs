@@ -192,16 +192,9 @@ impl PositionLossStore for DepositRepository {
             .into_result()
         })
     }
-
-    fn record_loss_case_outcome(
-        &self,
-        command: RecordLossCaseOutcomeCommand,
-    ) -> ConsignmentFuture<'_, LossCaseOutcomeReceipt> {
-        Box::pin(record_outcome(self.store(), command))
-    }
 }
 
-/// Admin 追加人工结果：命令账本、结果行与卖家回执同一事务；`LossCaseAdmin` 与 `PositionLossStore` 共用。
+/// Admin 追加人工结果：命令账本、结果行与卖家回执同一事务。
 pub(super) async fn record_outcome(
     store: &DatabaseStore,
     command: RecordLossCaseOutcomeCommand,

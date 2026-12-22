@@ -6,7 +6,6 @@
 mod actions;
 mod budget;
 mod challenge;
-mod encoding;
 mod errors;
 mod locator;
 mod right_id;
