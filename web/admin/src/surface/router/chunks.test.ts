@@ -105,6 +105,7 @@ test("Admin 入口只预加载静态依赖，路由分块按需下载，重复�
     "realtime/page",
     "renames",
     "returns/detail",
+    "returns/list",
     "rules/page",
     "settlement/page",
     "setup/index",
@@ -114,15 +115,6 @@ test("Admin 入口只预加载静态依赖，路由分块按需下载，重复�
   ].map((route) => `src/surface/${route}.tsx`);
   const dynamicRoutes = entry[1].dynamicImports ?? [];
   for (const route of routeEntries) expect(dynamicRoutes, route).toContain(route);
-  // 退件详情也引用列表的资产格式化函数，构建可将列表输出为按需共享块。
-  const returnList = "src/surface/returns/list.tsx";
-  const detailImports = manifest["src/surface/returns/detail.tsx"]?.imports ?? [];
-  const returnListChunk =
-    manifest[returnList] === undefined
-      ? dynamicRoutes.find((key) => !routeEntries.includes(key) && detailImports.includes(key))
-      : returnList;
-  if (returnListChunk === undefined) throw new Error("Vite 清单缺少按需加载的退件列表");
-  expect(dynamicRoutes).toContain(returnListChunk);
   for (const key of dynamicRoutes) {
     const chunk = manifest[key];
     if (chunk === undefined) throw new Error(`Vite 清单缺少 ${key}`);

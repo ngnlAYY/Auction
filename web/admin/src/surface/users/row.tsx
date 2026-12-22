@@ -25,7 +25,6 @@ import { KeyVisibilityContext } from "../auth/key-visibility";
 import { useAdminSessionHost } from "../auth/shell";
 import { requirePendingCommands } from "../pending";
 import type { AdminActionFeedback } from "../presentation";
-import { userCommandEntity } from "../users";
 import { useFocusField } from "../validation";
 import {
   AdminUserDialogActions,
@@ -33,6 +32,7 @@ import {
   adminUserDialogKindTitle,
   runUserAction,
 } from "./dialogs";
+import { userCommandEntity } from "./entity";
 import {
   blacklistReasonIssue,
   forumAccountIssue,

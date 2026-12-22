@@ -25,6 +25,10 @@ const DEV_FAVICON_PATH = "/favicon.ico";
 const DEV_FAVICON_SOURCE = resolve(REPOSITORY_ROOT, "web/shared/assets/favicon.svg");
 const CHARSET_META_ANCHOR = '<meta charset="utf-8">';
 const RAW_FTL_SUFFIX = ".ftl?raw";
+/** 共享分块的最小字节数，与 brotli 预压缩阈值同级。 */
+const SHARED_CHUNK_BYTES = 4096;
+/** rolldown 给按页面集合拆出的分块命名为 `shared~页面~页面…`。 */
+const SHARED_CHUNK_PREFIX = "shared~";
 
 interface DevFaviconRequest {
   method?: string | undefined;
@@ -173,6 +177,11 @@ function compactRawFtl(): Plugin {
   };
 }
 
+/** 共享分块的名字由所含页面拼成，很长且含 `~`：文件名（含随块输出的样式）只保留 shared 前缀与指纹。 */
+function fileStem(name: string | undefined): string {
+  return name?.startsWith(SHARED_CHUNK_PREFIX) === true ? "shared" : "[name]";
+}
+
 /** 生成某个 surface 的完整构建配置；产物写入 target/web/<surface>/public，由后端内嵌。 */
 export function surfaceConfig(surface: Surface): UserConfig {
   const version = workspaceVersion();
@@ -200,9 +209,11 @@ export function surfaceConfig(surface: Surface): UserConfig {
       modulePreload: { polyfill: false },
       rolldownOptions: {
         output: {
+          chunkFileNames: (chunk) => `assets/${fileStem(chunk.name)}-[hash].js`,
+          assetFileNames: (asset) => `assets/${fileStem(asset.names[0])}-[hash][extname]`,
           codeSplitting: {
-            // 收敛 <4 KiB 的微型自动共享块，确保共享分块达到 brotli 预压缩阈值并精简 Early Hints。
-            minSize: 4096,
+            // 小于 4 KiB 的具名分组不单独成块，避免产生达不到 brotli 预压缩阈值的文件。
+            minSize: SHARED_CHUNK_BYTES,
             groups: [
               {
                 name: "locale-default",
@@ -213,6 +224,17 @@ export function surfaceConfig(surface: Surface): UserConfig {
                 name: "vendor",
                 test: /[\\/]node_modules[\\/](?:solid-js|@solidjs|valibot|@fluent)[\\/]/,
                 priority: 30,
+              },
+              // 入口静态依赖的模块每个页面都要加载：并成一块，不按懒加载页面的使用组合切碎。
+              { name: "shell", tags: ["$initial"], priority: 20 },
+              // 其余共享模块按使用它们的页面集合分块；不足 4 KiB 的并入最接近的集合，
+              // 用少量多余字节换掉一串微型请求。
+              {
+                name: "shared",
+                minShareCount: 2,
+                entriesAware: true,
+                entriesAwareMergeThreshold: SHARED_CHUNK_BYTES,
+                priority: 10,
               },
             ],
           },

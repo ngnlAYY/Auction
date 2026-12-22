@@ -38,7 +38,7 @@ import { type AdminActionFeedback, adminApiErrorMessage } from "./presentation";
 import { renamesQueryFiltered, useRenamesQueryState } from "./query/renames";
 import { useSectionReads } from "./section-reads";
 import { MobileSortControl, SortableHeaders, type SortDirection, sortRows } from "./sort";
-import { userCommandEntity } from "./users";
+import { userCommandEntity } from "./users/entity";
 
 /** 加载并展示改名历史安全投影；名称筛选与排序跟地址栏双向同步。 */
 export function page(): JSX.Element {

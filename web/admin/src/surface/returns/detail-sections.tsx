@@ -23,6 +23,7 @@ import { For, Show } from "solid-js";
 import { deliveryStatusBadgeClass, deliveryStatusLabel } from "../deliveries/labels";
 import { adminWorldLabel } from "../presentation";
 import {
+  assetsText,
   eventDetailsText,
   eventKey,
   kindKey,
@@ -37,7 +38,6 @@ import {
   takeUnknownGuidanceKey,
   takeUnknownReasonKey,
 } from "./labels";
-import { assetsText } from "./list";
 
 /** 案件摘要：状态、证据口径、资产位置与派发/代管字段的只读展示。 */
 export function SummarySection(props: {
