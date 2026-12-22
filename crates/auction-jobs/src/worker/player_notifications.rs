@@ -14,7 +14,7 @@ use auction_application::player_notifications::{
 use auction_observability::{WorkerLoop, WorkerResult};
 
 use crate::worker::diagnostics;
-use crate::worker::runtime::{PersistentWorker, poll_delay};
+use crate::worker::runtime::{PersistentWorker, poll_delay, wait_for_next_round};
 
 /// 单轮扫描与入队的总预算。超时取消是安全的：扫描只读，入队按稳定命令身份幂等，下一轮
 /// 只会补齐尚未入队的通知；预算只防止一轮卡住时长期占用共享批量许可。
@@ -106,14 +106,16 @@ pub(super) async fn run_loop<C>(
             drop(bulk_permit);
 
             let wait = poll_delay(runtime.config.poll_interval, runtime.config.jitter);
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(
+                &mut shutdown,
+                worker.metrics.as_ref(),
+                WorkerLoop::PlayerNotifications,
+                wait,
+            )
+            .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::PlayerNotifications,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, WorkerLoop::PlayerNotifications, body).await;

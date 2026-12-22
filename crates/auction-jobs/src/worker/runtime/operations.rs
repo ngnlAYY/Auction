@@ -7,7 +7,7 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::operations::ExternalWriteLifecycle;
 use auction_observability::{WorkerLoop, WorkerRecorder, WorkerResult};
 
-use super::scheduling::{poll_delay, wait_until_or_shutdown};
+use super::scheduling::{poll_delay, wait_for_next_round};
 use crate::WorkerControlHandle;
 use crate::worker::diagnostics;
 use crate::worker::operations::OperationsAlertRuntime;
@@ -150,14 +150,10 @@ pub(super) async fn run_operations_alert_loop<C>(
             drop(bulk_permit);
 
             let wait = poll_delay(runtime.config.poll_interval, runtime.config.jitter);
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(&mut shutdown, metrics.as_ref(), action.loop_kind(), wait).await
+            {
                 return;
             }
-            metrics.observe_schedule_delay(
-                action.loop_kind(),
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use auction_application::operations::{
     WorkerControlMailProgressResult as MailProgressResult, WorkerEquipmentReadRequest,
-    WorkerRemoteReadError, WorkerRemoteReadPort, WorkerSentLookupRequest,
+    WorkerRecoveryScanRequest, WorkerRemoteReadError, WorkerRemoteReadPort,
+    WorkerSentLookupRequest,
 };
 use auction_observability::{MetricsError, ProcessMetrics};
 use axum::body::Bytes;
@@ -192,35 +193,18 @@ pub(super) async fn equipment_read(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Ok(request_id) = request_id(&headers) else {
-        return invalid_request_id_response();
-    };
-    let request: WorkerEquipmentReadRequest = match json_request(&headers, &body, &request_id) {
-        Ok(request) => request,
+    let (request_id, reads, request) = match remote_read_request(
+        reads,
+        &headers,
+        &body,
+        WorkerEquipmentReadRequest::validate,
+        "装备读取请求无效",
+    ) {
+        Ok(admitted) => admitted,
         Err(response) => return *response,
     };
-    if !request.validate() {
-        return reject(
-            StatusCode::BAD_REQUEST,
-            ResponseCode::Invalid,
-            "装备读取请求无效",
-            &request_id,
-        );
-    }
-    let Some(reads) = reads else {
-        return reject(
-            StatusCode::NOT_IMPLEMENTED,
-            ResponseCode::CapabilityUnavailable,
-            "Worker 未装配远端读取能力",
-            &request_id,
-        );
-    };
-    match reads.read_equipment(request).await {
-        Ok(result) => {
-            response(StatusCode::OK, ResponseCode::Ok, "装备读取完成", Some(result), &request_id)
-        }
-        Err(error) => remote_read_error_response(error, &request_id),
-    }
+    let result = reads.read_equipment(request).await;
+    remote_read_response(result, "装备读取完成", &request_id)
 }
 
 /// CLI Sent 核查的远端读取；目标来自调用方本地数据库，Worker 只执行有界只读扫描。
@@ -229,35 +213,18 @@ pub(super) async fn sent_lookup(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Ok(request_id) = request_id(&headers) else {
-        return invalid_request_id_response();
-    };
-    let request: WorkerSentLookupRequest = match json_request(&headers, &body, &request_id) {
-        Ok(request) => request,
+    let (request_id, reads, request) = match remote_read_request(
+        reads,
+        &headers,
+        &body,
+        WorkerSentLookupRequest::validate,
+        "Sent 核查请求无效",
+    ) {
+        Ok(admitted) => admitted,
         Err(response) => return *response,
     };
-    if !request.validate() {
-        return reject(
-            StatusCode::BAD_REQUEST,
-            ResponseCode::Invalid,
-            "Sent 核查请求无效",
-            &request_id,
-        );
-    }
-    let Some(reads) = reads else {
-        return reject(
-            StatusCode::NOT_IMPLEMENTED,
-            ResponseCode::CapabilityUnavailable,
-            "Worker 未装配远端读取能力",
-            &request_id,
-        );
-    };
-    match reads.lookup_sent(request).await {
-        Ok(result) => {
-            response(StatusCode::OK, ResponseCode::Ok, "Sent 核查完成", Some(result), &request_id)
-        }
-        Err(error) => remote_read_error_response(error, &request_id),
-    }
+    let result = reads.lookup_sent(request).await;
+    remote_read_response(result, "Sent 核查完成", &request_id)
 }
 
 /// 只在暂停生效时执行一次有界只读恢复扫描；不写入本地或远端。
@@ -266,35 +233,61 @@ pub(super) async fn recovery_scan(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Ok(request_id) = request_id(&headers) else {
-        return invalid_request_id_response();
+    let (request_id, reads, request) = match remote_read_request(
+        reads,
+        &headers,
+        &body,
+        WorkerRecoveryScanRequest::validate,
+        "恢复扫描请求无效",
+    ) {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
     };
-    let request: auction_application::operations::WorkerRecoveryScanRequest =
-        match json_request(&headers, &body, &request_id) {
-            Ok(request) => request,
-            Err(response) => return *response,
-        };
-    if !request.validate() {
-        return reject(
+    let result = reads.recovery_scan(request).await;
+    remote_read_response(result, "恢复扫描完成", &request_id)
+}
+
+/// 远端读取请求的固定准入顺序：请求标识、JSON 请求体、字段校验、读取能力装配。
+fn remote_read_request<T: serde::de::DeserializeOwned>(
+    reads: Option<Arc<dyn WorkerRemoteReadPort>>,
+    headers: &HeaderMap,
+    body: &Bytes,
+    validate: fn(&T) -> bool,
+    invalid_message: &'static str,
+) -> Result<(String, Arc<dyn WorkerRemoteReadPort>, T), Box<Response>> {
+    let Ok(request_id) = request_id(headers) else {
+        return Err(Box::new(invalid_request_id_response()));
+    };
+    let request: T = json_request(headers, body, &request_id)?;
+    if !validate(&request) {
+        return Err(Box::new(reject(
             StatusCode::BAD_REQUEST,
             ResponseCode::Invalid,
-            "恢复扫描请求无效",
+            invalid_message,
             &request_id,
-        );
+        )));
     }
     let Some(reads) = reads else {
-        return reject(
+        return Err(Box::new(reject(
             StatusCode::NOT_IMPLEMENTED,
             ResponseCode::CapabilityUnavailable,
             "Worker 未装配远端读取能力",
             &request_id,
-        );
+        )));
     };
-    match reads.recovery_scan(request).await {
+    Ok((request_id, reads, request))
+}
+
+fn remote_read_response<T: serde::Serialize>(
+    result: Result<T, WorkerRemoteReadError>,
+    done_message: &'static str,
+    request_id: &str,
+) -> Response {
+    match result {
         Ok(result) => {
-            response(StatusCode::OK, ResponseCode::Ok, "恢复扫描完成", Some(result), &request_id)
+            response(StatusCode::OK, ResponseCode::Ok, done_message, Some(result), request_id)
         }
-        Err(error) => remote_read_error_response(error, &request_id),
+        Err(error) => remote_read_error_response(error, request_id),
     }
 }
 

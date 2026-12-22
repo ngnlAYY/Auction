@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, atomic::Ordering};
 
+use tokio::sync::OwnedRwLockReadGuard;
+
 use super::super::scope::{lock_incoming_segment, read_unavailable};
 use super::segments::SegmentPlan;
 use super::{
@@ -11,7 +13,9 @@ use super::{
 };
 use crate::clients::metrics::MailLockWaitGuard;
 use crate::clients::mooglemail::client::{MoogleMailClient, MoogleMailReadRound};
-use crate::clients::mooglemail::parser::{MoogleMailParser, MoogleMailSummary};
+use crate::clients::mooglemail::parser::{
+    MoogleMailInboxPage, MoogleMailParser, MoogleMailSummary,
+};
 use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation,
 };
@@ -57,33 +61,11 @@ impl MoogleMailClient {
                 // 按段释放成员关系读锁，避免整轮持锁拖住详情 GET。
                 let mut plan = SegmentPlan::new(maximum_pages, INCOMING_SCAN_SEGMENT_PAGES);
                 'segments: while let Some(pages) = plan.next_segment() {
-                    let lock_wait = MailLockWaitGuard::start(
-                        Arc::clone(&self.external_metrics),
-                        world,
-                        operation,
-                        auction_application::external_metrics::MailLock::IncomingRead,
-                    );
-                    let segment = lock_incoming_segment(
-                        &round.scope.incoming,
-                        &round.scope.membership_revision,
-                        membership,
-                        world,
-                    )
-                    .await?;
-                    lock_wait.acquired();
+                    let segment = self.lock_list_segment(round, membership, operation).await?;
                     for page in pages {
-                        let target = if read_mail {
-                            self.read_mail_page(world, page)?
-                        } else {
-                            self.inbox_page(world, page)?
-                        };
-                        let document = self.get_in_round(&target, cookie, round).await?;
-                        let parsed = if read_mail {
-                            MoogleMailParser.scan_read_mail_page(&document, world, page, &mut seen)
-                        } else {
-                            MoogleMailParser.scan_inbox_page(&document, world, page, &mut seen)
-                        };
-                        let parsed = self.diagnose_parse(&target, &document, parsed).await?;
+                        let parsed = self
+                            .fetch_incoming_page(cookie, round, read_mail, page, &mut seen)
+                            .await?;
                         let previous_capacity = summaries.capacity();
                         let payload = payload_bytes(&parsed.summaries);
                         summaries.extend(parsed.summaries);
@@ -147,35 +129,13 @@ impl MoogleMailClient {
         let mut bytes = ListBytes::default();
         let mut plan = SegmentPlan::new(maximum_pages, INCOMING_SCAN_SEGMENT_PAGES);
         'segments: while let Some(pages) = plan.next_segment() {
-            let lock_wait = MailLockWaitGuard::start(
-                Arc::clone(&self.external_metrics),
-                world,
-                operation,
-                auction_application::external_metrics::MailLock::IncomingRead,
-            );
-            let segment = lock_incoming_segment(
-                &round.scope.incoming,
-                &round.scope.membership_revision,
-                membership,
-                world,
-            )
-            .await?;
-            lock_wait.acquired();
+            let segment = self.lock_list_segment(round, membership, operation).await?;
             for page in pages {
-                let target = if read_mail {
-                    self.read_mail_page(world, page)?
-                } else {
-                    self.inbox_page(world, page)?
-                };
-                let document = self.get_in_round(&target, cookie, round).await?;
                 // 每页独立去重；跨页重复由 MailPrefixScan 判定为 PageDiscontinuity。
                 let mut page_seen = HashSet::new();
-                let parsed = if read_mail {
-                    MoogleMailParser.scan_read_mail_page(&document, world, page, &mut page_seen)
-                } else {
-                    MoogleMailParser.scan_inbox_page(&document, world, page, &mut page_seen)
-                };
-                let parsed = self.diagnose_parse(&target, &document, parsed).await?;
+                let parsed = self
+                    .fetch_incoming_page(cookie, round, read_mail, page, &mut page_seen)
+                    .await?;
                 let mut retained_summaries = 0;
                 for (index, summary) in parsed.summaries.iter().enumerate() {
                     let had_anchor = scan.anchor_found();
@@ -254,6 +214,55 @@ impl MoogleMailClient {
             pages_scanned,
             _bytes: bytes,
         })
+    }
+
+    /// 按段获取成员关系读锁并记录锁等待；段间成员关系已变化时放弃本次扫描。
+    async fn lock_list_segment(
+        &self,
+        round: &MoogleMailReadRound,
+        membership: u64,
+        operation: MoogleMailOperation,
+    ) -> Result<OwnedRwLockReadGuard<()>, MoogleMailError> {
+        let world = round.key.world;
+        let lock_wait = MailLockWaitGuard::start(
+            Arc::clone(&self.external_metrics),
+            world,
+            operation,
+            auction_application::external_metrics::MailLock::IncomingRead,
+        );
+        let segment = lock_incoming_segment(
+            &round.scope.incoming,
+            &round.scope.membership_revision,
+            membership,
+            world,
+        )
+        .await?;
+        lock_wait.acquired();
+        Ok(segment)
+    }
+
+    /// 读取并解析一页 Inbox 或 Read Mail；`seen` 的去重范围由调用方决定。
+    async fn fetch_incoming_page(
+        &self,
+        cookie: &MoogleMailCookie,
+        round: &MoogleMailReadRound,
+        read_mail: bool,
+        page: usize,
+        seen: &mut HashSet<String>,
+    ) -> Result<MoogleMailInboxPage, MoogleMailError> {
+        let world = round.key.world;
+        let target = if read_mail {
+            self.read_mail_page(world, page)?
+        } else {
+            self.inbox_page(world, page)?
+        };
+        let document = self.get_in_round(&target, cookie, round).await?;
+        let parsed = if read_mail {
+            MoogleMailParser.scan_read_mail_page(&document, world, page, seen)
+        } else {
+            MoogleMailParser.scan_inbox_page(&document, world, page, seen)
+        };
+        self.diagnose_parse(&target, &document, parsed).await
     }
 }
 

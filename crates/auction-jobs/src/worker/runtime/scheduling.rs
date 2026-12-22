@@ -1,11 +1,18 @@
 //! Worker 各循环共享的调度、排空、重试和指标辅助；不决定任何业务状态迁移。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticDisposition};
+use std::future::Future;
+
+use auction_application::core::diagnostics::{
+    DiagnosticContext, DiagnosticDisposition, DiagnosticError,
+};
+use auction_application::core::{ApplicationError, Clock};
 use auction_observability::{WorkerLoop, WorkerRecorder, WorkerResult, WorkerRetryKind};
 use auction_time::TimeDelta;
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinSet;
 
 use super::error::WorkerError;
+use super::model::PersistentWorker;
 use crate::worker::diagnostics;
 
 pub(crate) fn poll_delay(
@@ -69,6 +76,84 @@ pub(in crate::worker) const PAUSE_REREAD_INTERVAL: std::time::Duration =
 /// 暂停期间的有界等待；返回 true 表示收到 drain。
 pub(crate) async fn wait_while_paused(shutdown: &mut tokio::sync::watch::Receiver<bool>) -> bool {
     wait_until_or_shutdown(shutdown, tokio::time::Instant::now() + PAUSE_REREAD_INTERVAL).await
+}
+
+/// 本轮收尾后等到下一次唤醒；返回 true 表示收到 drain。正常唤醒时记录相对预定时刻的调度延迟。
+pub(crate) async fn wait_for_next_round(
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+    metrics: &dyn WorkerRecorder,
+    loop_kind: WorkerLoop,
+    wait: std::time::Duration,
+) -> bool {
+    let scheduled_wake = tokio::time::Instant::now() + wait;
+    if wait_until_or_shutdown(shutdown, scheduled_wake).await {
+        return true;
+    }
+    metrics.observe_schedule_delay(
+        loop_kind,
+        tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
+    );
+    false
+}
+
+/// 批量外部访问轮次的准入：暂停期间等待，取得批量连接许可后复核排空与暂停。
+/// 返回轮次起点（耗时含许可等待）与许可；`None` 表示收到停机，应退出循环。
+pub(crate) async fn admit_bulk_round<C>(
+    worker: &PersistentWorker<C>,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> Option<(std::time::Instant, Option<OwnedSemaphorePermit>)>
+where
+    C: Clock + 'static,
+{
+    loop {
+        if worker.control.is_draining() {
+            return None;
+        }
+        if worker.external_access_paused() {
+            if wait_while_paused(shutdown).await {
+                return None;
+            }
+            continue;
+        }
+        let started = std::time::Instant::now();
+        // 批量轮次受共享连接配额限制；等待许可期间也必须响应停机，否则配额被其他 owner
+        // 长期占用时会拖住有界排空。
+        let bulk_permit = tokio::select! {
+            biased;
+            _ = shutdown.changed() => return None,
+            bulk_permit = worker.bulk_permit() => bulk_permit,
+        };
+        // 等待期间可能进入排空或主动暂停：取得许可后立即复核，不开始新一轮。
+        if worker.control.is_draining() {
+            return None;
+        }
+        if !worker.external_access_paused() {
+            return Some((started, bulk_permit));
+        }
+    }
+}
+
+/// 在单项截止内领取一个波次；失败与超时只记未持久化诊断，返回 `None` 让调用方结束本批。
+pub(crate) async fn claim_wave<T>(
+    kind: &'static str,
+    deadline: tokio::time::Instant,
+    claim: impl Future<Output = Result<T, ApplicationError>>,
+) -> Option<T> {
+    match tokio::time::timeout_at(deadline, claim).await {
+        Ok(Ok(claims)) => Some(claims),
+        Ok(Err(error)) => {
+            diagnostics::unpersisted_error(kind, "claim_wave", error.diagnostic_kind());
+            None
+        }
+        Err(error) => {
+            diagnostics::unpersisted_error(
+                kind,
+                "claim_wave_timeout",
+                diagnostics::timeout_kind(&error),
+            );
+            None
+        }
+    }
 }
 
 pub(super) fn retry_delay(attempt_count: u32) -> TimeDelta {
