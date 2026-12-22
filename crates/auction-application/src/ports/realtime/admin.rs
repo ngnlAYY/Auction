@@ -33,12 +33,7 @@ impl RealtimeEventListRequest {
     pub fn validate(&self) -> bool {
         auction_domain::valid_optional_text(self.stream_key.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.kind.as_deref(), 128, false)
-            && valid_page_window(
-                self.limit,
-                self.offset,
-                MAX_REALTIME_ADMIN_PAGE_SIZE,
-                MAX_REALTIME_ADMIN_OFFSET,
-            )
+            && valid_admin_window(self.limit, self.offset)
     }
 }
 
@@ -90,12 +85,7 @@ impl RealtimeLagListRequest {
     pub fn validate(&self) -> bool {
         auction_domain::valid_optional_text(self.stream_prefix.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.consumer_key.as_deref(), 128, false)
-            && valid_page_window(
-                self.limit,
-                self.offset,
-                MAX_REALTIME_ADMIN_PAGE_SIZE,
-                MAX_REALTIME_ADMIN_OFFSET,
-            )
+            && valid_admin_window(self.limit, self.offset)
     }
 }
 
@@ -210,12 +200,7 @@ impl RealtimeFailureListRequest {
         auction_domain::valid_optional_text(self.stream_key.as_deref(), 256, false)
             && auction_domain::valid_optional_text(self.consumer_key.as_deref(), 128, false)
             && valid_failure_code(self.code.as_deref())
-            && valid_page_window(
-                self.limit,
-                self.offset,
-                MAX_REALTIME_ADMIN_PAGE_SIZE,
-                MAX_REALTIME_ADMIN_OFFSET,
-            )
+            && valid_admin_window(self.limit, self.offset)
     }
 }
 
@@ -310,6 +295,11 @@ pub trait RealtimeAdminPort: Send + Sync {
 
     fn replay(&self, command: RealtimeReplayCommand)
     -> ApplicationFuture<'_, RealtimeReplayResult>;
+}
+
+/// 三类 Admin 列表共用的分页边界。
+fn valid_admin_window(limit: i64, offset: i64) -> bool {
+    valid_page_window(limit, offset, MAX_REALTIME_ADMIN_PAGE_SIZE, MAX_REALTIME_ADMIN_OFFSET)
 }
 
 fn valid_required_text(value: &str, max_len: usize) -> bool {

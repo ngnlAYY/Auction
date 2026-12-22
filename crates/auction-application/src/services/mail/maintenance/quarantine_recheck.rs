@@ -9,7 +9,7 @@ use auction_domain::{EnvelopeObservationId, World};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::disposition::DispositionRoundRequest;
+use super::disposition::{DispositionRoundRequest, lease_held};
 use super::frozen_manifest::{
     DispositionReconcileReason, DispositionRetryReason, disposition_retry_at,
 };
@@ -200,14 +200,8 @@ impl QuarantineRecheckService {
         if !claim.validate() || request.now >= claim.lease_until {
             return Ok(QuarantineRecheckRound::LeaseLost);
         }
-        match self.work.check_current(&claim).await {
-            Ok(()) => {}
-            Err(ConsignmentError::LeaseLost) => {
-                return Ok(QuarantineRecheckRound::LeaseLost);
-            }
-            // 存储暂时不可用不是租约丢失；向上传播交给 Worker 按退避重试，
-            // 避免在同一租约内空转直到自然过期。
-            Err(error) => return Err(error),
+        if !lease_held(self.work.check_current(&claim).await)? {
+            return Ok(QuarantineRecheckRound::LeaseLost);
         }
         let observation = match self.reader.reread(&claim, request.deadline).await? {
             Ok(observation) => observation,
@@ -234,13 +228,9 @@ impl QuarantineRecheckService {
         {
             return self.evidence_conflict(&claim).await;
         }
-        match self.work.check_current(&claim).await {
-            Ok(()) => {}
-            Err(ConsignmentError::LeaseLost) => {
-                return Ok(QuarantineRecheckRound::LeaseLost);
-            }
-            // 重读成功后仍需核对租约；只有明确的 LeaseLost 才结束本轮。
-            Err(error) => return Err(error),
+        // 重读成功后仍需核对租约；只有明确的 LeaseLost 才结束本轮。
+        if !lease_held(self.work.check_current(&claim).await)? {
+            return Ok(QuarantineRecheckRound::LeaseLost);
         }
         let legacy_owner = observation.observation.legacy_auction_owner;
         let observation_digest = observation.observation.manifest_digest;

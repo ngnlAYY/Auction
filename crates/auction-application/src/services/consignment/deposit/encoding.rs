@@ -222,12 +222,11 @@ pub(super) fn expire_business_key(
     generation: u64,
     invalidation: ReservationInvalidation,
 ) -> Vec<u8> {
-    let mut output = Vec::new();
-    output.extend_from_slice(reservation_id.as_bytes());
-    output.extend_from_slice(&generation.to_be_bytes());
-    write_text(&mut output, invalidation.kind());
-    write_invalidation_fact(&mut output, invalidation);
-    output
+    let mut key = CommandEncoding { bytes: Vec::new() };
+    key.uuid(reservation_id);
+    key.u64(generation);
+    encode_invalidation(&mut key, invalidation);
+    key.bytes
 }
 
 pub(super) fn observation_business_key(
@@ -297,13 +296,7 @@ pub(super) fn canonical_expire_reservation(command: &ExpireReservationCommand) -
         CommandTarget::Reservation(command.reservation_id),
     );
     encoding.u64(command.generation);
-    encoding.text(command.invalidation.kind());
-    match command.invalidation {
-        ReservationInvalidation::Expired { expires_at } => encoding.timestamp(expires_at),
-        ReservationInvalidation::Cancelled { command_id } => encoding.uuid(command_id.as_uuid()),
-        ReservationInvalidation::IdentityLost { fact_id } => encoding.uuid(fact_id),
-        ReservationInvalidation::ServiceDisabled { service_epoch } => encoding.u64(service_epoch),
-    }
+    encode_invalidation(&mut encoding, command.invalidation);
     encoding
 }
 
@@ -564,21 +557,14 @@ fn encode_season_close_target(encoding: &mut CommandEncoding, target: SeasonClos
     }
 }
 
-fn write_invalidation_fact(output: &mut Vec<u8>, invalidation: ReservationInvalidation) {
+/// 失效类别与其事实；命令摘要与系统命令业务键共用同一字节流。
+fn encode_invalidation(encoding: &mut CommandEncoding, invalidation: ReservationInvalidation) {
+    encoding.text(invalidation.kind());
     match invalidation {
-        ReservationInvalidation::Expired { expires_at } => {
-            output.extend_from_slice(&expires_at.timestamp().to_be_bytes());
-            output.extend_from_slice(&expires_at.timestamp_subsec_nanos().to_be_bytes());
-        }
-        ReservationInvalidation::Cancelled { command_id } => {
-            output.extend_from_slice(command_id.as_uuid().as_bytes());
-        }
-        ReservationInvalidation::IdentityLost { fact_id } => {
-            output.extend_from_slice(fact_id.as_bytes());
-        }
-        ReservationInvalidation::ServiceDisabled { service_epoch } => {
-            output.extend_from_slice(&service_epoch.to_be_bytes());
-        }
+        ReservationInvalidation::Expired { expires_at } => encoding.timestamp(expires_at),
+        ReservationInvalidation::Cancelled { command_id } => encoding.uuid(command_id.as_uuid()),
+        ReservationInvalidation::IdentityLost { fact_id } => encoding.uuid(fact_id),
+        ReservationInvalidation::ServiceDisabled { service_epoch } => encoding.u64(service_epoch),
     }
 }
 
@@ -616,12 +602,12 @@ mod tests {
     };
     use crate::ports::consignment::{
         AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
-        DecideEnvelopeCommand, DepositActor, DispositionAction, ExpireReservationCommand,
-        IssueReservationCommand, ListingDelistReason, MailProofKind, QuarantineRecheckFence,
-        RecheckQuarantineCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
-        ReservationInvalidation, SeasonCloseCommand, SeasonCloseTarget, SeasonNoticeCommand,
-        SeasonNoticeKind, SetOperationsHoldCommand, StartDispositionWriteCommand,
-        WithdrawDepositCommand,
+        DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionAction,
+        ExpireReservationCommand, IssueReservationCommand, ListingDelistReason, MailProofKind,
+        QuarantineRecheckFence, RecheckQuarantineCommand, ReleaseOperationsHoldCommand,
+        ReleaseQuarantineCommand, ReservationInvalidation, SeasonCloseCommand, SeasonCloseTarget,
+        SeasonNoticeCommand, SeasonNoticeKind, SetOperationsHoldCommand,
+        StartDispositionWriteCommand, WithdrawDepositCommand,
     };
     use crate::ports::core::RequestHash;
 
@@ -794,6 +780,26 @@ mod tests {
             calendar_version: CalendarVersion::from_bytes([0xaa; 32]),
             preclose_days: 3,
         }
+    }
+
+    fn append_command() -> AppendQuarantineObservationCommand {
+        AppendQuarantineObservationCommand {
+            command_id: CommandId::from_uuid(uuid(92)),
+            request_hash: RequestHash::new([0; 32]),
+            quarantine_id: uuid(4),
+            remote_observation_id: "obs-1".to_owned(),
+            observed_at: at(),
+            observation: observation(),
+            evidence_ref: None,
+            recheck: fence(1),
+        }
+    }
+
+    /// 单件退回决定；只改变退回原因。
+    fn returning(reason: ReturnItemReason) -> EnvelopeDecision {
+        EnvelopeDecision::Return(ReturnManifest {
+            items: vec![ReturnItem { ordinal: 1, canonical_eid: Some("42".to_owned()), reason }],
+        })
     }
 
     fn hex(bytes: &[u8]) -> String {
@@ -1010,63 +1016,47 @@ mod tests {
 
     #[test]
     fn system_ids_have_frozen_golden_vectors() {
+        let mut release_key = uuid(4).as_bytes().to_vec();
+        release_key.extend_from_slice(uuid(6).as_bytes());
         // 2026-11-21 裁定冻结：decide_envelope 的业务键仍为 K，系统 ID 重算后不变。
-        assert_eq!(
-            system_command_id(
-                crate::ports::consignment::DepositOperation::DecideEnvelope,
-                &mail_key_business_key(&mail_key()),
-            )
-            .as_uuid()
-            .to_string(),
-            "3286d0e8-0733-513b-afab-a1b4a2ece1ed"
-        );
-        assert_eq!(
-            system_command_id(
-                crate::ports::consignment::DepositOperation::StartDispositionWrite,
-                &start_write_business_key(
+        for (operation, key, expected) in [
+            (
+                DepositOperation::DecideEnvelope,
+                mail_key_business_key(&mail_key()),
+                "3286d0e8-0733-513b-afab-a1b4a2ece1ed",
+            ),
+            (
+                DepositOperation::StartDispositionWrite,
+                start_write_business_key(
                     uuid(8),
                     DispositionAction::Take,
                     DeliveryId::from_uuid(uuid(9)),
-                    7
+                    7,
                 ),
-            )
-            .as_uuid()
-            .to_string(),
-            "2999169f-e2c0-503f-8e57-3de49e2a3175"
-        );
-        assert_eq!(
-            system_command_id(
-                crate::ports::consignment::DepositOperation::ExpireReservation,
-                &expire_business_key(
+                "2999169f-e2c0-503f-8e57-3de49e2a3175",
+            ),
+            (
+                DepositOperation::ExpireReservation,
+                expire_business_key(
                     uuid(2),
                     4,
-                    ReservationInvalidation::Expired { expires_at: at() }
+                    ReservationInvalidation::Expired { expires_at: at() },
                 ),
-            )
-            .as_uuid()
-            .to_string(),
-            "7f485a6d-c30e-5275-9d6e-02b374e12def"
-        );
-        assert_eq!(
-            system_command_id(
-                crate::ports::consignment::DepositOperation::SeasonNotice,
-                &season_notice_business_key("2026-11-01", uuid(14), user(7)),
-            )
-            .as_uuid()
-            .to_string(),
-            "85c6b883-7467-50b9-aa5b-8754ca0a9fcb"
-        );
-        let mut release_key = uuid(4).as_bytes().to_vec();
-        release_key.extend_from_slice(uuid(6).as_bytes());
-        assert_eq!(
-            system_command_id(
-                crate::ports::consignment::DepositOperation::ReleaseQuarantine,
-                &release_key,
-            )
-            .as_uuid()
-            .to_string(),
-            "f15f48c8-b002-5ec9-86b7-de5a1997862f"
-        );
+                "7f485a6d-c30e-5275-9d6e-02b374e12def",
+            ),
+            (
+                DepositOperation::SeasonNotice,
+                season_notice_business_key("2026-11-01", uuid(14), user(7)),
+                "85c6b883-7467-50b9-aa5b-8754ca0a9fcb",
+            ),
+            (
+                DepositOperation::ReleaseQuarantine,
+                release_key,
+                "f15f48c8-b002-5ec9-86b7-de5a1997862f",
+            ),
+        ] {
+            assert_eq!(system_command_id(operation, &key).as_uuid().to_string(), expected);
+        }
     }
 
     #[test]
@@ -1148,20 +1138,8 @@ mod tests {
 
     #[test]
     fn different_decision_evidence_changes_the_digest() {
-        let first = decide_command_with(EnvelopeDecision::Return(ReturnManifest {
-            items: vec![ReturnItem {
-                ordinal: 1,
-                canonical_eid: Some("42".to_owned()),
-                reason: ReturnItemReason::Unregistered,
-            }],
-        }));
-        let second = decide_command_with(EnvelopeDecision::Return(ReturnManifest {
-            items: vec![ReturnItem {
-                ordinal: 1,
-                canonical_eid: Some("42".to_owned()),
-                reason: ReturnItemReason::NotTradeable,
-            }],
-        }));
+        let first = decide_command_with(returning(ReturnItemReason::Unregistered));
+        let second = decide_command_with(returning(ReturnItemReason::NotTradeable));
         assert_ne!(
             canonical_decide_envelope(&first).request_hash(),
             canonical_decide_envelope(&second).request_hash()
@@ -1197,16 +1175,7 @@ mod tests {
 
     #[test]
     fn nullable_fields_use_one_byte_tags() {
-        let base = AppendQuarantineObservationCommand {
-            command_id: CommandId::from_uuid(uuid(92)),
-            request_hash: RequestHash::new([0; 32]),
-            quarantine_id: uuid(4),
-            remote_observation_id: "obs-1".to_owned(),
-            observed_at: at(),
-            observation: observation(),
-            evidence_ref: None,
-            recheck: fence(1),
-        };
+        let base = append_command();
         let mut present = base.clone();
         present.evidence_ref = Some("ev-1".to_owned());
         let absent = canonical_append_observation(&base);
@@ -1218,16 +1187,7 @@ mod tests {
 
     #[test]
     fn recheck_fence_is_execution_context_not_command_identity() {
-        let base = AppendQuarantineObservationCommand {
-            command_id: CommandId::from_uuid(uuid(92)),
-            request_hash: RequestHash::new([0; 32]),
-            quarantine_id: uuid(4),
-            remote_observation_id: "obs-1".to_owned(),
-            observed_at: at(),
-            observation: observation(),
-            evidence_ref: None,
-            recheck: fence(1),
-        };
+        let base = append_command();
         let mut new_lease = base.clone();
         new_lease.recheck = fence(9);
         new_lease.observed_at = at() + Duration::minutes(5);

@@ -9,6 +9,7 @@ use super::super::signals::thresholds::reached;
 use super::super::signals::{
     OPERATIONS_ALERT_MAIL_POLL_STALL_AGE, OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
+use super::inconsistent_watermark;
 
 pub(super) fn evaluate_mail(
     snapshot: Option<OperationsAlertMailSnapshot>,
@@ -68,12 +69,11 @@ pub(super) fn evaluate_forum(
     let Some(snapshot) = snapshot else {
         return OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Forum);
     };
-    if snapshot.sync_failed_count < 0
-        || snapshot.oldest_sync_failed_age_seconds < 0
-        || snapshot.message_failed_count < 0
-        || snapshot.oldest_message_failed_age_seconds < 0
-        || (snapshot.sync_failed_count == 0 && snapshot.oldest_sync_failed_age_seconds != 0)
-        || (snapshot.message_failed_count == 0 && snapshot.oldest_message_failed_age_seconds != 0)
+    if inconsistent_watermark(snapshot.sync_failed_count, snapshot.oldest_sync_failed_age_seconds)
+        || inconsistent_watermark(
+            snapshot.message_failed_count,
+            snapshot.oldest_message_failed_age_seconds,
+        )
         || snapshot.remote_page_count.is_some_and(|pages| pages < 0)
         || snapshot.remote_page_limit.is_some_and(|limit| !(1..=1_000).contains(&limit))
         || snapshot.remote_page_count.is_some() != snapshot.remote_page_limit.is_some()
@@ -116,13 +116,12 @@ pub(super) fn evaluate_notification(
     let Some(snapshot) = snapshot else {
         return OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Notification);
     };
-    if snapshot.failed_count < 0
-        || snapshot.oldest_failed_age_seconds < 0
-        || snapshot.postage_insufficient_count < 0
-        || snapshot.oldest_postage_age_seconds < 0
+    if inconsistent_watermark(snapshot.failed_count, snapshot.oldest_failed_age_seconds)
+        || inconsistent_watermark(
+            snapshot.postage_insufficient_count,
+            snapshot.oldest_postage_age_seconds,
+        )
         || snapshot.postage_insufficient_count > snapshot.failed_count
-        || (snapshot.failed_count == 0 && snapshot.oldest_failed_age_seconds != 0)
-        || (snapshot.postage_insufficient_count == 0 && snapshot.oldest_postage_age_seconds != 0)
     {
         return Err(OperationsAlertError::Invalid);
     }

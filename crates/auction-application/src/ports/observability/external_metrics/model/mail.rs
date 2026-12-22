@@ -14,10 +14,12 @@ auction_domain::closed_enum! {
 
 auction_domain::closed_enum! {
     [all, label]
-    /// MoogleMail 物理请求操作；与既有安全错误分类的 operation 字符串保持一致。
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    /// MoogleMail 读取和写入协议的物理请求操作闭集；邮件适配器与指标共用同一份，稳定名称同时用于
+    /// 安全错误分类的 operation 字段与表单动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum MailOperation {
         Inbox => "inbox",
+        /// 已读历史列表；不得当作新入站业务来源。
         ReadMail => "read_mail",
         Detail => "detail",
         Sent => "sent",
@@ -25,20 +27,38 @@ auction_domain::closed_enum! {
         Balance => "balance",
         Equipment => "equipment",
         Identity => "identity",
+        /// Armory organize 正向库存页面，只读不提交表单。
         Inventory => "inventory",
+        /// Armory organize 固定写入目标；不能接收任意分类或动作参数。
         InventoryOrganize => "inventory_organize",
+        /// 将明确选中的装备移出仓库。
         EquipmentUnstore => "equipment_unstore",
+        /// 解除明确选中装备的保护和锁定；不卸下已穿戴装备。
         EquipmentUnlock => "equipment_unlock",
         Compose => "compose",
         AttachAdd => "attach_add",
         AttachCod => "attach_cod",
         Send => "send",
         ReturnMessage => "return_message",
-        AttachRemove => "attach_remove",
+        Take => "attach_remove",
+        /// 丢弃 compose 页当前草稿；只允许由受控维护流程在精确匹配已知投递时使用。
         Discard => "discard",
-        /// Admin 在线检查候选 Cookie 时由 Worker 代读的余额页；不代表当前运行凭据，成功不结束
-        /// 账号忙碌期。
+        /// Admin 在线检查候选 Cookie 时由 Worker 代读的 Item Shop 余额页；与 `Balance` 同页，但
+        /// Cookie 未证明属于当前运行账号，成功不结束账号忙碌期。
         CredentialCheck => "credential_check",
+    }
+}
+
+impl MailOperation {
+    /// 与 `label` 同一稳定名称；邮件适配器的错误、表单动作与诊断字段经此访问。
+    pub const fn as_str(self) -> &'static str {
+        self.label()
+    }
+}
+
+impl std::fmt::Display for MailOperation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
     }
 }
 
