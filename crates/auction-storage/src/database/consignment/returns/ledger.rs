@@ -13,8 +13,8 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 pub(super) use crate::database::consignment::commands::journal::{Arbitration, Rejection, Step};
 use crate::database::consignment::commands::journal::{
-    JournalIdentity, JournalTarget, ServiceOutcome, append_service_outcome, arbitrate_service,
-    receipt_body, rejected_body,
+    JournalIdentity, JournalTarget, append_worker_rejection, append_worker_success,
+    arbitrate_service,
 };
 
 /// 账本目标：接管按 RTS 的 K，起写与消费按 intake。
@@ -76,45 +76,21 @@ pub(super) async fn arbitrate(
     arbitrate_service(connection, &identity, &PERSISTED, "consignment_return_rejection_code").await
 }
 
-/// 写入成功回执；`fields` 是该操作的必有字段，公共头由本函数补齐。
+/// 写入成功回执；`fields` 是该操作的必有字段，公共头由账本原语补齐。
 pub(super) async fn insert_success(
     connection: &mut PgConnection,
     command: &LedgerCommand<'_>,
     disposition: &str,
     fields: Value,
 ) -> Result<(), WriteError> {
-    let body = receipt_body(command.operation.as_str(), command.command_id, disposition, fields);
-    insert(connection, command, 200, "ok", &body, disposition).await
+    append_worker_success(connection, &command.identity(), None, disposition, fields).await
 }
 
-/// 追加确定拒绝并返回拒绝步骤；确定拒绝只占该次命令 ID，不写任何业务事实。
+/// 追加确定拒绝并返回拒绝步骤。
 pub(super) async fn insert_rejection<T>(
     connection: &mut PgConnection,
     command: &LedgerCommand<'_>,
     rejection: Rejection,
 ) -> Result<Step<T>, WriteError> {
-    let body = rejected_body(command.operation.as_str(), command.command_id, rejection.code());
-    insert(connection, command, rejection.status(), rejection.code(), &body, "rejected").await?;
-    Ok(Step::Rejected(rejection))
-}
-
-/// 账本行与审计行同事务追加；审计只记命令与处置码，不含装备、预约码或凭据。
-async fn insert(
-    connection: &mut PgConnection,
-    command: &LedgerCommand<'_>,
-    status: i16,
-    code: &str,
-    body: &Value,
-    disposition: &str,
-) -> Result<(), WriteError> {
-    let outcome = ServiceOutcome {
-        status,
-        code,
-        body,
-        disposition,
-        listing_id: None,
-        source: "worker",
-        request_id: None,
-    };
-    append_service_outcome(connection, &command.identity(), outcome).await
+    append_worker_rejection(connection, &command.identity(), rejection).await
 }

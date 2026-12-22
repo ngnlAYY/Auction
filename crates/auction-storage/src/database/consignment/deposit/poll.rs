@@ -29,14 +29,14 @@ use crate::database::consignment::commands::ledger::{
 };
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::Outcome;
+use crate::database::consignment::deposit::outcome::{DepositStep, MAIL_REJECTION_CODE, replay};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations;
 use crate::database::mail::originals::quarantine::{
     decide_envelope_in_tx, reservation_binding, seller_by_name,
 };
-use crate::database::mail::originals::replay_receipt;
+use crate::database::mail::originals::replay_accepted;
 use crate::database::mail::originals::rts_intake::{envelope_lock_set, locate_consignment_rts};
 use crate::database::mail::poll::complete_prefix;
 
@@ -417,9 +417,12 @@ impl PollEnvelopeStore for DatabaseStore {
                                     .await?
                                 {
                                     DepositArbitration::Replay(stored) => {
-                                        match replay_receipt::<EnvelopeReceipt>(&stored)? {
-                                            Outcome::Accepted(receipt) => receipt,
-                                            Outcome::Rejected(_) => {
+                                        match replay::<EnvelopeReceipt>(
+                                            &stored,
+                                            MAIL_REJECTION_CODE,
+                                        )? {
+                                            DepositStep::Done(receipt) => receipt,
+                                            DepositStep::Rejected(_) => {
                                                 return Err(WriteError::from(
                                                     ConsignmentError::Unavailable,
                                                 ));
@@ -523,10 +526,7 @@ pub(crate) async fn read_existing_decision(
         code: row.try_get("result_code")?,
         body: row.try_get("result_body")?,
     };
-    match replay_receipt::<EnvelopeReceipt>(&stored)? {
-        Outcome::Accepted(receipt) => Ok(Some(receipt)),
-        Outcome::Rejected(_) => Err(WriteError::invariant("consignment_initial_decision_rejected")),
-    }
+    replay_accepted(&stored, "consignment_initial_decision_rejected").map(Some)
 }
 
 #[cfg(feature = "test-db")]

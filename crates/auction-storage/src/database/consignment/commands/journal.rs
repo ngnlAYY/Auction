@@ -382,6 +382,53 @@ pub(crate) async fn append_service_outcome(
     Ok(())
 }
 
+/// Worker 侧服务命令的定案行：账本与审计来源恒为 `worker`，不带请求标识。
+async fn append_worker_outcome(
+    connection: &mut PgConnection,
+    identity: &JournalIdentity<'_>,
+    status: i16,
+    code: &str,
+    body: &Value,
+    disposition: &str,
+    listing_id: Option<Uuid>,
+) -> Result<(), WriteError> {
+    let outcome = ServiceOutcome {
+        status,
+        code,
+        body,
+        disposition,
+        listing_id,
+        source: "worker",
+        request_id: None,
+    };
+    append_service_outcome(connection, identity, outcome).await
+}
+
+/// Worker 命令的成功回执与审计；`fields` 是该操作的必有字段，公共头由本函数补齐。
+pub(crate) async fn append_worker_success(
+    connection: &mut PgConnection,
+    identity: &JournalIdentity<'_>,
+    listing_id: Option<Uuid>,
+    disposition: &str,
+    fields: Value,
+) -> Result<(), WriteError> {
+    let body = receipt_body(identity.operation, identity.command_id, disposition, fields);
+    append_worker_outcome(connection, identity, 200, "ok", &body, disposition, listing_id).await
+}
+
+/// 追加 Worker 命令的确定拒绝并返回拒绝步骤；只占该次命令 ID，不写任何业务事实。
+pub(crate) async fn append_worker_rejection<T>(
+    connection: &mut PgConnection,
+    identity: &JournalIdentity<'_>,
+    rejection: Rejection,
+) -> Result<Step<T>, WriteError> {
+    let body = rejected_body(identity.operation, identity.command_id, rejection.code());
+    let status = rejection.status();
+    append_worker_outcome(connection, identity, status, rejection.code(), &body, "rejected", None)
+        .await?;
+    Ok(Step::Rejected(rejection))
+}
+
 /// 服务命令的确定拒绝闭集；码与状态必须落在账本的回执白名单内。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rejection {

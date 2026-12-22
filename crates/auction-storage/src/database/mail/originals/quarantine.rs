@@ -31,11 +31,11 @@ use super::disposition::{
 };
 use super::identity::{MailKeyColumns, QuarantineMetadata, readiness_capabilities};
 use super::observations::{self, StoredObservation};
-use super::{invariant_decoding, replay_receipt};
+use super::{invariant_decoding, replay_accepted};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::{Outcome, conflict};
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::eligibility::history::read_listing_history;
@@ -102,22 +102,20 @@ async fn decide_envelope_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<EnvelopeReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => {
-                                Err(WriteError::invariant("consignment_envelope_replay_rejected"))
-                            }
-                        };
+                        return replay_accepted::<EnvelopeReceipt>(
+                            &stored,
+                            "consignment_envelope_replay_rejected",
+                        );
                     }
                     DepositArbitration::First(writer) => writer,
                 };
                 let now = database_now(writer.connection()).await?;
                 let receipt = decide_envelope_in_tx(&mut writer, input, now).await?;
                 let _ = writer.finish(receipt.clone(), now).await?;
-                Ok(Outcome::Accepted(receipt))
+                Ok(receipt)
             })
         });
-    transaction.await.map_err(WriteError::into_application)?.into_result()
+    transaction.await.map_err(WriteError::into_application)
 }
 
 /// 在调用方已开的同一顶层事务内写入整封第一次决定。

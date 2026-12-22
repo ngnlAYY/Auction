@@ -17,13 +17,14 @@ use super::proof::{LossProofInput, append_loss_proof};
 use super::routing::pre_read_listing;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::journal::Step;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{
+    DEPOSIT_REJECTION_CODE, DepositStep, reject, replay,
+};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
-use crate::database::consignment::recovery::deposit_step::{reject, replay};
 
 /// 原语的确定业务拒绝；其余错误（含并发冲突）原样上抛，由事务 owner 回滚或重试。
 fn business(error: WriteError) -> Result<DepositBusinessRejection, WriteError> {
@@ -57,7 +58,9 @@ impl PositionLossStore for DepositRepository {
                         )
                         .await?
                     {
-                        DepositArbitration::Replay(stored) => replay(&stored),
+                        DepositArbitration::Replay(stored) => {
+                            replay(&stored, DEPOSIT_REJECTION_CODE)
+                        }
                         DepositArbitration::First(mut writer) => {
                             let now = database_now(writer.connection()).await?;
                             // 私有说明只进审计 metadata，不进回执与 DTO（与灭失确认的 reason 同一写法）。
@@ -76,7 +79,7 @@ impl PositionLossStore for DepositRepository {
                             match append_loss_proof(writer.connection(), &input).await {
                                 Ok(receipt) => {
                                     writer.finish(receipt.clone(), now).await?;
-                                    Ok(Step::Done(receipt))
+                                    Ok(DepositStep::Done(receipt))
                                 }
                                 Err(error) => reject(writer, business(error)?, now).await,
                             }
@@ -134,7 +137,9 @@ impl PositionLossStore for DepositRepository {
                             )
                             .await?
                         {
-                            DepositArbitration::Replay(stored) => replay(&stored),
+                            DepositArbitration::Replay(stored) => {
+                                replay(&stored, DEPOSIT_REJECTION_CODE)
+                            }
                             DepositArbitration::First(writer) => {
                                 confirm_stage(command, *listing_id, writer).await
                             }
@@ -187,7 +192,7 @@ pub(super) async fn record_outcome(
                 )
                 .await?
             {
-                DepositArbitration::Replay(stored) => replay(&stored),
+                DepositArbitration::Replay(stored) => replay(&stored, DEPOSIT_REJECTION_CODE),
                 DepositArbitration::First(mut writer) => {
                     let now = database_now(writer.connection()).await?;
                     let input = LossOutcomeInput {
@@ -205,7 +210,7 @@ pub(super) async fn record_outcome(
                     match append_loss_case_outcome(writer.connection(), &input).await {
                         Ok(receipt) => {
                             writer.finish(receipt.clone(), now).await?;
-                            Ok(Step::Done(receipt))
+                            Ok(DepositStep::Done(receipt))
                         }
                         Err(error) => reject(writer, business(error)?, now).await,
                     }

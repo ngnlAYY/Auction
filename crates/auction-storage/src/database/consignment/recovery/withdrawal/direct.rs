@@ -28,6 +28,7 @@ use super::generation::{
 };
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::{DepositStep, reject};
 use crate::database::consignment::deposit::primitives::{
     active_hold, active_withdrawal_intent, frozen_season_window, season_state, transition,
 };
@@ -36,14 +37,6 @@ use crate::database::consignment::purchase::FirstDispatchContentSource;
 use crate::database::consignment::recovery::sale_withdrawal::{
     SaleWithdrawal, withdraw_after_sale,
 };
-
-/// 直接撤回的结果；回执或拒绝都已在同一事务落库。
-pub(crate) enum DirectWithdrawal {
-    /// `withdrawal_accepted` 回执，合同与返还义务已写入。
-    Accepted(WithdrawDepositReceipt),
-    /// 确定拒绝，已写入安全拒绝回执。
-    Rejected(DepositBusinessRejection),
-}
 
 /// 挂单的 position 是否已在代管中（含已承诺：Sale 封闭后的回库由 `direct_withdrawal` 判定）；
 /// 锁住 position 行，供调用方在直接撤回与登记意愿之间分流。
@@ -73,14 +66,14 @@ const fn business_rejection(rejection: DirectWithdrawalRejection) -> DepositBusi
 }
 
 /// 不变量 2、3、6：锁内取事实 → 纯函数判定 → 合同、撤回件首轮、挂单投影、事件、回执同提；任何拒绝只写
-/// 安全回执。`content` 是撤回件首轮的冻结内容来源。
+/// 安全回执。回执或确定拒绝都在本事务落库；`content` 是撤回件首轮的冻结内容来源。
 pub(crate) async fn direct_withdrawal(
     mut writer: DepositWriter<'_, '_, '_>,
     current: &LockedListing,
     command: &WithdrawDepositCommand,
     now: Timestamp,
     content: &Arc<dyn FirstDispatchContentSource>,
-) -> Result<DirectWithdrawal, WriteError> {
+) -> Result<DepositStep<WithdrawDepositReceipt>, WriteError> {
     let listing_id = command.listing_id;
     let Some(position) = lock_withdrawal_position(writer.connection(), listing_id).await? else {
         return reject(writer, DepositBusinessRejection::CustodyUnproven, now).await;
@@ -130,7 +123,7 @@ pub(crate) async fn direct_withdrawal(
             };
             let receipt =
                 withdraw_after_sale(writer, current, command, &request, now, content).await?;
-            Ok(DirectWithdrawal::Accepted(receipt))
+            Ok(DepositStep::Done(receipt))
         }
         DirectWithdrawalDecision::BindCurrentGeneration => {
             let Some(generation) = position.generation else {
@@ -175,16 +168,7 @@ pub(crate) async fn direct_withdrawal(
                 EquipmentId::from_uuid(position.equipment_id),
             );
             writer.finish(receipt.clone(), now).await?;
-            Ok(DirectWithdrawal::Accepted(receipt))
+            Ok(DepositStep::Done(receipt))
         }
     }
-}
-
-async fn reject(
-    writer: DepositWriter<'_, '_, '_>,
-    rejection: DepositBusinessRejection,
-    now: Timestamp,
-) -> Result<DirectWithdrawal, WriteError> {
-    writer.finish_rejection(rejection, now).await?;
-    Ok(DirectWithdrawal::Rejected(rejection))
 }
