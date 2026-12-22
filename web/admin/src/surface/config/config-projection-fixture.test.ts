@@ -8,6 +8,7 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseAdminRuntimeConfigDocumentText } from "../../api/runtime-config";
 
@@ -92,5 +93,5 @@ export function documentValue(document: unknown): AdminJsonValue {
 
 /** 测试 HTTP 失败信封；以 Rust 夹具使用的线上字段构造。 */
 export function apiFailure(status: number, code: string, message: string): Response {
-  return Response.json({ code, message, data: null, request_id: null }, { status });
+  return errorResponse(status, code, message);
 }

@@ -4,6 +4,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import {
   adminFailureFromBody,
@@ -26,8 +27,8 @@ import {
   loadCredentialTable,
   onlyElement,
   submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+  withAdminView,
+} from "../view-fixture";
 import type { CredentialTableFixtureProps } from "./table-fixture";
 
 const CREDENTIAL: AdminCredential = {
@@ -52,7 +53,7 @@ function projection(credential: AdminCredential): AdminCredentialPage {
 }
 
 function mutationReply(credential: AdminCredential): string {
-  return JSON.stringify({ code: "ok", message: "", data: { credential, restart_required: true } });
+  return envelopeText({ credential, restart_required: true });
 }
 
 async function withCredentials(
@@ -61,27 +62,20 @@ async function withCredentials(
 ) {
   const Fixture = await loadCredentialTable();
   const harness = createAdminRequestHarness();
-  let restoreWindow: (() => void) | undefined;
-  try {
-    restoreWindow = installFakeWindow("/credentials?page_size=10").restore;
-    const { host } = harness.registerHost();
-    await withT10View(
-      () =>
-        createComponent(LocaleSessionContext, {
-          value: adminLocaleSession,
-          get children() {
-            return Fixture(row === undefined ? { host } : { host, row });
-          },
-        }),
-      run,
-    );
-  } finally {
-    try {
-      harness.cleanup();
-    } finally {
-      restoreWindow?.();
-    }
-  }
+  const restoreWindow = installFakeWindow("/credentials?page_size=10").restore;
+  const { host } = harness.registerHost();
+  await withAdminView(
+    () =>
+      createComponent(LocaleSessionContext, {
+        value: adminLocaleSession,
+        get children() {
+          return Fixture(row === undefined ? { host } : { host, row });
+        },
+      }),
+    run,
+  );
+  harness.cleanup();
+  restoreWindow();
 }
 
 test("credential_restart_receipt_survives_the_failed_list_read", async () => {
@@ -91,72 +85,69 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
   const refreshed = Promise.withResolvers<Result<AdminCredentialPage, string>>();
   const deliverWriteReceipt = Promise.withResolvers<void>();
   const requests = createAdminRequestHarness();
-  try {
-    const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
-    const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
-    read.mockImplementationOnce(() => initial.promise);
-    read.mockImplementationOnce(() => failed.promise);
-    read.mockImplementationOnce(() => refreshed.promise);
-    requests.installBrowserRequest();
-    const writes = requests.installFetch([
-      { body: JSON.stringify(TEST_SESSION_BODY) },
-      { body: mutationReply(UPDATED) },
+  cleanupAfterTest(() => deliverWriteReceipt.resolve());
+  const read = spyOnAfterTest(credentials, "fetchAdminCredentials");
+  const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
+  read.mockImplementationOnce(() => initial.promise);
+  read.mockImplementationOnce(() => failed.promise);
+  read.mockImplementationOnce(() => refreshed.promise);
+  requests.installBrowserRequest();
+  const writes = requests.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    { body: mutationReply(UPDATED) },
+  ]);
+  // 先记录真实请求，等用例显式交付 PATCH 回执后才让写入继续。
+  const reply = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const response = await reply(input, init);
+      if (init?.method === "PATCH") await deliverWriteReceipt.promise;
+      return response;
+    },
+    { preconnect: reply.preconnect },
+  );
+  await withCredentials(undefined, async (document) => {
+    expect(read).toHaveBeenCalledTimes(1);
+    initial.resolve(ok(projection(CREDENTIAL)));
+    await settle();
+    await clickButton(document, "停用");
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(writes.map(({ method, url }) => [method, url])).toEqual([
+      ["GET", SESSION_PATH],
+      ["PATCH", "/api/v1/admin/credentials"],
     ]);
-    // 先记录真实请求，等用例显式交付 PATCH 回执后才让写入继续。
-    const reply = globalThis.fetch;
-    globalThis.fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-        const response = await reply(input, init);
-        if (init?.method === "PATCH") await deliverWriteReceipt.promise;
-        return response;
-      },
-      { preconnect: reply.preconnect },
-    );
-    await withCredentials(undefined, async (document) => {
-      expect(read).toHaveBeenCalledTimes(1);
-      initial.resolve(ok(projection(CREDENTIAL)));
-      await settle();
-      await clickButton(document, "停用");
-      expect(mutation).toHaveBeenCalledTimes(1);
-      expect(writes.map(({ method, url }) => [method, url])).toEqual([
-        ["GET", SESSION_PATH],
-        ["PATCH", "/api/v1/admin/credentials"],
-      ]);
-      const result = mutation.mock.results[0];
-      if (result?.type !== "return") throw new Error("凭据写入未启动");
-      expect(hasText(document, RESTART)).toBe(false);
-      expect(read).toHaveBeenCalledTimes(1);
+    const result = mutation.mock.results[0];
+    if (result?.type !== "return") throw new Error("凭据写入未启动");
+    expect(hasText(document, RESTART)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
 
-      deliverWriteReceipt.resolve();
-      expect(mustSucceed(await result.value).restart_required).toBe(true);
-      await settle();
-      expect(hasText(document, RESTART)).toBe(true);
-      expect(read).toHaveBeenCalledTimes(2);
-
-      failed.resolve(err(adminFailureFromBody(503, FAILURE).code));
-      await settle();
-      expect(findButton(document, "停用")).toBeNull();
-      expect(hasText(document, "所需服务暂时不可用。请稍后再试。")).toBe(true);
-      expect(hasText(document, RESTART)).toBe(true);
-      expect(findButton(document, "关闭回执")).not.toBeNull();
-
-      await clickButton(document, "重试");
-      expect(read).toHaveBeenCalledTimes(3);
-      expect(mutation).toHaveBeenCalledTimes(1);
-      expect(writes.filter(({ method }) => method === "PATCH")).toHaveLength(1);
-      expect(read.mock.calls.map(([, page, size]) => [page, size])).toEqual([
-        [1, 10],
-        [1, 10],
-        [1, 10],
-      ]);
-      refreshed.resolve(ok(projection(UPDATED)));
-      await settle();
-      expect(findButton(document, "启用")).not.toBeNull();
-      expect(hasText(document, RESTART)).toBe(true);
-    });
-  } finally {
     deliverWriteReceipt.resolve();
-  }
+    expect(mustSucceed(await result.value).restart_required).toBe(true);
+    await settle();
+    expect(hasText(document, RESTART)).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    failed.resolve(err(adminFailureFromBody(503, FAILURE).code));
+    await settle();
+    expect(findButton(document, "停用")).toBeNull();
+    expect(hasText(document, "所需服务暂时不可用。请稍后再试。")).toBe(true);
+    expect(hasText(document, RESTART)).toBe(true);
+    expect(findButton(document, "关闭回执")).not.toBeNull();
+
+    await clickButton(document, "重试");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(mutation).toHaveBeenCalledTimes(1);
+    expect(writes.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+    expect(read.mock.calls.map(([, page, size]) => [page, size])).toEqual([
+      [1, 10],
+      [1, 10],
+      [1, 10],
+    ]);
+    refreshed.resolve(ok(projection(UPDATED)));
+    await settle();
+    expect(findButton(document, "启用")).not.toBeNull();
+    expect(hasText(document, RESTART)).toBe(true);
+  });
 });
 
 test("credential_actions_wait_for_the_new_version_while_the_old_row_stays_visible", async () => {
@@ -198,35 +189,30 @@ test("a_removed_credential_row_still_delivers_the_restart_warning", async () => 
   for (const unloadRow of [false, true]) {
     const reply =
       Promise.withResolvers<Awaited<ReturnType<typeof credentials.mutateAdminCredential>>>();
-    let restoreMutation: (() => void) | undefined;
-    try {
-      const mutation = spyOn(credentials, "mutateAdminCredential");
-      restoreMutation = () => mutation.mockRestore();
-      mutation.mockImplementation(() => reply.promise);
-      await withCredentials(
-        {
-          initial: CREDENTIAL,
-          read: async () => ok(UPDATED),
-        },
-        async (document) => {
-          await clickButton(document, "停用");
-          expect(mutation).toHaveBeenCalledTimes(1);
+    const mutation = spyOnAfterTest(credentials, "mutateAdminCredential");
+    mutation.mockImplementation(() => reply.promise);
+    await withCredentials(
+      {
+        initial: CREDENTIAL,
+        read: async () => ok(UPDATED),
+      },
+      async (document) => {
+        await clickButton(document, "停用");
+        expect(mutation).toHaveBeenCalledTimes(1);
+        expect(hasText(document, RESTART)).toBe(false);
+        if (unloadRow) {
+          await clickButton(document, "凭据翻页");
+          expect(findButton(document, "停用")).toBeNull();
           expect(hasText(document, RESTART)).toBe(false);
-          if (unloadRow) {
-            await clickButton(document, "凭据翻页");
-            expect(findButton(document, "停用")).toBeNull();
-            expect(hasText(document, RESTART)).toBe(false);
-          }
+        }
 
-          reply.resolve(ok({ credential: UPDATED, restart_required: true }));
-          await settle();
-          expect(hasText(document, RESTART)).toBe(true);
-          expect(findButton(document, "关闭回执")).not.toBeNull();
-        },
-      );
-    } finally {
-      restoreMutation?.();
-    }
+        reply.resolve(ok({ credential: UPDATED, restart_required: true }));
+        await settle();
+        expect(hasText(document, RESTART)).toBe(true);
+        expect(findButton(document, "关闭回执")).not.toBeNull();
+      },
+    );
+    mutation.mockRestore();
   }
 });
 
@@ -329,7 +315,7 @@ test("credential_pagination_pushes_navigation_and_replaces_only_the_invalid_page
   read.mockImplementationOnce(() => empty.promise);
   read.mockImplementationOnce(() => corrected.promise);
   const { host } = harness.registerHost();
-  await withT10View(
+  await withAdminView(
     () => Fixture({ host }),
     async (document) => {
       const writes = () =>
@@ -383,7 +369,7 @@ test("credential_actions_keep_their_own_payload_while_an_import_is_unknown", asy
   const endpoint = "/api/v1/admin/credentials";
   const checkPath = `${endpoint}/${CREDENTIAL.id}/check`;
   function response(data: object) {
-    return { body: JSON.stringify({ code: "ok", message: "", data }) };
+    return { body: envelopeText(data) };
   }
   harness.installBrowserRequest();
   const writes = harness.installFetch([

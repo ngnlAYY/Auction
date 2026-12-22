@@ -7,7 +7,7 @@ import {
   setAdminBusinessWorldEnabled,
 } from "../../api/worlds";
 import { required } from "../solid-dom-fixture";
-import { button, field, findButton, submitForm } from "../t10-view-fixture.test";
+import { button, field, findButton, submitForm } from "../view-fixture";
 import { type AuthTestDocument, settleAuth } from "./auth-environment-fixture";
 import { failure, response, sessionBody, unauthorized } from "./effects-session-fixture";
 import {

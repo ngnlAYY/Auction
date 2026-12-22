@@ -6,6 +6,8 @@ import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { adminWriteFailureDisplayCode, observedResponseStatus } from "../../api/failure";
 import { cleanupScope } from "../../test-scope-fixture";
 import { required } from "../solid-dom-fixture";
@@ -52,15 +54,11 @@ function wireTemplate(revision: number, body = `服务器正文 ${revision}`) {
 }
 
 function list(revision: number): Response {
-  return Response.json({ code: "ok", message: "", data: { templates: [wireTemplate(revision)] } });
+  return okResponse({ templates: [wireTemplate(revision)] });
 }
 
 function saved(revision: number, body: string): Response {
-  return Response.json({
-    code: "ok",
-    message: "",
-    data: { template: wireTemplate(revision, body) },
-  });
+  return okResponse({ template: wireTemplate(revision, body) });
 }
 
 function editState(page: ReturnType<typeof configPage>) {
@@ -173,25 +171,22 @@ test("首次保存模板仅在完整 413 后释放实体", async () => {
       ]);
       return reply;
     });
-    try {
-      const { state } = editState(page);
-      await settle();
-      draftAt(state, 5, "保留草稿");
-      expect(state.beginSave(published(5))).toBeNull();
-      state.submit(required(state.confirmation.peek(), "确认保存模板"));
-      await settle();
-      expect(page.requests).toHaveLength(1);
-      expect(JSON.parse(required(page.requests[0], "模板写入").body)).toEqual({
-        command_id: expect.stringMatching(COMMAND_ID_V4),
-        expected_revision: 5,
-        body: "保留草稿",
-      });
-      expect(state.pending.contains(ENTITY)).toBe(pending);
-      expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
-      expect(state.accepted.peek()).toBeNull();
-    } finally {
-      page.dispose();
-    }
+    const { state } = editState(page);
+    await settle();
+    draftAt(state, 5, "保留草稿");
+    expect(state.beginSave(published(5))).toBeNull();
+    state.submit(required(state.confirmation.peek(), "确认保存模板"));
+    await settle();
+    expect(page.requests).toHaveLength(1);
+    expect(JSON.parse(required(page.requests[0], "模板写入").body)).toEqual({
+      command_id: expect.stringMatching(COMMAND_ID_V4),
+      expected_revision: 5,
+      body: "保留草稿",
+    });
+    expect(state.pending.contains(ENTITY)).toBe(pending);
+    expect(state.drafts.peek().get(KEY)?.body).toBe("保留草稿");
+    expect(state.accepted.peek()).toBeNull();
+    page.dispose();
   }
 });
 
@@ -268,18 +263,16 @@ test("模板重试发送冻结的修订直到账本核对冲突后才允许重�
   draftAt(state, 5, "保留草稿");
   expect(state.beginSave(original)).toBeNull();
   jest.useFakeTimers();
-  try {
-    state.submit(required(state.confirmation.peek(), "首次确认"));
-    await settle();
-    expect(page.requests).toHaveLength(1);
-    expect(timedOut).toBe(false);
-    jest.advanceTimersByTime(10_000);
-    await settle();
-    expect(timedOut).toBe(true);
-    expect(state.pending.contains(ENTITY)).toBe(true);
-  } finally {
-    jest.useRealTimers();
-  }
+  cleanupAfterTest(() => jest.useRealTimers());
+  state.submit(required(state.confirmation.peek(), "首次确认"));
+  await settle();
+  expect(page.requests).toHaveLength(1);
+  expect(timedOut).toBe(false);
+  jest.advanceTimersByTime(10_000);
+  await settle();
+  expect(timedOut).toBe(true);
+  expect(state.pending.contains(ENTITY)).toBe(true);
+  jest.useRealTimers();
   const firstBytes = required(page.requests[0], "首次请求").body;
   const first = jsonObject(accepted(parseJson(firstBytes)));
   const { command_id: commandId } = first;

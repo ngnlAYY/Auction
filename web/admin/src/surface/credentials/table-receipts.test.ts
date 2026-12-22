@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok, type Result } from "@auction/web-shared/result";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 import {
   createAdminRequestHarness,
   installWriteFetch,
@@ -23,8 +24,8 @@ import {
   loadCredentialTable,
   onlyElement,
   submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+  withAdminView,
+} from "../view-fixture";
 
 const ENDPOINT = "/api/v1/admin/credentials";
 const PAGE_URL = "/cookies?page=2&page_size=10";
@@ -78,16 +79,13 @@ async function withCredentials(
   fake.history.pushState(null, "", PAGE_URL);
   const harness = createAdminRequestHarness();
   const { host } = harness.registerHost();
-  try {
-    harness.installBrowserRequest();
-    await withT10View(
-      () => Fixture({ host }),
-      (document) => run(document, fake),
-    );
-  } finally {
-    harness.cleanup();
-    restore();
-  }
+  harness.installBrowserRequest();
+  await withAdminView(
+    () => Fixture({ host }),
+    (document) => run(document, fake),
+  );
+  harness.cleanup();
+  restore();
 }
 
 function replyAt(...replies: readonly (() => Response | Promise<Response>)[]): WriteReply {
@@ -189,11 +187,7 @@ test("credential_rename_submits_only_its_own_fields_while_import_is_unknown", as
   const renamed = { ...CREDENTIAL, label: "新标签", state_version: 2 };
   read.mockResolvedValueOnce(ok(projection()));
   read.mockResolvedValueOnce(ok(projection(renamed)));
-  const unavailable = () =>
-    Response.json(
-      { code: "storage_unavailable", message: "", data: null, request_id: null },
-      { status: 503 },
-    );
+  const unavailable = () => errorResponse(503, "storage_unavailable");
   const transport = installWriteFetch(
     replyAt(
       unavailable,

@@ -1,9 +1,12 @@
 // 同一邮箱确认暂停后只刷新仍在显示的邮箱，已交付的回执随会话保留。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { sendGet } from "@auction/web-shared/net/transport";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, createRoot } from "solid-js";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture.test";
 import {
   bodyOf,
@@ -45,11 +48,13 @@ test("mailbox_switch_keeps_the_first_mailbox_receipt_and_does_not_reload_the_oth
             paused: !initiallyPaused,
           });
           reply.resolve(
-            jsonReply({
-              code: "ok",
-              message: "邮件轮询状态已更新",
-              data: { polling: { ...pausedPollingWire(), paused: !initiallyPaused, ...mismatch } },
-            }),
+            jsonReply(
+              envelope(
+                { polling: { ...pausedPollingWire(), paused: !initiallyPaused, ...mismatch } },
+                "ok",
+                "邮件轮询状态已更新",
+              ),
+            ),
           );
           await settle();
           if (mismatch !== null) {
@@ -89,11 +94,7 @@ test("mailbox_retries_pause_when_the_receipt_keeps_polling_running", async () =>
     () =>
       ++writes === 1
         ? firstReply.promise
-        : jsonReply({
-            code: "ok",
-            message: "邮件轮询状态已更新",
-            data: { polling: pausedPollingWire() },
-          }),
+        : jsonReply(envelope({ polling: pausedPollingWire() }, "ok", "邮件轮询状态已更新")),
     (requests) =>
       withDeliveryDom("https://auction.test/mail", async (dom, mount) => {
         mount(() => createComponent(PollingActionsFixture, { initiallyPaused: false }));
@@ -103,11 +104,13 @@ test("mailbox_retries_pause_when_the_receipt_keeps_polling_running", async () =>
         dom.button("切换邮箱").click();
         await settle();
         firstReply.resolve(
-          jsonReply({
-            code: "ok",
-            message: "邮件轮询状态已更新",
-            data: { polling: { ...pausedPollingWire(), paused: false } },
-          }),
+          jsonReply(
+            envelope(
+              { polling: { ...pausedPollingWire(), paused: false } },
+              "ok",
+              "邮件轮询状态已更新",
+            ),
+          ),
         );
         await settle();
         expect(dom.hasExactText(RECEIPT)).toBe(false);
@@ -140,7 +143,7 @@ test("断言失败卸载时取消迟到的回执并在恢复 fetch 前清除传�
   const replies: Awaited<ReturnType<typeof sendGet>>[] = [];
   const restoredOnCancel: boolean[] = [];
   const createTimeout = timer.createTimeoutFuture;
-  const timeout = spyOn(timer, "createTimeoutFuture").mockImplementation((milliseconds) => {
+  spyOnAfterTest(timer, "createTimeoutFuture").mockImplementation((milliseconds) => {
     const scheduled = createTimeout(milliseconds);
     return {
       promise: scheduled.promise,
@@ -150,34 +153,30 @@ test("断言失败卸载时取消迟到的回执并在恢复 fetch 前清除传�
       },
     };
   });
-  try {
-    await expect(
-      withHttp(
-        () => reply.promise,
-        async (requests) => {
-          const mounted: { dispose?: () => void } = {};
-          try {
-            createRoot((release) => {
-              mounted.dispose = release;
-              createTaskScope().spawn(async (context) => {
-                replies.push(await sendGet(PUT, context.signal));
-              });
+  cleanupAfterTest(() => reply.resolve(jsonReply({})));
+  await expect(
+    withHttp(
+      () => reply.promise,
+      async (requests) => {
+        const mounted: { dispose?: () => void } = {};
+        try {
+          createRoot((release) => {
+            mounted.dispose = release;
+            createTaskScope().spawn(async (context) => {
+              replies.push(await sendGet(PUT, context.signal));
             });
-            expect(businessRequests(requests)).toEqual([`GET ${PUT}`]);
-            throw interrupted;
-          } finally {
-            mounted.dispose?.();
-            await settle();
-            // 请求须响应组件卸载；此时夹具的兜底取消尚未生效。
-            expect(replies).toEqual([{ ok: false, error: { kind: "network", status: null } }]);
-          }
-        },
-      ),
-    ).rejects.toBe(interrupted);
-    expect(restoredOnCancel).toEqual([false]);
-    expect(globalThis.fetch).toBe(oldFetch);
-  } finally {
-    timeout.mockRestore();
-    reply.resolve(jsonReply({}));
-  }
+          });
+          expect(businessRequests(requests)).toEqual([`GET ${PUT}`]);
+          throw interrupted;
+        } finally {
+          mounted.dispose?.();
+          await settle();
+          // 请求须响应组件卸载；此时夹具的兜底取消尚未生效。
+          expect(replies).toEqual([{ ok: false, error: { kind: "network", status: null } }]);
+        }
+      },
+    ),
+  ).rejects.toBe(interrupted);
+  expect(restoredOnCancel).toEqual([false]);
+  expect(globalThis.fetch).toBe(oldFetch);
 });

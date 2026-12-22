@@ -5,6 +5,7 @@ import { inspect } from "node:util";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import { createRoot, onCleanup } from "solid-js";
 import {
@@ -14,6 +15,7 @@ import {
   parseJsonObject,
 } from "../../api/api-request-fixture";
 import type { AdminCredential } from "../../api/credentials";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture.test";
 import * as pending from "../pending";
 import { settle, type TestDocument, visit } from "../solid-dom-fixture";
@@ -25,8 +27,8 @@ import {
   loadCredentialForm,
   onlyElement,
   submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+  withAdminView,
+} from "../view-fixture";
 import { createCredentialSecretDraft } from "./secret-draft";
 
 const COOKIE = "fake-test-cookie=placeholder";
@@ -41,33 +43,26 @@ const REJECTIONS = [
 ] as const;
 
 function rejection(status: number, code: string): Response {
-  return Response.json(
-    { code, message: "测试请求未完成", data: null, request_id: null },
-    { status },
-  );
+  return errorResponse(status, code, "测试请求未完成");
 }
 
 function success(label = LABEL, projection: Partial<AdminCredential> = {}): Response {
-  return Response.json(
+  return okResponse(
     {
-      code: "ok",
-      message: "",
-      data: {
-        credential: {
-          id: "11111111-1111-4111-8111-111111111111",
-          kind: "mail_cookie",
-          world: "main",
-          label,
-          player_name: null,
-          status: "disabled",
-          state_version: 1,
-          created_at: "2026-11-18T00:00:00Z",
-          rotated_at: null,
-          updated_at: "2026-11-18T00:00:00Z",
-          ...projection,
-        },
-        restart_required: true,
+      credential: {
+        id: "11111111-1111-4111-8111-111111111111",
+        kind: "mail_cookie",
+        world: "main",
+        label,
+        player_name: null,
+        status: "disabled",
+        state_version: 1,
+        created_at: "2026-11-18T00:00:00Z",
+        rotated_at: null,
+        updated_at: "2026-11-18T00:00:00Z",
+        ...projection,
       },
+      restart_required: true,
     },
     { status: 201 },
   );
@@ -109,21 +104,18 @@ async function withImport(
     if (reply === undefined) throw new Error("出现计划之外的凭据请求");
     return reply(init?.signal ?? undefined);
   });
-  try {
-    browser.installBrowserRequest();
-    await withT10View(
-      () => {
-        if (locale !== undefined) {
-          onCleanup(installAdminTranslation(createAdminTranslator(() => locale)));
-        }
-        return Fixture({ host: session.host, navigate: true });
-      },
-      (document) => run(document, fetch.writes, () => allowed.set(false)),
-    );
-  } finally {
-    fetch.restore();
-    browser.cleanup();
-  }
+  browser.installBrowserRequest();
+  await withAdminView(
+    () => {
+      if (locale !== undefined) {
+        onCleanup(installAdminTranslation(createAdminTranslator(() => locale)));
+      }
+      return Fixture({ host: session.host, navigate: true });
+    },
+    (document) => run(document, fetch.writes, () => allowed.set(false)),
+  );
+  fetch.restore();
+  browser.cleanup();
 }
 
 for (const source of ["cookie", "forum_login"] as const) {
@@ -482,17 +474,15 @@ test("import_first_matching_forum_success_after_leaving_is_delivered_to_the_sess
 
 test("credential_secret_draft_releases_each_field_when_its_owner_is_disposed", () => {
   const draft = createRoot((dispose) => ({ fields: createCredentialSecretDraft(), dispose }));
-  try {
-    const { secret, username, password } = draft.fields;
-    secret.set(COOKIE);
-    username.set(USERNAME);
-    password.set(PASSWORD);
-    expect(
-      secret.peek() === COOKIE && username.peek() === USERNAME && password.peek() === PASSWORD,
-    ).toBe(true);
-  } finally {
-    draft.dispose();
-  }
+  cleanupAfterTest(draft.dispose);
+  const { secret, username, password } = draft.fields;
+  secret.set(COOKIE);
+  username.set(USERNAME);
+  password.set(PASSWORD);
+  expect(
+    secret.peek() === COOKIE && username.peek() === USERNAME && password.peek() === PASSWORD,
+  ).toBe(true);
+  draft.dispose();
   const { secret, username, password } = draft.fields;
   expect(secret.peek() === "").toBe(true);
   expect(username.peek() === "").toBe(true);
@@ -502,67 +492,66 @@ test("credential_secret_draft_releases_each_field_when_its_owner_is_disposed", (
 test("import_draft_and_retry_disappear_after_abandonment_or_session_end", async () => {
   const diagnostics: unknown[] = [];
   const observers = (["debug", "error", "info", "log", "warn"] as const).map((level) =>
-    spyOn(console, level).mockImplementation((...args) => diagnostics.push(args)),
+    spyOnAfterTest(console, level).mockImplementation((...args) => diagnostics.push(args)),
   );
   const useHost = pending.usePendingCommandHost;
   let mountedHost: pending.PendingCommandHost | null = null;
-  const hostObserver = spyOn(pending, "usePendingCommandHost").mockImplementation((session) => {
-    const host = useHost(session);
-    mountedHost = host;
-    return host;
-  });
+  const hostObserver = spyOnAfterTest(pending, "usePendingCommandHost").mockImplementation(
+    (session) => {
+      const host = useHost(session);
+      mountedHost = host;
+      return host;
+    },
+  );
   function currentHost(): pending.PendingCommandHost {
     if (mountedHost === null) throw new Error("未捕获会话的命令宿主");
     return mountedHost;
   }
-  try {
-    for (const source of ["cookie", "forum_login"] as const) {
-      for (const endSession of [false, true]) {
-        const delayed = Promise.withResolvers<Response>();
-        await withImport([() => delayed.promise], async (document, writes) => {
-          const oldHost = currentHost();
-          await submitImport(document, source);
-          assertSafeView(document);
-          await clickButton(document, "切换凭据页");
-          expect(document.getElementById("import-label") === null).toBe(true);
-          delayed.resolve(rejection(503, "storage_unavailable"));
-          await settle();
-          const retry = button(document, "原样重试");
-          assertSafeView(document);
-          await clickButton(document, "切换凭据页");
-          expect(field(document, "import-secret").value === "").toBe(true);
-          expect(document.getElementById("import-unknown-help") !== null).toBe(true);
-          await clickButton(document, "切换凭据页");
-          if (endSession) {
-            expect(oldHost.entries().length).toBe(1);
-            await clickButton(document, "切换认证宿主");
-            expect(oldHost.entries().length).toBe(0);
-            expect(findButton(document, "原样重试") === null).toBe(true);
-            await clickButton(document, "切换认证宿主");
-          } else {
-            await clickButton(document, "放弃");
-            expect(findButton(document, "原样重试")).not.toBeNull();
-            await clickButton(document, "确认放弃");
-            await clickButton(document, "切换凭据页");
-          }
-          expect(document.querySelector("[data-command-id]") === null).toBe(true);
+  for (const source of ["cookie", "forum_login"] as const) {
+    for (const endSession of [false, true]) {
+      const delayed = Promise.withResolvers<Response>();
+      await withImport([() => delayed.promise], async (document, writes) => {
+        const oldHost = currentHost();
+        await submitImport(document, source);
+        assertSafeView(document);
+        await clickButton(document, "切换凭据页");
+        expect(document.getElementById("import-label") === null).toBe(true);
+        delayed.resolve(rejection(503, "storage_unavailable"));
+        await settle();
+        const retry = button(document, "原样重试");
+        assertSafeView(document);
+        await clickButton(document, "切换凭据页");
+        expect(field(document, "import-secret").value === "").toBe(true);
+        expect(document.getElementById("import-unknown-help") !== null).toBe(true);
+        await clickButton(document, "切换凭据页");
+        if (endSession) {
+          expect(oldHost.entries().length).toBe(1);
+          await clickButton(document, "切换认证宿主");
+          expect(oldHost.entries().length).toBe(0);
           expect(findButton(document, "原样重试") === null).toBe(true);
-          retry.dispatchClick();
-          await settle();
-          expect(writes).toHaveLength(1);
-          expect(field(document, "import-secret").value === "").toBe(true);
-          field(document, "import-source").change("forum_login");
-          await settle();
-          expect(field(document, "import-username").value === "").toBe(true);
-          expect(field(document, "current-password").value === "").toBe(true);
-          assertSafeView(document);
-        });
-      }
+          await clickButton(document, "切换认证宿主");
+        } else {
+          await clickButton(document, "放弃");
+          expect(findButton(document, "原样重试")).not.toBeNull();
+          await clickButton(document, "确认放弃");
+          await clickButton(document, "切换凭据页");
+        }
+        expect(document.querySelector("[data-command-id]") === null).toBe(true);
+        expect(findButton(document, "原样重试") === null).toBe(true);
+        retry.dispatchClick();
+        await settle();
+        expect(writes).toHaveLength(1);
+        expect(field(document, "import-secret").value === "").toBe(true);
+        field(document, "import-source").change("forum_login");
+        await settle();
+        expect(field(document, "import-username").value === "").toBe(true);
+        expect(field(document, "current-password").value === "").toBe(true);
+        assertSafeView(document);
+      });
     }
-  } finally {
-    hostObserver.mockRestore();
-    for (const observer of observers) observer.mockRestore();
   }
+  hostObserver.mockRestore();
+  for (const observer of observers) observer.mockRestore();
   assertSafeOutput(
     inspect(diagnostics, { depth: null, maxArrayLength: null, maxStringLength: null }),
   );

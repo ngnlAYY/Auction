@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { returnPage } from "../api/returns-fixture";
 import { loadRenderModule } from "../solid-render-fixture.test";
 import {
@@ -101,7 +102,7 @@ test("returns_filtered_empty_keeps_scope_when_clearing", async () => {
     "page",
   );
   const reply = {
-    body: JSON.stringify({ code: "ok", message: "", data: returnPage([], 0) }),
+    body: envelopeText(returnPage([], 0)),
   };
   const clears = (tree: { elements(p: (n: TestElement) => boolean): TestElement[] }) =>
     tree.elements((node) => node.tag === "button" && node.textContent === CLEAR);

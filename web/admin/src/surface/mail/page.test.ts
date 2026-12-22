@@ -1,6 +1,7 @@
 // 暂停回执独立于邮箱读取资源；错误后的重试只发送 GET。
 
 import { expect, test } from "bun:test";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture.test";
 import {
   bodyOf,
@@ -46,11 +47,9 @@ test("mail_poll_receipt_survives_the_failed_mailbox_read", async () => {
         return reply.promise;
       }
       if (request.path === READ_INTAKE) {
-        return jsonReply({
-          code: "ok",
-          message: "",
-          data: { intakes: [], pagination: { page: 1, page_size: 10, total: 0 } },
-        });
+        return jsonReply(
+          envelope({ intakes: [], pagination: { page: 1, page_size: 10, total: 0 } }),
+        );
       }
       if (request.path === WRITE) return write.promise;
       throw new Error(`未预期的请求 ${request.path}`);
@@ -72,11 +71,13 @@ test("mail_poll_receipt_survives_the_failed_mailbox_read", async () => {
         await settle();
         expect(businessRequests(requests)).toEqual([`GET ${READ_INTAKE}`, `GET ${READ_POLLING}`]);
         initialRead.resolve(
-          jsonReply({
-            code: "ok",
-            message: "邮件轮询状态已加载",
-            data: { polling: { ...state, diagnostics: diagnostic } },
-          }),
+          jsonReply(
+            envelope(
+              { polling: { ...state, diagnostics: diagnostic } },
+              "ok",
+              "邮件轮询状态已加载",
+            ),
+          ),
         );
         await settle();
         dom.button("暂停轮询").click();
@@ -86,9 +87,7 @@ test("mail_poll_receipt_survives_the_failed_mailbox_read", async () => {
           `GET ${READ_POLLING}`,
           `PUT ${WRITE}`,
         ]);
-        write.resolve(
-          jsonReply({ code: "ok", message: "邮件轮询状态已更新", data: { polling: paused } }),
-        );
+        write.resolve(jsonReply(envelope({ polling: paused }, "ok", "邮件轮询状态已更新")));
         await settle();
         expect(dom.hasExactText(RECEIPT)).toBe(true);
         expect(businessRequests(requests)).toEqual([
@@ -114,11 +113,13 @@ test("mail_poll_receipt_survives_the_failed_mailbox_read", async () => {
           `GET ${READ_POLLING}`,
         ]);
         retryRead.resolve(
-          jsonReply({
-            code: "ok",
-            message: "邮件轮询状态已加载",
-            data: { polling: { ...paused, diagnostics: diagnostic } },
-          }),
+          jsonReply(
+            envelope(
+              { polling: { ...paused, diagnostics: diagnostic } },
+              "ok",
+              "邮件轮询状态已加载",
+            ),
+          ),
         );
         await settle();
         expect(dom.findButton("恢复轮询")).not.toBeNull();
@@ -135,11 +136,13 @@ test("mail_trigger_only_delivers_the_matching_accepted_count", async () => {
     await withHttp(
       (request) => {
         if (request.path === READ_INTAKE) {
-          return jsonReply({
-            code: "ok",
-            message: "邮件列表",
-            data: { intakes: [], pagination: { page: 1, page_size: 10, total: 0 } },
-          });
+          return jsonReply(
+            envelope(
+              { intakes: [], pagination: { page: 1, page_size: 10, total: 0 } },
+              "ok",
+              "邮件列表",
+            ),
+          );
         }
         if (request.path !== trigger) throw new Error(`未预期的请求 ${request.path}`);
         const defect = submissions++ === 0 ? mismatch : null;

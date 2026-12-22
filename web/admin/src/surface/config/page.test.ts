@@ -442,76 +442,73 @@ test("config_validation_receipt_follows_the_session_draft_across_navigation", as
       expect(valueAt(accepted(parseJson(request.body)), `document.${LEASE}`)).toBe(600);
       return validation.wait();
     });
-    try {
+    page.mount();
+    await settle();
+    inputAt(page.root, LEASE).input("600");
+    flush();
+    const signature = accepted(runtimeConfigFormSignature(page.draft.form.peek()));
+    const originalForm = formOf(page.root);
+    expect(originalForm.submit()).toBe(true);
+    await settle();
+    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST"]);
+    expect(page.draft.validating.peek()).toBe(true);
+    page.unmount();
+    expect(page.root.textContent).not.toContain("正在处理……");
+    refreshConfigDraft(page.draft);
+    if (changeFingerprint) {
+      page.draft.form.set(required(page.draft.baseline.peek(), "原基线"));
+      snapshot.data.fingerprint = fingerprint("2");
+    }
+    if (changeDraft) {
+      page.draft.form.update((form) => runtimeConfigFormSetInput(form, LEASE, "601"));
+    }
+    if (returnBefore) {
       page.mount();
       await settle();
-      inputAt(page.root, LEASE).input("600");
-      flush();
-      const signature = accepted(runtimeConfigFormSignature(page.draft.form.peek()));
-      const originalForm = formOf(page.root);
-      expect(originalForm.submit()).toBe(true);
-      await settle();
-      expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST"]);
-      expect(page.draft.validating.peek()).toBe(true);
-      page.unmount();
-      expect(page.root.textContent).not.toContain("正在处理……");
-      refreshConfigDraft(page.draft);
-      if (changeFingerprint) {
-        page.draft.form.set(required(page.draft.baseline.peek(), "原基线"));
-        snapshot.data.fingerprint = fingerprint("2");
-      }
-      if (changeDraft) {
-        page.draft.form.update((form) => runtimeConfigFormSetInput(form, LEASE, "601"));
-      }
-      if (returnBefore) {
-        page.mount();
-        await settle();
-        expect(formOf(page.root)).not.toBe(originalForm);
-        expect(button(page.root, "正在处理……").hasAttribute("disabled")).toBe(true);
-      }
-      if (changeFingerprint) {
-        expect(page.draft.fingerprint.peek()).toBe(fingerprint("2"));
-        expect(page.draft.fingerprint.peek()).not.toBe(original.data.fingerprint);
-        page.draft.form.update((form) => runtimeConfigFormSetInput(form, LEASE, "600"));
-        expect(accepted(runtimeConfigFormSignature(page.draft.form.peek()))).toBe(signature);
-      }
-      validation.respond(
-        reject ? apiFailure(503, "storage_unavailable", "暂不可用") : Response.json(original),
-      );
-      await settle();
-      expect(page.draft.validating.peek()).toBe(false);
-      if (!returnBefore) {
-        page.mount();
-        await settle();
-        expect(formOf(page.root)).not.toBe(originalForm);
-      }
-      if (changeFingerprint || changeDraft) {
-        expect(page.draft.notice.peek()).toBeNull();
-        expect(page.draft.checkedSignature.peek()).toBe("");
-        expect(page.root.textContent).not.toContain(UNAVAILABLE);
-      } else if (reject) {
-        expect(page.draft.notice.peek()).toEqual({
-          kind: "action-error",
-          code: "storage_unavailable",
-        });
-        expect(page.draft.checkedSignature.peek()).toBe("");
-        expect(
-          noticeLine(page.root, "alert", ".ui-field-message--error", UNAVAILABLE),
-        ).not.toBeNull();
-      } else {
-        expect(page.draft.notice.peek()).toEqual({ kind: "validated" });
-        expect(page.draft.checkedSignature.peek()).toBe(signature);
-        expect(
-          noticeLine(page.root, "status", ".ui-field-message--success", "候选已校验，可以写入。"),
-        ).not.toBeNull();
-      }
-      expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(
-        reject || changeFingerprint || changeDraft,
-      );
-      expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST", "GET"]);
-    } finally {
-      page.dispose();
+      expect(formOf(page.root)).not.toBe(originalForm);
+      expect(button(page.root, "正在处理……").hasAttribute("disabled")).toBe(true);
     }
+    if (changeFingerprint) {
+      expect(page.draft.fingerprint.peek()).toBe(fingerprint("2"));
+      expect(page.draft.fingerprint.peek()).not.toBe(original.data.fingerprint);
+      page.draft.form.update((form) => runtimeConfigFormSetInput(form, LEASE, "600"));
+      expect(accepted(runtimeConfigFormSignature(page.draft.form.peek()))).toBe(signature);
+    }
+    validation.respond(
+      reject ? apiFailure(503, "storage_unavailable", "暂不可用") : Response.json(original),
+    );
+    await settle();
+    expect(page.draft.validating.peek()).toBe(false);
+    if (!returnBefore) {
+      page.mount();
+      await settle();
+      expect(formOf(page.root)).not.toBe(originalForm);
+    }
+    if (changeFingerprint || changeDraft) {
+      expect(page.draft.notice.peek()).toBeNull();
+      expect(page.draft.checkedSignature.peek()).toBe("");
+      expect(page.root.textContent).not.toContain(UNAVAILABLE);
+    } else if (reject) {
+      expect(page.draft.notice.peek()).toEqual({
+        kind: "action-error",
+        code: "storage_unavailable",
+      });
+      expect(page.draft.checkedSignature.peek()).toBe("");
+      expect(
+        noticeLine(page.root, "alert", ".ui-field-message--error", UNAVAILABLE),
+      ).not.toBeNull();
+    } else {
+      expect(page.draft.notice.peek()).toEqual({ kind: "validated" });
+      expect(page.draft.checkedSignature.peek()).toBe(signature);
+      expect(
+        noticeLine(page.root, "status", ".ui-field-message--success", "候选已校验，可以写入。"),
+      ).not.toBeNull();
+    }
+    expect(button(page.root, "写入配置").hasAttribute("disabled")).toBe(
+      reject || changeFingerprint || changeDraft,
+    );
+    expect(page.requests.map(({ method }) => method)).toEqual(["GET", "POST", "GET"]);
+    page.dispose();
   }
 });
 

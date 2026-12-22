@@ -1,6 +1,7 @@
 // 列描述表格的标记契约：表头与单元格同源的文案、单元格类名与 data-empty，以及按列排序。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 import { loadRenderModule } from "../solid-render-fixture.test";
 import {
@@ -55,19 +56,15 @@ test("DataTable 的单元格带列文案、类名与 data-empty", async () => {
     );
     return disposeRoot;
   });
-  try {
-    flush();
-    await settle();
-    const table = required(document.querySelector("table"), "表格");
-    expect(table.getAttribute("class")).toBe("ui-table ui-card-table");
-    const cells = table.querySelectorAll("td");
-    expect(cells.map((cell) => cell.getAttribute("data-label"))).toEqual(["编号", "名称"]);
-    expect(cells.map((cell) => cell.getAttribute("class"))).toEqual(["id number", null]);
-    expect(cells.map((cell) => cell.getAttribute("data-empty"))).toEqual([null, "true"]);
-  } finally {
-    dispose();
-    document.restore();
-  }
+  cleanupAfterTest(dispose);
+  flush();
+  await settle();
+  const table = required(document.querySelector("table"), "表格");
+  expect(table.getAttribute("class")).toBe("ui-table ui-card-table");
+  const cells = table.querySelectorAll("td");
+  expect(cells.map((cell) => cell.getAttribute("data-label"))).toEqual(["编号", "名称"]);
+  expect(cells.map((cell) => cell.getAttribute("class"))).toEqual(["id number", null]);
+  expect(cells.map((cell) => cell.getAttribute("data-empty"))).toEqual([null, "true"]);
 });
 
 test("sortByColumn 按列比较器排序，未知列保持原序", async () => {

@@ -9,11 +9,9 @@ const DEFAULT_QUERY: FeedbackQuery = { status: "open", page: 1n };
 
 function parseAt(search: string): FeedbackQuery {
   const mounted = mountQueryState(`/admin/feedback${search}`, useFeedbackQueryState);
-  try {
-    return mounted.state.state.peek();
-  } finally {
-    mounted.dispose();
-  }
+  const query = mounted.state.state.peek();
+  mounted.dispose();
+  return query;
 }
 
 test("feedback_query_falls_back_to_open_first_page_on_invalid_values", () => {

@@ -89,19 +89,16 @@ test("hot_review_includes_compatibility_and_calls_out_an_outstanding_restart", a
     const page = configPage(() => {
       throw new Error("变更摘要不应发送请求");
     });
-    try {
-      page.mount(() =>
-        fixture.createComponent(fixture.review.ConfigChangeList, {
-          changes: configChanges(before, after),
-          pendingRestart,
-        }),
-      );
-      await settle();
-      expect(page.root.textContent).toContain("保存后由 Worker 热读");
-      expect(page.root.textContent).toContain("冲突的组沿用旧值，重启后采用新值");
-      expect(page.root.textContent.includes("此前保存的配置仍待重启")).toBe(pendingRestart);
-    } finally {
-      page.dispose();
-    }
+    page.mount(() =>
+      fixture.createComponent(fixture.review.ConfigChangeList, {
+        changes: configChanges(before, after),
+        pendingRestart,
+      }),
+    );
+    await settle();
+    expect(page.root.textContent).toContain("保存后由 Worker 热读");
+    expect(page.root.textContent).toContain("冲突的组沿用旧值，重启后采用新值");
+    expect(page.root.textContent.includes("此前保存的配置仍待重启")).toBe(pendingRestart);
+    page.dispose();
   }
 });

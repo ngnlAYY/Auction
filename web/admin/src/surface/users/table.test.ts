@@ -1,18 +1,19 @@
 // 用户搜索表单在同一挂载内保留草稿、恢复筛选并更新实时播报。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { flush } from "solid-js";
 import type { AdminUserStatusFilter } from "../../api/users";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   field,
   focusControl,
   loadUserFilters,
   onlyElement,
   submitForm,
-  withT10View,
-} from "../t10-view-fixture.test";
+  withAdminView,
+} from "../view-fixture";
 
 const SEARCH_ERROR = "名称不得超过 256 个 UTF-8 字节，不能含首尾空白或控制字符。";
 type Query = readonly [name: string, status: AdminUserStatusFilter, page: number];
@@ -32,7 +33,7 @@ async function withSearch(
   const query = createCell<Query>(["玩家甲", "active", 1]);
   const history = createCell(0);
   const applied: string[] = [];
-  await withT10View(
+  await withAdminView(
     () => {
       const filters = createValueMemo(() => {
         const [name, status] = query();
@@ -65,19 +66,14 @@ test("navigation_restores_applied_filter_but_paging_keeps_unsubmitted_input", as
     // Rust 直接同时设置了一段合规草稿和 Name 错误；用一次校验拒绝建立相同状态。
     input.input("未提交的内容");
     flush();
-    let restoreValidation: (() => void) | undefined;
-    try {
-      const safeText = spyOn(validation, "validSafeText");
-      restoreValidation = () => safeText.mockRestore();
-      safeText.mockReturnValueOnce(false);
-      submitForm(form);
-      flush();
-      expect(safeText).toHaveBeenCalledWith("未提交的内容", 256);
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(nameError()?.textContent).toBe(SEARCH_ERROR);
-    } finally {
-      restoreValidation?.();
-    }
+    const safeText = spyOnAfterTest(validation, "validSafeText");
+    safeText.mockReturnValueOnce(false);
+    submitForm(form);
+    flush();
+    expect(safeText).toHaveBeenCalledWith("未提交的内容", 256);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(nameError()?.textContent).toBe(SEARCH_ERROR);
+    safeText.mockRestore();
     query.set(["玩家甲", "active", 2]);
     flush();
     expect(input.value).toBe("未提交的内容");

@@ -71,27 +71,20 @@ test("提交与恢复的文本筛选共享同一 URL 身份", () => {
     }),
   );
   const mounted = mountQueryState("/admin/audit", useAuditQueryState);
-  let writtenAddress: string;
-  try {
-    mounted.state.set(applied, "push");
-    expect([...mounted.fake.location.searchParams]).toEqual([
-      ["actor", "alice"],
-      ["entity", "auction:sample lot"],
-      ["action", "auction.create"],
-    ]);
-    writtenAddress = mounted.fake.location.href;
-  } finally {
-    mounted.dispose();
-  }
+  mounted.state.set(applied, "push");
+  expect([...mounted.fake.location.searchParams]).toEqual([
+    ["actor", "alice"],
+    ["entity", "auction:sample lot"],
+    ["action", "auction.create"],
+  ]);
+  const writtenAddress = mounted.fake.location.href;
+  mounted.dispose();
 
   const restored = mountQueryState(writtenAddress, useAuditQueryState);
-  try {
-    const restoredQuery = restored.state.state.peek();
-    expect(auditQueryPageRequest(restoredQuery)).not.toBeNull();
-    expect(restoredQuery).toEqual(applied);
-  } finally {
-    restored.dispose();
-  }
+  const restoredQuery = restored.state.state.peek();
+  expect(auditQueryPageRequest(restoredQuery)).not.toBeNull();
+  expect(restoredQuery).toEqual(applied);
+  restored.dispose();
 
   const invalid = mountQueryState(
     `/admin/audit?${encode([["actor", " invalid\0actor "]])}`,
@@ -122,21 +115,16 @@ test("带偏移的审计链接往返且不改变时刻", () => {
   const input = "2026-11-18T09:05:37.500123456+08:00";
   const normalized = "2026-11-18T01:05:37.500123456Z";
   const mounted = mountQueryState(`/admin/audit?${encode([["to", input]])}`, useAuditQueryState);
-  let writtenAddress: string;
-  let before: ReturnType<typeof mounted.state.state.peek>;
-  try {
-    const query = mounted.state.state.peek();
-    before = query;
-    const request = auditQueryPageRequest(query);
-    expect(request?.[1].occurredTo).toBe(normalized);
-    mounted.state.set(query, "push");
-    expect([...mounted.fake.location.searchParams]).toEqual([["to", normalized]]);
-    expect(parseStrictRfc3339(request?.[1].occurredTo ?? "")).toBe(1794963937500123456n);
-    expect(parseStrictRfc3339(input)).toBe(1794963937500123456n);
-    writtenAddress = mounted.fake.location.href;
-  } finally {
-    mounted.dispose();
-  }
+  const query = mounted.state.state.peek();
+  const before = query;
+  const request = auditQueryPageRequest(query);
+  expect(request?.[1].occurredTo).toBe(normalized);
+  mounted.state.set(query, "push");
+  expect([...mounted.fake.location.searchParams]).toEqual([["to", normalized]]);
+  expect(parseStrictRfc3339(request?.[1].occurredTo ?? "")).toBe(1794963937500123456n);
+  expect(parseStrictRfc3339(input)).toBe(1794963937500123456n);
+  const writtenAddress = mounted.fake.location.href;
+  mounted.dispose();
 
   const restored = mountQueryState(writtenAddress, useAuditQueryState);
   expect(restored.state.state.peek()).toEqual(before);
@@ -171,11 +159,8 @@ test("审计恢复保留重复键与控制字符", () => {
       `/admin/audit?${encode([[key, valid]])}`,
       useAuditQueryState,
     );
-    try {
-      expect(auditQueryPageRequest(validMount.state.state.peek())).not.toBeNull();
-    } finally {
-      validMount.dispose();
-    }
+    expect(auditQueryPageRequest(validMount.state.state.peek())).not.toBeNull();
+    validMount.dispose();
 
     for (const pairs of [
       [

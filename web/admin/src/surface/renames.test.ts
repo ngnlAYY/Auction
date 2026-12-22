@@ -18,7 +18,7 @@ import {
 } from "./browser-page-fixture.test";
 import { requirePendingCommandHost } from "./pending";
 import { createComponent, settle } from "./solid-dom-fixture";
-import { findButton } from "./t10-view-fixture.test";
+import { findButton } from "./view-fixture";
 
 const USER = "00000000-0000-4000-8000-000000000002";
 const RENAME = "00000000-0000-4000-8000-000000000001";

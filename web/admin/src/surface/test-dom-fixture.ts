@@ -288,6 +288,16 @@ export function captureEvent(
   };
 }
 
+/** 写入可选的控件值后调用绑定的处理器；不刷新响应式队列，连续两次派发落在同一批次。 */
+export function fireEvent(
+  element: TestElement,
+  name: "onClick" | "onInput" | "onChange" | "onBlur",
+  value?: string,
+): void {
+  if (value !== undefined) element.value = value;
+  captureEvent(element, name)();
+}
+
 /** 从内存树中查询真实挂载的节点，并记录节点与祖先的插入、移除。 */
 export class TestDocument {
   readonly roots: TestElement[] = [];

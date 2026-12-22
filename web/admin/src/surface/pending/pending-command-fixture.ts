@@ -2,6 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 import type { AdminSession } from "../../api/session";
 import { registerAdminSessionHost } from "../../api/session";
@@ -128,10 +129,8 @@ export async function waitForAttempt(isBusy: () => boolean): Promise<void> {
     });
     return dispose;
   });
-  try {
-    flush();
-    await completed.promise;
-  } finally {
-    dispose();
-  }
+  cleanupAfterTest(dispose);
+  flush();
+  await completed.promise;
+  dispose();
 }

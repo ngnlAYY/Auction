@@ -1,6 +1,7 @@
 // 字段原语的标记契约：下拉的“全部”首项与选中值、文本字段的无障碍属性、单行消息的角色。
 
 import { expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 import { loadRenderModule } from "../solid-render-fixture.test";
 import {
@@ -31,14 +32,12 @@ async function withMounted(
     mountNode(document, render());
     return disposeRoot;
   });
-  try {
-    flush();
-    await settle();
-    check(document);
-  } finally {
-    dispose();
-    document.restore();
-  }
+  cleanupAfterTest(dispose);
+  flush();
+  await settle();
+  check(document);
+  dispose();
+  document.restore();
 }
 
 test("SelectFilter 给出 allLabel 时首项为空值，并选中当前值", async () => {

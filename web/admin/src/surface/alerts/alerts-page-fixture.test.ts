@@ -5,13 +5,13 @@ import { jsonObjectAt, type RecordedRequest, type Reply } from "../../api/api-re
 import { adminFixtureBody } from "../../api/contract-text-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import {
-  installT11Fetch,
-  t11Buttons,
-  t11Reply,
-  withT11AdminPage,
-} from "../dashboard/t11-page-fixture.test";
-import { fireT11Event, oneT11Element, settleT11View } from "../dashboard/t11-solid-fixture.test";
-import { findAll, TestElement } from "../solid-dom-fixture";
+  buttonsNamed,
+  installPageFetch,
+  pageReply,
+  withAdminPage,
+} from "../dashboard/admin-page-fixture.test";
+import { findAll, fireEvent, settle, TestElement } from "../solid-dom-fixture";
+import { onlyNode } from "../view-fixture";
 
 const STALE: Reply = {
   status: 409,
@@ -26,7 +26,7 @@ const UNAVAILABLE: Reply = {
 /** 当下可交互节点、读取序列及业务写请求都可直接观察。 */
 export interface AlertsPageFixture {
   readonly tree: TestElement;
-  readonly document: Parameters<Parameters<typeof withT11AdminPage>[2]>[0]["document"];
+  readonly document: Parameters<Parameters<typeof withAdminPage>[2]>[0]["document"];
   readonly reads: string[];
   readonly writes: RecordedRequest[];
   readonly requests: readonly RecordedRequest[];
@@ -51,13 +51,13 @@ export async function withAlertsPage(
   const reads: string[] = [];
   const writes: RecordedRequest[] = [];
   let recurred = false;
-  const fetch = installT11Fetch((request) => {
+  const fetch = installPageFetch((request) => {
     if (request.url === "/health/ready") {
       expect(request.method).toBe("GET");
-      return t11Reply({ ready: true });
+      return pageReply({ ready: true });
     }
     if (request.method === "POST" && request.url.startsWith("/api/v1/browser-errors?")) {
-      return t11Reply(null);
+      return pageReply(null);
     }
     if (request.method === "POST") {
       writes.push(request);
@@ -77,7 +77,7 @@ export async function withAlertsPage(
             throw new Error(`告警写入路径不合法：${request.url}`);
           }
           const [, id, action] = match;
-          return t11Reply({
+          return pageReply({
             alert: {
               id,
               action,
@@ -94,7 +94,7 @@ export async function withAlertsPage(
     const url = new URL(request.url, "https://auction.test");
     expect(request.method).toBe("GET");
     if (request.url === "/api/v1/admin/alerts/webhooks?limit=50") {
-      return t11Reply({ entries: [] });
+      return pageReply({ entries: [] });
     }
     expect(url.pathname).toBe("/api/v1/admin/alerts");
     expect([...url.searchParams]).toEqual([
@@ -121,77 +121,74 @@ export async function withAlertsPage(
     data.alerts = status === "resolved" ? [] : [first];
     return { body: JSON.stringify(body) };
   }, respondToSession);
-  try {
-    await withT11AdminPage("/alerts", Page, async ({ tree, document, navigate }) => {
-      await run({
-        tree,
-        document,
-        reads,
-        writes,
-        requests: fetch.requests,
-        recur: () => {
-          recurred = true;
-        },
-        async navigate() {
-          navigate();
-          await settleT11View();
-        },
-        async filter(status) {
-          const control = oneT11Element(
-            findAll(
-              tree,
-              (element) =>
-                element.tag === "select" &&
-                findAll(element, (option) => option.tag === "option" && option.value === "resolved")
-                  .length === 1,
-            ),
-            "告警筛选",
+  await withAdminPage("/alerts", Page, async ({ tree, document, navigate }) => {
+    await run({
+      tree,
+      document,
+      reads,
+      writes,
+      requests: fetch.requests,
+      recur: () => {
+        recurred = true;
+      },
+      async navigate() {
+        navigate();
+        await settle(64);
+      },
+      async filter(status) {
+        const control = onlyNode(
+          findAll(
+            tree,
+            (element) =>
+              element.tag === "select" &&
+              findAll(element, (option) => option.tag === "option" && option.value === "resolved")
+                .length === 1,
+          ),
+          "告警筛选",
+        );
+        fireEvent(control, "onChange", status);
+        await settle(64);
+      },
+      reason() {
+        const input = document.getElementById("alert-console-reason");
+        if (input === null) {
+          throw new Error(
+            `没有挂载告警备注输入：${tree.textContent}；请求 ${JSON.stringify(fetch.requests)}`,
           );
-          fireT11Event(control, "onChange", status);
-          await settleT11View();
-        },
-        reason() {
-          const input = document.getElementById("alert-console-reason");
-          if (input === null) {
-            throw new Error(
-              `没有挂载告警备注输入：${tree.textContent}；请求 ${JSON.stringify(fetch.requests)}`,
-            );
-          }
-          return input;
-        },
-        rowActions(disabled) {
-          const group = oneT11Element(
-            findAll(
-              tree,
-              (element) => element.getAttribute("class") === "admin-alert-console__action-group",
-            ),
-            "告警行操作组",
-          );
-          expect(findAll(group, (element) => element.tag === "button")).toHaveLength(2);
-          const acknowledge = oneT11Element(t11Buttons(group, "确认"), "行确认");
-          const silence = oneT11Element(t11Buttons(group, "静默"), "行静默");
-          expect(
-            [acknowledge, silence].map((button) => button.attributes.disabled === true),
-          ).toEqual([disabled, disabled]);
-          return [acknowledge, silence];
-        },
-        async setSilenceHours(hours) {
-          const control = oneT11Element(
-            findAll(
-              tree,
-              (element) =>
-                element.tag === "select" && element.getAttribute("aria-label") === "静默时长",
-            ),
-            "行静默时长",
-          );
-          fireT11Event(control, "onChange", hours);
-          await settleT11View();
-        },
-      });
+        }
+        return input;
+      },
+      rowActions(disabled) {
+        const group = onlyNode(
+          findAll(
+            tree,
+            (element) => element.getAttribute("class") === "admin-alert-console__action-group",
+          ),
+          "告警行操作组",
+        );
+        expect(findAll(group, (element) => element.tag === "button")).toHaveLength(2);
+        const acknowledge = onlyNode(buttonsNamed(group, "确认"), "行确认");
+        const silence = onlyNode(buttonsNamed(group, "静默"), "行静默");
+        expect(
+          [acknowledge, silence].map((button) => button.attributes.disabled === true),
+        ).toEqual([disabled, disabled]);
+        return [acknowledge, silence];
+      },
+      async setSilenceHours(hours) {
+        const control = onlyNode(
+          findAll(
+            tree,
+            (element) =>
+              element.tag === "select" && element.getAttribute("aria-label") === "静默时长",
+          ),
+          "行静默时长",
+        );
+        fireEvent(control, "onChange", hours);
+        await settle(64);
+      },
     });
-  } finally {
-    fetch.restore();
-  }
+  });
+  fetch.restore();
 }
 
 /** 统计文本叶节点，避免父元素汇总同一消息导致重复计数。 */
@@ -220,7 +217,7 @@ export function expectReasonFeedback(
 ): void {
   const errors = findAll(tree, (element) => element.id === "alert-console-reason-error");
   expect(errors.map((element) => element.textContent)).toEqual(visibleError ? [REASON_ERROR] : []);
-  const live = oneT11Element(reasonLiveRegions(tree), "告警备注播报区域");
+  const live = onlyNode(reasonLiveRegions(tree), "告警备注播报区域");
   expect(live.getAttribute("aria-atomic")).toBe("true");
   expect(live.textContent).toBe(announced ? REASON_ERROR : "");
 }

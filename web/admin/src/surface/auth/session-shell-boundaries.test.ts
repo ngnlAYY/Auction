@@ -9,7 +9,7 @@ import {
   setAdminBusinessWorldEnabled,
 } from "../../api/worlds";
 import { required, type TestElement } from "../solid-dom-fixture";
-import { button, onlyElement } from "../t10-view-fixture.test";
+import { button, onlyElement } from "../view-fixture";
 import { settleAuth } from "./auth-environment-fixture";
 import { failure, sessionBody, type Transport, unauthorized } from "./effects-session-fixture";
 import {

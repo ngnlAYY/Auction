@@ -21,20 +21,17 @@ const { FormIssuesContext } = fixture.validation;
 
 function withNumberPair(check: (page: ReturnType<typeof numberPair>) => void): void {
   const scope = cleanupScope();
-  try {
-    jest.useFakeTimers();
-    scope.defer(() => jest.useRealTimers());
-    const document = installTestDocument();
-    scope.defer(document.restore);
-    const page = createRoot((stop) => {
-      scope.defer(stop);
-      return numberPair(document);
-    });
-    flush();
-    check(page);
-  } finally {
-    scope.dispose();
-  }
+  jest.useFakeTimers();
+  scope.defer(() => jest.useRealTimers());
+  const document = installTestDocument();
+  scope.defer(document.restore);
+  const page = createRoot((stop) => {
+    scope.defer(stop);
+    return numberPair(document);
+  });
+  flush();
+  check(page);
+  scope.dispose();
 }
 
 function numberPair(document: ReturnType<typeof installTestDocument>) {

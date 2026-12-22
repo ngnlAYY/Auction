@@ -9,11 +9,9 @@ const DEFAULT_QUERY: AlertsQuery = { status: "active", page: 1n };
 
 function parseAt(search: string): AlertsQuery {
   const mounted = mountQueryState(`/admin/alerts${search}`, useAlertsQueryState);
-  try {
-    return mounted.state.state.peek();
-  } finally {
-    mounted.dispose();
-  }
+  const query = mounted.state.state.peek();
+  mounted.dispose();
+  return query;
 }
 
 test("缺失或非法值回退到活动告警第一页", () => {
@@ -27,18 +25,14 @@ test("闭集状态和正页码往返", () => {
   for (const status of ["active", "resolved", "all"] as const) {
     const query: AlertsQuery = { status, page: 3n };
     const mounted = mountQueryState("/admin/alerts", useAlertsQueryState);
-    let writtenSearch: string;
-    try {
-      mounted.state.set(query, "push");
-      expect(mounted.state.state.peek()).toEqual(query);
-      expect(mounted.fake.location.searchParams.getAll("status")).toEqual(
-        status === "active" ? [] : [status],
-      );
-      expect(mounted.fake.location.searchParams.getAll("page")).toEqual(["3"]);
-      writtenSearch = mounted.fake.location.search;
-    } finally {
-      mounted.dispose();
-    }
+    mounted.state.set(query, "push");
+    expect(mounted.state.state.peek()).toEqual(query);
+    expect(mounted.fake.location.searchParams.getAll("status")).toEqual(
+      status === "active" ? [] : [status],
+    );
+    expect(mounted.fake.location.searchParams.getAll("page")).toEqual(["3"]);
+    const writtenSearch = mounted.fake.location.search;
+    mounted.dispose();
     expect(parseAt(writtenSearch)).toEqual(query);
   }
   expect(alertStatusChoice("resolved")).toBe("resolved");
