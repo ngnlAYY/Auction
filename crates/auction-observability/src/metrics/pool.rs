@@ -66,28 +66,23 @@ impl PoolMetricsCollector {
             acquires: IntCounter::with_opts(Opts::new(
                 format!("auction_{prefix}_pool_acquires_total"),
                 "Total successful database pool acquires.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             acquire_duration: Counter::with_opts(Opts::new(
                 format!("auction_{prefix}_pool_acquire_duration_seconds_total"),
                 "Total time spent acquiring database pool connections in seconds.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             empty_acquires: IntCounter::with_opts(Opts::new(
                 format!("auction_{prefix}_pool_empty_acquires_total"),
                 "Total database pool acquires that started without an idle connection.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             empty_acquire_wait_duration: Counter::with_opts(Opts::new(
                 format!("auction_{prefix}_pool_empty_acquire_wait_duration_seconds_total"),
                 "Total wait time for database pool acquires that started without an idle connection.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             canceled_acquires: IntCounter::with_opts(Opts::new(
                 format!("auction_{prefix}_pool_canceled_acquires_total"),
                 "Total database pool acquires canceled before completion.",
-            ))
-            .map_err(MetricsError::Registry)?,
+            ))?,
             last_acquires: AtomicU64::new(0),
             last_acquire_duration_nanos: AtomicU64::new(0),
             last_empty_acquires: AtomicU64::new(0),

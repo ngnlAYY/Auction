@@ -79,8 +79,7 @@ impl HttpRecorder {
             Opts::new("auction_http_requests_total", "Total HTTP responses by route and status.")
                 .const_label("role", role),
             &["route", "method", "status"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let durations = HistogramVec::new(
             HistogramOpts::new(
                 "auction_http_request_duration_seconds",
@@ -89,8 +88,7 @@ impl HttpRecorder {
             .const_label("role", role)
             .buckets(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0]),
             &["route", "method"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let rejections = IntCounterVec::new(
             Opts::new(
                 "auction_http_rate_limit_rejections_total",
@@ -98,8 +96,7 @@ impl HttpRecorder {
             )
             .const_label("role", role),
             &["kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let rate_limit_rejections =
             HttpRateLimitKind::ALL.map(|kind| rejections.with_label_values(&[kind.label()]));
         let browser_errors = IntCounterVec::new(
@@ -109,23 +106,19 @@ impl HttpRecorder {
             )
             .const_label("role", role),
             &["class"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let browser_error_build_mismatches = IntCounter::with_opts(
             Opts::new(
                 "auction_browser_error_build_mismatches_total",
                 "Total accepted browser error beacons whose build id is not the current process build.",
             )
             .const_label("role", role),
-        )
-        .map_err(MetricsError::Registry)?;
-        registry.register(Box::new(requests.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(durations.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(rejections)).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(browser_errors.clone())).map_err(MetricsError::Registry)?;
-        registry
-            .register(Box::new(browser_error_build_mismatches.clone()))
-            .map_err(MetricsError::Registry)?;
+        )?;
+        registry.register(Box::new(requests.clone()))?;
+        registry.register(Box::new(durations.clone()))?;
+        registry.register(Box::new(rejections))?;
+        registry.register(Box::new(browser_errors.clone()))?;
+        registry.register(Box::new(browser_error_build_mismatches.clone()))?;
         let websocket = if role == "public" {
             let connections = IntGauge::with_opts(
                 Opts::new(
@@ -133,18 +126,16 @@ impl HttpRecorder {
                     "Current upgraded WebSocket connections.",
                 )
                 .const_label("role", role),
-            )
-            .map_err(MetricsError::Registry)?;
+            )?;
             let total = IntCounter::with_opts(
                 Opts::new(
                     "auction_websocket_connections_total",
                     "Total successfully upgraded WebSocket connections.",
                 )
                 .const_label("role", role),
-            )
-            .map_err(MetricsError::Registry)?;
-            registry.register(Box::new(connections.clone())).map_err(MetricsError::Registry)?;
-            registry.register(Box::new(total.clone())).map_err(MetricsError::Registry)?;
+            )?;
+            registry.register(Box::new(connections.clone()))?;
+            registry.register(Box::new(total.clone()))?;
             Some(WebSocketMetrics { connections, total })
         } else {
             None
@@ -156,9 +147,8 @@ impl HttpRecorder {
                     "Total anonymous read gate rejections without a free concurrency permit.",
                 )
                 .const_label("role", role),
-            )
-            .map_err(MetricsError::Registry)?;
-            registry.register(Box::new(busy.clone())).map_err(MetricsError::Registry)?;
+            )?;
+            registry.register(Box::new(busy.clone()))?;
             Some(busy)
         } else {
             None

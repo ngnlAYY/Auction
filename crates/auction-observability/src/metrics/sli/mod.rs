@@ -41,8 +41,7 @@ impl SliMetrics {
         let refreshes = IntCounterVec::new(
             Opts::new("auction_sli_snapshot_refreshes_total", "只读汇总轮次与固定结果。"),
             &["outcome"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         for outcome in ["success", "busy", "timeout", "limited", "storage", "invalid_data"] {
             refreshes.with_label_values(&[outcome]);
         }
@@ -52,12 +51,11 @@ impl SliMetrics {
                 "实际汇总轮次耗时，不是历史业务耗时。",
             )
             .buckets(vec![0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0]),
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let collector = snapshot::Collector::new(Arc::clone(&snapshot), switches)?;
-        registry.register(Box::new(collector)).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(refreshes.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(duration.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(collector))?;
+        registry.register(Box::new(refreshes.clone()))?;
+        registry.register(Box::new(duration.clone()))?;
         Ok(Self(Some(Arc::new(Metrics { snapshot, refreshes, duration }))))
     }
 

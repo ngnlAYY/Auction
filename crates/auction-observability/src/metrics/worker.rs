@@ -38,24 +38,21 @@ impl PrometheusWorkerRecorder {
                 "Total Worker loop iterations by fixed loop and result.",
             ),
             &["loop", "result"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let unpersisted_errors = CounterVec::new(
             Opts::new(
                 "auction_worker_unpersisted_error_total",
                 "Worker failures without a confirmed persisted disposition.",
             ),
             &["loop", "kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let task_panics = CounterVec::new(
             Opts::new(
                 "auction_worker_task_panics_total",
                 "Worker item task panics by fixed loop and owner.",
             ),
             &["loop", "owner"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         for loop_kind in WorkerLoop::ALL {
             for owner in WorkerPanicOwner::ALL {
                 let _ = task_panics.with_label_values(&[loop_kind.label(), owner.label()]);
@@ -68,45 +65,39 @@ impl PrometheusWorkerRecorder {
             )
             .buckets(vec![0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0, 30.0, 60.0, 120.0, 300.0]),
             &["loop"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let batch_items = CounterVec::new(
             Opts::new("auction_worker_batch_items_total", "Total successful Worker batch items."),
             &["loop"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let batch_capacity = CounterVec::new(
             Opts::new(
                 "auction_worker_batch_capacity_total",
                 "Total configured capacity of successful Worker batches.",
             ),
             &["loop"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let batch_saturated = CounterVec::new(
             Opts::new(
                 "auction_worker_batch_saturated_total",
                 "Total successful Worker batches that reached capacity.",
             ),
             &["loop"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let retry_modes = GaugeVec::new(
             Opts::new(
                 "auction_worker_retry_mode_bound",
                 "Whether a concrete Worker loop bound the supported retry mode.",
             ),
             &["loop", "kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let retries = CounterVec::new(
             Opts::new(
                 "auction_worker_retry_attempts_total",
                 "Total Worker retry attempts by fixed loop and retry kind.",
             ),
             &["loop", "kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let schedule_delay = HistogramVec::new(
             HistogramOpts::new(
                 "auction_worker_schedule_delay_seconds",
@@ -114,8 +105,7 @@ impl PrometheusWorkerRecorder {
             )
             .buckets(vec![0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0]),
             &["loop"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
 
         for collector in [
             Box::new(iterations.clone()) as Box<dyn Collector>,
@@ -129,7 +119,7 @@ impl PrometheusWorkerRecorder {
             Box::new(retries.clone()),
             Box::new(schedule_delay.clone()),
         ] {
-            registry.register(collector).map_err(MetricsError::Registry)?;
+            registry.register(collector)?;
         }
 
         Ok(Arc::new(Self {

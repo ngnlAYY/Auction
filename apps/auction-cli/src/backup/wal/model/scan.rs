@@ -5,6 +5,7 @@ use std::path::Path;
 use std::{fs, io::Read};
 
 use anyhow::Context;
+use serde::de::DeserializeOwned;
 
 use super::manifest::{
     ArchiveManifest, BaseManifest, BaseReceipt, BaseStaged, Duplicate, InvalidEntry,
@@ -69,8 +70,8 @@ pub(crate) fn classify(
     }
 }
 
-/// 枚举可上传的暂存对；格式错误逐项报告，不阻止其他项继续上传。
-pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
+/// 枚举暂存目录中的 WAL 段名与基础备份标识，各自排序去重。
+fn staged_names(directory: &Path) -> anyhow::Result<(Vec<String>, Vec<String>)> {
     let mut segments = Vec::new();
     let mut bases = Vec::new();
     for entry in fs::read_dir(directory)
@@ -98,6 +99,12 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     segments.dedup();
     bases.sort();
     bases.dedup();
+    Ok((segments, bases))
+}
+
+/// 枚举可上传的暂存对；格式错误逐项报告，不阻止其他项继续上传。
+pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
+    let (segments, bases) = staged_names(directory)?;
 
     let mut scan = StagedScan {
         ready: Vec::new(),
@@ -108,29 +115,18 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     for segment in segments {
         let cipher = cipher_path(directory, &segment);
         let manifest = manifest_path(directory, &segment);
-        let cipher_file = match open_staged(&cipher)? {
-            StagedOpen::File(file) => file,
-            StagedOpen::Missing => {
+        let (cipher_file, manifest_file) = match open_pair(&cipher, &manifest)? {
+            Pair::Ready(cipher_file, manifest_file) => (cipher_file, manifest_file),
+            Pair::Missing => {
                 scan.incomplete.push(segment);
                 continue;
             }
-            StagedOpen::Invalid(reason) => {
+            Pair::Invalid(reason) => {
                 scan.invalid.push(InvalidEntry { name: segment, reason });
                 continue;
             }
         };
         let cipher_metadata = cipher_file.metadata().context("读取 WAL 密文元数据失败")?;
-        let manifest_file = match open_staged(&manifest)? {
-            StagedOpen::File(file) => file,
-            StagedOpen::Missing => {
-                scan.incomplete.push(segment);
-                continue;
-            }
-            StagedOpen::Invalid(reason) => {
-                scan.invalid.push(InvalidEntry { name: segment, reason });
-                continue;
-            }
-        };
         let manifest_bytes = manifest_file.metadata().context("读取 WAL manifest 元数据失败")?;
         if manifest_bytes.len() > MAX_MANIFEST_BYTES {
             scan.invalid.push(InvalidEntry {
@@ -187,29 +183,19 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     for backup_id in bases {
         let cipher = base_cipher_path(directory, &backup_id);
         let manifest = base_manifest_path(directory, &backup_id);
-        let cipher_metadata = match open_staged(&cipher)? {
-            StagedOpen::File(file) => file.metadata().context("读取基础备份密文元数据失败")?,
-            StagedOpen::Missing => {
-                // 基础备份创建器先发布密文、再发布 manifest；缺一半时不删除，只报告。
+        // 基础备份创建器先发布密文、再发布 manifest；缺一半时不删除，只报告。
+        let cipher_file = match open_pair(&cipher, &manifest)? {
+            Pair::Ready(cipher_file, _) => cipher_file,
+            Pair::Missing => {
                 scan.incomplete.push(backup_id);
                 continue;
             }
-            StagedOpen::Invalid(reason) => {
+            Pair::Invalid(reason) => {
                 scan.invalid.push(InvalidEntry { name: backup_id, reason });
                 continue;
             }
         };
-        match open_staged(&manifest)? {
-            StagedOpen::File(_) => {}
-            StagedOpen::Missing => {
-                scan.incomplete.push(backup_id);
-                continue;
-            }
-            StagedOpen::Invalid(reason) => {
-                scan.invalid.push(InvalidEntry { name: backup_id, reason });
-                continue;
-            }
-        }
+        let cipher_metadata = cipher_file.metadata().context("读取基础备份密文元数据失败")?;
         let record = match read_base_manifest(&manifest).and_then(|record| {
             record.validate(&backup_id)?;
             Ok(record)
@@ -256,27 +242,7 @@ pub(crate) struct StagedSummary {
 /// 密文内容。上传器每 5 分钟一次、告警反复运行，积压最大时完整摘要最昂贵，因此证据路径
 /// 使用这一轻量扫描；已有 `<段名>.wal-upload.json` 的段视为已上传，不计入积压。
 pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> {
-    let mut segments = Vec::new();
-    for entry in fs::read_dir(directory)
-        .with_context(|| format!("枚举暂存目录失败：{}", directory.display()))?
-    {
-        let entry =
-            entry.with_context(|| format!("读取暂存目录项失败：{}", directory.display()))?;
-        let file_name = entry.file_name();
-        let Some(file_name) = file_name.to_str() else { continue };
-        if base_id_from_file_name(file_name).is_some() {
-            continue;
-        }
-        let segment = file_name
-            .strip_suffix(CIPHER_SUFFIX)
-            .or_else(|| file_name.strip_suffix(MANIFEST_SUFFIX));
-        let Some(segment) = segment else { continue };
-        if valid_segment_name(segment) {
-            segments.push(segment.to_owned());
-        }
-    }
-    segments.sort();
-    segments.dedup();
+    let (segments, _) = staged_names(directory)?;
 
     let mut summary = StagedSummary::default();
     for segment in segments {
@@ -286,22 +252,15 @@ pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> 
         }
         let cipher = cipher_path(directory, &segment);
         let manifest = manifest_path(directory, &segment);
-        let cipher_metadata = match open_staged(&cipher)? {
-            StagedOpen::File(file) => file.metadata().context("读取 WAL 密文元数据失败")?,
-            StagedOpen::Missing => continue,
-            StagedOpen::Invalid(_) => {
+        let cipher_file = match open_pair(&cipher, &manifest)? {
+            Pair::Ready(cipher_file, _) => cipher_file,
+            Pair::Missing => continue,
+            Pair::Invalid(_) => {
                 summary.invalid += 1;
                 continue;
             }
         };
-        match &open_staged(&manifest)? {
-            StagedOpen::File(_) => {}
-            StagedOpen::Missing => continue,
-            StagedOpen::Invalid(_) => {
-                summary.invalid += 1;
-                continue;
-            }
-        }
+        let cipher_metadata = cipher_file.metadata().context("读取 WAL 密文元数据失败")?;
         let Ok(record) = read_manifest(&manifest).and_then(|record| {
             record.validate(&segment)?;
             Ok(record)
@@ -324,10 +283,15 @@ pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> 
     Ok(summary)
 }
 
-/// 有界读取基础备份 manifest；拒绝符号链接、特殊文件与超出上限的输入。
-pub(in crate::backup::wal) fn read_base_manifest(path: &Path) -> anyhow::Result<BaseManifest> {
+/// 有界读取一份 JSON 证据；拒绝符号链接、特殊文件与超出上限的输入。
+fn read_json<T: DeserializeOwned>(path: &Path, what: &'static str) -> anyhow::Result<T> {
     let bytes = files::read_bounded(path, MAX_MANIFEST_BYTES)?;
-    serde_json::from_slice(&bytes).context("解析基础备份 manifest 失败")
+    serde_json::from_slice(&bytes).context(what)
+}
+
+/// 有界读取基础备份 manifest。
+pub(in crate::backup::wal) fn read_base_manifest(path: &Path) -> anyhow::Result<BaseManifest> {
+    read_json(path, "解析基础备份 manifest 失败")
 }
 
 /// 本机上传证据无效或缺失时视为尚未上传：宁可多一次完整回读，也不能跳过真正未上传的备份。
@@ -346,14 +310,12 @@ pub(super) fn read_base_receipt(
 }
 
 pub(super) fn read_wal_upload(path: &Path) -> anyhow::Result<WalUploadReceipt> {
-    let bytes = files::read_bounded(path, MAX_MANIFEST_BYTES)?;
-    serde_json::from_slice(&bytes).context("解析 WAL 上传证据失败")
+    read_json(path, "解析 WAL 上传证据失败")
 }
 
-/// 有界读取 manifest；拒绝符号链接、特殊文件与超出上限的输入。
+/// 有界读取 WAL 归档 manifest。
 pub(super) fn read_manifest(path: &Path) -> anyhow::Result<ArchiveManifest> {
-    let bytes = files::read_bounded(path, MAX_MANIFEST_BYTES)?;
-    serde_json::from_slice(&bytes).context("解析 WAL 归档 manifest 失败")
+    read_json(path, "解析 WAL 归档 manifest 失败")
 }
 
 /// 只接受普通文件；缺失返回 None，符号链接与特殊文件直接失败。
@@ -387,4 +349,25 @@ fn open_staged(path: &Path) -> anyhow::Result<StagedOpen> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(StagedOpen::Missing),
         Err(error) => Err(error).with_context(|| format!("读取暂存项失败：{}", path.display())),
     }
+}
+
+/// 密文与 manifest 配对的打开结果。
+enum Pair {
+    Ready(File, File),
+    Missing,
+    Invalid(String),
+}
+
+/// 先打开密文、再打开 manifest；前者缺失或类型错误时不再访问后者。
+fn open_pair(cipher: &Path, manifest: &Path) -> anyhow::Result<Pair> {
+    let cipher = match open_staged(cipher)? {
+        StagedOpen::File(file) => file,
+        StagedOpen::Missing => return Ok(Pair::Missing),
+        StagedOpen::Invalid(reason) => return Ok(Pair::Invalid(reason)),
+    };
+    Ok(match open_staged(manifest)? {
+        StagedOpen::File(manifest) => Pair::Ready(cipher, manifest),
+        StagedOpen::Missing => Pair::Missing,
+        StagedOpen::Invalid(reason) => Pair::Invalid(reason),
+    })
 }

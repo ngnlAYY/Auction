@@ -2,9 +2,9 @@
 //! 与可重写的本机证据。暂存目录由 PostgreSQL 账号写入、上传账号读取，权限按组读设计。
 
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::Write,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -62,12 +62,7 @@ pub(super) fn write_staged_manifest(path: &Path, bytes: &[u8]) -> anyhow::Result
     let temporary = path.with_file_name(temporary_name);
     // 固定临时名：上次中断只可能留下从未发布的残留，清理后重写即可。
     process::remove_stale(&temporary, "暂存 manifest 临时文件")?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&temporary)
+    let mut file = files::create_private(&temporary)
         .with_context(|| format!("创建暂存 manifest 临时文件失败：{}", temporary.display()))?;
     file.write_all(bytes).context("写入暂存 manifest 失败")?;
     file.set_permissions(fs::Permissions::from_mode(STAGED_MODE))
@@ -91,12 +86,7 @@ pub(super) fn replace_staged_file(
     mode: u32,
 ) -> anyhow::Result<()> {
     process::remove_stale(temporary, "暂存证据临时文件")?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(temporary)
+    let mut file = files::create_private(temporary)
         .with_context(|| format!("创建暂存证据临时文件失败：{}", temporary.display()))?;
     file.write_all(bytes).context("写入暂存证据失败")?;
     file.set_permissions(fs::Permissions::from_mode(mode)).context("设置暂存证据权限失败")?;

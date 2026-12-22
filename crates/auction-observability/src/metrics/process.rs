@@ -124,34 +124,29 @@ impl ProcessMetrics {
         let process_up = Gauge::with_opts(Opts::new(
             "auction_process_up",
             "Whether the process has completed telemetry initialization.",
-        ))
-        .map_err(MetricsError::Registry)?;
+        ))?;
         process_up.set(1.0);
-        registry.register(Box::new(process_up)).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(process_up))?;
 
         let metrics_enabled = Gauge::with_opts(Opts::new(
             "auction_metrics_enabled",
             "Whether the process-local Prometheus exporter is enabled.",
-        ))
-        .map_err(MetricsError::Registry)?;
+        ))?;
         metrics_enabled.set(1.0);
-        registry.register(Box::new(metrics_enabled)).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(metrics_enabled))?;
 
         let process_info = GaugeVec::new(
             Opts::new("auction_process_info", "Static process identity information."),
             &["service", "role", "version"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         process_info.with_label_values(&[service, role, version]).set(1.0);
-        registry.register(Box::new(process_info)).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(process_info))?;
 
         // 沿用旧版 registry 的 CPU、内存、文件描述符、线程数与启动时间等 `process_*` 指标。
-        registry
-            .register(Box::new(ProcessResourceCollector::new()?))
-            .map_err(MetricsError::Registry)?;
+        registry.register(Box::new(ProcessResourceCollector::new()?))?;
 
         let tracing = TracingCollector::new(tracing_health)?;
-        registry.register(Box::new(tracing)).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(tracing))?;
 
         let business = PrometheusBusinessRecorder::build(&registry)?;
         // 通知生命周期、失败、送达延迟与邮资估算；三角色共用同一闭集族。

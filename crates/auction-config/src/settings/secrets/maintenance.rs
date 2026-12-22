@@ -1,6 +1,5 @@
 //! PostgreSQL 高权限敏感文件的安全读取：维护凭据（建库/重建）与 owner 凭据（迁移/恢复）。
 
-#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{fs, io::Read, path::Path};
 
@@ -41,8 +40,7 @@ fn resolved_url(
 }
 
 /// 路径必须是规范化绝对路径，文件不得是 symlink，Unix 权限不得向 group/other 开放。解析错误
-/// 固定脱敏，确保连接串不会进入诊断。两类高权限文件共用同一门禁，避免 owner 文件弱于维护文件；
-/// 无法执行这些检查的平台直接拒绝读取（见 [`require_privileged_platform`]）。
+/// 固定脱敏，确保连接串不会进入诊断。两类高权限文件共用同一门禁，避免 owner 文件弱于维护文件。
 fn load_privileged_secret_file<T: DeserializeOwned>(
     path: impl AsRef<Path>,
 ) -> Result<T, ConfigError> {
@@ -65,15 +63,12 @@ fn load_privileged_secret_file<T: DeserializeOwned>(
     if !parent_metadata.file_type().is_dir() {
         return Err(ConfigError::InvalidMaintenanceSecretPath { path });
     }
-    #[cfg(unix)]
     if parent_metadata.permissions().mode() & 0o022 != 0 {
         return Err(ConfigError::InsecureMaintenanceSecretParent { path: parent.to_owned() });
     }
 
-    require_privileged_platform(&path)?;
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     let mut file = options
         .open(&path)
@@ -83,7 +78,6 @@ fn load_privileged_secret_file<T: DeserializeOwned>(
     if !metadata.file_type().is_file() {
         return Err(ConfigError::InvalidMaintenanceSecretFile { path });
     }
-    #[cfg(unix)]
     {
         // 这些 URL 可能具备建库、删库或 DDL 权限；除 mode 外还要求单 hard-link 且由当前有效用户
         // 拥有，避免 root/共享目录外的另一个账号替换同 inode 后继续复用。
@@ -108,22 +102,4 @@ fn load_privileged_secret_file<T: DeserializeOwned>(
         return Err(ConfigError::SecretParse { path });
     }
     toml::from_str(&contents).map_err(|_| ConfigError::SecretParse { path })
-}
-
-/// 高权限连接串只在能校验 owner、mode、hard-link 与符号链接的平台上读取；其余平台没有等价门禁，
-/// 必须显式拒绝，不能让同一份文件在缺少检查时被当作可信配置。
-#[cfg(unix)]
-fn require_privileged_platform(_path: &Path) -> Result<(), ConfigError> {
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn require_privileged_platform(path: &Path) -> Result<(), ConfigError> {
-    Err(ConfigError::SecretRead {
-        path: path.to_owned(),
-        source: std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "此平台无法校验高权限敏感文件的 owner、权限与符号链接",
-        ),
-    })
 }

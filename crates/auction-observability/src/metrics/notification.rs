@@ -32,16 +32,14 @@ impl PrometheusNotificationRecorder {
                 "Outbound notification lifecycle events by closed notification kind and stage.",
             ),
             &["kind", "stage"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let failures = IntCounterVec::new(
             Opts::new(
                 "auction_notification_failures_total",
                 "Outbound notification failures by closed notification kind and reason.",
             ),
             &["kind", "reason"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let latency = HistogramVec::new(
             HistogramOpts::new(
                 "auction_notification_delivery_latency_seconds",
@@ -49,16 +47,14 @@ impl PrometheusNotificationRecorder {
             )
             .buckets(LATENCY_BUCKETS.to_vec()),
             &["kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
         let postage_estimate = IntCounterVec::new(
             Opts::new(
                 "auction_notification_postage_estimate_credits_total",
                 "Estimated postage credits consumed by sent notifications per kind.",
             ),
             &["kind"],
-        )
-        .map_err(MetricsError::Registry)?;
+        )?;
 
         // 预置整个闭集零值：kind × stage、kind × reason、延迟直方图与邮资计数器。
         let stages = NotificationKind::ALL.map(|kind| {
@@ -73,10 +69,10 @@ impl PrometheusNotificationRecorder {
             postage_estimate.with_label_values(&[kind.label()]);
         }
         // 注册共享同一底层收集器的克隆句柄，保留原 Vec 供逐笔记录使用。
-        registry.register(Box::new(stage_family)).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(failures.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(latency.clone())).map_err(MetricsError::Registry)?;
-        registry.register(Box::new(postage_estimate.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(stage_family))?;
+        registry.register(Box::new(failures.clone()))?;
+        registry.register(Box::new(latency.clone()))?;
+        registry.register(Box::new(postage_estimate.clone()))?;
 
         Ok(Arc::new(Self { stages, failures, latency, postage_estimate }))
     }

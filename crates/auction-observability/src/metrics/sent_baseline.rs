@@ -110,7 +110,7 @@ pub(super) fn build(
     for counter in
         [&metrics.evaluations, &metrics.mismatch, &metrics.uncomparable, &metrics.fallback]
     {
-        registry.register(Box::new(counter.clone())).map_err(MetricsError::Registry)?;
+        registry.register(Box::new(counter.clone()))?;
     }
     Ok(Arc::new(metrics))
 }

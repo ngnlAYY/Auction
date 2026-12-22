@@ -75,17 +75,16 @@ impl Processor<'_> {
             &self.config.backup.offsite.prefix,
             &format!("daily/{}/{}", item.archive.created_at.strftime("%Y/%m/%d"), item.run_id),
         );
-        replica::Transfer {
+        let mut transfer = replica::Transfer {
             store: &self.prepared.store,
             state: self.state,
             staging: &staging,
             output: self.output,
             current: receipt,
             journal: self.journal,
-        }
-        .upload(item, &daily, false)
-        .await?;
-        pipeline::stage(self.journal, receipt, Stage::OffsiteMonthly)?;
+        };
+        transfer.upload(item, &daily, false).await?;
+        pipeline::stage(self.journal, transfer.current, Stage::OffsiteMonthly)?;
         if item.write_monthly != Some(false) && item.monthly.completion.is_none() {
             // 本次新副本优先后，旧任务的未完成月选择也要重新确认，不能多发布一份月完成记录。
             item.write_monthly = Some(
@@ -97,23 +96,14 @@ impl Processor<'_> {
                 )
                 .await?,
             );
-            replica::checkpoint(self.state, item, receipt, self.journal)?;
+            replica::checkpoint(self.state, item, transfer.current, self.journal)?;
         }
         if item.write_monthly == Some(true) {
             let monthly = crate::backup::object_key(
                 &self.config.backup.offsite.prefix,
                 &format!("monthly/{}/{}", item.archive.created_at.strftime("%Y/%m"), item.run_id),
             );
-            let completed = replica::Transfer {
-                store: &self.prepared.store,
-                state: self.state,
-                staging: &staging,
-                output: self.output,
-                current: receipt,
-                journal: self.journal,
-            }
-            .upload(item, &monthly, true)
-            .await?;
+            let completed = transfer.upload(item, &monthly, true).await?;
             monthly::save(self.state, item, completed.completion)?;
         }
         pipeline::stage(self.journal, receipt, Stage::OffsiteFinalize)?;

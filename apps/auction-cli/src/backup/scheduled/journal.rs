@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::model::{FORMAT, Failure, Outcome, RunReceipt};
 use crate::app::progress;
-use crate::support::files::{FileIdentity, FileLock, PrivateDirectory};
+use crate::support::files::{FileIdentity, FileLock, PrivateDirectory, is_not_found};
 
 const RUNNING_FILE: &str = "running.json";
 
@@ -51,7 +51,7 @@ impl Journal {
     pub(super) fn recover(&self, current: &mut RunReceipt) -> anyhow::Result<bool> {
         let bytes = match self.state.read(RUNNING_FILE) {
             Ok(bytes) => bytes,
-            Err(error) if is_missing(&error) => return Ok(false),
+            Err(error) if is_not_found(&error) => return Ok(false),
             Err(error) if is_invalid_data(&error) => {
                 return self.retain_invalid(current, "running_record_invalid");
             }
@@ -79,7 +79,7 @@ impl Journal {
             Err(error) if is_invalid_data(&error) => {
                 return self.retain_invalid(current, "terminal_receipt_conflict");
             }
-            Err(error) if is_missing(&error) => {
+            Err(error) if is_not_found(&error) => {
                 previous.outcome = Outcome::Interrupted;
                 previous.finished_at = Some(Timestamp::now());
                 // 保留最后 checkpoint 的已知耗时，不把停机时长当作执行耗时，也不补发打卡。
@@ -118,7 +118,7 @@ impl Journal {
     fn remove_running(&self, run_id: Uuid) -> anyhow::Result<()> {
         let bytes = match self.state.read(RUNNING_FILE) {
             Ok(bytes) => bytes,
-            Err(error) if is_missing(&error) => return Ok(()),
+            Err(error) if is_not_found(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
         let running: RunReceipt = serde_json::from_slice(&bytes).context("解析运行记录失败")?;
@@ -128,14 +128,6 @@ impl Journal {
         }
         Ok(())
     }
-}
-
-fn is_missing(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    })
 }
 
 /// 只有 `PrivateDirectory::read` 判定的内容无效才属于“回执损坏”；与 IO 故障分开处理，

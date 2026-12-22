@@ -1,9 +1,8 @@
 //! PostgreSQL 备份、离线校验与单事务恢复；外部 pg_dump/pg_restore 由部署环境提供。
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{Seek, SeekFrom},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -128,14 +127,7 @@ fn verified_archive_snapshot(path: &Path, expected_sha256: &str) -> anyhow::Resu
         .find_map(|_| {
             let candidate =
                 directory.join(format!("auction-restore-{}.partial", uuid::Uuid::new_v4()));
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(&candidate)
-            {
+            match crate::support::files::create_private(&candidate) {
                 Ok(file) => Some(Ok((candidate, file))),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
                 Err(error) => Some(Err(error)),

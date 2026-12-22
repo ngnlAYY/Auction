@@ -127,8 +127,11 @@ async fn run_service(
         } => result?,
     };
     let state = state.with_metrics(metrics);
-    let mut heartbeat_task =
-        heartbeat.as_ref().map(Arc::clone).map(state::spawn_heartbeat).map(TaskGuard::new);
+    let mut heartbeat_task = heartbeat
+        .as_ref()
+        .map(Arc::clone)
+        .map(|publisher| auction_jobs::start_heartbeat_publishing(publisher, "Admin"))
+        .map(TaskGuard::new);
     let app = configure_router_with_pages(state, pages);
 
     tracing::info!(
@@ -194,36 +197,28 @@ async fn run_service(
         auction_observability::ShutdownPhase::Drain,
         drain_started.elapsed(),
     );
-    let label = match &outcome {
-        Ok(DrainOutcome::Completed(result)) if result.is_ok() => {
-            auction_observability::ShutdownOutcome::Completed
-        }
-        Ok(DrainOutcome::Completed(_result)) => auction_observability::ShutdownOutcome::Failed,
-        Err(error) => {
-            tracing::warn!(error = %error, "排空信号接收失败");
-            auction_observability::ShutdownOutcome::Failed
-        }
-        Ok(DrainOutcome::TimedOut) => auction_observability::ShutdownOutcome::TimedOut,
-        Ok(DrainOutcome::Interrupted(_)) => auction_observability::ShutdownOutcome::Interrupted,
-    };
+    if let Err(error) = &outcome {
+        tracing::warn!(error = %error, "排空信号接收失败");
+    }
+    let label = auction_observability::ShutdownOutcome::of_drain(&outcome);
     shutdown_metrics.finished(auction_observability::ShutdownRole::Admin, reason, label);
-    let result = match outcome {
-        Ok(DrainOutcome::Completed(result)) => result,
+    let drained = match outcome {
+        Ok(DrainOutcome::Completed(result)) => Ok(result),
         Ok(DrainOutcome::TimedOut) => {
-            *forced = true;
-            force_admin_tasks(&mut heartbeat_task, &mut server_task).await;
             Err(anyhow::anyhow!("admin-api 排空超过 {} 秒", config.shutdown.drain_timeout_seconds))
         }
         Ok(DrainOutcome::Interrupted(signal)) => {
-            *forced = true;
-            force_admin_tasks(&mut heartbeat_task, &mut server_task).await;
             Err(anyhow::anyhow!("admin-api 排空被信号 {signal} 中断"))
         }
+        // 排空信号路径已失效：强制收口后不再复用同一信号等待 tracing 刷新。
+        Err(error) => Err(error).context("等待 admin-api 排空失败"),
+    };
+    let result = match drained {
+        Ok(result) => result,
         Err(error) => {
-            // 排空信号路径已失效：强制收口后不再复用同一信号等待 tracing 刷新。
             *forced = true;
             force_admin_tasks(&mut heartbeat_task, &mut server_task).await;
-            Err(error).context("等待 admin-api 排空失败")
+            Err(error)
         }
     };
     if result.is_ok() {

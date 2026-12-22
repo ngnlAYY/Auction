@@ -29,34 +29,29 @@ impl RuntimeSwitchCollector {
             successes: IntCounterVec::new(
                 Opts::new("auction_runtime_switch_refresh_successes_total", "成功刷新累计"),
                 &["role"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             failures: IntCounterVec::new(
                 Opts::new("auction_runtime_switch_refresh_failures_total", "失败刷新累计"),
                 &["role"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             age: GaugeVec::new(
                 Opts::new(
                     "auction_runtime_switch_snapshot_age_seconds",
                     "最后成功快照年龄；尚未成功为 -1",
                 ),
                 &["role"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             revisions: GaugeVec::new(
                 Opts::new("auction_runtime_switch_applied_revision", "进程已观察的最新事实版本"),
                 &["role", "switch"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             values: GaugeVec::new(
                 Opts::new(
                     "auction_runtime_switch_effective_value",
                     "bool 为 0/1；三值模式 legacy/shadow/classified 为 0/1/2",
                 ),
                 &["role", "switch"],
-            )
-            .map_err(MetricsError::Registry)?,
+            )?,
             last_successes: AtomicU64::new(0),
             last_failures: AtomicU64::new(0),
         })

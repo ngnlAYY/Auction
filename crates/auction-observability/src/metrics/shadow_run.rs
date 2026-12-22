@@ -38,23 +38,21 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ShadowRecorder>, Metr
             "Comparable shadow evaluations per owner and decision branch.",
         ),
         &["owner", "branch"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     let mismatches = IntCounterVec::new(
         Opts::new(
             "auction_shadow_mismatch_total",
             "Shadow decisions differing from the legacy path.",
         ),
         &["owner"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     for owner in ShadowOwner::ALL {
         mismatches.with_label_values(&[owner.label()]);
         for branch in owner.branches() {
             evaluations.with_label_values(&[owner.label(), branch]);
         }
     }
-    registry.register(Box::new(evaluations.clone())).map_err(MetricsError::Registry)?;
+    registry.register(Box::new(evaluations.clone()))?;
     if let Err(error) = registry.register(Box::new(mismatches.clone())) {
         return match registry.unregister(Box::new(evaluations)) {
             Ok(()) => Err(MetricsError::Registry(error)),

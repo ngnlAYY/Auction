@@ -25,7 +25,7 @@ pub(crate) struct PreviousDataKeyConfig {
 }
 
 /// 已校验的旧数据密钥；材料只在装配根读取，`Debug` 永远脱敏。
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RetiredDataKey {
     pub(crate) id: String,
     pub(crate) material: SecretString,

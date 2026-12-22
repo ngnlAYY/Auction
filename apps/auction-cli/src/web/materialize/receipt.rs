@@ -170,9 +170,8 @@ pub(super) fn write_bytes(web_root: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         fs::rename(&temporary, web_root.join(RECEIPT_FILE)).context("替换回执失败")
     })();
     if let Err(error) = result {
-        return match fs::remove_file(&temporary) {
+        return match files::remove_if_present(&temporary) {
             Ok(()) => Err(error),
-            Err(cleanup) if cleanup.kind() == std::io::ErrorKind::NotFound => Err(error),
             Err(cleanup) => Err(error.context(format!("且清理临时文件失败：{cleanup}"))),
         };
     }

@@ -1,6 +1,7 @@
 //! 排空指标仅接受编译期闭集；不携带业务身份、凭据或错误原文。
 use std::{sync::Arc, time::Duration};
 
+use auction_process::DrainOutcome;
 use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, IntGaugeVec, Opts, Registry};
 
 use super::types::MetricsError;
@@ -18,6 +19,18 @@ labels!(ShutdownReason { Signal => "signal", RuntimeFailure => "runtime_failure"
 labels!(ShutdownOutcome { Completed => "completed", TimedOut => "timed_out", Interrupted => "interrupted", Failed => "failed" });
 labels!(ShutdownPhase { Critical => "critical", Drain => "drain" });
 labels!(ShutdownCriticalKind { Background => "background", DeliverySend => "delivery_send", DeliveryTake => "delivery_take", DeliveryReturn => "delivery_return", ComposeDiscard => "compose_discard", Forum => "forum", ForumPm => "forum_pm" });
+
+impl ShutdownOutcome {
+    /// 由有界排空结果得出观测结论；排空信号接收失败按失败记。
+    pub fn of_drain<T, E>(outcome: &std::io::Result<DrainOutcome<Result<T, E>>>) -> Self {
+        match outcome {
+            Ok(DrainOutcome::Completed(Ok(_))) => Self::Completed,
+            Ok(DrainOutcome::Completed(Err(_))) | Err(_) => Self::Failed,
+            Ok(DrainOutcome::TimedOut) => Self::TimedOut,
+            Ok(DrainOutcome::Interrupted(_)) => Self::Interrupted,
+        }
+    }
+}
 
 /// 所有 label 均由枚举产生；关闭 exporter 时仍可使用同一端口。
 pub trait ShutdownRecorder: Send + Sync {
@@ -54,13 +67,11 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ShutdownRecorder>, Me
             "Active fence handoffs and external write sections, including result persistence.",
         ),
         &["kind"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     let total = IntCounterVec::new(
         Opts::new("auction_shutdown_total", "Shutdown outcomes by role and trigger."),
         &["role", "reason", "outcome"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     let duration = HistogramVec::new(
         HistogramOpts::new(
             "auction_shutdown_duration_seconds",
@@ -68,8 +79,7 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ShutdownRecorder>, Me
         )
         .buckets(vec![0.01, 0.1, 1.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]),
         &["role", "phase"],
-    )
-    .map_err(MetricsError::Registry)?;
+    )?;
     // 先提供稳定零值，首个关键段或停机发生前也可观察，不依赖第一次事件创建序列。
     for kind in ShutdownCriticalKind::ALL {
         inflight.with_label_values(&[kind.label()]);
@@ -84,9 +94,9 @@ pub(super) fn build(registry: &Registry) -> Result<Arc<dyn ShutdownRecorder>, Me
             }
         }
     }
-    registry.register(Box::new(inflight.clone())).map_err(MetricsError::Registry)?;
-    registry.register(Box::new(total.clone())).map_err(MetricsError::Registry)?;
-    registry.register(Box::new(duration.clone())).map_err(MetricsError::Registry)?;
+    registry.register(Box::new(inflight.clone()))?;
+    registry.register(Box::new(total.clone()))?;
+    registry.register(Box::new(duration.clone()))?;
     Ok(Arc::new(Recorder { inflight, total, duration }))
 }
 struct Noop;
@@ -98,4 +108,23 @@ impl ShutdownRecorder for Noop {
 }
 pub(super) fn noop() -> Arc<dyn ShutdownRecorder> {
     Arc::new(Noop)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_process::DrainOutcome;
+
+    use super::ShutdownOutcome;
+
+    #[test]
+    fn of_drain_maps_bounded_drain_results() {
+        let label = |outcome: std::io::Result<DrainOutcome<Result<(), ()>>>| {
+            ShutdownOutcome::of_drain(&outcome).label()
+        };
+
+        assert_eq!(label(Ok(DrainOutcome::Completed(Ok(())))), "completed");
+        assert_eq!(label(Ok(DrainOutcome::Completed(Err(())))), "failed");
+        assert_eq!(label(Ok(DrainOutcome::TimedOut)), "timed_out");
+        assert_eq!(label(Err(std::io::Error::other("signal"))), "failed");
+    }
 }

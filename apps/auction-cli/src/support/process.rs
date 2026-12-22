@@ -4,7 +4,7 @@
 //! 不写入回执文件。
 
 use std::{
-    fs, io,
+    io,
     path::Path,
     process::{ExitStatus, Stdio},
     time::SystemTime,
@@ -14,23 +14,38 @@ use anyhow::Context;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::app::progress;
+use crate::support::files;
 
 /// 删除固定临时名的上次残留，使 `create_new` 重跑不会永久失败。
 pub(crate) fn remove_stale(path: &Path, what: &str) -> anyhow::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).with_context(|| format!("清理{what}失败：{}", path.display())),
-    }
+    files::remove_if_present(path).with_context(|| format!("清理{what}失败：{}", path.display()))
 }
 
 /// 尽力清理临时文件；失败只记录进度日志，不覆盖调用方正在返回的错误。
 pub(crate) fn discard_stale(path: &Path, tag: &str) {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => progress(format_args!("{tag} 清理临时文件失败：{error}")),
+    if let Err(error) = files::remove_if_present(path) {
+        progress(format_args!("{tag} 清理临时文件失败：{error}"));
     }
+}
+
+/// 以公钥启动一次 age 加密；返回退出状态与有界 stderr，残留清理与错误文案由调用方决定。
+pub(crate) async fn age_encrypt(
+    recipient: &str,
+    output: &Path,
+    input: &Path,
+) -> anyhow::Result<(ExitStatus, (Vec<u8>, bool))> {
+    let mut child = tokio::process::Command::new("age")
+        .args(["--encrypt", "--recipient", recipient, "--output"])
+        .arg(output)
+        .arg(input)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("age 加密无法启动")?;
+    let stderr = child.stderr.take().context("age stderr 不可用")?;
+    Ok(tokio::try_join!(child.wait(), capture(stderr, 16 * 1024))?)
 }
 
 /// 只执行 `age --version`，读取主机版本字符串；不接触私钥、口令或数据库。

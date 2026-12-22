@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+mod credentials;
 mod database;
 mod fallback;
-mod heartbeat;
+mod runtime_files;
 
 use auction_config::{AppConfig, ConsignmentActivation};
 use auction_http::AdminApiState;
@@ -23,11 +24,4 @@ pub(super) async fn configure_state(
     Option<[auction_process::TaskGuard<()>; 2]>,
 )> {
     database::configure_state(config, activation, tracing_health, metrics, switches).await
-}
-
-/// 启动 Admin API 的周期 heartbeat。
-pub(super) fn spawn_heartbeat(
-    publisher: Arc<auction_observability::HeartbeatPublisher>,
-) -> tokio::task::JoinHandle<()> {
-    heartbeat::spawn_heartbeat(publisher)
 }

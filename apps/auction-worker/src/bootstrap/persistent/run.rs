@@ -19,6 +19,7 @@ use auction_application::settlement::{
     SettlementReturnMailReader, SettlementReturnWorkStore,
 };
 use auction_config::AppConfig;
+use auction_jobs::start_heartbeat_publishing;
 use auction_jobs::{WorkerControlHandle, consignment::ConsignmentWorker};
 use auction_observability::{
     HeartbeatHealthReader, HeartbeatPublisher, HeartbeatPublisherConfig, HeartbeatStore,
@@ -38,7 +39,7 @@ use super::recovery::{asset_reconciliation_runtime, recovery_health_runtime, rec
 use crate::bootstrap::control::WorkerRemoteReads;
 use crate::bootstrap::control::{
     WorkerRuntimeTaskExit, abort_worker_task, bind_worker_control_server, join_worker_control_task,
-    join_worker_task, spawn_external_heartbeat, spawn_heartbeat, worker_heartbeat_health,
+    join_worker_task, spawn_external_heartbeat, worker_heartbeat_health,
 };
 use crate::bootstrap::forum::configure_forum;
 use crate::bootstrap::fulfillment::{
@@ -382,8 +383,8 @@ pub(super) async fn run_connected(
     if stopping {
         control.mark_draining();
     }
-    let mut heartbeat_task =
-        (!stopping).then(|| TaskGuard::new(spawn_heartbeat(Arc::clone(&heartbeat))));
+    let mut heartbeat_task = (!stopping)
+        .then(|| TaskGuard::new(start_heartbeat_publishing(Arc::clone(&heartbeat), "Worker")));
     let mut external_heartbeat_task = (!stopping)
         .then(|| {
             worker_heartbeat_url

@@ -35,15 +35,7 @@ pub(crate) fn latest_restore_drill(directory: &Path) -> anyhow::Result<Option<Ti
         let file = match crate::support::files::open_owner_only_regular(&path) {
             Ok(file) => file,
             // 并发下条目已消失：不是可读证据，跳过。
-            Err(error)
-                if error.chain().any(|cause| {
-                    cause
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-                }) =>
-            {
-                continue;
-            }
+            Err(error) if crate::support::files::is_not_found(&error) => continue,
             // 其余（0600/属主/单链接/祖先不可信）都是运维配置问题；静默跳过会让真实成功
             // 回执被丢弃，产生假的 restore_drill_overdue 告警，因此上报为来源不可读。
             Err(error) => {

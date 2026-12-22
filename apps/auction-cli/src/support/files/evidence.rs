@@ -5,7 +5,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::AsRawFd,
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
@@ -16,7 +16,7 @@ use std::{
 
 use anyhow::Context;
 
-use super::{effective_uid, sync_directory};
+use super::{effective_uid, openat, sync_directory};
 
 /// 证据与回执的父目录必须已存在、为非符号链接目录，且不允许 group/other 写入。
 pub(crate) fn require_private_target(path: &Path) -> anyhow::Result<()> {
@@ -74,22 +74,10 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     {
         anyhow::bail!("输出父目录{problem}：{}", parent_path.display());
     }
-    // SAFETY：父目录描述符与单分量名称均有效；O_EXCL 保证不覆盖已有文件。
-    let mode: libc::mode_t = 0o600;
-    let descriptor = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            mode,
-        )
-    };
-    if descriptor < 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("创建私有文件失败：{}", path.display()));
-    }
-    // SAFETY：openat 已成功，描述符由本调用独占拥有。
-    let mut file = unsafe { File::from_raw_fd(descriptor) };
+    // O_EXCL 保证不覆盖已有文件。
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
+    let mut file = openat(&parent, &name, flags, 0o600)
+        .with_context(|| format!("创建私有文件失败：{}", path.display()))?;
     // 写坏或同步失败时删掉刚创建的文件：留下半截文件会让同一路径的重试以“已存在”被拒，
     // 也可能被读取者当成完整证据。删除与创建、同步都作用在同一个父目录描述符上。
     if let Err(error) = file.write_all(bytes).context("写入私有文件失败") {

@@ -1,6 +1,5 @@
 //! 角色、公共和普通敏感 TOML 的有界读取；文件类型检查与读取使用同一描述符。
 
-#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs::OpenOptions,
@@ -22,7 +21,6 @@ pub(crate) fn read_toml_bytes(path: &Path) -> io::Result<Vec<u8>> {
     let mut options = OpenOptions::new();
     options.read(true);
     // FIFO 必须先以非阻塞方式打开，才能进入同一描述符上的普通文件检查。
-    #[cfg(unix)]
     options.custom_flags(libc::O_NONBLOCK);
     let file = options.open(path)?;
     let metadata = file.metadata()?;
