@@ -20,9 +20,11 @@ use auction_application::delivery::{
 };
 use auction_application::mail::{
     MailScanPageObservation, MailboxMaintenanceReport, MailboxMaintenanceService,
-    MoogleMailboxEvidenceStore, MoogleMailboxSweepBatch,
+    MoogleMailboxEvidenceStore, MoogleMailboxSentEntry, MoogleMailboxSweepBatch,
+    MoogleMailboxSweepPosition,
 };
 use auction_application::operations::ExternalWriteActivity;
+use auction_domain::DeliveryId;
 use auction_integrations::mooglemail::{
     MoogleMailClient, MoogleMailClientConfig, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
 };
@@ -57,12 +59,27 @@ impl MoogleMailboxEvidenceStore for EmptyEvidence {
     ) -> ApplicationFuture<'a, MoogleMailboxSweepBatch> {
         Box::pin(async { Ok(MoogleMailboxSweepBatch::default()) })
     }
-    fn record_sweep_attempt<'a>(
+    fn record_sweep_attempt_from<'a>(
         &'a self,
         _world_id: &'a str,
-        _delivery_id: Uuid,
+        _delivery_id: DeliveryId,
+        _start: Option<MoogleMailboxSweepPosition>,
+        _sweep_id: Uuid,
+        _failed_fence: Option<i64>,
+        _oldest_visible: Option<Timestamp>,
     ) -> ApplicationFuture<'a, bool> {
         Box::pin(async { unreachable!("no sweep candidates") })
+    }
+    fn begin_failed_sent_detail_from<'a>(
+        &'a self,
+        _delivery_id: DeliveryId,
+        _fencing_version: i64,
+        _entry: Option<&'a MoogleMailboxSentEntry>,
+        _start: Option<MoogleMailboxSweepPosition>,
+        _sweep_id: Uuid,
+        _oldest_visible: Timestamp,
+    ) -> ApplicationFuture<'a, bool> {
+        Box::pin(async { unreachable!("no failed sent slots") })
     }
     /// 完整 Sent 枚举的页数观察只服务告警，本测试不断言。
     fn record_sent_pages<'a>(

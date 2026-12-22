@@ -46,18 +46,6 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         })
     }
 
-    fn record_sweep_attempt<'a>(
-        &'a self,
-        world_id: &'a str,
-        delivery_id: Uuid,
-    ) -> ApplicationFuture<'a, bool> {
-        Box::pin(async move {
-            if !World::is_code(world_id) || delivery_id.is_nil() {
-                return Err(storage_error("MoogleMail 维护轮转参数无效"));
-            }
-            record_sweep_attempt(self.pool(), world_id, delivery_id, None, None, None, None).await
-        })
-    }
     fn record_sweep_attempt_from<'a>(
         &'a self,
         world_id: &'a str,
@@ -81,7 +69,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
                 world_id,
                 delivery_id.as_uuid(),
                 start,
-                Some(sweep_id),
+                sweep_id,
                 failed_fence,
                 oldest_visible,
             )
@@ -103,24 +91,6 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         })
     }
 
-    fn begin_failed_sent_detail<'a>(
-        &'a self,
-        delivery_id: Uuid,
-        fencing_version: i64,
-        entry: Option<&'a MoogleMailboxSentEntry>,
-    ) -> ApplicationFuture<'a, bool> {
-        Box::pin(async move {
-            if delivery_id.is_nil()
-                || fencing_version <= 0
-                || entry.is_some_and(|entry| {
-                    !auction_domain::valid_positive_decimal(&entry.external_mail_id, 64)
-                })
-            {
-                return Err(storage_error("MoogleMail 失败投递详情登记参数无效"));
-            }
-            failed_sent::begin_detail(self.pool(), delivery_id, fencing_version, entry).await
-        })
-    }
     fn begin_failed_sent_detail_from<'a>(
         &'a self,
         delivery_id: DeliveryId,
@@ -146,8 +116,8 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
                 fencing_version,
                 entry,
                 start,
-                Some(sweep_id),
-                Some(oldest_visible),
+                sweep_id,
+                oldest_visible,
             )
             .await
         })

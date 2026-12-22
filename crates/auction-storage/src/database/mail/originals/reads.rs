@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::identity::{MailKeyColumns, StoredQuarantine, StoredRelease};
 use super::observations::{self, StoredObservation};
+use super::release::release_kind_from_db;
 use super::{conflict, invariant, invariant_decoding};
 use crate::database::consignment::commands::errors::WriteError;
 
@@ -470,7 +471,7 @@ pub(crate) async fn read_final_decision(
     .map_err(storage)?
     .ok_or(ConsignmentError::Unavailable)?;
     let kind_text: String = row.try_get("kind").map_err(storage)?;
-    let kind = release_kind(&kind_text).ok_or(ConsignmentError::Unavailable)?;
+    let kind = release_kind_from_db(&kind_text).ok_or(ConsignmentError::Unavailable)?;
     let observation_id: Uuid = row.try_get("observation_id").map_err(storage)?;
     let owner = observations::legacy_owner_for_observation(connection, observation_id)
         .await
@@ -566,18 +567,6 @@ fn is_recovery_owner(owner: Option<LegacyAuctionOwner>) -> bool {
                 | LegacyAuctionOwner::WinnerEquipmentHandoff
         )
     )
-}
-
-fn release_kind(value: &str) -> Option<ReleaseKind> {
-    Some(match value {
-        "accepted" => ReleaseKind::Accept,
-        "return_decided" => ReleaseKind::Return,
-        "archived_empty" => ReleaseKind::ArchiveEmpty,
-        "acquire_return" => ReleaseKind::AcquireReturn,
-        "auction_return_case" => ReleaseKind::AuctionReturnCase,
-        "auction_recovery_return" => ReleaseKind::AuctionRecoveryReturn,
-        _ => return None,
-    })
 }
 
 fn storage(error: sqlx::Error) -> ConsignmentError {

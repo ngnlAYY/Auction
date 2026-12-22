@@ -3,12 +3,12 @@
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 use auction_application::settlement::{
-    EquipmentLossCommand, EquipmentLossPreview, EquipmentLossResult, FundingError,
-    SettlementEquipmentLossPort,
+    EquipmentLossCommand, EquipmentLossPreview, EquipmentLossResult, SettlementEquipmentLossPort,
 };
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 
 mod proof;
 #[cfg(feature = "test-db")]
@@ -17,61 +17,9 @@ pub(crate) use proof::trusted_losses;
 mod snapshot;
 mod transaction;
 
-enum Error {
-    Sql(sqlx::Error),
-    Funding(FundingError),
-    Application(ApplicationError),
-    Json(serde_json::Error),
-    Rejected,
-}
-
-impl Error {
-    fn retryable(&self) -> bool {
-        match self {
-            Self::Sql(error) => crate::database::observed_serialization_conflict(error),
-            Self::Funding(FundingError::SerializationConflict) => true,
-            _ => false,
-        }
-    }
-    fn application(self) -> ApplicationError {
-        match self {
-            Self::Application(error) => error,
-            Self::Json(error) => ApplicationError::Serialization(error),
-            Self::Rejected
-            | Self::Funding(
-                FundingError::Invalid
-                | FundingError::Conflict
-                | FundingError::Unproven
-                | FundingError::Unsupported,
-            ) => ApplicationError::FulfillmentDependencyMismatch,
-            // SQL 错误对外统一为依赖不可用，丢弃前记录安全投影。
-            Self::Sql(error) => {
-                crate::database::log_discarded_sql_error(
-                    &error,
-                    "equipment_loss_storage_failed",
-                    "装备损失处置数据库操作失败",
-                );
-                ApplicationError::FulfillmentDependencyUnavailable
-            }
-            Self::Funding(_) => ApplicationError::FulfillmentDependencyUnavailable,
-        }
-    }
-}
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Sql(error)
-    }
-}
-impl From<FundingError> for Error {
-    fn from(error: FundingError) -> Self {
-        Self::Funding(error)
-    }
-}
-impl From<serde_json::Error> for Error {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Json(error)
-    }
-}
+/// SQL 错误对外丢弃前记录的固定分类与上下文。
+const STORAGE_FAILURE_KIND: &str = "equipment_loss_storage_failed";
+const STORAGE_FAILURE_CONTEXT: &str = "装备损失处置数据库操作失败";
 
 impl SettlementEquipmentLossPort for DatabaseStore {
     fn preview_equipment_loss(&self, lot_id: Uuid) -> ApplicationFuture<'_, EquipmentLossPreview> {
@@ -90,7 +38,8 @@ impl SettlementEquipmentLossPort for DatabaseStore {
                 Ok::<_, Error>(snapshot.preview)
             }
             .await;
-            operation.map_err(Error::application)
+            operation
+                .map_err(|error| error.application(STORAGE_FAILURE_KIND, STORAGE_FAILURE_CONTEXT))
         })
     }
 
@@ -119,7 +68,7 @@ impl SettlementEquipmentLossPort for DatabaseStore {
                 },
             )
             .await
-            .map_err(Error::application)
+            .map_err(|error| error.application(STORAGE_FAILURE_KIND, STORAGE_FAILURE_CONTEXT))
         })
     }
 }

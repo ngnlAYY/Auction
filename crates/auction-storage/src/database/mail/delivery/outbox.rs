@@ -92,42 +92,19 @@ async fn insert_postgres_once(
 
 /// 由调用方持有权威业务事务；delivery SQL 与审计仍只有本 owner 写入。
 /// SQLx 错误保留到调用方的事务边界，避免提前脱敏吞掉序列化冲突或死锁分类。
+///
+/// `delivery_id` 为 `None` 时按命令 ID 派生 `auction/mail-delivery-v1/*`；寄售通知等需要显式投递
+/// ID 的来源传 `Some`。校验、冲突检查、审计与提交流程完全相同。
 pub(crate) async fn enqueue_in_transaction(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command: &MailDeliveryCommand,
     prepared_status: Option<&str>,
     notifications: Option<&dyn auction_application::notification_metrics::NotificationRecorder>,
+    delivery_id: Option<Uuid>,
 ) -> Result<MailDeliveryResult, MailDeliveryTransactionError> {
     let (result, created) =
-        enqueue_in_transaction_with_created(transaction, command, prepared_status, None).await?;
-    if created
-        && let Some(notifications) = notifications
-        && let Some(kind) = notification_kind(command)
-    {
-        notifications.observe_stage(
-            kind,
-            auction_application::notification_metrics::NotificationStage::Created,
-        );
-    }
-    Ok(result)
-}
-
-/// 由调用方给出显式投递 ID 的同一入队原语；只有寄售季前通知使用，其他来源仍按命令 ID
-/// 派生 `auction/mail-delivery-v1/*`。校验、冲突检查、审计与提交流程完全复用。
-pub(crate) async fn enqueue_in_transaction_with_id(
-    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command: &MailDeliveryCommand,
-    prepared_status: Option<&str>,
-    notifications: Option<&dyn auction_application::notification_metrics::NotificationRecorder>,
-    delivery_id: Uuid,
-) -> Result<MailDeliveryResult, MailDeliveryTransactionError> {
-    let (result, created) = enqueue_in_transaction_with_created(
-        transaction,
-        command,
-        prepared_status,
-        Some(delivery_id),
-    )
-    .await?;
+        enqueue_in_transaction_with_created(transaction, command, prepared_status, delivery_id)
+            .await?;
     if created
         && let Some(notifications) = notifications
         && let Some(kind) = notification_kind(command)

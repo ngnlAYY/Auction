@@ -9,7 +9,7 @@ use crate::database::SqlContext;
 use crate::database::storage_error;
 
 /// 首楼加续页的目录总页数；超出存储列范围时失败关闭。
-fn catalog_page_count(topic: &ForumReplyTopic) -> Result<i32, ApplicationError> {
+pub(super) fn catalog_page_count(topic: &ForumReplyTopic) -> Result<i32, ApplicationError> {
     topic
         .catalog_continuation
         .len()
@@ -208,7 +208,7 @@ pub(super) async fn finish_topic_scan_postgres(
 }
 
 /// 先取得内容行锁，再由后续写入检查实时时钟；终态调用方已先锁 auction。
-async fn lock_content_claim(
+pub(super) async fn lock_content_claim(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     topic: &ForumReplyTopic,
 ) -> Result<(), ApplicationError> {

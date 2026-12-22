@@ -4,7 +4,7 @@ use auction_application::consignment::{
     AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminObservationItem,
     AdminQuarantineObservation, ConsignmentError, QuarantineState,
 };
-use auction_domain::World;
+use auction_domain::consignment::deposit::QuarantineReason;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Row;
@@ -87,7 +87,7 @@ pub(crate) async fn read_quarantine(
     .map_err(storage)?;
     let observations = observations
         .into_iter()
-        .map(|row| admin_observation(&row, world))
+        .map(|row| admin_observation(&row))
         .collect::<Result<Vec<_>, _>>()
         .map_err(WriteError::into_application)?;
     let final_decision = if state == QuarantineState::Released {
@@ -104,7 +104,10 @@ pub(crate) async fn read_quarantine(
         world,
         external_mid: row.try_get("external_mid").map_err(storage)?,
         first_decision_id: row.try_get("initial_decision_id").map_err(storage)?,
-        reason: quarantine_reason(&row)?,
+        reason: QuarantineReason::parse(
+            &row.try_get::<String, _>("responsibility_code").map_err(storage)?,
+        )
+        .ok_or(ConsignmentError::Unavailable)?,
         observation_total: u64::try_from(observation_total)
             .map_err(unavailable_decoding("consignment_observation_total"))?,
         observations,
@@ -119,11 +122,10 @@ pub(crate) async fn read_quarantine(
 
 fn admin_observation(
     row: &sqlx::postgres::PgRow,
-    world: World,
 ) -> Result<AdminQuarantineObservation, WriteError> {
     let digest: &[u8] = row.try_get("manifest_digest")?;
     let manifest: Value = row.try_get("manifest")?;
-    let items = super::observations::parse_manifest(&manifest, world)?;
+    let items = super::observations::parse_manifest(&manifest)?;
     Ok(AdminQuarantineObservation {
         observation_id: row.try_get("id")?,
         observed_at: row.try_get("observed_at")?,
@@ -144,13 +146,6 @@ fn admin_observation(
             })
             .collect(),
     })
-}
-
-fn quarantine_reason(
-    row: &sqlx::postgres::PgRow,
-) -> Result<auction_domain::consignment::deposit::QuarantineReason, ConsignmentError> {
-    let code: String = row.try_get("responsibility_code").map_err(storage)?;
-    super::identity::quarantine_reason(&code).ok_or(ConsignmentError::Unavailable)
 }
 
 fn storage(error: sqlx::Error) -> ConsignmentError {

@@ -4,6 +4,7 @@
 //! readiness 与长期 owner 的保留连接）；空库上的各条 SQL 同时证明与迁移后的 schema 一致。
 
 use auction_application::mail::{MoogleMailboxEvidenceStore, MoogleMailboxSweepPosition};
+use auction_domain::DeliveryId;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -41,7 +42,17 @@ async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
     assert_eq!(batch.position, Some(position));
 
     let before = acquires();
-    let advanced = store.record_sweep_attempt("main", Uuid::new_v4()).await.expect("推进维护轮转");
+    let advanced = store
+        .record_sweep_attempt_from(
+            "main",
+            DeliveryId::from_uuid(Uuid::new_v4()),
+            None,
+            Uuid::new_v4(),
+            None,
+            None,
+        )
+        .await
+        .expect("推进维护轮转");
     assert!(!advanced, "不存在的投递不能推进轮转游标");
     assert!(acquires() > before, "轮转游标写入必须经受观测池取连接");
 

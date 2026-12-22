@@ -101,11 +101,8 @@ pub(crate) async fn claim_selected_in_tx(
     let decision_id: Uuid = row.try_get("decision_id")?;
     let delivery_id: Uuid = row.try_get("delivery_id")?;
     let expected_observation_id: Uuid = row.try_get("expected_observation_id")?;
-    let action = match row.try_get::<String, _>("action")?.as_str() {
-        "take" => DispositionAction::Take,
-        "return" => DispositionAction::Return,
-        _ => return Err(invariant("consignment_work_action")),
-    };
+    let action = DispositionAction::parse(row.try_get("action")?)
+        .ok_or_else(|| invariant("consignment_work_action"))?;
     let manifest_digest: &[u8] = row.try_get("manifest_digest")?;
     let manifest_digest = <[u8; 32]>::try_from(manifest_digest)
         .map_err(invariant_decoding("consignment_work_manifest_digest"))?;

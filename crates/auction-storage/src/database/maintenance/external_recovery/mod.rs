@@ -44,6 +44,21 @@ pub const EXTERNAL_RECOVERY_PAYLOAD_QUARANTINE_FAILURE_CODE: &str =
 /// 无法唯一归属 Sent 时显式阻塞的失败码。
 pub const EXTERNAL_RECOVERY_UNRESOLVED_FAILURE_CODE: &str = "external_recovery_unresolved_send";
 
+/// 两个写入入口共同的扫描标识与操作者校验。
+fn validate_scan_actor(scan_id: Uuid, actor_id: &str) -> Result<(), ApplicationError> {
+    if scan_id.is_nil() {
+        return Err(storage_error("恢复扫描标识不能为空"));
+    }
+    if actor_id.is_empty()
+        || actor_id.len() > 128
+        || actor_id != actor_id.trim()
+        || actor_id.chars().any(char::is_control)
+    {
+        return Err(storage_error("恢复核对操作者标识无效"));
+    }
+    Ok(())
+}
+
 impl ExternalRecoveryStore for DatabaseStore {
     fn pending_claimed_send_expectations(
         &self,
@@ -168,16 +183,7 @@ impl ExternalRecoveryStore for DatabaseStore {
     ) -> auction_application::core::ApplicationFuture<'_, Vec<ExternalRecoveryQuarantineOutcome>>
     {
         Box::pin(async move {
-            if scan_id.is_nil() {
-                return Err(storage_error("恢复扫描标识不能为空"));
-            }
-            if actor_id.is_empty()
-                || actor_id.len() > 128
-                || actor_id != actor_id.trim()
-                || actor_id.chars().any(char::is_control)
-            {
-                return Err(storage_error("恢复核对操作者标识无效"));
-            }
+            validate_scan_actor(scan_id, &actor_id)?;
             if matches.len() > MAX_EXTERNAL_RECOVERY_DELIVERIES {
                 return Err(storage_error("恢复核对隔离批次过大"));
             }
@@ -223,16 +229,7 @@ impl ExternalRecoveryStore for DatabaseStore {
     ) -> auction_application::core::ApplicationFuture<'_, Vec<ExternalRecoveryQuarantineOutcome>>
     {
         Box::pin(async move {
-            if scan_id.is_nil() {
-                return Err(storage_error("恢复扫描标识不能为空"));
-            }
-            if actor_id.is_empty()
-                || actor_id.len() > 128
-                || actor_id != actor_id.trim()
-                || actor_id.chars().any(char::is_control)
-            {
-                return Err(storage_error("恢复核对操作者标识无效"));
-            }
+            validate_scan_actor(scan_id, &actor_id)?;
             if blocks.len() > MAX_EXTERNAL_RECOVERY_DELIVERIES {
                 return Err(storage_error("恢复核对阻塞批次过大"));
             }

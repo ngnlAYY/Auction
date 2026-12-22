@@ -6,7 +6,6 @@ use auction_application::delivery::{
     DeliverySentConfirmationPort, ManualSentEvidence, SentConfirmationCommand,
     SentConfirmationPreview, SentConfirmationResult, SentObservedAttachments,
 };
-use auction_application::settlement::FundingError;
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde::de::Error as _;
@@ -14,6 +13,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 
 pub(in crate::database) mod snapshot;
 mod transaction;
@@ -84,67 +84,9 @@ pub(in crate::database) fn decode_sent_observation(
     Ok(DecodedSentObservation { mid, observed_at, attachments })
 }
 
-enum Error {
-    Sql(sqlx::Error),
-    Funding(FundingError),
-    Application(ApplicationError),
-    Json(serde_json::Error),
-    Rejected,
-}
-
-impl Error {
-    fn retryable(&self) -> bool {
-        match self {
-            Self::Sql(error) => crate::database::observed_serialization_conflict(error),
-            Self::Funding(FundingError::SerializationConflict) => true,
-            _ => false,
-        }
-    }
-
-    /// SQL 错误与暂不可用资金错误对外统一为依赖不可用，确定性资金拒绝映为依赖不匹配；丢弃前记录安全投影。
-    fn application(self) -> ApplicationError {
-        match self {
-            Self::Application(error) => error,
-            Self::Json(error) => ApplicationError::Serialization(error),
-            Self::Rejected
-            | Self::Funding(
-                FundingError::Invalid
-                | FundingError::Conflict
-                | FundingError::Unproven
-                | FundingError::Unsupported,
-            ) => ApplicationError::FulfillmentDependencyMismatch,
-            Self::Sql(error) => {
-                crate::database::log_discarded_sql_error(
-                    &error,
-                    "delivery_sent_confirmation_storage_failed",
-                    "人工 Sent 确认数据库操作失败",
-                );
-                ApplicationError::FulfillmentDependencyUnavailable
-            }
-            Self::Funding(
-                FundingError::Unavailable
-                | FundingError::SerializationConflict
-                | FundingError::Storage,
-            ) => ApplicationError::FulfillmentDependencyUnavailable,
-        }
-    }
-}
-
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Sql(error)
-    }
-}
-impl From<FundingError> for Error {
-    fn from(error: FundingError) -> Self {
-        Self::Funding(error)
-    }
-}
-impl From<serde_json::Error> for Error {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Json(error)
-    }
-}
+/// SQL 错误对外丢弃前记录的固定分类与上下文。
+const STORAGE_FAILURE_KIND: &str = "delivery_sent_confirmation_storage_failed";
+const STORAGE_FAILURE_CONTEXT: &str = "人工 Sent 确认数据库操作失败";
 
 impl DeliverySentConfirmationPort for DatabaseStore {
     fn preview_sent_confirmation<'a>(
@@ -170,7 +112,8 @@ impl DeliverySentConfirmationPort for DatabaseStore {
                 Ok::<_, Error>(snapshot.preview)
             }
             .await;
-            operation.map_err(Error::application)
+            operation
+                .map_err(|error| error.application(STORAGE_FAILURE_KIND, STORAGE_FAILURE_CONTEXT))
         })
     }
 
@@ -200,46 +143,7 @@ impl DeliverySentConfirmationPort for DatabaseStore {
                 },
             )
             .await
-            .map_err(Error::application)
+            .map_err(|error| error.application(STORAGE_FAILURE_KIND, STORAGE_FAILURE_CONTEXT))
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use auction_application::core::ApplicationError;
-    use auction_application::settlement::FundingError;
-
-    use super::Error;
-
-    #[test]
-    fn deterministic_funding_errors_map_to_dependency_mismatch() {
-        for err in [
-            FundingError::Invalid,
-            FundingError::Conflict,
-            FundingError::Unproven,
-            FundingError::Unsupported,
-        ] {
-            let label = format!("{err:?}");
-            assert!(
-                matches!(
-                    Error::from(err).application(),
-                    ApplicationError::FulfillmentDependencyMismatch
-                ),
-                "{label} 必须映为 FulfillmentDependencyMismatch"
-            );
-        }
-        for err in
-            [FundingError::Unavailable, FundingError::SerializationConflict, FundingError::Storage]
-        {
-            let label = format!("{err:?}");
-            assert!(
-                matches!(
-                    Error::from(err).application(),
-                    ApplicationError::FulfillmentDependencyUnavailable
-                ),
-                "{label} 必须映为 FulfillmentDependencyUnavailable"
-            );
-        }
     }
 }

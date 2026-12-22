@@ -1,6 +1,7 @@
 //! 隔离交还原拍卖 owner 前补写旧格式入站行、命令账本与原信链接。
 
 use auction_application::consignment::DepositBusinessRejection;
+use auction_application::core::lower_hex;
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use auction_domain::consignment::deposit::{EnvelopeItemKind, LegacyReturnEvidence};
 use auction_domain::consignment::settlement_world_code;
@@ -281,8 +282,7 @@ fn legacy_decision_metadata(
         metadata["returned_from"] = json!(returned_from);
     }
     if let Some(body_digest) = evidence.body_digest {
-        metadata["body_digest"] =
-            json!(body_digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        metadata["body_digest"] = json!(lower_hex(&body_digest));
     }
     if let Some(reference) = &evidence.dispatch_reference {
         metadata["dispatch_reference"] = json!(reference);

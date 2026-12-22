@@ -68,6 +68,14 @@ pub(super) fn valid_rendered_post(rendered: &ForumRenderedPost) -> bool {
             .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
 }
 
+/// 回帖侧固定楼层更新的渲染校验：目录首楼（含续页）与系统日志楼。
+pub(in crate::database::forum) fn valid_fixed_post_update(
+    catalog: &ForumRenderedThread,
+    system_log: &ForumRenderedPost,
+) -> bool {
+    valid_rendered(catalog) && valid_rendered_post(system_log)
+}
+
 pub(super) fn valid_published(published: &ForumPublishedThread) -> bool {
     published.board_id > 0
         && valid_decimal_id(&published.thread_id, MAX_THREAD_ID_BYTES)
@@ -91,13 +99,16 @@ pub(in crate::database::forum) fn valid_decimal_id(value: &str, maximum: usize) 
     auction_domain::valid_positive_decimal(value, maximum)
 }
 
-pub(super) fn parse_world(value: &str) -> Result<World, ApplicationError> {
+pub(in crate::database::forum) fn parse_world(value: &str) -> Result<World, ApplicationError> {
     World::from_name(value).ok_or_else(|| storage_error("论坛快照世界不在闭集内"))
 }
 
 /// 论坛可竞价代码与网站、邮件显示的代码共用领域前缀；论坛按代码定位竞价目标，
 /// 因此未知分类与非正序号失败关闭，不回退为展示用的 `Lot` 前缀。
-pub(super) fn lot_code(category: &str, lot_number: i32) -> Result<String, ApplicationError> {
+pub(in crate::database::forum) fn lot_code(
+    category: &str,
+    lot_number: i32,
+) -> Result<String, ApplicationError> {
     let Some(category) = EquipmentCategory::from_name(category) else {
         return Err(storage_error("论坛快照装备分类不在闭集内"));
     };

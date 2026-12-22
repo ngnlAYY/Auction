@@ -10,3 +10,11 @@ pub(crate) mod rebuild;
 pub(crate) mod recovery_preflight;
 pub(crate) mod retention;
 pub(crate) mod shutdown_window;
+
+/// 建库与重建预检会话的固定设置，逐条执行；左列是失败时上报的阶段名。
+const SESSION_SETTINGS: [(&str, &str); 4] = [
+    ("search_path", "SET search_path = pg_catalog"),
+    ("standard_conforming_strings", "SET standard_conforming_strings = on"),
+    ("statement_timeout", "SET statement_timeout = '30s'"),
+    ("lock_timeout", "SET lock_timeout = '5s'"),
+];

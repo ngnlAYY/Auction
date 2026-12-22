@@ -26,6 +26,7 @@ use crate::database::recovery::scheduler::handoff_recovery_return_in_tx;
 
 mod guard;
 mod handoff;
+pub(super) use guard::release_kind_from_db;
 use guard::{release_db_kind, same_equipment_set, same_user_set};
 pub(crate) use handoff::handoff_return_case_in_tx;
 
@@ -231,50 +232,19 @@ async fn release_normal(
     let command_id = writer.command_id();
     let decision_id = Uuid::new_v4();
     let release_id = Uuid::new_v4();
-    let kind = release_db_kind(plan.kind);
-    insert_final_decision(
-        writer.connection(),
-        &quarantine.mail_key,
+    persist_release(
+        &mut writer,
+        quarantine,
         decision_id,
-        kind,
+        release_id,
         EnvelopeObservationId::from_uuid(observation.observation_id),
-        CommandId::from_uuid(command_id),
+        release_db_kind(plan.kind),
+        None,
+        None,
+        None,
         now,
     )
     .await?;
-    sqlx::query(
-        "INSERT INTO public.mail_quarantine_releases
-            (id, bot_uid, world_id, external_mid, quarantine_id, expected_version,
-             observation_id, decision_id, kind, command_id, case_return_mail_id,
-             case_evidence_id, recovery_handoff_id, released_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL, NULL, NULL, $11)",
-    )
-    .bind(release_id)
-    .bind(quarantine.mail_key.authenticated_bot_uid())
-    .bind(auction_domain::consignment::settlement_world_code(quarantine.mail_key.world()))
-    .bind(quarantine.mail_key.external_mid())
-    .bind(quarantine.quarantine_id)
-    .bind(i64::try_from(quarantine.version)?)
-    .bind(observation.observation_id)
-    .bind(decision_id)
-    .bind(kind)
-    .bind(command_id)
-    .bind(now)
-    .execute(writer.connection())
-    .await?;
-    let released = sqlx::query(
-        "UPDATE public.mail_quarantines
-         SET state = 'released', version = version + 1, updated_at = $2
-         WHERE id = $1 AND state = 'active' AND version = $3",
-    )
-    .bind(quarantine.quarantine_id)
-    .bind(now)
-    .bind(i64::try_from(quarantine.version)?)
-    .execute(writer.connection())
-    .await?;
-    if released.rows_affected() != 1 {
-        return Err(conflict(DepositBusinessRejection::DispositionConflict));
-    }
     let mut receipt = ReleaseReceipt::released(
         CommandId::from_uuid(command_id),
         quarantine.quarantine_id,
@@ -346,7 +316,7 @@ async fn release_to_return_case(
         .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
     let decision_id = Uuid::new_v4();
     let release_id = Uuid::new_v4();
-    persist_owner_release(
+    persist_release(
         &mut writer,
         &quarantine,
         decision_id,
@@ -399,7 +369,7 @@ async fn release_to_recovery(
         .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
     let decision_id = Uuid::new_v4();
     let release_id = Uuid::new_v4();
-    persist_owner_release(
+    persist_release(
         &mut writer,
         &quarantine,
         decision_id,
@@ -428,7 +398,7 @@ async fn release_to_recovery(
 }
 
 #[allow(clippy::too_many_arguments, reason = "逐列写同一解除事实")]
-async fn persist_owner_release(
+async fn persist_release(
     writer: &mut crate::database::consignment::commands::DepositWriter<'_, '_, '_>,
     quarantine: &StoredQuarantine,
     decision_id: Uuid,

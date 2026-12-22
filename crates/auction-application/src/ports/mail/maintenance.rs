@@ -375,13 +375,8 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         limit: i64,
     ) -> ApplicationFuture<'a, MoogleMailboxSweepBatch>;
 
-    /// 单条开始核对前推进游标；提交不确定时停止，不把尝试位置当作业务完成证明。
-    fn record_sweep_attempt<'a>(
-        &'a self,
-        world_id: &'a str,
-        delivery_id: Uuid,
-    ) -> ApplicationFuture<'a, bool>;
-    /// 按本轮持久游标快照提交一次候选；同一 sweep id 的串行推进可回绕，旧快照不能覆盖新轮。
+    /// 单条开始核对前按本轮持久游标快照推进游标；提交不确定时停止，不把尝试位置当作业务完成证明。
+    /// 同一 sweep id 的串行推进可回绕，旧快照不能覆盖新轮。
     fn record_sweep_attempt_from<'a>(
         &'a self,
         world_id: &'a str,
@@ -390,10 +385,7 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         sweep_id: Uuid,
         failed_fence: Option<i64>,
         oldest_visible: Option<Timestamp>,
-    ) -> ApplicationFuture<'a, bool> {
-        let _ = (start, sweep_id, failed_fence, oldest_visible);
-        self.record_sweep_attempt(world_id, delivery_id.as_uuid())
-    }
+    ) -> ApplicationFuture<'a, bool>;
 
     /// 主世界中可能命中本轮可见 Sent 的失败投递，使用同一个持久游标。
     fn failed_sent_slots(
@@ -405,16 +397,8 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
-    /// 推进失败投递的轮转位置。只有唯一匹配并持久登记了该投递与 MID 的首次读取才返回 true。
-    fn begin_failed_sent_detail<'a>(
-        &'a self,
-        _delivery_id: Uuid,
-        _fencing_version: i64,
-        _entry: Option<&'a MoogleMailboxSentEntry>,
-    ) -> ApplicationFuture<'a, bool> {
-        Box::pin(async { Ok(false) })
-    }
-    /// 在同一轮游标快照下登记失败投递的详情读取机会；兼容旧实现保留原端口回退。
+    /// 在同一轮游标快照下推进失败投递的轮转位置并登记详情读取机会。只有唯一匹配并持久登记了该投递
+    /// 与 MID 的首次读取才返回 true。
     fn begin_failed_sent_detail_from<'a>(
         &'a self,
         delivery_id: DeliveryId,
@@ -423,10 +407,7 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         start: Option<MoogleMailboxSweepPosition>,
         sweep_id: Uuid,
         oldest_visible: Timestamp,
-    ) -> ApplicationFuture<'a, bool> {
-        let _ = (start, sweep_id, oldest_visible);
-        self.begin_failed_sent_detail(delivery_id.as_uuid(), fencing_version, entry)
-    }
+    ) -> ApplicationFuture<'a, bool>;
 
     /// 记录最近一次完整 Sent 枚举的页数观察；失败只影响告警观察，不阻断恢复。
     fn record_sent_pages<'a>(

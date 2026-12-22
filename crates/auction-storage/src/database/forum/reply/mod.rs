@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use super::super::DatabaseStore;
 use crate::database::SqlContext;
+use crate::database::forum::sync::snapshot::load_current_snapshot_postgres;
+use crate::database::forum::sync::validation::valid_fixed_post_update;
 use crate::database::storage_error;
 
 mod commands;
@@ -218,7 +220,7 @@ impl ForumReplyStore for DatabaseStore {
             if auction_id.is_nil() {
                 return Err(storage_error("论坛刷新快照拍卖标识无效"));
             }
-            super::sync::load_current_snapshot_postgres(self, auction_id).await
+            load_current_snapshot_postgres(self, auction_id).await
         })
     }
 
@@ -235,7 +237,7 @@ impl ForumReplyStore for DatabaseStore {
             if !valid_topic_lease(&topic, updated_at)
                 || !valid_topic_layout(&topic)
                 || !valid_processed_through(&topic, processed_through_post_number)
-                || !super::sync::valid_fixed_post_update(&catalog, &system_log)
+                || !valid_fixed_post_update(&catalog, &system_log)
                 || catalog.catalog_continuation.len() != topic.catalog_continuation.len()
                 || updated_at.timestamp_nanos_opt().is_none()
                 || next_scan_at.timestamp_nanos_opt().is_none()
@@ -268,7 +270,7 @@ impl ForumReplyStore for DatabaseStore {
             if !valid_topic_lease(&topic, updated_at)
                 || !valid_topic_layout(&topic)
                 || !valid_processed_through(&topic, processed_through_post_number)
-                || !super::sync::valid_fixed_post_update(&catalog, &system_log)
+                || !valid_fixed_post_update(&catalog, &system_log)
                 || catalog.catalog_continuation.len() != topic.catalog_continuation.len()
                 || updated_at.timestamp_nanos_opt().is_none()
             {
@@ -314,7 +316,7 @@ impl ForumReplyStore for DatabaseStore {
         Box::pin(async move {
             if !valid_topic_lease(&topic, cleared_at)
                 || !valid_topic_layout(&topic)
-                || !super::sync::valid_fixed_post_update(&proven_catalog, &proven_system_log)
+                || !valid_fixed_post_update(&proven_catalog, &proven_system_log)
                 || proven_catalog.catalog_continuation.len() != topic.catalog_continuation.len()
                 || cleared_at.timestamp_nanos_opt().is_none()
             {

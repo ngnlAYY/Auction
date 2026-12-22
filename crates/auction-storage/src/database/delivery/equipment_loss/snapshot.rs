@@ -8,7 +8,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::delivery::equipment_loss::Error;
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 
 pub(super) struct Snapshot {
     /// 原始事实：随命令永久保存为 `original_snapshot`，不通过预览或 CLI 泄露。

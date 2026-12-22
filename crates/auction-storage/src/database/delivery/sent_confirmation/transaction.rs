@@ -10,8 +10,9 @@ use sqlx::{Postgres, Row};
 
 use crate::database::accounts::credentials::lock_mail_runtime_generation_row;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 use crate::database::delivery::scheduler::attempts;
-use crate::database::delivery::sent_confirmation::{Error, snapshot};
+use crate::database::delivery::sent_confirmation::snapshot;
 use crate::database::mail::mailbox_sweep::recovery::resume_settlement_send;
 use crate::database::{TrackedTransaction as Transaction, settlement::funding};
 

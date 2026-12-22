@@ -29,9 +29,7 @@ use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::scan::{cursor_binds, page_of};
-use crate::database::mail::delivery::{
-    MailDeliveryTransactionError, enqueue_in_transaction_with_id,
-};
+use crate::database::mail::delivery::{MailDeliveryTransactionError, enqueue_in_transaction};
 use crate::database::mail::originals::invariant_decoding;
 
 /// 合同上的提醒事实；读不出的事实取失败关闭的值。
@@ -295,12 +293,12 @@ async fn queue_delivery(
         WriteError::invariant("consignment_reminder_delivery_command")
     })?;
     let delivery_id = payment_reminder_delivery_id(command.contract_id);
-    let stored = enqueue_in_transaction_with_id(
+    let stored = enqueue_in_transaction(
         tx.tracked(),
         &delivery,
         None,
         Some(notifications),
-        delivery_id,
+        Some(delivery_id),
     )
     .await
     .map_err(|error| match error {

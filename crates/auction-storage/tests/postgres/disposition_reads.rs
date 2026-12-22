@@ -545,6 +545,29 @@ async fn postgres_fulfillment_terminal_is_resolved_only_by_its_disposition() {
     );
 }
 
+/// classified 只补读履约终态；该读取失败时履约来源不可用，投递分类读值照常保留。
+#[tokio::test]
+async fn postgres_classified_fulfillment_failure_keeps_delivery_only() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    insert_delivery(store.postgres_pool(), DeliveryShape::Plain).await;
+    // 只破坏配对履约语句依赖的列：履约水位与投递来源的读取都不引用它。
+    // DDL 夹具须由维护账号执行；被测读侧仍经运行账号。
+    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+    sqlx::query(
+        "ALTER TABLE public.delivery_dispositions
+         RENAME COLUMN equipment_loss_id TO removed_equipment_loss_id",
+    )
+    .execute(maintenance.postgres_pool())
+    .await
+    .expect("移除分类口径履约依赖");
+    maintenance.postgres_pool().close().await;
+
+    let classified = snapshot(&store_with_mode(&store, DispositionReadMode::Classified)).await;
+    assert!(classified.fulfillment.is_none(), "履约终态读取失败时履约来源不可用");
+    assert!(classified.collection_overdue_items.is_empty(), "超期清单随履约来源一起缺席");
+    assert_eq!(classified.delivery.expect("分类投递水位").failed, 1);
+}
+
 /// 旧口径读不到时，Legacy/Shadow 不能把分类口径冒充成裁决值。
 #[tokio::test]
 async fn postgres_disposition_reads_paired_failure_never_shows_classified_authority() {
@@ -564,8 +587,9 @@ async fn postgres_disposition_reads_paired_failure_never_shows_classified_author
     assert_eq!(
         classified.delivery.expect("分类投递水位").failed,
         1,
-        "分类口径的配对读取失败后仍保留同一分类谓词的可见值"
+        "classified 不读旧口径依赖，投递读值不受影响"
     );
+    assert!(classified.fulfillment.is_some(), "classified 不读旧口径依赖，履约来源保持可读");
 
     for mode in [DispositionReadMode::Legacy, DispositionReadMode::Shadow] {
         let recorder = Arc::new(CapturingShadow::default());
