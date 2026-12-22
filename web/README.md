@@ -58,7 +58,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 
 生产构建校验最终 HTML 恰有一个模块入口脚本，且 `data-cfasync="false"` 位于 `src` 之前。Public 与 Admin 的入口都必须以 `?url` 引入[共享 SVG](shared/assets/favicon.svg)，产物因此各有一个唯一的 `assets/favicon-<指纹>.svg`；入口 HTML 的图标链接固定为 `/favicon.ico`，生产由后端映射到该文件，开发服务器则由仅对 `serve` 生效的插件提供同样的映射。发布校验要求入口恰好有一个该图标链接、`assets/` 恰好有一个带指纹的 `favicon-*.svg`，两者缺一即失败。
 
-Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitting` 中配置 `minSize: 4096`（收敛小于 `4 KiB` 的微型共享块）及 `locale-default`（`.ftl?raw`）、`vendor`（`solid-js`、`@solidjs`、`valibot`、`@fluent`）命名分组。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据，且入口 `web/admin/src/main.ts` 静态导入 `web/admin/assets/consignment.css`；Public 入口不静态导入寄售样式，而由寄售路由页面分块按需导入 `web/public/assets/consignment.css` 与 `consignment-account.css`。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
+Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitting` 中配置四个命名分组：`locale-default`（`.ftl?raw`）、`vendor`（`solid-js`、`@solidjs`、`valibot`、`@fluent`）、`shell`（入口静态依赖的全部模块，每个页面都要加载，并成一块）与 `shared`（其余共享模块按使用它们的页面集合分块，不足 `4 KiB` 的并入最接近的集合）。共享分块的文件名统一为 `shared-<指纹>`。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据，且入口 `web/admin/src/main.ts` 静态导入 `web/admin/assets/consignment.css`；Public 入口不静态导入寄售样式，而由寄售路由页面分块按需导入 `web/public/assets/consignment.css` 与 `consignment-account.css`。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
 
 ## 文件与命名
 

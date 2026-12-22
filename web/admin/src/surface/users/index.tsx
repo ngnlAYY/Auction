@@ -38,11 +38,6 @@ import {
 } from "./create";
 import { AdminUserFilters, AdminUserTable } from "./table";
 
-/** 改名回滚和用户页的动作共用用户的实体围栏。 */
-export function userCommandEntity(userId: string): string {
-  return `user:${userId}`;
-}
-
 /** 加载并展示 Admin 用户管理页面。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();

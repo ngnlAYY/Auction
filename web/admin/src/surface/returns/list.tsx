@@ -38,6 +38,7 @@ import {
 } from "../query/returns";
 import { useSectionReads } from "../section-reads";
 import {
+  assetsText,
   kindKey,
   label,
   locationKey,
@@ -291,13 +292,4 @@ function KindText(props: { readonly item: AdminSettlementReturnSummaryResponse }
         : label(kindKey, props.item.obligation_kind)}
     </>
   );
-}
-
-/** 退回资产摘要：Credits、COD 与附件件数，全部来自服务端冻结证据。 */
-export function assetsText(item: AdminSettlementReturnSummaryResponse): string {
-  return t("settlement-return-assets-value", {
-    credits: String(item.credits),
-    cod: String(item.cod),
-    attachments: String(item.attachment_count),
-  });
 }
