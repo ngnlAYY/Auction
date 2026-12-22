@@ -169,7 +169,9 @@ export function LiveCatalogActions(props: {
     return { request: dependencies, result };
   });
   // enabled 用访问器传入：代理视图关闭后必须立即退订刷新节拍。
-  useBidRefresh(proxyState, proxyViewActive, auctionId);
+  useBidRefresh(proxyState, proxyViewActive, auctionId, () =>
+    proxyState()?.result.ok === true ? [props.lotId] : null,
+  );
   const scopedProxyRead = () => {
     const read = proxyState();
     return read != null &&

@@ -13,7 +13,7 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
+import { createEffect, Match, onCleanup, Show, Switch, useContext } from "solid-js";
 
 import { fetchBidLogPage } from "../../../api/queries/bid-log";
 import {
@@ -41,18 +41,14 @@ import { usePublicQueryState } from "../../query";
 import { readPublicQueryForState } from "../../query/location";
 import { usePageRouteGuard } from "../../query/route-page";
 import { roundReadWorldScope } from "../../query/world-scope";
-import { INVALID_READ_AUCTION_ERROR_ID, InvalidReadAuction } from "../invalid-auction";
+import { InvalidReadAuction } from "../invalid-auction";
+import { LOT_FILTER_WRITE_DEBOUNCE_MILLIS, LotFilterToolbar } from "../lot-filter";
+import { type RoundOptionGroup, RoundSelect } from "../round-select";
 import { useReadRoundDirectory } from "./directory";
 import { useLotFilterDraft } from "./lots";
 import { createScopeSelection, type ScopeSelection, sameScopeSelection } from "./scope-selection";
 import { BidLogTable, bidLogStatusClass, bidLogStatusLabel } from "./table";
 import { RoundWorldFilter } from "./world-filter";
-
-/** lot 筛选生效的防抖窗口：输入停顿后才应用筛选并无历史记录地写回地址栏，连续输入只发一次
- * 记录请求。 */
-const LOT_FILTER_WRITE_DEBOUNCE_MILLIS = 300;
-/** lot 筛选格式提示的元素 ID，供输入框 `aria-describedby` 引用。 */
-const LOT_FILTER_ERROR_ID = "public-auction-bid-log-filter-error";
 
 /** 一次竞价日志读取所对应的查询；刷新完成时用它与当前查询核对，避免迟到结果覆盖新页面。 */
 type BidLogRequested = readonly [
@@ -69,11 +65,6 @@ interface BidLogSnapshot {
   readonly result: Result<PublicBidLogListResponse | null, string>;
 }
 
-interface AuctionOptionGroup {
-  readonly world: string;
-  readonly auctions: AuctionSummaryResponse[];
-}
-
 type BidLogBody =
   | { readonly kind: "error" }
   | { readonly kind: "invalid-auction" }
@@ -82,19 +73,6 @@ type BidLogBody =
   | { readonly kind: "unselected" }
   | { readonly kind: "loading" }
   | { readonly kind: "page"; readonly page: PublicBidLogListResponse };
-
-/** 场次下拉框中的一项；原生选中态跟随查询状态，目录刷新后不会按下标错配到另一场。 */
-function BidLogRoundOption(props: {
-  readonly auction: AuctionSummaryResponse;
-  readonly selected: boolean;
-}): JSX.Element {
-  return (
-    <option value={props.auction.id} selected={props.selected}>
-      {/* 选项只显示期数；场次状态由下拉框旁边的状态标签给出。 */}
-      {t("bidlog-round-short", { number: props.auction.sequence })}
-    </option>
-  );
-}
 
 export function BidLog(): JSX.Element {
   const refreshGeneration = useContext(PublicRefreshGenerationContext);
@@ -193,8 +171,8 @@ export function BidLog(): JSX.Element {
     if (pageTarget.peek()?.[0].kind === "bidlog") pageTarget.set(null);
   });
   // 全部世界时按世界分组；目录已按主世界、异世界排序，因此相同世界始终相邻。
-  const auctionGroups = createValueMemo((): readonly AuctionOptionGroup[] => {
-    const groups: AuctionOptionGroup[] = [];
+  const auctionGroups = createValueMemo((): readonly RoundOptionGroup[] => {
+    const groups: { world: string; auctions: AuctionSummaryResponse[] }[] = [];
     for (const auction of auctionOptions()) {
       const previous = groups[groups.length - 1];
       if (previous !== undefined && previous.world === auction.world_id) {
@@ -316,54 +294,19 @@ export function BidLog(): JSX.Element {
         <RoundWorldFilter state={queryStateSignal} routeStillOnPage={routeStillOnPage} />
         <div class="public-auction-bid-log-heading">
           <div class="public-auction-bid-log-round-header">
-            <select
+            <RoundSelect
               id="public-auction-bid-log-round"
               class="ui-input ui-input--select ui-input--sm public-auction-bid-log-round-select"
-              name="auction"
-              autocomplete="off"
-              aria-label={t("bidlog-round")}
-              aria-invalid={rounds.invalidAuction() ? "true" : undefined}
-              aria-describedby={rounds.invalidAuction() ? INVALID_READ_AUCTION_ERROR_ID : undefined}
-              value={selectedAuctionId()}
-              disabled={auctionOptions().length === 0}
-              onFocus={rounds.loadOptions}
-              onPointerDown={rounds.loadOptions}
-              onChange={(event) => rounds.choose(event.currentTarget)}
-            >
-              <Show when={selectedAuctionId() === "" && auctionOptions().length > 0}>
-                <option value="" disabled selected>
-                  {t("round-select-placeholder")}
-                </option>
-              </Show>
-              <Show
-                when={worldScope() === "all"}
-                fallback={
-                  <For each={auctionOptions()} keyed={(auction) => auction.id}>
-                    {(auction) => (
-                      <BidLogRoundOption
-                        auction={auction()}
-                        selected={selectedAuctionId() === auction().id}
-                      />
-                    )}
-                  </For>
-                }
-              >
-                <For each={auctionGroups()} keyed={(group) => group.world}>
-                  {(group) => (
-                    <optgroup label={worldLabel(group().world)}>
-                      <For each={group().auctions} keyed={(auction) => auction.id}>
-                        {(auction) => (
-                          <BidLogRoundOption
-                            auction={auction()}
-                            selected={selectedAuctionId() === auction().id}
-                          />
-                        )}
-                      </For>
-                    </optgroup>
-                  )}
-                </For>
-              </Show>
-            </select>
+              label={t("bidlog-round")}
+              selectedId={selectedAuctionId()}
+              options={auctionOptions()}
+              groups={auctionGroups()}
+              grouped={worldScope() === "all"}
+              invalid={rounds.invalidAuction()}
+              optionLabel={(number) => t("bidlog-round-short", { number })}
+              onLoad={rounds.loadOptions}
+              onChoose={rounds.choose}
+            />
             <Show when={rounds.optionsFailed()}>
               <button type="button" onClick={() => refreshPublicReads(refreshGeneration)}>
                 {t("data-retry")}
@@ -382,51 +325,19 @@ export function BidLog(): JSX.Element {
               )}
             </Show>
           </div>
-          <div class="public-auction-bid-log-toolbar">
-            <label for="public-auction-bid-log-filter">{t("bidlog-filter-label")}</label>
-            <input
-              class="ui-input ui-input--sm"
-              id="public-auction-bid-log-filter"
-              name="lot"
-              autocomplete="off"
-              type="search"
-              enterkeyhint="search"
-              autocapitalize="none"
-              spellcheck="false"
-              value={lot.draft()}
-              disabled={worldScope() === null}
-              placeholder={t("bidlog-filter-placeholder")}
-              aria-invalid={lot.interacted() && lot.draftError() !== null ? "true" : "false"}
-              aria-describedby={lot.draftError() === null ? undefined : LOT_FILTER_ERROR_ID}
-              onInput={(event) => lot.input(event.currentTarget.value)}
-              onBlur={lot.blur}
-            />
-            <Show when={lot.draft() !== "" || !lot.appliedValid()}>
-              <button
-                type="button"
-                class="ui-button ui-button--sm"
-                disabled={worldScope() === null}
-                onClick={clearLotFilter}
-              >
-                {t("bidlog-filter-clear")}
-              </button>
-            </Show>
-            <Show when={lot.draftError() !== null}>
-              <p
-                id={LOT_FILTER_ERROR_ID}
-                class="public-auction-bid-log-toolbar__error"
-                role="status"
-                aria-live="polite"
-              >
-                {lot.draftError() === "duplicate"
-                  ? t("filter-error-duplicate")
-                  : t("bidlog-filter-invalid")}
-                <Show when={lot.errorOriginal() !== null}>
-                  <bdi> {lot.errorOriginal()}</bdi>
-                </Show>
-              </p>
-            </Show>
-          </div>
+          <LotFilterToolbar
+            id="public-auction-bid-log-filter"
+            errorId="public-auction-bid-log-filter-error"
+            class="public-auction-bid-log-toolbar"
+            errorClass="public-auction-bid-log-toolbar__error"
+            lot={lot}
+            disabled={worldScope() === null}
+            label={t("bidlog-filter-label")}
+            placeholder={t("bidlog-filter-placeholder")}
+            clearLabel={t("bidlog-filter-clear")}
+            invalidLabel={t("bidlog-filter-invalid")}
+            onClear={clearLotFilter}
+          />
         </div>
         <Switch>
           <Match when={bodyState().kind === "invalid-auction"}>

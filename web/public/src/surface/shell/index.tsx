@@ -51,11 +51,7 @@ import {
   worldScopeHref,
   worldScopeNavigationWorld,
 } from "../query";
-import {
-  publicConnectionClass,
-  publicConnectionMessage,
-  publicConnectionStateName,
-} from "../realtime";
+import { publicConnectionClass, publicConnectionMessage } from "../realtime";
 import { SelectedWorldContext } from "./contexts";
 import { PublicShellProviders } from "./providers";
 import { createPublicShellSession, routeFocusToken, selectedWorldFromQuery } from "./session";
@@ -336,10 +332,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
     }
     const loadedCurrent = currentAuction();
     if (loadedCurrent !== undefined && loadedCurrent[0] === selectedWorld()) {
-      const [loadedWorld, result] = loadedCurrent;
-      if (loadedWorld !== selectedWorld()) {
-        return { kind: "checking" };
-      }
+      const [, result] = loadedCurrent;
       if (!result.ok) {
         return { kind: "current_error", world: selectedWorld() };
       }
@@ -395,9 +388,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
       ),
   );
   const connectionClass = () => publicConnectionClass(connectionState());
-  const connectionStateName = () => publicConnectionStateName(connectionState());
   const connectionMessage = () => publicConnectionMessage(connectionState());
-  const connectionTitle = () => connectionMessage();
   const goHome = (): void => {
     let written = true;
     if (auctionHomeNeedsQueryReset()) {
@@ -510,8 +501,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
         scopedHref={scopedHref}
         auctionHomeNeedsQueryReset={auctionHomeNeedsQueryReset}
         connectionClass={connectionClass}
-        connectionStateName={connectionStateName}
-        connectionTitle={connectionTitle}
+        connectionStateName={connectionState}
         connectionMessage={connectionMessage}
         tickerTitle={tickerLabels.title}
         tickerStatus={tickerLabels.status}

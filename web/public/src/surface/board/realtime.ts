@@ -267,7 +267,7 @@ export function PublicRealtimeOwner(props: {
           refreshGeneration.set(nextRefresh);
         } else if (merge.bids_changed && documentIsVisible()) {
           // 同页的生命周期/缺口刷新优先；普通竞价只使相关读取资源失效。
-          bidRefresh.notify(auctionId);
+          bidRefresh.notify(auctionId, merge.bid_lot_ids);
         }
         return merge.continue_catch_up;
       };

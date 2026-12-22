@@ -26,22 +26,6 @@ export function publicConnectionMessage(state: PublicConnectionState): string {
   }
 }
 
-/** 徽章的稳定状态名；同时作为 `data-state` 供样式与诊断使用。 */
-export function publicConnectionStateName(state: PublicConnectionState): string {
-  switch (state) {
-    case "connecting":
-    case "degraded":
-    case "live":
-    case "manual":
-    case "preview":
-    case "idle":
-    case "unavailable":
-      return state;
-    default:
-      return unreachable(state);
-  }
-}
-
 /** 连接状态点的修饰 class（console-status 的语气）；中性状态用 idle 灰点。 */
 export function publicConnectionClass(state: PublicConnectionState): string {
   switch (state) {

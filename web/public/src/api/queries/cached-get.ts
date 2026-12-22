@@ -135,9 +135,8 @@ export async function cachedPublicRead<T>(
   observeRetryAfter?: (notBefore: number) => void,
   canSend?: () => boolean,
 ): Promise<Result<CacheRead<T>, string>> {
-  const requestUrl = url;
   const read = await readOrFetch(
-    requestUrl,
+    url,
     ttlMillis,
     typeId,
     async (etag, evictMissingSnapshot) => {
@@ -145,7 +144,7 @@ export async function cachedPublicRead<T>(
         return { kind: "rejected", error: "network_error" };
       }
       // 进到这里才取得同 URL 的读取权。等待预取结束的读也必须检查已公布的时限。
-      const blocked = publicReadRetryAfter(requestUrl);
+      const blocked = publicReadRetryAfter(url);
       if (blocked !== null) {
         observeRetryAfter?.(blocked.notBefore);
         const failure = failureOutcome<T, string>(blocked.status, blocked.error);
@@ -158,13 +157,13 @@ export async function cachedPublicRead<T>(
       const observeResponse = (response: TransportResponseMetadata) => {
         const delay = requestedRetryDelay(response);
         if (delay === null) return;
-        const remembered = rememberPublicReadRetryAfter(requestUrl, response.status, delay);
+        const remembered = rememberPublicReadRetryAfter(url, response.status, delay);
         observed.window = remembered.window;
         observed.stored = remembered.stored;
         observeRetryAfter?.(remembered.window.notBefore);
       };
       const conditional = await conditionalGet(
-        requestUrl,
+        url,
         etag,
         evictMissingSnapshot,
         signal,

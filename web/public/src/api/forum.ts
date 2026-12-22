@@ -7,14 +7,13 @@ import {
 } from "@auction/contracts/dto/public/catalog/forum";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { GenericSchema } from "valibot";
-import { sendGet } from "./clock";
-import { decodeErrorCode } from "./decoder";
+import { validForumUrl } from "./decoder/catalog/auction";
+import { getDecoded } from "./read";
 import { parseStrictRfc3339 } from "./session";
 
 /** Public 论坛镜像线程投影。 */
@@ -23,38 +22,29 @@ export type ForumThread = PublicForumResponse;
 /** 公开论坛 GET 的共用流程：传输 → 状态 → 严格 JSON → 契约外壳 → 路由校验。
  * `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。页面只判断成败，
  * 失败统一为 `invalid_response`。 */
-async function fetchDecoded<T>(
+function fetchDecoded<T>(
   url: string,
   schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
   validate?: (value: T) => boolean,
 ): Promise<Result<T, string>> {
-  const sent = await sendGet(url, signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  const payload = response.json();
-  if (!payload.ok) {
-    reportBrowserError("dto_decode");
-    return err("invalid_response");
-  }
-  const decoded = decode(apiResponseSchema(schema), payload.value);
-  if (!decoded.ok) {
-    reportBrowserError("dto_decode");
-    return err("invalid_response");
-  }
-  if (validate !== undefined && !validate(decoded.value.data)) {
-    reportBrowserError("dto_decode");
-    return err("invalid_response");
-  }
-  return ok(decoded.value.data);
+  return getDecoded(url, signal, (response) => {
+    const payload = response.json();
+    if (!payload.ok) {
+      reportBrowserError("dto_decode");
+      return err("invalid_response");
+    }
+    const decoded = decode(apiResponseSchema(schema), payload.value);
+    if (!decoded.ok) {
+      reportBrowserError("dto_decode");
+      return err("invalid_response");
+    }
+    if (validate !== undefined && !validate(decoded.value.data)) {
+      reportBrowserError("dto_decode");
+      return err("invalid_response");
+    }
+    return ok(decoded.value.data);
+  });
 }
 
 /** 读取开关；开关只来自 Public 的安全投影，请求或解码失败不能当作关闭。 */
@@ -133,19 +123,6 @@ function validErrorCode(value: string): boolean {
     }
   }
   return true;
-}
-
-/** 外部链接只接受无用户信息的 HTTPS URL，避免损坏投影把危险 scheme 注入浏览器。Rust 的
- * `url` 解析会把显式的空密码规范化为没有密码，因此 `password()` 为 `None` 时无需另查原文。 */
-export function validForumUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" && url.hostname !== "" && url.username === "" && url.password === ""
-    );
-  } catch {
-    return false;
-  }
 }
 
 /** 严格 RFC 3339：日期与时间各字段定宽，分隔符为 T、t 或空格，偏移为 Z 或 ±hh:mm。 */

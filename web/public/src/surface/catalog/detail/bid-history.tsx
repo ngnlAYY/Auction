@@ -53,6 +53,7 @@ export function DetailLatestBids(props: {
     bids,
     () => true,
     () => props.auctionId,
+    () => (bids()?.ok ? [props.lotId] : null),
   );
   // 分页模式的响应带总数；缺失时不提供“查看全部”，不猜测条数。
   const total = () => {
@@ -175,6 +176,7 @@ export function DetailBidHistoryDialog(props: {
     bidLog,
     () => true,
     () => props.auctionId,
+    () => (bidLog()?.result.ok ? [props.lotId] : null),
   );
   // 翻页期间保留上一页的表格，新页到达后整体替换；只有首次读取时正文为空。
   const loaded = () => bidLog()?.result;

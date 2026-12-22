@@ -140,7 +140,6 @@ async function fetchCurrentLotsOnce(
 /** lot 目录 URL 的唯一构造点：读取、首屏预取、标记页与历史场次都经这里，同一组参数得到逐字
  * 相同的 URL，缓存层才能按 URL 合并在途请求。目录行不展示装备属性，始终请求精简投影
  * （fields=summary）；属性明细只在打开详情抽屉时经 lot 详情读取。 */
-/** 仅供测试使用：核对目录读取唯一 URL 构造点。 */
 export function currentLotsUrl(
   auctionId: string,
   category: string | null,
@@ -175,13 +174,12 @@ export async function fetchLotDetail(
   signal: AbortSignal,
 ): Promise<Result<PublicLotEnvelopeResponse, LotDetailFetchError>> {
   const url = `/api/v1/lots/${encodeURIComponent(lotId)}`;
-  const requestUrl = url;
   return getOrFetch<PublicLotEnvelopeResponse, LotDetailFetchError>(
     url,
     LIVE_TTL_MILLIS,
     LOT_ENVELOPE_CACHE_TYPE,
     async (etag, evictMissingSnapshot) => {
-      const conditional = await conditionalGet(requestUrl, etag, evictMissingSnapshot, signal);
+      const conditional = await conditionalGet(url, etag, evictMissingSnapshot, signal);
       if (signal.aborted) {
         return { kind: "transport", error: LOT_DETAIL_FETCH_ERROR };
       }

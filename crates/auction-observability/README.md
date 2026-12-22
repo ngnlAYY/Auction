@@ -87,7 +87,7 @@ HTTP 指标由 `boundary::enforce` 统一记录，覆盖业务 API、健康检�
 ) / sum(increase(auction_business_events_total{event="bid",outcome="success"}[15m]))
 ```
 
-客户端对同一通知使用“首条起 100–250 毫秒、后续不延后截止”的合并窗口：基础 100 毫秒加每个窗口各取一次的 `[0, 150)` 毫秒均匀抖动，把同一事件触发的全员重读打散（[web/public/src/surface/board/refresh.ts](../../web/public/src/surface/board/refresh.ts)）。窗口内 N 条只重读一次；资源未就绪时不消费修订号。期望重读量约为“打开的详情页数 × 2 × 窗口内轮次”；长期高于期望说明存在未合并或重复读取，应调整窗口而非减少权威读取。`auction_websocket_connections{role="public"}` 只统计已升级连接，未认证页面不计入。进程重启后计数器归零，用 `increase` 而非差额。
+客户端对同一通知使用“首条起 100–250 毫秒、后续不延后截止”的合并窗口：基础 100 毫秒加每个窗口各取一次的 `[0, 150)` 毫秒均匀抖动，把同一事件触发的全员重读打散（[web/public/src/surface/board/refresh.ts](../../web/public/src/surface/board/refresh.ts)）。窗口内 N 条只重读一次；资源未就绪时不消费修订号。通知带拍品编号，快照里不含被出价拍品的目录页、详情、最近出价与代理视图直接消费通知、不重读（读取失败或回退旧快照时不过滤）。期望重读量约为“打开着被出价拍品详情的页数 × 2 × 窗口内轮次”；长期高于期望说明存在未合并或重复读取，应调整窗口而非减少权威读取。`auction_websocket_connections{role="public"}` 只统计已升级连接，未认证页面不计入。进程重启后计数器归零，用 `increase` 而非差额。
 
 ### 迁移就绪指标
 

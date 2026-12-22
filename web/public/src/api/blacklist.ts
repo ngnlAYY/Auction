@@ -2,11 +2,9 @@
 
 import type { PublicBlacklistResponse } from "@auction/contracts/dto/public/account";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result } from "@auction/web-shared/result";
-import { sendGet } from "./clock";
-import { decodeErrorCode } from "./decoder";
-import { decodeBlacklist } from "./decoder/catalog";
+import { decodeBlacklist } from "./decoder/catalog/rules-blacklist";
+import { getDecoded } from "./read";
 
 /** 读取公开黑名单；页号小于或非整数时按第一页请求，页长非法时不发送注定 400 的请求。 */
 export async function fetchBlacklist(
@@ -20,19 +18,6 @@ export async function fetchBlacklist(
   if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_PUBLIC_PAGE_SIZE) {
     return err("invalid_response");
   }
-  const sent = await sendGet(
-    `/api/v1/blacklist?page=${normalizedPage}&page_size=${pageSize}`,
-    signal,
-  );
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  return decodeBlacklist(response);
+  const url = `/api/v1/blacklist?page=${normalizedPage}&page_size=${pageSize}`;
+  return getDecoded(url, signal, decodeBlacklist);
 }

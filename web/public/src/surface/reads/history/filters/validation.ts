@@ -172,36 +172,25 @@ export function historyFilterErrorMessage(error: HistoryFilterError | null): str
   }
 }
 
+const MONTH_KEYS = [
+  "history-filter-month-01",
+  "history-filter-month-02",
+  "history-filter-month-03",
+  "history-filter-month-04",
+  "history-filter-month-05",
+  "history-filter-month-06",
+  "history-filter-month-07",
+  "history-filter-month-08",
+  "history-filter-month-09",
+  "history-filter-month-10",
+  "history-filter-month-11",
+  "history-filter-month-12",
+] as const;
+
 /** 返回筛选器使用的本地化月份名称。 */
 export function historyMonthLabel(month: number): string {
-  switch (month) {
-    case 1:
-      return t("history-filter-month-01");
-    case 2:
-      return t("history-filter-month-02");
-    case 3:
-      return t("history-filter-month-03");
-    case 4:
-      return t("history-filter-month-04");
-    case 5:
-      return t("history-filter-month-05");
-    case 6:
-      return t("history-filter-month-06");
-    case 7:
-      return t("history-filter-month-07");
-    case 8:
-      return t("history-filter-month-08");
-    case 9:
-      return t("history-filter-month-09");
-    case 10:
-      return t("history-filter-month-10");
-    case 11:
-      return t("history-filter-month-11");
-    case 12:
-      return t("history-filter-month-12");
-    default:
-      return month.toString();
-  }
+  const key = MONTH_KEYS[month - 1];
+  return key === undefined ? month.toString() : t(key);
 }
 
 /** 年月未改变时保留当前 URL 的精确日期；改变年月才生成整月的闭区间端点。 */

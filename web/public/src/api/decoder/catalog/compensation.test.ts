@@ -6,7 +6,7 @@ import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
 import { formatHeldDuration } from "@auction/web-shared/ui/format";
-import { decodeCompensationLots } from ".";
+import { decodeCompensationLots } from "./compensation";
 
 function fixtureText(name: string): string {
   return readFileSync(

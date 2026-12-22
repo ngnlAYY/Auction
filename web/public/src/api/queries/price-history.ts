@@ -2,7 +2,7 @@
 
 import type { PublicPriceHistoryListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { err, type Result } from "@auction/web-shared/result";
-import { decodePriceHistoryPage } from "../decoder/catalog";
+import { decodePriceHistoryPage } from "../decoder/catalog/price-history";
 import type { PriceHistoryQuery } from "../model";
 import { CATALOG_TTL_MILLIS, deliverCacheRead } from "../swr-cache";
 import { cachedPublicRead } from "./cached-get";

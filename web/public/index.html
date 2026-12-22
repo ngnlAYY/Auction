@@ -123,7 +123,7 @@
         text-align: center;
       }
 
-      /* 15 秒未就绪只说明等待较久；真实运行异常由 Rust panic 钩子的失败标记单独触发。 */
+      /* 15 秒未就绪只说明等待较久；真实运行异常由 window error 钩子的失败标记单独触发。 */
       .app-boot__slow,
       .app-boot__error,
       .app-boot__actions {

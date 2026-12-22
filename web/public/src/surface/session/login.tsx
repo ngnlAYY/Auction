@@ -68,14 +68,10 @@ export interface LoginProps {
 
 /** 登录表单；返回地址在组件体取得，提交时只保留已经净化的副本。
  *
- * 路由包装层传入带 getter 的 props，`createValueMemo` 才能在 `return_to` 变化后重算；
- * 字符串重载保留给直接构造页面的旧薄包装，不提供查询变化的响应性。
+ * 路由包装层传入带 getter 的 props，`createValueMemo` 才能在 `return_to` 变化后重算。
  */
-export function login(props: LoginProps): JSX.Element;
-export function login(returnTo?: string | null): JSX.Element;
-export function login(input: LoginProps | string | null = null): JSX.Element {
-  const returnTo = (): string | null =>
-    typeof input === "object" && input !== null ? input.returnTo : input;
+export function login(props: LoginProps): JSX.Element {
+  const returnTo = (): string | null => props.returnTo;
   const key = createCell("");
   const result = createCell<LoginState | null>(null);
   const submitting = createCell(false);

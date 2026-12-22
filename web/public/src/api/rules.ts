@@ -1,11 +1,9 @@
 // Public 站点文档（规则、关于）HTTP DTO 与请求。两种文档的响应形状相同，只有路径不同。
 
 import type { PublicRulesResponse } from "@auction/contracts/dto/public/account";
-import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
-import { err, type Result, unreachable } from "@auction/web-shared/result";
-import { sendGet } from "./clock";
-import { decodeErrorCode } from "./decoder";
-import { decodeRules } from "./decoder/catalog";
+import { type Result, unreachable } from "@auction/web-shared/result";
+import { decodeRules } from "./decoder/catalog/rules-blacklist";
+import { getDecoded } from "./read";
 
 /** 规则或关于页面的公开文档投影。 */
 export type RulesDocument = PublicRulesResponse;
@@ -34,16 +32,5 @@ export async function fetchSiteDocument(
 ): Promise<Result<RulesDocument, string>> {
   const query = new URLSearchParams();
   query.append("lang", locale);
-  const sent = await sendGet(`${siteDocumentApiPath(kind)}?${query.toString()}`, signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!isResponseOk(response.status)) {
-    return err(decodeErrorCode(response));
-  }
-  return decodeRules(response);
+  return getDecoded(`${siteDocumentApiPath(kind)}?${query.toString()}`, signal, decodeRules);
 }

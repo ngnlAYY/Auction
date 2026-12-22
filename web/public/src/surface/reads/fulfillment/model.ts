@@ -1,16 +1,10 @@
-// 履约进度页的筛选常量、世界范围与资源快照类型。
+// 履约进度页的目录排序与资源快照类型。
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { Result } from "@auction/web-shared/result";
 
 import type { FulfillmentRead } from "../../../api/fulfillment";
 import type { ScopeSelection } from "../bid-log/scope-selection";
-
-/** 写回输入筛选前的短暂防抖；地址栏只在用户停下后更新。 */
-export const LOT_FILTER_WRITE_DEBOUNCE_MILLIS = 300;
-
-/** 筛选错误提示的稳定 id；失效时输入框通过 aria-describedby 关联它。 */
-export const LOT_FILTER_ERROR_ID = "public-fulfillment-filter-error";
 
 /** 整理全部世界的已结算目录：稳定地先主世界、后异世界，世界内保持接口返回顺序；分页读取
  * 期间新结算的场次可能重复出现，按场次 id 保留首次出现的一项。 */
