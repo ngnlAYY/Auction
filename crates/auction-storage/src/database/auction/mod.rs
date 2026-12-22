@@ -2,6 +2,7 @@
 
 pub(crate) mod equipment_secrets;
 
+pub(crate) mod command_audit;
 pub(crate) mod competition;
 pub(crate) mod competition_audit;
 pub(crate) mod intake_target;

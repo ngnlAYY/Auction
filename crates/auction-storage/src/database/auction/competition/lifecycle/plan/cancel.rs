@@ -38,26 +38,8 @@ pub(super) async fn apply_cancel_plan_postgres(
     if (previous_status == "preview") != successor.is_some() {
         return Err(invalid_state("取消计划与下一期草稿计划不一致"));
     }
-    let intake_target = sqlx::query(
-        "SELECT auction_id, target_status, state_version
-             FROM public.auction_intake_targets
-             WHERE world_id = $1
-             FOR UPDATE",
-    )
-    .bind(&world_id)
-    .fetch_optional(&mut **transaction.transaction_mut())
-    .await
-    .map_err(map_sql_error)?
-    .ok_or(CompetitionTransactionError::InvalidState)?;
-    let target_auction_id: Uuid = intake_target.try_get("auction_id").map_err(map_sql_error)?;
-    let target_status: String = intake_target.try_get("target_status").map_err(map_sql_error)?;
-    let target_version: i64 = intake_target.try_get("state_version").map_err(map_sql_error)?;
-    if target_auction_id != auction.id.as_uuid()
-        || target_status != previous_status
-        || target_version <= 0
-    {
-        return Err(CompetitionTransactionError::InvalidState);
-    }
+    let target_version =
+        super::lock_intake_target(transaction, &world_id, auction, &previous_status).await?;
     let lot_rows = sqlx::query(
         "SELECT l.id, l.status, l.state_version, l.equipment_id, l.submission_id,
                     s.seller,

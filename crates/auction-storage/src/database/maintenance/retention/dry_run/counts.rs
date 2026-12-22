@@ -2,6 +2,7 @@
 
 use auction_time::Timestamp;
 use sqlx::Row;
+use sqlx::postgres::PgRow;
 
 use super::model::RetentionTableDryRun;
 use super::{RetentionDryRunError, query_error};
@@ -32,6 +33,10 @@ pub(super) struct SessionCounts {
     pub(super) grace: i64,
 }
 
+fn count(row: &PgRow, column: &str, stage: &'static str) -> Result<i64, RetentionDryRunError> {
+    row.try_get(column).map_err(|source| query_error(stage, source))
+}
+
 pub(super) async fn heartbeats(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     cutoff: Timestamp,
@@ -46,12 +51,8 @@ pub(super) async fn heartbeats(
     .await
     .map_err(|source| query_error("service_heartbeats", source))?;
     Ok(HeartbeatCounts {
-        total: row
-            .try_get("total_rows")
-            .map_err(|source| query_error("service_heartbeats", source))?,
-        candidates: row
-            .try_get("candidate_rows")
-            .map_err(|source| query_error("service_heartbeats", source))?,
+        total: count(&row, "total_rows", "service_heartbeats")?,
+        candidates: count(&row, "candidate_rows", "service_heartbeats")?,
     })
 }
 
@@ -85,15 +86,9 @@ pub(super) async fn realtime_events(
     .await
     .map_err(|source| query_error("realtime_events", source))?;
     Ok(RealtimeEventCounts {
-        total: row
-            .try_get("total_rows")
-            .map_err(|source| query_error("realtime_events", source))?,
-        candidates: row
-            .try_get("candidate_rows")
-            .map_err(|source| query_error("realtime_events", source))?,
-        blocked: row
-            .try_get("blocked_rows")
-            .map_err(|source| query_error("realtime_events", source))?,
+        total: count(&row, "total_rows", "realtime_events")?,
+        candidates: count(&row, "candidate_rows", "realtime_events")?,
+        blocked: count(&row, "blocked_rows", "realtime_events")?,
     })
 }
 
@@ -114,15 +109,9 @@ pub(super) async fn realtime_failures(
     .await
     .map_err(|source| query_error("realtime_failures", source))?;
     Ok(FailureCounts {
-        total: row
-            .try_get("total_rows")
-            .map_err(|source| query_error("realtime_failures", source))?,
-        candidates: row
-            .try_get("candidate_rows")
-            .map_err(|source| query_error("realtime_failures", source))?,
-        unresolved: row
-            .try_get("unresolved_rows")
-            .map_err(|source| query_error("realtime_failures", source))?,
+        total: count(&row, "total_rows", "realtime_failures")?,
+        candidates: count(&row, "candidate_rows", "realtime_failures")?,
+        unresolved: count(&row, "unresolved_rows", "realtime_failures")?,
     })
 }
 
@@ -160,24 +149,12 @@ pub(super) async fn sessions(
         .await
         .map_err(|source| query_error("session_records", source))?;
     Ok(SessionCounts {
-        total: row
-            .try_get("total_rows")
-            .map_err(|source| query_error("session_records", source))?,
-        revoked: row
-            .try_get("revoked_rows")
-            .map_err(|source| query_error("session_records", source))?,
-        expired: row
-            .try_get("expired_rows")
-            .map_err(|source| query_error("session_records", source))?,
-        permanent_active: row
-            .try_get("permanent_active_rows")
-            .map_err(|source| query_error("session_records", source))?,
-        active: row
-            .try_get("active_rows")
-            .map_err(|source| query_error("session_records", source))?,
-        grace: row
-            .try_get("grace_rows")
-            .map_err(|source| query_error("session_records", source))?,
+        total: count(&row, "total_rows", "session_records")?,
+        revoked: count(&row, "revoked_rows", "session_records")?,
+        expired: count(&row, "expired_rows", "session_records")?,
+        permanent_active: count(&row, "permanent_active_rows", "session_records")?,
+        active: count(&row, "active_rows", "session_records")?,
+        grace: count(&row, "grace_rows", "session_records")?,
     })
 }
 
@@ -216,6 +193,26 @@ pub(super) fn session_table_counts(
         blocked_rows: 0,
         excluded_active_rows: excluded_active,
         grace_rows: counts.grace,
+        unresolved_rows: 0,
+    })
+}
+
+/// 只有总数与候选数的表行：保留数取差，其余分类计数为零。
+pub(super) fn table_counts(
+    table: &str,
+    rule_ids: Vec<String>,
+    total: i64,
+    candidates: i64,
+) -> Result<RetentionTableDryRun, RetentionDryRunError> {
+    Ok(RetentionTableDryRun {
+        table: table.to_owned(),
+        rule_ids,
+        total_rows: total,
+        candidate_rows: candidates,
+        retained_rows: sub(total, candidates)?,
+        blocked_rows: 0,
+        excluded_active_rows: 0,
+        grace_rows: 0,
         unresolved_rows: 0,
     })
 }

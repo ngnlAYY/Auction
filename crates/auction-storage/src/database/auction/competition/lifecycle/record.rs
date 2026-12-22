@@ -9,14 +9,12 @@ use auction_domain::{Auction, AuctionStatus};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::database::auction::command_audit::insert_auction_audit;
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::map_sql_error;
 use crate::database::auction::competition::mapping::i64_version;
 use crate::database::auction::competition::mapping::invalid_state;
-use crate::database::auction::lifecycle_audit::{
-    LifecycleAuditRecord, lifecycle_parent_audit_record,
-};
-use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::auction::lifecycle_audit::lifecycle_parent_audit_record;
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 
@@ -47,7 +45,7 @@ pub(super) async fn append_lifecycle_record_inner(
         write_summary,
         preview_item_count,
     )?;
-    insert_lifecycle_audit(transaction, record).await?;
+    insert_auction_audit(transaction, record).await?;
 
     let Some((event_kind, payload)) =
         lifecycle_event_payload(command, context, plan, result, preview_item_count)?
@@ -68,32 +66,6 @@ pub(super) async fn append_lifecycle_record_inner(
             state_version,
             origin_command_id: Some(command.command_id.as_uuid()),
             created_at: None,
-        },
-    )
-    .await
-    .map_err(map_sql_error)?;
-    Ok(())
-}
-
-/// 在生命周期父记录与 Final 代理子记录之间复用同一旧版写入边界。
-pub(super) async fn insert_lifecycle_audit(
-    transaction: &mut PostgresCompetitionTransaction,
-    record: LifecycleAuditRecord,
-) -> Result<(), CompetitionTransactionError> {
-    insert_audit(
-        &mut **transaction.transaction_mut(),
-        AuditRow {
-            id: Uuid::new_v4(),
-            occurred_at: AuditTime::At(record.occurred_at),
-            actor_type: record.actor_type,
-            actor_id: &record.actor_id,
-            action: record.action,
-            entity_type: record.entity_type,
-            entity_id: &record.entity_id,
-            result: "success",
-            request_id: None,
-            source: record.source,
-            metadata: record.metadata,
         },
     )
     .await

@@ -97,6 +97,36 @@ pub(super) async fn apply_lifecycle_plan_postgres(
     }
 }
 
+/// 按世界锁住录入目标，要求它仍指向本场次且处于 `expected_status`；返回其状态版本。
+async fn lock_intake_target(
+    transaction: &mut PostgresCompetitionTransaction,
+    world_id: &str,
+    auction: &Auction,
+    expected_status: &str,
+) -> Result<i64, CompetitionTransactionError> {
+    let intake_target = sqlx::query(
+        "SELECT auction_id, target_status, state_version
+             FROM public.auction_intake_targets
+             WHERE world_id = $1
+             FOR UPDATE",
+    )
+    .bind(world_id)
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?
+    .ok_or(CompetitionTransactionError::InvalidState)?;
+    let target_auction_id: Uuid = intake_target.try_get("auction_id").map_err(map_sql_error)?;
+    let target_status: String = intake_target.try_get("target_status").map_err(map_sql_error)?;
+    let target_version: i64 = intake_target.try_get("state_version").map_err(map_sql_error)?;
+    if target_auction_id != auction.id.as_uuid()
+        || target_status != expected_status
+        || target_version <= 0
+    {
+        return Err(CompetitionTransactionError::InvalidState);
+    }
+    Ok(target_version)
+}
+
 /// 阶段事实与轮次完成原子提交；无轮次的历史场次仍可迁移，有轮次则严格检查阶段顺序。
 async fn complete_schedule_phase_postgres(
     transaction: &mut PostgresCompetitionTransaction,
