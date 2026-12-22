@@ -1,6 +1,9 @@
 //! Public 履约进度 HTTP 适配器：解析查询闭集、调用只读端口，把应用层的闭集状态与附带字段映射为
 //! 稳定 DTO。判定规则与失败关闭都在应用层，这里不重建任何状态机。
 
+use auction_application::auction::{
+    MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES, MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES,
+};
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::public::{
@@ -39,7 +42,11 @@ pub(crate) async fn list(
         .map_err(|()| query_rejection())?;
     let world_id = match query.remove("world") {
         None => None,
-        Some(world) if world.is_empty() || world.len() > 64 || world != world.trim() => {
+        Some(world)
+            if world.is_empty()
+                || world.len() > MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES
+                || world != world.trim() =>
+        {
             return Err(query_rejection());
         }
         Some(world) => Some(world),
@@ -50,7 +57,10 @@ pub(crate) async fn list(
         Some(lot) if lot.is_empty() => return Err(query_rejection()),
         Some(lot) => match parse_public_uuid(&lot) {
             Ok(lot_id) => (Some(lot_id), None),
-            Err(()) if lot.len() <= 32 && lot.bytes().all(|byte| byte.is_ascii_alphanumeric()) => {
+            Err(())
+                if lot.len() <= MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES
+                    && lot.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
+            {
                 (None, Some(lot))
             }
             Err(()) => return Err(query_rejection()),

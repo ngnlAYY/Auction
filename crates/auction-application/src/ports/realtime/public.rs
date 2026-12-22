@@ -70,20 +70,22 @@ impl PublicRealtimeEvent {
             return Err("实时事件流名无效");
         };
 
-        let Some(fields) = registered_fields(&self.kind, self.schema_version) else {
+        let Some(fields) = registry(&self.kind, self.schema_version) else {
             return Err("实时事件 schema 未注册");
         };
         let Some(object) = self.payload.as_object() else {
             return Err("实时事件负载必须是对象");
         };
         if object.len() != fields.len()
-            || fields.iter().any(|field| object.get(*field).is_none_or(Value::is_null))
+            || fields.iter().any(|(name, _)| object.get(*name).is_none_or(Value::is_null))
         {
             return Err("实时事件负载字段不符合注册表");
         }
         // 旧版 codec 在公开投影前同时校验 JSON 类型、范围与闭集。这里恢复同一防火墙，
         // 避免损坏的持久事件先进入 HTTP、WebSocket 或 relay，再依赖某个浏览器兜底拒绝。
-        if !valid_registered_payload(&self.kind, self.schema_version, object) {
+        if !fields.iter().all(|(name, field)| field.accepts(object.get(*name)))
+            || !consistent_payload(&self.kind, self.schema_version, object)
+        {
             return Err("实时事件负载值不符合注册表");
         }
         let Some(payload_auction_id) = object.get("auction_id").and_then(Value::as_str) else {
@@ -117,121 +119,107 @@ fn stream_auction_id(stream_key: &str) -> Option<&str> {
     stream_key.strip_prefix("auction:").filter(|auction_id| valid_public_uuid_string(auction_id))
 }
 
-fn registered_fields(kind: &str, schema_version: i32) -> Option<&'static [&'static str]> {
+/// 公开负载字段的取值类别。
+#[derive(Clone, Copy)]
+enum Field {
+    Uuid,
+    World,
+    Time,
+    Positive,
+    NonNegative,
+    Bool,
+    Mechanism,
+}
+
+impl Field {
+    fn accepts(self, value: Option<&Value>) -> bool {
+        match self {
+            Self::Uuid => valid_uuid_value(value),
+            Self::World => valid_world(value),
+            Self::Time => valid_time(value),
+            Self::Positive => positive_value(value),
+            Self::NonNegative => nonnegative_value(value),
+            Self::Bool => value.is_some_and(Value::is_boolean),
+            Self::Mechanism => {
+                matches!(value.and_then(Value::as_str), Some("ordinary" | "proxy"))
+            }
+        }
+    }
+}
+
+/// 公开事件注册表：每个 (kind, schema_version) 的精确字段集合与取值类别。
+fn registry(kind: &str, schema_version: i32) -> Option<&'static [(&'static str, Field)]> {
+    use Field::{Bool, Mechanism, NonNegative, Positive, Time, Uuid, World};
     match (kind, schema_version) {
-        ("auction.created", 1) => Some(&["auction_id", "world_id", "sequence", "state_version"]),
-        ("auction.preview_updated", 1) => {
-            Some(&["auction_id", "preview_revision", "item_count", "manual_open", "state_version"])
+        ("auction.created", 1) => Some(&[
+            ("auction_id", Uuid),
+            ("world_id", World),
+            ("sequence", Positive),
+            ("state_version", Positive),
+        ]),
+        ("auction.preview_updated", 1) => Some(&[
+            ("auction_id", Uuid),
+            ("preview_revision", NonNegative),
+            ("item_count", NonNegative),
+            ("manual_open", Bool),
+            ("state_version", Positive),
+        ]),
+        ("preview_catalog_changed", 1) => {
+            Some(&[("world", World), ("auction_id", Uuid), ("preview_revision", Positive)])
         }
-        ("preview_catalog_changed", 1) => Some(&["world", "auction_id", "preview_revision"]),
-        ("auction.opened", 1) => {
-            Some(&["auction_id", "world_id", "state_version", "preview_revision"])
-        }
-        ("auction.schedule_updated", 1) => {
-            Some(&["auction_id", "world_id", "scheduled_end_at", "state_version"])
-        }
+        ("auction.opened", 1) => Some(&[
+            ("auction_id", Uuid),
+            ("world_id", World),
+            ("state_version", Positive),
+            ("preview_revision", Positive),
+        ]),
+        ("auction.schedule_updated", 1) => Some(&[
+            ("auction_id", Uuid),
+            ("world_id", World),
+            ("scheduled_end_at", Time),
+            ("state_version", Positive),
+        ]),
         ("auction.final_phase_entered", 1)
         | ("auction.early_settlement_requested", 1)
         | ("auction.cancelled", 1)
-        | ("auction.settling", 1) => Some(&["auction_id", "state_version"]),
-        ("auction.settled", 1) => {
-            Some(&["auction_id", "sold_count", "unsold_count", "state_version"])
-        }
+        | ("auction.settling", 1) => Some(&[("auction_id", Uuid), ("state_version", Positive)]),
+        ("auction.settled", 1) => Some(&[
+            ("auction_id", Uuid),
+            ("sold_count", NonNegative),
+            ("unsold_count", NonNegative),
+            ("state_version", Positive),
+        ]),
         ("auction.settled", 2) => Some(&[
-            "auction_id",
-            "state_version",
-            "policy_version",
-            "sold_count",
-            "unsold_count",
-            "obligation_count",
+            ("auction_id", Uuid),
+            ("state_version", Positive),
+            ("policy_version", NonNegative),
+            ("sold_count", NonNegative),
+            ("unsold_count", NonNegative),
+            ("obligation_count", Positive),
         ]),
         ("lot.bid_accepted", 2) => Some(&[
-            "auction_id",
-            "lot_id",
-            "bid_id",
-            "amount",
-            "effective_end",
-            "state_version",
-            "fact_index",
-            "mechanism",
+            ("auction_id", Uuid),
+            ("lot_id", Uuid),
+            ("bid_id", Uuid),
+            ("amount", Positive),
+            ("effective_end", Time),
+            ("state_version", Positive),
+            ("fact_index", Positive),
+            ("mechanism", Mechanism),
         ]),
         _ => None,
     }
 }
 
-fn valid_registered_payload(kind: &str, schema_version: i32, payload: &Map<String, Value>) -> bool {
-    let auction_id = || valid_uuid_value(payload.get("auction_id"));
-    match (kind, schema_version) {
-        ("auction.created", 1) => {
-            auction_id()
-                && valid_world(payload.get("world_id"))
-                && positive_value(payload.get("sequence"))
-                && positive_value(payload.get("state_version"))
-        }
-        ("auction.preview_updated", 1) => {
-            auction_id()
-                && nonnegative_value(payload.get("preview_revision"))
-                && nonnegative_value(payload.get("item_count"))
-                && payload.get("manual_open").is_some_and(Value::is_boolean)
-                && positive_value(payload.get("state_version"))
-        }
-        ("preview_catalog_changed", 1) => {
-            valid_world(payload.get("world"))
-                && auction_id()
-                && positive_value(payload.get("preview_revision"))
-        }
-        ("auction.opened", 1) => {
-            auction_id()
-                && valid_world(payload.get("world_id"))
-                && positive_value(payload.get("state_version"))
-                && positive_value(payload.get("preview_revision"))
-        }
-        ("auction.schedule_updated", 1) => {
-            auction_id()
-                && valid_world(payload.get("world_id"))
-                && valid_time(payload.get("scheduled_end_at"))
-                && positive_value(payload.get("state_version"))
-        }
-        (
-            "auction.final_phase_entered"
-            | "auction.early_settlement_requested"
-            | "auction.cancelled"
-            | "auction.settling",
-            1,
-        ) => auction_id() && positive_value(payload.get("state_version")),
-        ("auction.settled", 1) => {
-            auction_id()
-                && nonnegative_value(payload.get("sold_count"))
-                && nonnegative_value(payload.get("unsold_count"))
-                && positive_value(payload.get("state_version"))
-        }
-        ("auction.settled", 2) => {
-            auction_id()
-                && positive_value(payload.get("state_version"))
-                && nonnegative_value(payload.get("policy_version"))
-                && nonnegative_value(payload.get("sold_count"))
-                && nonnegative_value(payload.get("unsold_count"))
-                && integer_value(payload.get("sold_count"))
-                    .zip(integer_value(payload.get("unsold_count")))
-                    .and_then(|(sold, unsold)| sold.checked_add(unsold))
-                    .is_some_and(|total| total > 0)
-                && positive_value(payload.get("obligation_count"))
-        }
-        ("lot.bid_accepted", 2) => {
-            auction_id()
-                && valid_uuid_value(payload.get("lot_id"))
-                && valid_uuid_value(payload.get("bid_id"))
-                && positive_value(payload.get("amount"))
-                && valid_time(payload.get("effective_end"))
-                && positive_value(payload.get("state_version"))
-                && positive_value(payload.get("fact_index"))
-                && matches!(
-                    payload.get("mechanism").and_then(Value::as_str),
-                    Some("ordinary" | "proxy")
-                )
-        }
-        _ => false,
+/// 跨字段约束：第二版结算事件至少结清一件（两项计数之和为正且不溢出）。
+fn consistent_payload(kind: &str, schema_version: i32, payload: &Map<String, Value>) -> bool {
+    if (kind, schema_version) != ("auction.settled", 2) {
+        return true;
     }
+    integer_value(payload.get("sold_count"))
+        .zip(integer_value(payload.get("unsold_count")))
+        .and_then(|(sold, unsold)| sold.checked_add(unsold))
+        .is_some_and(|total| total > 0)
 }
 
 fn integer_value(value: Option<&Value>) -> Option<i64> {
@@ -335,6 +323,29 @@ mod tests {
             created_event(&other_stream, auction_id).validate(),
             Err("实时事件负载与拍卖流不匹配")
         );
+    }
+
+    #[test]
+    fn registry_checks_value_classes_and_settled_totals() {
+        let auction_id = Uuid::new_v4();
+        let stream_key = format!("auction:{auction_id}");
+        let settled = |sold: i64, unsold: i64| {
+            let mut event = created_event(&stream_key, auction_id);
+            event.kind = "auction.settled".to_owned();
+            event.schema_version = 2;
+            event.payload = json!({
+                "auction_id": auction_id,
+                "state_version": 1,
+                "policy_version": 0,
+                "sold_count": sold,
+                "unsold_count": unsold,
+                "obligation_count": 1,
+            });
+            event.validate()
+        };
+        assert_eq!(settled(1, 0), Ok(()));
+        assert_eq!(settled(0, 0), Err("实时事件负载值不符合注册表"));
+        assert_eq!(settled(-1, 2), Err("实时事件负载值不符合注册表"));
     }
 
     #[test]

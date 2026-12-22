@@ -21,8 +21,11 @@ pub(super) use encode::encode;
 pub(super) use ids::deterministic_id;
 pub(super) use replay::replay_accepted;
 
+use super::commands::CompetitionCommand;
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{DiagnosticError, DiagnosticLevel, diagnosed};
+use crate::errors::diagnostics::{
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnosed, diagnostic_id, record_error,
+};
 use crate::ports::auction::CompetitionProxyCommandOutcome;
 use crate::ports::core::CompetitionTransactionError;
 
@@ -41,7 +44,28 @@ pub(super) fn legacy_payload_error() -> ApplicationError {
 }
 
 /// 旧 wire 字段在 `phase` 转换失败：记录安全分类后折叠为统一的账本损坏错误。
-/// phase 必须是源码固定阶段名；需要 lot/命令上下文的调用点仍直接调用 `record_error`。
+/// phase 必须是源码固定阶段名；需要 lot/命令上下文的调用点改用 [`ledger_error_in`]。
 fn ledger_error<E: DiagnosticError>(phase: &'static str) -> impl FnOnce(E) -> ApplicationError {
     diagnosed(DiagnosticLevel::Error, "competition_ledger", phase, legacy_payload_error)
+}
+
+/// 同 [`ledger_error`]，另带调用点给出的业务上下文。
+fn ledger_error_in<E: DiagnosticError>(
+    phase: &'static str,
+    context: DiagnosticContext<'static>,
+) -> impl FnOnce(E) -> ApplicationError {
+    move |error| {
+        let kind = error.diagnostic_kind();
+        record_error(DiagnosticLevel::Error, kind, "competition_ledger", phase, context);
+        legacy_payload_error()
+    }
+}
+
+/// 账本诊断的命令上下文：只带 lot 与命令 UUID。
+fn command_context(command: &CompetitionCommand) -> DiagnosticContext<'static> {
+    DiagnosticContext {
+        lot_id: diagnostic_id(&command.lot_id()),
+        command_id: diagnostic_id(&command.command_id()),
+        ..Default::default()
+    }
 }

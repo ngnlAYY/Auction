@@ -35,6 +35,13 @@ constant_kind! {
     crate::ports::operations::OperationsAlertError => OPERATIONS_ALERT_ERROR,
 }
 
+/// 类别本身即投影结果：供直接给出固定类别的调用点复用同一诊断原语。
+impl DiagnosticError for SafeErrorKind {
+    fn diagnostic_kind(&self) -> SafeErrorKind {
+        *self
+    }
+}
+
 impl DiagnosticError for crate::ports::public::LotWatchError {
     fn diagnostic_kind(&self) -> SafeErrorKind {
         match self {

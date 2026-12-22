@@ -1,23 +1,41 @@
 //! 新 pending 的真实身份分支；opaque 句柄覆盖整个提交，不跨任务释放独占会话。
 
-use std::{sync::Arc, time::Instant};
+use std::ops::ControlFlow;
+use std::sync::Arc;
+use std::time::Instant;
 
 use auction_domain::InternalSettlementAction;
 use auction_time::{Duration, Timestamp};
 
-use super::validation::{claim_context, repository_error};
+use super::validation::{claim_context, repository_error, warn_claim};
 use crate::errors::ApplicationError;
 use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
 };
 use crate::ports::settlement::{
-    INTERNAL_EVIDENCE_BUDGET, InternalEquipmentTarget, InternalEvidencePurpose,
+    FundingPolicy, INTERNAL_EVIDENCE_BUDGET, InternalEquipmentTarget, InternalEvidencePurpose,
     InternalEvidenceRequest, SettlementFulfillmentClaim, SettlementFulfillmentPhaseResult,
     SettlementFulfillmentPreparationOutcome as Outcome, SettlementFulfillmentState,
     SettlementInternalCommand, SettlementInternalCommitOutcome, SettlementInternalEvidenceReader,
     SettlementInternalFulfillmentStore,
 };
 use crate::services::settlement::SettlementFulfillmentService;
+
+const KIND: &str = "fulfillment_internal";
+
+/// 身份分支之后各阶段共享的冻结输入：稳定命令、资金策略与调度时刻。
+struct InternalRun {
+    command: SettlementInternalCommand,
+    policy: FundingPolicy,
+    repaired_uid: Option<String>,
+    recipient_version: Option<u64>,
+    prepared_at: Timestamp,
+    retry_delay: Duration,
+}
+
+/// 身份读取的去向：已收口的结果，或继续内部提交所需的 claim、绝对期限与动作。
+type IdentityStep =
+    ControlFlow<Outcome, (SettlementFulfillmentClaim, Instant, InternalSettlementAction)>;
 
 impl SettlementFulfillmentService {
     /// 必须注入原 MoogleMailGateway 与数据库；未装配仅延期，不以缺能力推断非 bot。
@@ -98,7 +116,7 @@ impl SettlementFulfillmentService {
                     record_error(
                         DiagnosticLevel::Warn,
                         safe_kind,
-                        "fulfillment_internal",
+                        KIND,
                         "resolve_recipient",
                         DiagnosticContext {
                             defer_reason: Some("recipient_unavailable"),
@@ -116,37 +134,59 @@ impl SettlementFulfillmentService {
             Ok(command) => command,
             Err(_) => return self.manual_internal(claim, "invalid_fulfillment_fact").await,
         };
-        let request = match evidence_request(&command, self.clock.now(), false, false) {
+        let run = InternalRun {
+            command,
+            policy,
+            repaired_uid,
+            recipient_version,
+            prepared_at,
+            retry_delay,
+        };
+        match self.check_identity(claim, &run, reader.as_ref()).await? {
+            ControlFlow::Break(outcome) => Ok(outcome),
+            ControlFlow::Continue((claim, deadline, action)) => {
+                self.commit_internal(
+                    claim,
+                    &run,
+                    (store.as_ref(), reader.as_ref()),
+                    action,
+                    deadline,
+                )
+                .await
+            }
+        }
+    }
+
+    /// 首次身份读取与路由：外发、退款与不支持的动作在此收口；仅同账号义务继续到组合证据提交。
+    async fn check_identity(
+        &self,
+        claim: SettlementFulfillmentClaim,
+        run: &InternalRun,
+        reader: &dyn SettlementInternalEvidenceReader,
+    ) -> Result<IdentityStep, ApplicationError> {
+        let request = match evidence_request(&run.command, self.clock.now(), false, false) {
             Ok(request) => request,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "build_identity_request",
-                    claim_context(&claim),
-                );
-
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                warn_claim(&claim, KIND, "build_identity_request", &error);
+                return self
+                    .defer_internal(claim, run.retry_delay, "internal_evidence_wait")
+                    .await
+                    .map(ControlFlow::Break);
             }
         };
         let deadline = request.deadline;
         let identity = match reader.prepare_internal_evidence(request).await {
             Ok(identity) => identity,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "read_identity",
-                    claim_context(&claim),
-                );
-
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                warn_claim(&claim, KIND, "read_identity", &error);
+                return self
+                    .defer_internal(claim, run.retry_delay, "internal_evidence_wait")
+                    .await
+                    .map(ControlFlow::Break);
             }
         };
-        if !policy.matches_identity(&identity.snapshot().identity.authenticated_uid)
-            || repaired_uid.as_ref().is_some_and(|uid| {
+        if !run.policy.matches_identity(&identity.snapshot().identity.authenticated_uid)
+            || run.repaired_uid.as_ref().is_some_and(|uid| {
                 identity.snapshot().identity.authenticated_uid != *uid
                     || identity.snapshot().identity.player_name != claim.recipient
             })
@@ -154,7 +194,7 @@ impl SettlementFulfillmentService {
             record_error(
                 DiagnosticLevel::Warn,
                 SafeErrorKind::DEPENDENCY_MISMATCH,
-                "fulfillment_internal",
+                KIND,
                 "validate_identity_binding",
                 DiagnosticContext {
                     defer_reason: Some("internal_evidence_wait"),
@@ -162,7 +202,10 @@ impl SettlementFulfillmentService {
                 },
             );
             drop(identity);
-            return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+            return self
+                .defer_internal(claim, run.retry_delay, "internal_evidence_wait")
+                .await
+                .map(ControlFlow::Break);
         }
         // 配置名不能证明它与当前认证 UID 是同一角色；身份不一致时停止内部资金提交。
         let route = identity_route(
@@ -175,29 +218,28 @@ impl SettlementFulfillmentService {
                 .check_current()
                 .await
                 .inspect_err(|error| {
-                    record_error(
-                        DiagnosticLevel::Warn,
-                        error.diagnostic_kind(),
-                        "fulfillment_internal",
-                        "validate_identity_freshness",
-                        claim_context(&claim),
-                    );
+                    warn_claim(&claim, KIND, "validate_identity_freshness", error);
                 })
                 .is_err()
             {
                 drop(identity);
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                return self
+                    .defer_internal(claim, run.retry_delay, "internal_evidence_wait")
+                    .await
+                    .map(ControlFlow::Break);
             }
             if route == InternalIdentityRoute::ManualReconcile {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    SafeErrorKind::DEPENDENCY_MISMATCH,
-                    "fulfillment_internal",
+                warn_claim(
+                    &claim,
+                    KIND,
                     "configured_bot_identity_mismatch",
-                    claim_context(&claim),
+                    &SafeErrorKind::DEPENDENCY_MISMATCH,
                 );
                 drop(identity);
-                return self.manual_internal(claim, "internal_identity_mismatch").await;
+                return self
+                    .manual_internal(claim, "internal_identity_mismatch")
+                    .await
+                    .map(ControlFlow::Break);
             }
             // 后续授权可能读取外部证据，先释放非重入 guard；发送 owner 仍独立核验当前凭据。
             drop(identity);
@@ -205,89 +247,91 @@ impl SettlementFulfillmentService {
                 return self
                     .prepare_funded_refund(
                         claim,
-                        recipient_version,
-                        prepared_at,
-                        retry_delay,
+                        run.recipient_version,
+                        run.prepared_at,
+                        run.retry_delay,
                         deadline,
                     )
-                    .await;
+                    .await
+                    .map(ControlFlow::Break);
             }
             return self
-                .prepare_external(claim, prepared_at, retry_delay)
+                .prepare_external(claim, run.prepared_at, run.retry_delay)
                 .await
                 .map(Box::new)
-                .map(Outcome::External);
+                .map(Outcome::External)
+                .map(ControlFlow::Break);
         }
         let Some(action) = InternalSettlementAction::for_kind(claim.kind) else {
             drop(identity);
-            return self.defer_internal(claim, retry_delay, "internal_return_unsupported").await;
+            return self
+                .defer_internal(claim, run.retry_delay, "internal_return_unsupported")
+                .await
+                .map(ControlFlow::Break);
         };
-        // 第二次组合读取必须仍使用第一次开始时的绝对预算，不重置30秒。
+        // 提交阶段重新组合读取前先释放本次会话 guard。
         drop(identity);
+        Ok(ControlFlow::Continue((claim, deadline, action)))
+    }
+
+    /// 第二次组合读取与资金提交；沿用首次身份读取的绝对期限，guard 覆盖整个提交。
+    async fn commit_internal(
+        &self,
+        claim: SettlementFulfillmentClaim,
+        run: &InternalRun,
+        (store, reader): (
+            &dyn SettlementInternalFulfillmentStore,
+            &dyn SettlementInternalEvidenceReader,
+        ),
+        action: InternalSettlementAction,
+        deadline: Instant,
+    ) -> Result<Outcome, ApplicationError> {
+        // 第二次组合读取必须仍使用第一次开始时的绝对预算，不重置30秒。
         let mut request = match evidence_request(
-            &command,
+            &run.command,
             self.clock.now(),
             action.requires_equipment(),
-            action.requires_funding() && policy.observes_cash(),
+            action.requires_funding() && run.policy.observes_cash(),
         ) {
             Ok(request) => request,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "build_combined_request",
-                    claim_context(&claim),
-                );
-
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                warn_claim(&claim, KIND, "build_combined_request", &error);
+                return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
             }
         };
         request.deadline = request.deadline.min(deadline);
         let mut prepared = match reader.prepare_internal_evidence(request).await {
             Ok(prepared) => prepared,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "read_combined_evidence",
-                    claim_context(&claim),
-                );
-
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                warn_claim(&claim, KIND, "read_combined_evidence", &error);
+                return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
             }
         };
-        let identity_valid = policy
-            .matches_identity(&prepared.snapshot().identity.authenticated_uid)
-            && !repaired_uid
-                .as_ref()
-                .is_some_and(|uid| prepared.snapshot().identity.authenticated_uid != *uid);
+        let identity_valid =
+            run.policy.matches_identity(&prepared.snapshot().identity.authenticated_uid)
+                && !run
+                    .repaired_uid
+                    .as_ref()
+                    .is_some_and(|uid| prepared.snapshot().identity.authenticated_uid != *uid);
         let identity_fresh = prepared
             .check_current()
             .await
             .inspect_err(|error| {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "validate_combined_freshness",
-                    claim_context(&claim),
-                );
+                warn_claim(&claim, KIND, "validate_combined_freshness", error);
             })
             .is_ok();
         if !identity_valid || !identity_fresh {
             record_error(
                 DiagnosticLevel::Warn,
                 SafeErrorKind::DEPENDENCY_MISMATCH,
-                "fulfillment_internal",
+                KIND,
                 "validate_combined_binding",
                 DiagnosticContext {
                     defer_reason: Some("internal_evidence_wait"),
                     ..claim_context(&claim)
                 },
             );
-            return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+            return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
         }
         if prepared.snapshot().identity.player_name != claim.recipient {
             if identity_route(
@@ -296,12 +340,11 @@ impl SettlementFulfillmentService {
                 self.is_configured_bot(&claim.recipient),
             ) == InternalIdentityRoute::ManualReconcile
             {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    SafeErrorKind::DEPENDENCY_MISMATCH,
-                    "fulfillment_internal",
+                warn_claim(
+                    &claim,
+                    KIND,
                     "configured_bot_identity_mismatch",
-                    claim_context(&claim),
+                    &SafeErrorKind::DEPENDENCY_MISMATCH,
                 );
                 drop(prepared);
                 return self.manual_internal(claim, "internal_identity_mismatch").await;
@@ -309,30 +352,23 @@ impl SettlementFulfillmentService {
             record_error(
                 DiagnosticLevel::Warn,
                 SafeErrorKind::DEPENDENCY_MISMATCH,
-                "fulfillment_internal",
+                KIND,
                 "validate_combined_binding",
                 DiagnosticContext {
                     defer_reason: Some("internal_evidence_wait"),
                     ..claim_context(&claim)
                 },
             );
-            return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+            return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
         }
         let guard = match prepared.begin_commit() {
             Ok(guard) => guard,
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "acquire_commit_guard",
-                    claim_context(&claim),
-                );
-
-                return self.defer_internal(claim, retry_delay, "internal_evidence_wait").await;
+                warn_claim(&claim, KIND, "acquire_commit_guard", &error);
+                return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
             }
         };
-        match store.satisfy_internal(&command, guard.snapshot()).await {
+        match store.satisfy_internal(&run.command, guard.snapshot()).await {
             Ok(SettlementInternalCommitOutcome::Committed) => {
                 guard.confirm_committed();
                 Ok(Outcome::InternallySatisfied { obligation_id: claim.obligation_id })
@@ -341,7 +377,7 @@ impl SettlementFulfillmentService {
                 record_error(
                     DiagnosticLevel::Info,
                     SafeErrorKind::FUNDING_UNAVAILABLE,
-                    "fulfillment_internal",
+                    KIND,
                     "defer_funding",
                     DiagnosticContext {
                         defer_reason: Some("internal_funds_wait"),
@@ -349,28 +385,15 @@ impl SettlementFulfillmentService {
                     },
                 );
                 guard.confirm_committed();
-                self.defer_internal(claim, retry_delay, "internal_funds_wait").await
+                self.defer_internal(claim, run.retry_delay, "internal_funds_wait").await
             }
             Ok(SettlementInternalCommitOutcome::RolledBack(error)) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "rollback_funding",
-                    claim_context(&claim),
-                );
+                warn_claim(&claim, KIND, "rollback_funding", &error);
                 guard.confirm_rolled_back();
-                self.defer_internal(claim, retry_delay, "internal_proof_or_funds_wait").await
+                self.defer_internal(claim, run.retry_delay, "internal_proof_or_funds_wait").await
             }
             Err(error) => {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment_internal",
-                    "commit_funding",
-                    claim_context(&claim),
-                );
-
+                warn_claim(&claim, KIND, "commit_funding", &error);
                 // 未确认guard在返回时撤销owner；不改claim，不换命令，不转外发。
                 Err(repository_error("内部履约提交结果未知，须查询原稳定命令"))
             }
@@ -415,13 +438,7 @@ pub(super) fn evidence_request(
     let budget = (claim.lease_until - now)
         .to_std()
         .map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "fulfillment_internal",
-                "convert_evidence_budget",
-                claim_context(&command.claim),
-            );
+            warn_claim(&command.claim, KIND, "convert_evidence_budget", &error);
             repository_error("履约租约已过期")
         })?
         .min(INTERNAL_EVIDENCE_BUDGET);
