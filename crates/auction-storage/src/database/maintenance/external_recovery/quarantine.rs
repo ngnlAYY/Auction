@@ -28,6 +28,73 @@ use crate::database::consignment::reads::orders::record_order_stage_change_in_tx
 use crate::database::delivery::audit::{self as delivery_audit, DeliveryAudit};
 use crate::database::storage_error;
 
+/// 把仍是 pending/claimed 且 fence 未变的投递收口为 `manual_reconcile`；`$1` 是扫描标识，
+/// `$2`–`$4` 是投递、时刻与失败码，证据对象挂在 `result_metadata` 的 `$key` 键下。
+macro_rules! manual_reconcile_update {
+    ($key:literal, $evidence:literal, $fence:literal) => {
+        concat!(
+            "UPDATE public.deliveries AS delivery
+             SET status = 'manual_reconcile',
+                 lease_token = NULL,
+                 lease_expires_at = NULL,
+                 completed_at = GREATEST($3::timestamptz, delivery.created_at,
+                                         COALESCE(delivery.claimed_at, delivery.created_at)),
+                 failure_code = $4,
+                 result_metadata = (
+                     CASE WHEN delivery.result_metadata ? 'sweep_retries'
+                          THEN jsonb_build_object('sweep_retries',
+                                                  delivery.result_metadata->'sweep_retries')
+                          ELSE '{}'::jsonb END)
+                     || jsonb_build_object(
+                            'outcome_unknown', true,
+                            'reason_code', $4,
+                            '",
+            $key,
+            "',
+                            jsonb_build_object(",
+            $evidence,
+            ")),
+                 fencing_version = delivery.fencing_version + 1,
+                 updated_at = clock_timestamp()
+             WHERE delivery.id = $2
+               AND delivery.status IN ('pending', 'claimed')
+               AND delivery.fencing_version = ",
+            $fence,
+            "
+             RETURNING delivery.fencing_version, delivery.attempt_count"
+        )
+    };
+}
+
+/// 锁定投递行并核对状态与 fence；返回 `Some` 表示本条应原样跳过。
+async fn lock_unsent_delivery(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    delivery_id: Uuid,
+    expected_fencing: i64,
+    lock_context: &'static str,
+) -> Result<Option<ExternalRecoveryQuarantineOutcome>, ApplicationError> {
+    let row = sqlx::query(
+        "SELECT status, fencing_version FROM public.deliveries WHERE id = $1 FOR UPDATE",
+    )
+    .bind(delivery_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .sql_context(lock_context)?;
+    let skipped = |reason| ExternalRecoveryQuarantineOutcome::skipped(delivery_id, reason);
+    let Some(row) = row else {
+        return Ok(Some(skipped("delivery_missing")));
+    };
+    let status: String = row.field("status", "读取投递状态失败")?;
+    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
+    if !matches!(status.as_str(), "pending" | "claimed") {
+        return Ok(Some(skipped("not_pending_or_claimed")));
+    }
+    if fencing_version != expected_fencing {
+        return Ok(Some(skipped("fencing_changed")));
+    }
+    Ok(None)
+}
+
 pub(super) async fn quarantine_one(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     scan_id: Uuid,
@@ -36,32 +103,15 @@ pub(super) async fn quarantine_one(
     now: Timestamp,
     consignment_contracts: &mut BTreeSet<Uuid>,
 ) -> Result<ExternalRecoveryQuarantineOutcome, ApplicationError> {
-    let row = sqlx::query(
-        "SELECT status, fencing_version FROM public.deliveries WHERE id = $1 FOR UPDATE",
+    if let Some(skipped) = lock_unsent_delivery(
+        transaction,
+        candidate.delivery_id,
+        candidate.fencing_version,
+        "锁定恢复隔离投递失败",
     )
-    .bind(candidate.delivery_id)
-    .fetch_optional(&mut **transaction)
-    .await
-    .sql_context("锁定恢复隔离投递失败")?;
-    let Some(row) = row else {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            candidate.delivery_id,
-            "delivery_missing",
-        ));
-    };
-    let status: String = row.field("status", "读取投递状态失败")?;
-    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
-    if !matches!(status.as_str(), "pending" | "claimed") {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            candidate.delivery_id,
-            "not_pending_or_claimed",
-        ));
-    }
-    if fencing_version != candidate.fencing_version {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            candidate.delivery_id,
-            "fencing_changed",
-        ));
+    .await?
+    {
+        return Ok(skipped);
     }
     // 恢复库可能没有这次 `sending` 的冻结尝试：备份点仍是 pending/claimed，旧 Worker 在快照
     // 之后才越过发送围栏。此时只能用恢复库 payload 重建的身份复核，结论不能升级为精确证明。
@@ -133,37 +183,16 @@ pub(super) async fn quarantine_one(
         ));
     }
 
-    let updated = sqlx::query(
-        "UPDATE public.deliveries AS delivery
-         SET status = 'manual_reconcile',
-             lease_token = NULL,
-             lease_expires_at = NULL,
-             completed_at = GREATEST($3::timestamptz, delivery.created_at,
-                                     COALESCE(delivery.claimed_at, delivery.created_at)),
-             failure_code = $4,
-             result_metadata = (
-                 CASE WHEN delivery.result_metadata ? 'sweep_retries'
-                      THEN jsonb_build_object('sweep_retries',
-                                              delivery.result_metadata->'sweep_retries')
-                      ELSE '{}'::jsonb END)
-                 || jsonb_build_object(
-                        'outcome_unknown', true,
-                        'reason_code', $4,
-                        'external_recovery_quarantine',
-                        jsonb_build_object(
-                            'format', $5,
-                            'scan_id', $1::uuid,
-                            'external_mail_id', $6,
-                            'sent_at', $7,
-                            'observed_at', $8,
-                            'match_evidence', $10)),
-             fencing_version = delivery.fencing_version + 1,
-             updated_at = clock_timestamp()
-         WHERE delivery.id = $2
-           AND delivery.status IN ('pending', 'claimed')
-           AND delivery.fencing_version = $9
-         RETURNING delivery.fencing_version, delivery.attempt_count",
-    )
+    let updated = sqlx::query(manual_reconcile_update!(
+        "external_recovery_quarantine",
+        "'format', $5,
+         'scan_id', $1::uuid,
+         'external_mail_id', $6,
+         'sent_at', $7,
+         'observed_at', $8,
+         'match_evidence', $10",
+        "$9"
+    ))
     .bind(scan_id)
     .bind(candidate.delivery_id)
     .bind(now)
@@ -225,63 +254,25 @@ pub(super) async fn block_unresolved_one(
     now: Timestamp,
     consignment_contracts: &mut BTreeSet<Uuid>,
 ) -> Result<ExternalRecoveryQuarantineOutcome, ApplicationError> {
-    let row = sqlx::query(
-        "SELECT status, fencing_version FROM public.deliveries WHERE id = $1 FOR UPDATE",
+    if let Some(skipped) = lock_unsent_delivery(
+        transaction,
+        block.delivery_id,
+        block.fencing_version,
+        "锁定恢复阻塞投递失败",
     )
-    .bind(block.delivery_id)
-    .fetch_optional(&mut **transaction)
-    .await
-    .sql_context("锁定恢复阻塞投递失败")?;
-    let Some(row) = row else {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            block.delivery_id,
-            "delivery_missing",
-        ));
-    };
-    let status: String = row.field("status", "读取投递状态失败")?;
-    let fencing_version: i64 = row.field("fencing_version", "读取投递 fence 失败")?;
-    if !matches!(status.as_str(), "pending" | "claimed") {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            block.delivery_id,
-            "not_pending_or_claimed",
-        ));
-    }
-    if fencing_version != block.fencing_version {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            block.delivery_id,
-            "fencing_changed",
-        ));
+    .await?
+    {
+        return Ok(skipped);
     }
     debug_assert_eq!(block.reason, EXTERNAL_RECOVERY_AMBIGUOUS_REASON);
-    let updated = sqlx::query(
-        "UPDATE public.deliveries AS delivery
-         SET status = 'manual_reconcile',
-             lease_token = NULL,
-             lease_expires_at = NULL,
-             completed_at = GREATEST($3::timestamptz, delivery.created_at,
-                                     COALESCE(delivery.claimed_at, delivery.created_at)),
-             failure_code = $4,
-             result_metadata = (
-                 CASE WHEN delivery.result_metadata ? 'sweep_retries'
-                      THEN jsonb_build_object('sweep_retries',
-                                              delivery.result_metadata->'sweep_retries')
-                      ELSE '{}'::jsonb END)
-                 || jsonb_build_object(
-                        'outcome_unknown', true,
-                        'reason_code', $4,
-                        'external_recovery_unresolved',
-                        jsonb_build_object(
-                            'format', $5,
-                            'scan_id', $1::uuid,
-                            'reason', $6,
-                            'candidate_mail_ids', $7)),
-             fencing_version = delivery.fencing_version + 1,
-             updated_at = clock_timestamp()
-         WHERE delivery.id = $2
-           AND delivery.status IN ('pending', 'claimed')
-           AND delivery.fencing_version = $8
-         RETURNING delivery.fencing_version, delivery.attempt_count",
-    )
+    let updated = sqlx::query(manual_reconcile_update!(
+        "external_recovery_unresolved",
+        "'format', $5,
+         'scan_id', $1::uuid,
+         'reason', $6,
+         'candidate_mail_ids', $7",
+        "$8"
+    ))
     .bind(scan_id)
     .bind(block.delivery_id)
     .bind(now)

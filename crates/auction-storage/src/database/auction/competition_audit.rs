@@ -5,27 +5,18 @@ use auction_application::core::{
     CompetitionCommandAuditContext, CompetitionCommandAuditKind, CompetitionTransactionError,
 };
 use auction_domain::{BidMechanism, CompetitionPlan, ProxyTransitionKind};
-use auction_time::Timestamp;
-use serde_json::{Value, json};
-use uuid::Uuid;
+use serde_json::json;
 
-/// PostgreSQL 竞价事务写入冻结审计闭集所需的记录。
-pub(crate) struct CompetitionCommandAuditRecord {
-    pub occurred_at: Timestamp,
-    pub actor_type: &'static str,
-    pub actor_id: String,
-    pub action: &'static str,
-    pub entity_type: &'static str,
-    pub entity_id: String,
-    pub source: &'static str,
-    pub metadata: Value,
-}
+use crate::database::auction::command_audit::AuctionAuditRecord;
+use crate::database::auction::command_audit::invalid_audit;
+use crate::database::auction::command_audit::public_bid_facts;
+use crate::database::auction::command_audit::uuid_bytes;
 
 /// 把一次外部 Public 命令映射为唯一一条命令级审计。
 pub(crate) fn competition_command_audit_record(
     plan: &CompetitionPlan,
     context: CompetitionCommandAuditContext,
-) -> Result<CompetitionCommandAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     plan.validate().map_err(|_| invalid_audit("竞价审计计划无效"))?;
     if context.command_id.is_nil()
         || context.actor_id.is_nil()
@@ -51,7 +42,7 @@ pub(crate) fn competition_command_audit_record(
 fn place_bid_record(
     plan: &CompetitionPlan,
     context: CompetitionCommandAuditContext,
-) -> Result<CompetitionCommandAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     let Some(first_bid) = plan.public_bids.first() else {
         return Err(invalid_audit("普通竞价审计缺少公开事实"));
     };
@@ -64,24 +55,8 @@ fn place_bid_record(
     if first_bid.bidder_id != context.actor_id || first_bid.mechanism != BidMechanism::Ordinary {
         return Err(invalid_audit("普通竞价审计发起者不一致"));
     }
-    let facts = plan
-        .public_bids
-        .iter()
-        .map(|bid| {
-            json!({
-                "bid_id": uuid_bytes(bid.id.as_uuid()),
-                "origin_command_id": uuid_bytes(bid.command_id.as_uuid()),
-                "fact_index": bid.fact_index,
-                "lot_id": uuid_bytes(bid.lot_id.as_uuid()),
-                "amount": bid.amount.value(),
-                "leader_id": uuid_bytes(bid.bidder_id.as_uuid()),
-                "effective_end": bid.effective_end_at,
-                "accepted_state_version": bid.state_version,
-                "mechanism": bid.mechanism.as_str(),
-            })
-        })
-        .collect::<Vec<_>>();
-    Ok(CompetitionCommandAuditRecord {
+    let facts = public_bid_facts(&plan.public_bids);
+    Ok(AuctionAuditRecord {
         occurred_at: context.occurred_at,
         actor_type: "public_user",
         actor_id: context.actor_id.as_uuid().to_string(),
@@ -103,7 +78,7 @@ fn place_bid_record(
 fn create_proxy_record(
     plan: &CompetitionPlan,
     context: CompetitionCommandAuditContext,
-) -> Result<CompetitionCommandAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     let created = plan
         .proxy_transitions
         .iter()
@@ -121,7 +96,7 @@ fn create_proxy_record(
     {
         return Err(invalid_audit("代理创建审计上下文与授权不一致"));
     }
-    Ok(CompetitionCommandAuditRecord {
+    Ok(AuctionAuditRecord {
         occurred_at: context.occurred_at,
         // 旧 helper 未把新 action 加入 Public 分类；该历史分类属于冻结兼容行为。
         actor_type: "admin",
@@ -145,7 +120,7 @@ fn lower_proxy_record(
     context: CompetitionCommandAuditContext,
     authorization_id: auction_domain::ProxyAuthorizationId,
     new_maximum: auction_domain::BidAmount,
-) -> Result<CompetitionCommandAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     let mut matching = plan.proxy_transitions.iter().filter(|transition| {
         transition.authorization_id == authorization_id
             && transition.kind == ProxyTransitionKind::Lowered
@@ -163,7 +138,7 @@ fn lower_proxy_record(
     {
         return Err(invalid_audit("代理降低审计上下文与授权不一致"));
     }
-    Ok(CompetitionCommandAuditRecord {
+    Ok(AuctionAuditRecord {
         occurred_at: context.occurred_at,
         actor_type: "admin",
         actor_id: context.actor_id.as_uuid().to_string(),
@@ -177,12 +152,4 @@ fn lower_proxy_record(
             "maximum_amount": new_maximum.value(),
         }),
     })
-}
-
-fn uuid_bytes(id: Uuid) -> [u8; 16] {
-    *id.as_bytes()
-}
-
-fn invalid_audit(message: &'static str) -> CompetitionTransactionError {
-    CompetitionTransactionError::Failed(message.to_owned())
 }

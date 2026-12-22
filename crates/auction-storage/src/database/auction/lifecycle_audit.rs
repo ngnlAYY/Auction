@@ -12,19 +12,11 @@ use auction_domain::{
 };
 use auction_time::Timestamp;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
-/// PostgreSQL 生命周期事务写入冻结审计闭集所需的记录。
-pub(crate) struct LifecycleAuditRecord {
-    pub occurred_at: Timestamp,
-    pub actor_type: &'static str,
-    pub actor_id: String,
-    pub action: &'static str,
-    pub entity_type: &'static str,
-    pub entity_id: String,
-    pub source: &'static str,
-    pub metadata: Value,
-}
+use crate::database::auction::command_audit::AuctionAuditRecord;
+use crate::database::auction::command_audit::invalid_audit;
+use crate::database::auction::command_audit::public_bid_facts;
+use crate::database::auction::command_audit::uuid_bytes;
 
 /// 把生命周期父命令映射为已发布的审计动作名、固定分类和精确 metadata。
 pub(crate) fn lifecycle_parent_audit_record(
@@ -34,7 +26,7 @@ pub(crate) fn lifecycle_parent_audit_record(
     result: &AuctionLifecycleResult,
     write_summary: AuctionLifecycleWriteSummary,
     preview_item_count: Option<u64>,
-) -> Result<LifecycleAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     validate_parent_context(command, context, plan, result)?;
 
     let (action, metadata) = match &plan.effect {
@@ -145,7 +137,7 @@ pub(crate) fn lifecycle_parent_audit_record(
         }
     };
 
-    Ok(LifecycleAuditRecord {
+    Ok(AuctionAuditRecord {
         occurred_at: plan.auction.updated_at,
         // 旧版 helper 只识别竞价 action；生命周期 action 历史上统一落入 Admin 分类。
         actor_type: "admin",
@@ -163,7 +155,7 @@ pub(crate) fn final_proxy_audit_record(
     parent: &AuctionLifecycleCommand,
     occurred_at: Timestamp,
     proxy_plan: &AuctionFinalProxyPlan,
-) -> Result<LifecycleAuditRecord, CompetitionTransactionError> {
+) -> Result<AuctionAuditRecord, CompetitionTransactionError> {
     let plan = &proxy_plan.competition;
     plan.validate().map_err(|_| invalid_audit("最终阶段代理审计计划无效"))?;
     if !matches!(
@@ -223,23 +215,7 @@ pub(crate) fn final_proxy_audit_record(
         _ => return Err(invalid_audit("最终阶段代理审计转换不在兼容闭集内")),
     };
 
-    let facts = plan
-        .public_bids
-        .iter()
-        .map(|bid| {
-            json!({
-                "bid_id": uuid_bytes(bid.id.as_uuid()),
-                "origin_command_id": uuid_bytes(bid.command_id.as_uuid()),
-                "fact_index": bid.fact_index,
-                "lot_id": uuid_bytes(bid.lot_id.as_uuid()),
-                "amount": bid.amount.value(),
-                "leader_id": uuid_bytes(bid.bidder_id.as_uuid()),
-                "effective_end": bid.effective_end_at,
-                "accepted_state_version": bid.state_version,
-                "mechanism": bid.mechanism.as_str(),
-            })
-        })
-        .collect::<Vec<_>>();
+    let facts = public_bid_facts(&plan.public_bids);
     // 已发布的 metadata 在没有最终竞价事实时把 `facts` 编码为 null（Go nil slice 的 JSON 表示），
     // 不能改成空数组。
     let facts = if facts.is_empty() { Value::Null } else { Value::Array(facts) };
@@ -279,7 +255,7 @@ pub(crate) fn final_proxy_audit_record(
             .insert("terminal_reason".to_owned(), Value::String(reason.to_owned()));
     }
 
-    Ok(LifecycleAuditRecord {
+    Ok(AuctionAuditRecord {
         occurred_at,
         actor_type: "admin",
         actor_id: parent.actor.actor_id.clone(),
@@ -326,12 +302,4 @@ fn append_request_id(
             .insert("request_id".to_owned(), Value::String(request_id.to_owned()));
     }
     Ok(metadata)
-}
-
-fn uuid_bytes(id: Uuid) -> [u8; 16] {
-    *id.as_bytes()
-}
-
-fn invalid_audit(message: &'static str) -> CompetitionTransactionError {
-    CompetitionTransactionError::Failed(message.to_owned())
 }

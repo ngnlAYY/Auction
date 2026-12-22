@@ -2,7 +2,6 @@
 //! 状态与关系规模，不判断归档或删除资格，不提供任何 mutation 能力，结果仅供人工政策评审。
 
 use auction_time::Timestamp;
-use sqlx::Row;
 
 use crate::database::DatabaseStore;
 
@@ -13,7 +12,7 @@ mod policy;
 mod realtime;
 
 use self::catalog::{read_foreign_key_inventory, read_migration_inventory, read_relations};
-use self::mapping::{identity_string, query_error, sha256_hex, validate_database_name};
+use self::mapping::{column, query_error, sha256_hex, validate_database_name};
 use self::policy::{
     build_policy_family_inventory, build_policy_table_inventory, load_retention_policy,
 };
@@ -107,29 +106,26 @@ impl DatabaseStore {
         .fetch_one(&mut *transaction)
         .await
         .map_err(|source| query_error("database_identity", source))?;
-        let database_name = identity_string(&identity, "database_name", "database_identity")?;
+        let database_name: String = column(&identity, "database_name", "database_identity")?;
         if database_name != confirmed_database_name {
             return Err(RetentionInventoryError::DatabaseMismatch {
                 expected: confirmed_database_name.to_owned(),
                 actual: database_name,
             });
         }
-        let server_version = identity_string(&identity, "server_version", "database_identity")?;
-        let server_version_num =
-            identity_string(&identity, "server_version_num", "database_identity")?;
-        let transaction_snapshot =
-            identity_string(&identity, "transaction_snapshot", "database_identity")?;
-        let transaction_read_only =
-            identity_string(&identity, "transaction_read_only", "database_identity")?;
+        let server_version: String = column(&identity, "server_version", "database_identity")?;
+        let server_version_num: String =
+            column(&identity, "server_version_num", "database_identity")?;
+        let transaction_snapshot: String =
+            column(&identity, "transaction_snapshot", "database_identity")?;
+        let transaction_read_only: String =
+            column(&identity, "transaction_read_only", "database_identity")?;
         if transaction_read_only != "on" {
             return Err(RetentionInventoryError::ReadOnlyTransactionInvalid);
         }
-        let statistics_reset_at: Option<Timestamp> = identity
-            .try_get("statistics_reset_at")
-            .map_err(|source| query_error("database_identity", source))?;
-        let collected_at = identity
-            .try_get("collected_at")
-            .map_err(|source| query_error("database_identity", source))?;
+        let statistics_reset_at: Option<Timestamp> =
+            column(&identity, "statistics_reset_at", "database_identity")?;
+        let collected_at = column(&identity, "collected_at", "database_identity")?;
 
         let marker_exists =
             crate::database::migrations::evidence::postgres_history_present(&mut *transaction)

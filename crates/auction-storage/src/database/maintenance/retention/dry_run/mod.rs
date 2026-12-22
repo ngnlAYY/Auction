@@ -18,7 +18,8 @@ mod counts;
 mod model;
 
 use self::counts::{
-    add, heartbeats, realtime_events, realtime_failures, session_table_counts, sessions, sub,
+    add, heartbeats, realtime_events, realtime_failures, session_table_counts, sessions,
+    table_counts,
 };
 use super::cutoff::retention_cutoff;
 pub use model::*;
@@ -247,31 +248,14 @@ async fn count_family_tables(
                 let counts =
                     heartbeats(transaction, cutoff(cutoffs, "service_heartbeat_expired_grace")?)
                         .await?;
-                RetentionTableDryRun {
-                    table: table.to_owned(),
-                    rule_ids,
-                    total_rows: counts.total,
-                    candidate_rows: counts.candidates,
-                    retained_rows: sub(counts.total, counts.candidates)?,
-                    blocked_rows: 0,
-                    excluded_active_rows: 0,
-                    grace_rows: 0,
-                    unresolved_rows: 0,
-                }
+                table_counts(table, rule_ids, counts.total, counts.candidates)?
             }
             "realtime_events" => {
                 let counts =
                     realtime_events(transaction, cutoff(cutoffs, "realtime_event_age")?).await?;
                 RetentionTableDryRun {
-                    table: table.to_owned(),
-                    rule_ids,
-                    total_rows: counts.total,
-                    candidate_rows: counts.candidates,
-                    retained_rows: sub(counts.total, counts.candidates)?,
                     blocked_rows: counts.blocked,
-                    excluded_active_rows: 0,
-                    grace_rows: 0,
-                    unresolved_rows: 0,
+                    ..table_counts(table, rule_ids, counts.total, counts.candidates)?
                 }
             }
             "realtime_failures" => {
@@ -281,15 +265,8 @@ async fn count_family_tables(
                 )
                 .await?;
                 RetentionTableDryRun {
-                    table: table.to_owned(),
-                    rule_ids,
-                    total_rows: counts.total,
-                    candidate_rows: counts.candidates,
-                    retained_rows: sub(counts.total, counts.candidates)?,
-                    blocked_rows: 0,
-                    excluded_active_rows: 0,
-                    grace_rows: 0,
                     unresolved_rows: counts.unresolved,
+                    ..table_counts(table, rule_ids, counts.total, counts.candidates)?
                 }
             }
             "public_sessions" => {

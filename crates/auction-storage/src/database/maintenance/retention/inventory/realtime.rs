@@ -1,8 +1,8 @@
 //! realtime stream、consumer 和 failure 水位盘点。
 
-use sqlx::{Row, postgres::PgRow};
+use sqlx::postgres::PgRow;
 
-use super::mapping::query_error;
+use super::mapping::{column, query_error};
 use crate::database::maintenance::retention::inventory::{
     MAX_REALTIME_STREAMS, PostgresRealtimeCoverage, PostgresRealtimeInventory,
     PostgresRealtimeStreamInventory, REALTIME_STREAM_QUERY_LIMIT, RetentionInventoryError,
@@ -83,12 +83,10 @@ pub(super) async fn read_realtime_inventory(
     .fetch_one(&mut **transaction)
     .await
     .map_err(|source| query_error("realtime_coverage", source))?;
-    let configured_stream_count: i64 = coverage_row
-        .try_get("configured_stream_count")
-        .map_err(|source| query_error("realtime_coverage", source))?;
-    let configured_consumer_offset_count: i64 = coverage_row
-        .try_get("configured_consumer_offset_count")
-        .map_err(|source| query_error("realtime_coverage", source))?;
+    let configured_stream_count: i64 =
+        column(&coverage_row, "configured_stream_count", "realtime_coverage")?;
+    let configured_consumer_offset_count: i64 =
+        column(&coverage_row, "configured_consumer_offset_count", "realtime_coverage")?;
     let diagnostic_consumer_offset_count = streams
         .iter()
         .try_fold(0_i64, |total, stream| total.checked_add(stream.consumer_count))
@@ -114,33 +112,31 @@ pub(super) fn map_realtime_stream(
     row: PgRow,
 ) -> Result<PostgresRealtimeStreamInventory, RetentionInventoryError> {
     Ok(PostgresRealtimeStreamInventory {
-        stream_key: row
-            .try_get("stream_key")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        min_sequence: row
-            .try_get("min_sequence")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        max_sequence: row
-            .try_get("max_sequence")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        event_count: row
-            .try_get("event_count")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        consumer_count: row
-            .try_get("consumer_count")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        diagnostic_min_consumer_offset: row
-            .try_get("diagnostic_min_consumer_offset")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        events_below_diagnostic_min_offset: row
-            .try_get("events_below_diagnostic_min_offset")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        unresolved_failure_min_sequence: row
-            .try_get("unresolved_failure_min_sequence")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
-        unresolved_failure_max_sequence: row
-            .try_get("unresolved_failure_max_sequence")
-            .map_err(|source| query_error("realtime_stream_inventory", source))?,
+        stream_key: column(&row, "stream_key", "realtime_stream_inventory")?,
+        min_sequence: column(&row, "min_sequence", "realtime_stream_inventory")?,
+        max_sequence: column(&row, "max_sequence", "realtime_stream_inventory")?,
+        event_count: column(&row, "event_count", "realtime_stream_inventory")?,
+        consumer_count: column(&row, "consumer_count", "realtime_stream_inventory")?,
+        diagnostic_min_consumer_offset: column(
+            &row,
+            "diagnostic_min_consumer_offset",
+            "realtime_stream_inventory",
+        )?,
+        events_below_diagnostic_min_offset: column(
+            &row,
+            "events_below_diagnostic_min_offset",
+            "realtime_stream_inventory",
+        )?,
+        unresolved_failure_min_sequence: column(
+            &row,
+            "unresolved_failure_min_sequence",
+            "realtime_stream_inventory",
+        )?,
+        unresolved_failure_max_sequence: column(
+            &row,
+            "unresolved_failure_max_sequence",
+            "realtime_stream_inventory",
+        )?,
         watermark_kind: "all_configured_consumers_not_authoritative_safe_watermark",
         eligibility_assessed: false,
         eligibility_authorized: false,

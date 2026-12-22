@@ -59,26 +59,8 @@ pub(super) async fn apply_preview_plan_postgres(
         }
     }
 
-    let intake_target = sqlx::query(
-        "SELECT auction_id, target_status, state_version
-             FROM public.auction_intake_targets
-             WHERE world_id = $1
-             FOR UPDATE",
-    )
-    .bind(&world_id)
-    .fetch_optional(&mut **transaction.transaction_mut())
-    .await
-    .map_err(map_sql_error)?;
-    let Some(intake_target) = intake_target else {
-        return Err(CompetitionTransactionError::InvalidState);
-    };
-    let target_auction_id: Uuid = intake_target.try_get("auction_id").map_err(map_sql_error)?;
-    let target_status: String = intake_target.try_get("target_status").map_err(map_sql_error)?;
-    let target_version: i64 = intake_target.try_get("state_version").map_err(map_sql_error)?;
-    if target_auction_id != auction.id.as_uuid() || target_status != "draft" || target_version <= 0
-    {
-        return Err(CompetitionTransactionError::InvalidState);
-    }
+    let target_version =
+        super::lock_intake_target(transaction, &world_id, auction, "draft").await?;
 
     // Preview 仍接收当期装备；空目录依然要在状态写入前拒绝，避免生成无法开放的活跃场次。
     let pending_count: i64 = sqlx::query_scalar(
