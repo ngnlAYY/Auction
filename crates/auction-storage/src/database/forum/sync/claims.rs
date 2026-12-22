@@ -11,6 +11,31 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 
+/// 失败行确定从未创建过远端主题，重领只能走创建路径；`$sync` 是 `auction_forum_sync` 的别名。
+///
+/// 失败码闭集与 Worker 的 `requires_reconciliation` 互补：写后失败、授权重试与楼层冲突只做对账，
+/// `write_authorization_required` 等待人工。领取与失败告警共用本片段，不再领取的行才不计告警。
+macro_rules! topic_never_created_sql {
+    ($sync:literal) => {
+        concat!(
+            "(",
+            $sync,
+            ".status = 'failed' AND ",
+            $sync,
+            ".thread_id IS NULL AND COALESCE(",
+            $sync,
+            ".last_error_code, '') NOT IN (
+                'write_unknown', 'publish_proof_failed', 'write_retry_authorized',
+                'write_authorization_required', 'fixed_layout_conflict'
+            ) AND left(COALESCE(",
+            $sync,
+            ".last_error_code, ''), 10) <> 'reconcile_')"
+        )
+    };
+}
+
+pub(crate) use topic_never_created_sql;
+
 pub(super) async fn claim_due_postgres(
     store: &DatabaseStore,
     worker_id: &str,
@@ -43,9 +68,14 @@ pub(super) async fn claim_due_postgres(
     .await
     .sql_context("初始化论坛同步投影失败")?;
 
-    // 启动水位仅重新领取历史凭据失败或未知写入；原失败码随 claim 传给 Worker，后者只能只读对账。
-    // updated_at 越过首轮水位后不再走此分支，避免同一进程热循环；人工授权门禁不在白名单内。
-    let rows = sqlx::query(
+    // 启动水位让每个 Worker 进程对首轮之前的失败行各重试一次：修正配置、发布修复版或版主删除
+    // 占楼帖之后重启即可恢复，确定性失败不再永久停住（不变量 5）。原失败码随 claim 传给 Worker：
+    // 写后失败的码（write_unknown、publish_proof_failed、reconcile_*）只能先按精确标题只读对账，
+    // 其余码都产生于创建主题的 POST 之前，重试不会重复发帖（不变量 4）。
+    // updated_at 越过首轮水位后不再走此分支，避免同一进程热循环；人工授权门禁始终不在此列。
+    // 从未建过主题的失败行一经重领就会真实发帖：启动分支只在 preview/live 放行，已结算场次在任何
+    // 分支都不再补帖；主题可能已存在的行只读对账，不受此限。
+    let rows = sqlx::query(concat!(
         "SELECT sync.auction_id, auction.state_version, sync.thread_id AS existing_thread_id,
                 CASE WHEN sync.status = 'publishing' THEN 'write_unknown'
                      ELSE sync.last_error_code END AS previous_failure_code
@@ -63,7 +93,10 @@ pub(super) async fn claim_due_postgres(
                OR (auction.status IN ('live', 'final', 'settling', 'settled')
                    AND auction.opened_at IS NOT NULL)
            )
-           AND (auction.status <> 'settled' OR sync.terminal_refresh_enabled)
+           AND (auction.status <> 'settled'
+                OR (sync.terminal_refresh_enabled AND NOT ",
+        topic_never_created_sql!("sync"),
+        "))
            AND (
                (sync.status IN ('pending', 'failed')
                 AND (sync.last_error_code IS NULL OR sync.last_error_code NOT IN (
@@ -74,11 +107,11 @@ pub(super) async fn claim_due_postgres(
                 AND sync.next_attempt_at <= $1)
                OR ($3::timestamptz IS NOT NULL
                    AND sync.status = 'failed'
-                   AND sync.last_error_code IN (
-                       'credential_unavailable', 'write_unknown', 'publish_proof_failed',
-                       'reconcile_write_unknown', 'reconcile_publish_proof_failed'
-                   )
-                   AND sync.updated_at < $3)
+                   AND sync.last_error_code <> 'write_authorization_required'
+                   AND sync.updated_at < $3
+                   AND (auction.status IN ('preview', 'live') OR NOT ",
+        topic_never_created_sql!("sync"),
+        "))
                OR (sync.status = 'publishing'
                    AND (sync.lease_expires_at IS NULL OR sync.lease_expires_at <= $1))
                OR (sync.status = 'published'
@@ -87,7 +120,7 @@ pub(super) async fn claim_due_postgres(
          ORDER BY sync.next_attempt_at, sync.auction_id
          LIMIT $2
          FOR UPDATE OF sync SKIP LOCKED",
-    )
+    ))
     .bind(now)
     .bind(i64::from(limit))
     .bind(startup_recovery_before)

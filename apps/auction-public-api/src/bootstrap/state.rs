@@ -439,7 +439,8 @@ async fn connect_store(
             .with_database_recorder(metrics.database())
             .with_runtime_switches(switches.clone())
             .with_migration_compatibility_mode(config.readiness.migration_compatibility_mode)
-            .with_migration_readiness_recorder(metrics.migration_readiness()),
+            .with_migration_readiness_recorder(metrics.migration_readiness())
+            .with_public_base_url(config.public_base_url().map(str::to_owned)),
     );
     let runtime_switch_task = auction_process::TaskGuard::new(
         auction_jobs::start_runtime_switch_refresh(store.clone(), switches.clone()).await,

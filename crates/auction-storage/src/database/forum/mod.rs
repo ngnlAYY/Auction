@@ -16,6 +16,8 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 
+pub(crate) use sync::topic_never_created_sql;
+
 impl PublicForumReader for DatabaseStore {
     fn public_forum_sync_enabled(&self) -> ApplicationFuture<'_, Option<bool>> {
         Box::pin(async move { forum_sync_enabled_postgres(self).await })

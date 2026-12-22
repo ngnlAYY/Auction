@@ -710,6 +710,35 @@ async fn postgres_lot_watch_outbox_round_trip_is_exactly_once() {
     assert_eq!(notifications_after, 3, "重复处理不得产生第二条提醒");
 }
 
+/// 即时出价的提醒正文由处理该出价的进程渲染并冻结：注入公开站点 origin 后正文带拍品链接，
+/// 未注入时只写拍品编号，不编造链接。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_immediate_outbid_reminder_links_the_lot_when_public_origin_is_configured() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let seed = "outbid-link";
+    let seeded = seed_round_with_filler(&store, seed, 2, false).await;
+    let origins = [None, Some("https://auction.example.invalid".to_owned())];
+    for (index, origin) in origins.into_iter().enumerate() {
+        let lot_id = seeded.lots[index];
+        let linked = origin.is_some();
+        let public = Arc::new(store.clone().with_public_base_url(origin));
+        DatabaseCompetitionCommands::new(public)
+            .place_bid(place_bid_command(seed, index, lot_id, seeded.bidders[index]))
+            .await
+            .expect("出价必须被接受");
+        let payload: String = scalar(
+            store.postgres_pool(),
+            "SELECT payload::text FROM public.lot_watch_notifications WHERE lot_id = $1",
+            lot_id,
+            "读取冻结的提醒正文",
+        )
+        .await;
+        let link = format!("https://auction.example.invalid/lots/{lot_id}");
+        assert_eq!(payload.contains(&link), linked, "{payload}");
+        assert_eq!(payload.contains("http"), linked, "{payload}");
+    }
+}
+
 /// 同一 lot 的竞价事件必须按 `state_version` 顺序应用：更早的事件未完成（含崩溃遗留的
 /// 过期租约）时，后续事件不得越过顺序屏障。回收过期租约后按序补完，提醒不丢失、不重复。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,4 +1,4 @@
-//! 论坛未知写入的只读清单与人工重新写入授权；状态只能从 `write_authorization_required` 推进到
+//! 论坛失败主题的只读清单与人工重新写入授权；状态只能从 `write_authorization_required` 推进到
 //! `write_retry_authorized`，账本、状态更新和追加式审计同事务提交，远端 POST 仍由 Worker 执行。
 
 use auction_application::core::ApplicationError;
@@ -24,6 +24,8 @@ pub(super) async fn list(
     store: &DatabaseStore,
     limit: u16,
 ) -> Result<Vec<ForumSyncRecoveryItem>, ApplicationError> {
+    // 与 `forum_sync_failed` 告警同源：列出全部失败行（含写入前的确定性失败）与租约已过期的
+    // 发布中行，运维据失败码判断是修正配置后重启 Worker，还是需要授权重试。
     let rows = sqlx::query(
         "SELECT auction_id, status, source_revision, attempt_count,
                 CASE WHEN status = 'publishing' THEN 'write_unknown'
@@ -31,18 +33,14 @@ pub(super) async fn list(
                 next_attempt_at, updated_at
          FROM public.auction_forum_sync
          WHERE (status = 'publishing' AND lease_expires_at <= CURRENT_TIMESTAMP)
-            OR last_error_code IN (
-                'write_unknown', 'publish_proof_failed',
-                'write_authorization_required', 'write_retry_authorized'
-            )
-            OR left(last_error_code, 10) = 'reconcile_'
+            OR (status = 'failed' AND last_error_code IS NOT NULL)
          ORDER BY updated_at DESC, auction_id
          LIMIT $1",
     )
     .bind(i64::from(limit))
     .fetch_all(store.pool())
     .await
-    .sql_context("读取论坛未知写入恢复清单失败")?;
+    .sql_context("读取论坛失败主题恢复清单失败")?;
 
     rows.into_iter().map(map_item).collect()
 }

@@ -50,6 +50,11 @@ impl AppConfig {
         self.secrets.database_url.as_ref().map(SecretString::expose_secret)
     }
 
+    /// 返回有效的公开站点 origin：公共文件的值已在加载时并入论坛区块。
+    pub fn public_base_url(&self) -> Option<&str> {
+        self.worker.forum.public_base_url.as_deref()
+    }
+
     /// 返回有效 Worker 并发；省略时使用 8。
     pub fn worker_concurrency(&self) -> u16 {
         self.worker.concurrency.unwrap_or(DEFAULT_WORKER_CONCURRENCY)

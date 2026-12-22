@@ -112,13 +112,39 @@ pub(super) fn sender_identity(document: &Html, base: &Url) -> Result<String, For
     identities.into_iter().next().ok_or(ForumPmError::Protocol)
 }
 
-/// 只接受文本与 br；不把图片、隐藏控件、引用或脚本当作完整冻结正文。
-pub(super) fn plain_body(element: ElementRef<'_>) -> Result<String, ForumPmError> {
+/// 只接受文本、br 与冻结正文自身 URL 的自动链接；不把图片、隐藏控件、引用或脚本当作完整冻结正文。
+///
+/// 论坛把正文里的裸 URL 渲染成 `<a>`，外站链接前另加 `[<strong>主机名</strong>] `（主题页语料
+/// `topic-302133.html` 有同形渲染，私信页尚无含链接的真实语料）。链接按 `href` 还原，调用方仍
+/// 须把还原结果与冻结正文逐字比较，证明强度不变。
+pub(super) fn plain_body(
+    element: ElementRef<'_>,
+    frozen_body: &str,
+) -> Result<String, ForumPmError> {
     let mut result = String::new();
-    for node in element.descendants().skip(1) {
+    let mut nodes = element.children();
+    while let Some(node) = nodes.next() {
         match node.value() {
             Node::Text(text) => result.push_str(text),
             Node::Element(value) if value.name() == "br" => result.push('\n'),
+            Node::Element(value) if value.name() == "a" => {
+                let (href, _) = frozen_link(ElementRef::wrap(node), frozen_body)?;
+                result.push_str(href);
+            }
+            Node::Element(value) if value.name() == "strong" => {
+                // 主机名前缀必须完整且紧邻它所描述的链接；冻结正文禁止方括号，不会与原文混淆。
+                let host = only_text(ElementRef::wrap(node))?;
+                let closing = nodes.next().and_then(|next| next.value().as_text());
+                let (href, url) =
+                    frozen_link(nodes.next().and_then(ElementRef::wrap), frozen_body)?;
+                if result.pop() != Some('[')
+                    || closing.is_none_or(|text| text.trim() != "]")
+                    || url.host_str() != Some(host.as_str())
+                {
+                    return Err(ForumPmError::Protocol);
+                }
+                result.push_str(href);
+            }
             _ => return Err(ForumPmError::Protocol),
         }
         if result.len() > 8192 {
@@ -130,6 +156,44 @@ pub(super) fn plain_body(element: ElementRef<'_>) -> Result<String, ForumPmError
         return Err(ForumPmError::Protocol);
     }
     Ok(normalize(&result))
+}
+
+/// 核对自动链接：`href` 必须是冻结正文里某个完整 http(s) URL（只允许其后有标点），显示文字
+/// 必须是该 URL 或论坛的 `前段...后段` 缩写。
+fn frozen_link<'a>(
+    anchor: Option<ElementRef<'a>>,
+    frozen_body: &str,
+) -> Result<(&'a str, Url), ForumPmError> {
+    let anchor = anchor.filter(|node| node.value().name() == "a").ok_or(ForumPmError::Protocol)?;
+    let href = anchor.value().attr("href").ok_or(ForumPmError::Protocol)?;
+    let url = Url::parse(href).map_err(safe_diagnostics::warn_map(
+        "forum_pm",
+        "parse_body_link",
+        || ForumPmError::Protocol,
+    ))?;
+    let is_frozen = frozen_body.split_ascii_whitespace().any(|word| {
+        word.strip_prefix(href)
+            .is_some_and(|tail| tail.bytes().all(|byte| b".,;:!?)".contains(&byte)))
+    });
+    let label = only_text(Some(anchor))?;
+    let is_label = label == href
+        || label.split_once("...").is_some_and(|(head, tail)| {
+            !head.is_empty() && href.starts_with(head) && href.ends_with(tail)
+        });
+    if !matches!(url.scheme(), "http" | "https") || !is_frozen || !is_label {
+        return Err(ForumPmError::Protocol);
+    }
+    Ok((href, url))
+}
+
+/// 读取只含文本子节点的元素；夹带任何其他节点都失败关闭。
+fn only_text(element: Option<ElementRef<'_>>) -> Result<String, ForumPmError> {
+    let element = element.ok_or(ForumPmError::Protocol)?;
+    let mut value = String::new();
+    for node in element.children() {
+        value.push_str(node.value().as_text().ok_or(ForumPmError::Protocol)?);
+    }
+    Ok(value)
 }
 
 pub(super) fn normalize(value: &str) -> String {
@@ -147,7 +211,7 @@ pub(super) fn normalize(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use auction_application::forum::{ForumPmError, ForumPmMessage};
-    use scraper::{Html, Selector};
+    use scraper::{ElementRef, Html, Selector};
     use url::Url;
 
     use super::{
@@ -260,6 +324,7 @@ mod tests {
 
     #[test]
     fn plain_body_keeps_text_and_br_only() {
+        let plain_body = |element: ElementRef<'_>| plain_body(element, "a b");
         let body = |html: &str| {
             let document = Html::parse_fragment(html);
             let element = document.select(&Selector::parse("div").unwrap()).next().unwrap();
@@ -276,5 +341,47 @@ mod tests {
         }
         assert_eq!(normalize("  x \t y\n"), "x y");
         assert_eq!(normalize(""), "");
+    }
+
+    #[test]
+    fn plain_body_restores_only_links_frozen_in_the_message() {
+        const URL: &str = "https://auction.example.com/lots/00000000-0000-4000-8000-000000000009";
+        let frozen = format!("Outbid. View the lot: {URL} Notification: x.");
+        let matches = |inner: &str| {
+            let document = Html::parse_fragment(&format!("<div>{inner}</div>"));
+            let element = document.select(&Selector::parse("div").unwrap()).next().unwrap();
+            plain_body(element, &frozen).is_ok_and(|body| body == frozen)
+        };
+        let around = |link: &str| format!("Outbid. View the lot: {link} Notification: x.");
+        let anchor = format!("<a href='{URL}' target='_blank'>{URL}</a>");
+        let short =
+            format!("<a href='{URL}'>https://auction.example.com/lots/00...000000000009</a>");
+        for link in [
+            URL.to_owned(),
+            anchor.clone(),
+            short,
+            format!("[<strong>auction.example.com</strong>] {anchor}"),
+        ] {
+            assert!(matches(&around(&link)), "{link}");
+        }
+        let other = URL.replace("0009", "0008");
+        for link in [
+            // 指向冻结正文之外的地址，或显示文字与目标不符。
+            format!("<a href='{other}'>{other}</a>"),
+            format!("<a href='{other}'>{URL}</a>"),
+            format!("<a href='{URL}'>{other}</a>"),
+            // 只有前半段是链接：真实目标已不是冻结的 URL。
+            "<a href='https://auction.example.com'>https://auction.example.com</a>\
+             /lots/00000000-0000-4000-8000-000000000009"
+                .to_owned(),
+            // 前缀主机名不符、前缀不完整或夹带其他元素。
+            format!("[<strong>evil.example</strong>] {anchor}"),
+            format!("<strong>auction.example.com</strong> {anchor}"),
+            format!("[<strong>auction.example.com</strong>] {URL}"),
+            format!("<a href='{URL}'><img src=x>{URL}</a>"),
+            format!("{anchor}<b>x</b>"),
+        ] {
+            assert!(!matches(&around(&link)), "{link}");
+        }
     }
 }

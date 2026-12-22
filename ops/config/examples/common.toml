@@ -2,6 +2,9 @@
 
 # 可选：tracing 过滤器，逗号分隔的 `级别` 或 `target=级别`；省略时为 `info,<服务名>=debug`。
 log_filter = "info,auction=debug"
+# Worker 未设置 worker.forum.public_base_url 时沿用下一项；两处都设置时必须是同一 origin。旧版程序不认识此键，回退程序前须先删除。
+# 可选：公开站点 origin，只接受无凭据、无路径的 HTTPS origin 或回环 HTTP origin；省略时 Public 即时出价的被超提醒只写拍品编号、不带链接。
+# public_base_url = "https://auction.example.invalid"
 
 # 可选区块：进程本地 Prometheus 指标；Admin runtime 仅在重启时覆盖 Admin 的 enabled。
 [metrics]

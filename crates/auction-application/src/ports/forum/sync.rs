@@ -17,7 +17,7 @@ use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 use crate::ports::public::{PublicEquipmentGameLink, PublicEquipmentLinkTarget};
 
-/// 运维侧单次最多列出的论坛未知写入恢复项数。
+/// 运维侧单次最多列出的论坛失败主题恢复项数。
 pub const MAX_FORUM_SYNC_RECOVERY_ITEMS: u16 = 100;
 
 /// 六个其他新状态、七个旧无前缀状态、七个旧短标题及两种更早标题；仅用于精确只读对账。
@@ -371,7 +371,7 @@ pub struct ForumPublishedLayout {
     pub system_log_post_id: String,
 }
 
-/// 论坛未知写入与人工授权状态的安全运维投影。
+/// 论坛失败主题（写入前失败、写入未知、待人工授权）的安全运维投影。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForumSyncRecoveryItem {
     pub auction_id: Uuid,
@@ -404,7 +404,8 @@ pub struct ForumWriteRetryAuthorizationResult {
 }
 
 pub trait ForumSyncStore: Send + Sync {
-    /// 领取 due 任务；启动恢复水位只放行首轮前的凭据失败及未知写入只读对账，`None` 表示凭据不可用。
+    /// 领取 due 任务；启动恢复水位让首轮前的失败行各重试一次（不等退避到期），`None` 表示凭据不可用。
+    /// 从未建过主题的失败行只在 preview/live 场次随启动恢复，已结算场次一律不再领取，不为历史拍卖补帖。
     /// 恢复必须将原失败码传入 claim，不授予 POST 权限；待人工写入授权的任务仍不领取。
     /// 领取前按实际凭据可用世界过滤，空集合不领取，不能让不可用世界占满批次。
     fn claim_due(

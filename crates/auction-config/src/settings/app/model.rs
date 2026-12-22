@@ -102,6 +102,8 @@ impl PublicSessionFileConfig {
 pub(super) struct CommonFileConfig {
     /// 可选 tracing 过滤器；省略时由装配根采用默认过滤器。
     pub(super) log_filter: Option<String>,
+    /// 公开站点 origin；Public 与 Worker 冻结被超提醒正文时共用，省略时只有 Worker 角色值生效。
+    pub(super) public_base_url: Option<String>,
     /// 进程本地 Prometheus 指标公共默认值；Admin runtime 仍可在重启时覆盖。
     pub(super) metrics: MetricsConfig,
     pub(super) readiness: ReadinessConfig,

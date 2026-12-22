@@ -536,7 +536,7 @@ auction-cli forum authorize-retry --auction-id <拍卖UUID> --command-id <UUID> 
   --confirm 'AUTHORIZE FORUM WRITE <拍卖UUID>'
 ```
 
-`recovery` 只读列出主题写入结果未知、只读对账中或等待人工授权的拍卖。Worker 对未知写入先按精确标题只读查找主题；未命中时停在 `write_authorization_required`，此时才可用 `authorize-retry` 以稳定命令 ID、逐字确认与追加审计授权下一次创建尝试。同一命令 ID 换参数即冲突。
+`recovery` 只读列出全部建帖失败的拍卖：写入结果未知、只读对账中、等待人工授权，以及建帖前就失败的主题（如 `protocol_drift`、`body_too_large`、`configuration`、`equipment_links_failed`）。建帖前失败的主题没有发出过创建请求，不需要也不接受 `authorize-retry`：按失败码修正后重启 Worker，仍在 Preview 或 Live 的场次每次启动各重试一次，已结束的场次不再补帖，见[docs/guide/forum.md#写入安全](../../docs/guide/forum.md#写入安全)。Worker 对未知写入先按精确标题只读查找主题；未命中时停在 `write_authorization_required`，此时才可用 `authorize-retry` 以稳定命令 ID、逐字确认与追加审计授权下一次创建尝试。同一命令 ID 换参数即冲突。
 
 ### 论坛撞名后释放旧名
 

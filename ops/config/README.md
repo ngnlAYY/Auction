@@ -52,6 +52,7 @@
 | 区块 | 用途 |
 | --- | --- |
 | `log_filter` | tracing 过滤器，默认 `info,<服务名>=debug`；语法是逗号分隔的 `级别` 或 `target=级别`（级别为 `trace`/`debug`/`info`/`warn`/`error`/`off`，target 按前缀匹配、最长者生效），不支持按 span 或字段过滤，空值、裸 target 与含空白的写法在 `config check` 与启动时被拒绝；追加 `auction_observability::log_dedup=off` 可重启后关闭重复错误去重 |
+| `public_base_url` | 公开站点 origin（无凭据、无路径的 HTTPS，或回环 HTTP），默认省略。Public 用它给即时出价触发的被超提醒加拍品链接，省略时正文只写拍品编号；Worker 未设置 `worker.forum.public_base_url` 时沿用它，两处都设置时必须是同一 origin，否则拒绝启动。三个角色都升级到支持此键的版本后再填写，[程序回退](../deploy/RECOVERY.md#程序回退)到旧版前先删除：旧程序会因未知字段拒绝加载。只影响之后创建的提醒，已冻结的正文不变。首次设置生成的配置会写入此值 |
 | `[metrics]` | 进程指标开关、转发拒绝与可选附加出口（见下） |
 | `[readiness]` | 审计失败模式、迁移兼容模式与 HTTP 就绪缓存，见[就绪策略](#就绪策略) |
 | `[consignment]` | 寄售市场开关、登记限制与后台解析预算，见[寄售服务](#寄售服务) |
@@ -265,7 +266,7 @@ cron 排程（`worker.mooglemail.schedule`、`maintenance_schedule` 与托管的
 | 拍卖模板与启用的排期 | 经济、结算、恢复模板供创建与生命周期使用；周钟点、有效世界和邮箱、启用的早鸟日历供排期与收件门禁使用。 |
 | 启用的 MoogleMail | 邮件世界、邮箱、有效发件人白名单及装备筛选决定收件；启用通道的邮件 endpoint origin、收件与维护日程、备用起拍价、rekey、传输响应上限、页数、请求间隔及超时、Sent 基线、隔离回退基线、观察与扫描间隔、邮箱租约及续租在装配时绑定。 |
 | 启用的论坛同步 | 启动时绑定启用通道的论坛 endpoint origin、正文核验、凭据作用域、目标板块、响应与分页预算、请求间隔及超时、租约和论坛标色规则。作用域是世界名。 |
-| 公开地址 `worker.forum.public_base_url` | 规范化的 origin 用来生成论坛贴与被超提醒中的公开链接。论坛同步关闭时仍影响提醒。 |
+| 公开地址 `worker.forum.public_base_url` | 有效值含从 common 的 `public_base_url` 沿用的结果。规范化的 origin 用来生成论坛贴与被超提醒中的公开链接。论坛同步关闭时仍影响提醒。 |
 | 启用的运维告警 | 扫描策略、批次、阈值、启用的通知渠道、邮件通知目标及启用的 webhook JSON 正文模板在启动时绑定。 |
 | Worker 业务循环与 bot 名单 | 生命周期循环的并发、批次、轮询间隔、抖动、处理超时、恢复重试间隔；投递的领取租约、续租和发送宽限；履约与恢复的启动参数；bot 名单供内部履约识别。 |
 
