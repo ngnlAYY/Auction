@@ -7,23 +7,18 @@ use uuid::Uuid;
 
 use super::{MailTemplateSet, MailTemplateStoreError};
 
-/// 修订动作。恢复默认也是一条事实：之后内置默认正文更新时，该模板随代码一起更新。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailTemplateOperation {
-    /// 保存运营编写的正文。
-    Set,
-    /// 放弃运营正文，回到内置默认正文。
-    Reset,
-}
-
-impl MailTemplateOperation {
-    /// SQL 与审计共用的固定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Set => "set",
-            Self::Reset => "reset",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 修订动作。恢复默认也是一条事实：之后内置默认正文更新时，该模板随代码一起更新。
+    ///
+    /// 稳定名称是 SQL 与审计共用的固定标签。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum MailTemplateOperation {
+        /// 保存运营编写的正文。
+        Set => "set",
+        /// 放弃运营正文，回到内置默认正文。
+        Reset => "reset",
     }
 }
 

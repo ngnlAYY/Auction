@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingReason};
 use auction_domain::{
-    EquipmentId, EquipmentKey, EquipmentKeyEnvelope, EquipmentKeyError, valid_key_id, valid_text,
+    EquipmentId, EquipmentKey, EquipmentKeyEnvelope, EquipmentKeyError, contains_equipment_link,
+    valid_key_id, valid_text,
 };
 use auction_time::Timestamp;
 use subtle::ConstantTimeEq;
@@ -151,12 +152,6 @@ fn safe_text(value: &str, max: usize) -> bool {
     valid_text(value, max)
         && !value.contains(['\u{2028}', '\u{2029}'])
         && !contains_equipment_link(value)
-}
-
-pub(super) fn contains_equipment_link(value: &str) -> bool {
-    [b"/equip/".as_slice(), b"/equip?".as_slice(), b"key=".as_slice()].into_iter().any(|fragment| {
-        value.as_bytes().windows(fragment.len()).any(|part| part.eq_ignore_ascii_case(fragment))
-    })
 }
 
 /// 可提交的完整观察，持有人仅用于锁内资格核验。

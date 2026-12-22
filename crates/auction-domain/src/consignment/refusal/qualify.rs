@@ -13,29 +13,35 @@ pub enum Qualification {
     Pending(PendingReason),
 }
 
-/// 确定不计入的原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotCounted {
-    /// 上游确认交割已关闭（含退件时刻早于界点、事后才证清的情形），或退回发生在有效交割
-    /// 关闭界点及以后：只核销本金，不入窗。
-    AfterDeliveryClosed,
-    /// 已付款或存在相反的实物交付证据。
-    PaidOrOpposite,
-    /// 退回物与原轮资产不符。
-    WrongAsset,
-    /// 同一 K、同一原轮重复退件。
-    Duplicate,
+crate::closed_enum! {
+    [parse = parse]
+    /// 确定不计入的原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum NotCounted {
+        /// 上游确认交割已关闭（含退件时刻早于界点、事后才证清的情形），或退回发生在有效交割
+        /// 关闭界点及以后：只核销本金，不入窗。
+        AfterDeliveryClosed => "after_delivery_closed",
+        /// 已付款或存在相反的实物交付证据。
+        PaidOrOpposite => "paid_or_opposite",
+        /// 退回物与原轮资产不符。
+        WrongAsset => "wrong_asset",
+        /// 同一 K、同一原轮重复退件。
+        Duplicate => "duplicate",
+    }
 }
 
-/// 待判原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PendingReason {
-    /// 远端分钟区间横跨关闭界点。
-    BoundaryMinuteAmbiguous,
-    /// 可交付性有争议、与界点矛盾或缺界点。
-    DeliverabilityDisputed,
-    /// 买家归属未证明。
-    OwnershipUnproven,
+crate::closed_enum! {
+    [parse = parse]
+    /// 待判原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PendingReason {
+        /// 远端分钟区间横跨关闭界点。
+        BoundaryMinuteAmbiguous => "boundary_minute_ambiguous",
+        /// 可交付性有争议、与界点矛盾或缺界点。
+        DeliverabilityDisputed => "deliverability_disputed",
+        /// 买家归属未证明。
+        OwnershipUnproven => "ownership_unproven",
+    }
 }
 
 /// 按事实本身裁决资格；先排除确定不计的情形，再处理待判，最后按季界判定。

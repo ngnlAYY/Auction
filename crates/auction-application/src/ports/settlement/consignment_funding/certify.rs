@@ -8,11 +8,14 @@ use uuid::Uuid;
 
 use crate::ports::settlement::{FundingError, FundingMutation};
 
-/// COD 腿：main 为原件付款，isekai 为载体付款。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CodLeg {
-    Original,
-    Carrier,
+auction_domain::closed_enum! {
+    [parse = from_name]
+    /// COD 腿：main 为原件付款，isekai 为载体付款。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum CodLeg {
+        Original => "original",
+        Carrier => "carrier",
+    }
 }
 
 impl CodLeg {

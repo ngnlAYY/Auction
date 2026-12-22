@@ -9,7 +9,8 @@ use super::crypto::SealedChallengeSecret;
 use crate::ports::consignment::ConsignmentError;
 
 auction_domain::closed_enum! {
-    /// 通知种类，对应 `deliver_right_notice` 的工作类型。
+    [all]
+    /// 通知种类，对应 `deliver_right_notice` 的工作类型；存储层的 `c7_notice_kind_ck` 必须接受 `ALL` 全部。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum RightNoticeKind {
         /// 定位符指引（`locate`）：专用密文里是可核验的挑战码，不含定位符本身。
@@ -19,12 +20,6 @@ auction_domain::closed_enum! {
         LossReceipt => "loss_receipt",
         RightNotice => "right_notice",
     }
-}
-
-impl RightNoticeKind {
-    /// 全部种类；存储层的 `c7_notice_kind_ck` 必须全部接受。
-    pub const ALL: [Self; 4] =
-        [Self::LocatorGuidance, Self::Challenge, Self::LossReceipt, Self::RightNotice];
 }
 
 auction_domain::closed_enum! {

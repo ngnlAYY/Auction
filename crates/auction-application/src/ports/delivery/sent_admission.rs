@@ -293,51 +293,23 @@ auction_domain::redacted_debug!(SentAdmissionSnapshot |v| {
     ..
 });
 
-/// 准入阻断项闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SentAdmissionBlocker {
-    UnsupportedDeliveryScope,
-    RequiresUnclaimedWriteUnknownOrAdminFailure,
-    FulfillmentIdentityOrClaimConflict,
-    ConflictingRecoveryDisposition,
-    ExistingBindingRetirementOrConflictingAttempt,
-    RequiresUniqueReadySenderFundingAccount,
-    SenderPlayerNameMismatch,
-    FrozenCredentialRetiredOrChanged,
-    SentMinuteOutsideFrozenWindow,
-    RequiresExactUnknownSellerReservation,
-    FrozenIdentityBodyMoneyOrAssetsMismatch,
-    MissingObservedEquipmentIds,
-    ObservedEquipmentIdsMismatch,
-}
-
-impl SentAdmissionBlocker {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnsupportedDeliveryScope => "unsupported_delivery_scope",
-            Self::RequiresUnclaimedWriteUnknownOrAdminFailure => {
-                "requires_unclaimed_write_unknown_or_admin_failure"
-            }
-            Self::FulfillmentIdentityOrClaimConflict => "fulfillment_identity_or_claim_conflict",
-            Self::ConflictingRecoveryDisposition => "conflicting_recovery_disposition",
-            Self::ExistingBindingRetirementOrConflictingAttempt => {
-                "existing_binding_retirement_or_conflicting_attempt"
-            }
-            Self::RequiresUniqueReadySenderFundingAccount => {
-                "requires_unique_ready_sender_funding_account"
-            }
-            Self::SenderPlayerNameMismatch => "sender_player_name_mismatch",
-            Self::FrozenCredentialRetiredOrChanged => "frozen_credential_retired_or_changed",
-            Self::SentMinuteOutsideFrozenWindow => "sent_minute_outside_frozen_window",
-            Self::RequiresExactUnknownSellerReservation => {
-                "requires_exact_unknown_seller_reservation"
-            }
-            Self::FrozenIdentityBodyMoneyOrAssetsMismatch => {
-                "frozen_identity_body_money_or_assets_mismatch"
-            }
-            Self::MissingObservedEquipmentIds => "missing_observed_equipment_ids",
-            Self::ObservedEquipmentIdsMismatch => "observed_equipment_ids_mismatch",
-        }
+auction_domain::closed_enum! {
+    /// 准入阻断项闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SentAdmissionBlocker {
+        UnsupportedDeliveryScope => "unsupported_delivery_scope",
+        RequiresUnclaimedWriteUnknownOrAdminFailure => "requires_unclaimed_write_unknown_or_admin_failure",
+        FulfillmentIdentityOrClaimConflict => "fulfillment_identity_or_claim_conflict",
+        ConflictingRecoveryDisposition => "conflicting_recovery_disposition",
+        ExistingBindingRetirementOrConflictingAttempt => "existing_binding_retirement_or_conflicting_attempt",
+        RequiresUniqueReadySenderFundingAccount => "requires_unique_ready_sender_funding_account",
+        SenderPlayerNameMismatch => "sender_player_name_mismatch",
+        FrozenCredentialRetiredOrChanged => "frozen_credential_retired_or_changed",
+        SentMinuteOutsideFrozenWindow => "sent_minute_outside_frozen_window",
+        RequiresExactUnknownSellerReservation => "requires_exact_unknown_seller_reservation",
+        FrozenIdentityBodyMoneyOrAssetsMismatch => "frozen_identity_body_money_or_assets_mismatch",
+        MissingObservedEquipmentIds => "missing_observed_equipment_ids",
+        ObservedEquipmentIdsMismatch => "observed_equipment_ids_mismatch",
     }
 }
 

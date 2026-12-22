@@ -48,14 +48,11 @@ impl ProxyTransition {
                 };
                 if self.state_version <= 1
                     || self.old_mode != Some(self.new_mode)
-                    || !matches!(
-                        self.old_status,
-                        Some(ProxyStatus::Active | ProxyStatus::FinalFast)
-                    )
+                    || !self.old_status.is_some_and(ProxyStatus::is_active)
                     || self.old_status != Some(self.new_status)
                     || (self.new_status == ProxyStatus::FinalFast
                         && self.new_mode != ProxyMode::Fast)
-                    || !matches!(self.new_status, ProxyStatus::Active | ProxyStatus::FinalFast)
+                    || !self.new_status.is_active()
                     || self.new_maximum >= old_maximum
                     || self.reason.is_some()
                 {
@@ -103,10 +100,7 @@ impl ProxyTransition {
                 };
                 if self.state_version <= 1
                     || self.old_mode != Some(self.new_mode)
-                    || !matches!(
-                        self.old_status,
-                        Some(ProxyStatus::Active | ProxyStatus::FinalFast)
-                    )
+                    || !self.old_status.is_some_and(ProxyStatus::is_active)
                     || (self.old_status == Some(ProxyStatus::FinalFast)
                         && self.old_mode != Some(ProxyMode::Fast))
                     || self.old_maximum != Some(self.new_maximum)

@@ -55,13 +55,7 @@ impl MoogleMailGateway {
                     self.client.observe_sent_list(session.cookie(), &round, maximum_pages).await?;
                 let observed_at = observed_at.min(round.observed_at());
                 // Sent 页面只有分钟精度；含秒 cutoff 必须按所在分钟下界比较，保留整个重叠分钟。
-                let cutoff_minute = cutoff_at
-                    - auction_time::Duration::seconds(i64::from(
-                        cutoff_at.to_utc_datetime().second(),
-                    ))
-                    - auction_time::Duration::nanoseconds(i64::from(
-                        cutoff_at.timestamp_subsec_nanos(),
-                    ));
+                let cutoff_minute = cutoff_at.trunc_to_minute();
                 // 只有整份列表严格按时间非升序排列时，最后一行早于 cutoff 才能证明
                 // 其余行都已被枚举；乱序列表不得据此宣称覆盖，一律按未覆盖失败关闭。
                 let ordered =

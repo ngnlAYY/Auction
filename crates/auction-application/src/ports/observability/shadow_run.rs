@@ -10,35 +10,28 @@
 
 use std::sync::Arc;
 
-/// 影子比对的 owner 闭集；新增 owner 在此登记并声明自己的判定分支。
-///
-/// label 只来自编译期匹配，不接受请求、配置或外部服务返回的字符串。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShadowOwner {
-    /// 审计写入失败的就绪门禁：旧口径为任一失败阻断，分类口径只有
-    /// permanent/unknown 阻断；瞬时差异是预期差异，其余分支必须为零。
-    AuditReadiness,
-    /// 告警读侧：旧口径为按来源拼接的排除谓词，分类口径为统一处置事实的
-    /// `resolves_alert`；分支是被逐项比较的告警读数字段。
-    DispositionReads,
-    /// 发送前 Sent 基线：旧口径为完整排除集，候选为临时 MID 边界；分支沿用
-    /// `SentBaselineBranch` 闭集，候选无法建立时按 `full_fallback` 记不可比较原因。
-    SentBaseline,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 影子比对的 owner 闭集；新增 owner 在此登记并声明自己的判定分支。
+    ///
+    /// label 只来自编译期匹配，不接受请求、配置或外部服务返回的字符串。
+    ///
+    /// 指标按全部 owner 与各 owner 的分支预置零值。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ShadowOwner {
+        /// 审计写入失败的就绪门禁：旧口径为任一失败阻断，分类口径只有
+        /// permanent/unknown 阻断；瞬时差异是预期差异，其余分支必须为零。
+        AuditReadiness => "audit_readiness",
+        /// 告警读侧：旧口径为按来源拼接的排除谓词，分类口径为统一处置事实的
+        /// `resolves_alert`；分支是被逐项比较的告警读数字段。
+        DispositionReads => "disposition_reads",
+        /// 发送前 Sent 基线：旧口径为完整排除集，候选为临时 MID 边界；分支沿用
+        /// `SentBaselineBranch` 闭集，候选无法建立时按 `full_fallback` 记不可比较原因。
+        SentBaseline => "sent_baseline",
+    }
 }
 
 impl ShadowOwner {
-    /// 全部 owner；指标按此集合与各 owner 的分支预置零值。
-    pub const ALL: [Self; 3] = [Self::AuditReadiness, Self::DispositionReads, Self::SentBaseline];
-
-    /// 返回编译期固定的 owner 标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::AuditReadiness => "audit_readiness",
-            Self::DispositionReads => "disposition_reads",
-            Self::SentBaseline => "sent_baseline",
-        }
-    }
-
     /// 返回该 owner 的判定分支闭集。
     ///
     /// 切换条件要求每个分支都至少有一个可比较样本，因此预置零值不能当作通过；
@@ -67,26 +60,18 @@ impl ShadowOwner {
     }
 }
 
-/// 一次影子样本的结论。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShadowOutcome {
-    Match,
-    /// 新旧判定不一致，属于必须解释的差异。
-    Mismatch,
-    /// 新路径未能给出可比较结果（错误、超时、证据不足或前提变化）。
-    ///
-    /// 不可比较不计入 evaluations，因此不能作为“差异为零”的证据。
-    Uncomparable,
-}
-
-impl ShadowOutcome {
-    /// 返回结构化日志使用的固定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Match => "match",
-            Self::Mismatch => "mismatch",
-            Self::Uncomparable => "uncomparable",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 一次影子样本的结论。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ShadowOutcome {
+        Match => "match",
+        /// 新旧判定不一致，属于必须解释的差异。
+        Mismatch => "mismatch",
+        /// 新路径未能给出可比较结果（错误、超时、证据不足或前提变化）。
+        ///
+        /// 不可比较不计入 evaluations，因此不能作为“差异为零”的证据。
+        Uncomparable => "uncomparable",
     }
 }
 

@@ -3,9 +3,7 @@
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::settlement::{
     FundingCommitOutcome, FundingError, FundingFuture, FundingReconciliationResult,
 };
@@ -74,16 +72,12 @@ impl FundingRecordOnlyCommand {
             self,
         )
         .map(crate::ports::core::ledger::RequestHash::as_bytes)
-        .map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "funding_record_only",
-                "hash_request",
-                DiagnosticContext::default(),
-            );
-            FundingError::Invalid
-        })
+        .map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "funding_record_only",
+            "hash_request",
+            || FundingError::Invalid,
+        ))
     }
 }
 

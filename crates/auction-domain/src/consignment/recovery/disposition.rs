@@ -54,65 +54,80 @@ pub struct ReturnDispositionFacts {
     pub original_payment_in_account: bool,
 }
 
-/// 对原买方权利的处理。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BuyerRightEffect {
-    Retain,
-    /// main 达上限，按已证退回封闭原买方交割。
-    CloseAtLimit,
-    /// 首次即终止未付购买并封未启用下游。
-    TerminateUnpaid,
-    /// 同轮原件已退、无相反在途，转退款权。
-    ConvertToRefund,
-    /// 旧季交割已关，只封未付载体腿。
-    TerminateCarrierLegOnly,
-    /// 换季清空：关闭旧季实物交割，保留晚付监测。
-    CloseOldSeason,
-    /// 本腿不涉及买方权利。
-    NotApplicable,
-    /// 保全争议权，留案待判。
-    HoldForCase,
+crate::closed_enum! {
+    [parse = parse]
+    /// 对原买方权利的处理。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BuyerRightEffect {
+        Retain => "retain",
+        /// main 达上限，按已证退回封闭原买方交割。
+        CloseAtLimit => "close_at_limit",
+        /// 首次即终止未付购买并封未启用下游。
+        TerminateUnpaid => "terminate_unpaid",
+        /// 同轮原件已退、无相反在途，转退款权。
+        ConvertToRefund => "convert_to_refund",
+        /// 旧季交割已关，只封未付载体腿。
+        TerminateCarrierLegOnly => "terminate_carrier_leg_only",
+        /// 换季清空：关闭旧季实物交割，保留晚付监测。
+        CloseOldSeason => "close_old_season",
+        /// 本腿不涉及买方权利。
+        NotApplicable => "not_applicable",
+        /// 保全争议权，留案待判。
+        HoldForCase => "hold_for_case",
+    }
 }
 
-/// 退款动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefundEffect {
-    None,
-    /// 退回全额 P。
-    RefundP,
-    /// 只恢复原 refund 用途。
-    RestoreRefundPurpose,
+crate::closed_enum! {
+    [parse = parse]
+    /// 退款动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RefundEffect {
+        None => "none",
+        /// 退回全额 P。
+        RefundP => "refund_p",
+        /// 只恢复原 refund 用途。
+        RestoreRefundPurpose => "restore_refund_purpose",
+    }
 }
 
-/// 载体本金动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PrincipalEffect {
-    None,
-    /// 本金已精确收回，恢复原载体。
-    RestoreOriginalCarrier,
-    /// 只核销原本金 1。
-    WriteOffOnly,
+crate::closed_enum! {
+    [parse = parse]
+    /// 载体本金动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PrincipalEffect {
+        None => "none",
+        /// 本金已精确收回，恢复原载体。
+        RestoreOriginalCarrier => "restore_original_carrier",
+        /// 只核销原本金 1。
+        WriteOffOnly => "write_off_only",
+    }
 }
 
-/// 挂单动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListingEffect {
-    /// 挂单不变。
-    Unchanged,
-    /// 转 `held_off_market/unpaid_recovered`。
-    HeldUnpaidRecovered,
-    /// 转 `held_off_market/paid_returned`。
-    HeldPaidReturned,
+crate::closed_enum! {
+    [parse = parse]
+    /// 挂单动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ListingEffect {
+        /// 挂单不变。
+        Unchanged => "unchanged",
+        /// 转 `held_off_market/unpaid_recovered`。
+        HeldUnpaidRecovered => "held_unpaid_recovered",
+        /// 转 `held_off_market/paid_returned`。
+        HeldPaidReturned => "held_paid_returned",
+    }
 }
 
-/// 再售资格；真正放行还须 `decide_relist` 逐项验证。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RelistEligibility {
-    Forbidden,
-    /// 仅手动。
-    ManualOnly,
-    /// 手动或（开关开启时）自动。
-    ManualOrAuto,
+crate::closed_enum! {
+    [parse = parse]
+    /// 再售资格；真正放行还须 `decide_relist` 逐项验证。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RelistEligibility {
+        Forbidden => "forbidden",
+        /// 仅手动。
+        ManualOnly => "manual_only",
+        /// 手动或（开关开启时）自动。
+        ManualOrAuto => "manual_or_auto",
+    }
 }
 
 /// 处置决定。

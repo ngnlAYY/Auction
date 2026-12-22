@@ -8,46 +8,29 @@ use std::fmt::Debug;
 
 use serde::{Deserialize, Serialize};
 
-/// 出站 MoogleMail 的业务大类；runtime `operations.mail.send_classes` 按此闭集开关。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailSendClass {
-    /// 账号回信：注册、换绑、登录 key 轮换与账号资产拒收说明。
-    AccountReply,
-    /// 投稿回信：投稿接收回执与拍卖资产/装备拒收说明。
-    IntakeReply,
-    /// 结算付款提醒；COD、交付、货款与退款等履约动作邮件不受开通关影响。
-    SettlementNotice,
-    /// 出价被超提醒（MoogleMail 渠道）。
-    OutbidReminder,
-    /// 卖方成交/流拍汇总与换季提醒。
-    PlayerSummary,
-    /// 运维告警的 MoogleMail 通知；告警台记录不受影响。
-    OperationsAlert,
+auction_domain::closed_enum! {
+    [all, label]
+    /// 出站 MoogleMail 的业务大类；runtime `operations.mail.send_classes` 按此闭集开关。
+    ///
+    /// 固定顺序与 TOML 字段一致；稳定标签同时是 runtime 配置字段名。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailSendClass {
+        /// 账号回信：注册、换绑、登录 key 轮换与账号资产拒收说明。
+        AccountReply => "account_reply",
+        /// 投稿回信：投稿接收回执与拍卖资产/装备拒收说明。
+        IntakeReply => "intake_reply",
+        /// 结算付款提醒；COD、交付、货款与退款等履约动作邮件不受开通关影响。
+        SettlementNotice => "settlement_notice",
+        /// 出价被超提醒（MoogleMail 渠道）。
+        OutbidReminder => "outbid_reminder",
+        /// 卖方成交/流拍汇总与换季提醒。
+        PlayerSummary => "player_summary",
+        /// 运维告警的 MoogleMail 通知；告警台记录不受影响。
+        OperationsAlert => "operations_alert",
+    }
 }
 
 impl MailSendClass {
-    /// 固定顺序与 TOML 字段一致。
-    pub const ALL: [Self; 6] = [
-        Self::AccountReply,
-        Self::IntakeReply,
-        Self::SettlementNotice,
-        Self::OutbidReminder,
-        Self::PlayerSummary,
-        Self::OperationsAlert,
-    ];
-
-    /// 稳定标签；同时是 runtime 配置字段名。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::AccountReply => "account_reply",
-            Self::IntakeReply => "intake_reply",
-            Self::SettlementNotice => "settlement_notice",
-            Self::OutbidReminder => "outbid_reminder",
-            Self::PlayerSummary => "player_summary",
-            Self::OperationsAlert => "operations_alert",
-        }
-    }
-
     /// 该业务大类的 `(origin_kind, template)` 模式；`*` 表示该来源的全部模板。
     pub const fn delivery_patterns(self) -> &'static [(&'static str, &'static str)] {
         match self {

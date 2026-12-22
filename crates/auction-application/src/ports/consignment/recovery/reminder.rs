@@ -7,9 +7,7 @@ use auction_domain::consignment::recovery::ReminderDecision;
 use auction_domain::{CommandId, World};
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
 use crate::ports::consignment::scan::{ScanCursor, ScanPage};
 use crate::ports::core::RequestHash;
@@ -52,16 +50,12 @@ pub fn payment_reminder_delivery_command(
         delivery_id,
         &(contract_id.to_string(), world, CONSIGNMENT_PAYMENT_REMINDER_BODY),
     )
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "consignment_payment_reminder",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        ConsignmentError::Unavailable
-    })?;
+    .map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "consignment_payment_reminder",
+        "hash_notification",
+        || ConsignmentError::Unavailable,
+    ))?;
     Ok(MailDeliveryCommand {
         command_id: CommandId::from_uuid(delivery_id),
         request_hash,

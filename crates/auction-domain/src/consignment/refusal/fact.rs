@@ -6,13 +6,16 @@ use uuid::Uuid;
 use crate::UserId;
 use crate::delivery::OriginalMailKey;
 
-/// 拒收种类，决定适用的处罚规则。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusalKind {
-    /// main 未付原件 COD 退回，按同一合同计数。
-    MainCodReturn,
-    /// isekai 未付载体退回，按买家跨合同、90 天窗口计数。
-    IsekaiUnpaidCarrierReturn,
+crate::closed_enum! {
+    [parse = parse]
+    /// 拒收种类，决定适用的处罚规则。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RefusalKind {
+        /// main 未付原件 COD 退回，按同一合同计数。
+        MainCodReturn => "main_cod_return",
+        /// isekai 未付载体退回，按买家跨合同、90 天窗口计数。
+        IsekaiUnpaidCarrierReturn => "isekai_unpaid_carrier_return",
+    }
 }
 
 /// 可信 RTS 发生时原合同是否仍可交付（决定 26）。

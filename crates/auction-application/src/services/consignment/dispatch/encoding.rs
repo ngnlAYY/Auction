@@ -10,7 +10,6 @@ use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, EvidenceCategory, FrozenDispatchIdentity, RoundOrigin,
     dispatch_attempt_id, dispatch_round_id,
 };
-use auction_domain::consignment::funding::FundingMode;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
@@ -18,7 +17,6 @@ use crate::ports::consignment::{
 };
 use crate::ports::core::RequestHash;
 use crate::ports::delivery::DeliverySendCredentialBinding;
-use crate::ports::settlement::CodLeg;
 use crate::services::consignment::deposit::encoding::{CommandEncoding, named_system_command_id};
 
 /// Worker 服务身份的头部，目标为派发闭集内的操作。
@@ -181,15 +179,9 @@ pub(super) fn certify_cod(
     encoding.uuid(facts.original_delivery_id);
     encoding.text(&facts.receipt.uid);
     encoding.text(&facts.receipt.payment_mail_id);
-    encoding.text(match facts.receipt.leg {
-        CodLeg::Original => "original",
-        CodLeg::Carrier => "carrier",
-    });
+    encoding.text(facts.receipt.leg.as_str());
     encoding.text(facts.world.as_str());
-    encoding.text(match facts.mode {
-        FundingMode::StrictCash => "strict_cash",
-        FundingMode::RecordOnly => "record_only",
-    });
+    encoding.text(facts.mode.as_str());
     encoding.i64(facts.price.value());
     encoding.i64(facts.quote.fee);
     encoding.i64(facts.quote.seller_amount);

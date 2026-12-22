@@ -4,9 +4,7 @@ use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::RequestHash;
 use crate::ports::forum::{ForumPmMessage, ForumPmReceipt};
 use crate::ports::public::LotWatchFuture;
@@ -38,16 +36,12 @@ pub fn forum_pm_digest(
     {
         return Err(crate::ports::public::LotWatchError::Invalid);
     }
-    RequestHash::from_request("lot_watch_pm", message.notification_id, message).map_err(|error| {
-        record_error(
-            DiagnosticLevel::Error,
-            error.diagnostic_kind(),
-            "forum_pm",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        crate::ports::public::LotWatchError::Invalid
-    })
+    RequestHash::from_request("lot_watch_pm", message.notification_id, message).map_err(diagnosed(
+        DiagnosticLevel::Error,
+        "forum_pm",
+        "hash_notification",
+        || crate::ports::public::LotWatchError::Invalid,
+    ))
 }
 
 /// 持久领取证明，不能只凭队列 ID 完成发送；`Debug` 隐去租约 `token`、消息内容、摘要与发送者。

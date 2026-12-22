@@ -7,9 +7,7 @@ use auction_time::{SecondsFormat, Timestamp};
 use serde::Serialize;
 
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{CompetitionTransactionError, RequestHash};
 
@@ -30,17 +28,12 @@ impl SlowProxyDue {
     /// `crates/auction-application/tests/application/identity_vectors.rs` 的冻结向量固定。
     pub fn into_command(self) -> Result<ExecuteSlowProxyCommand, CompetitionTransactionError> {
         self.validate()?;
-        let generation = i64::try_from(self.generation).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "slow_proxy",
-                "convert_generation",
-                DiagnosticContext::default(),
-            );
-
-            CompetitionTransactionError::Failed("慢速代理世代超出旧命令范围".to_owned())
-        })?;
+        let generation = i64::try_from(self.generation).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "slow_proxy",
+            "convert_generation",
+            || CompetitionTransactionError::Failed("慢速代理世代超出旧命令范围".to_owned()),
+        ))?;
         let due_nanos = self.due_at.timestamp_nanos_opt().ok_or_else(|| {
             CompetitionTransactionError::Failed("慢速代理到期时间超出命令范围".to_owned())
         })?;
@@ -153,14 +146,7 @@ fn legacy_request_hash(
         generation,
         due_at: due.due_at.to_rfc3339_opts(SecondsFormat::AutoSi, true),
     })
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Error,
-            error.diagnostic_kind(),
-            "slow_proxy",
-            "hash_legacy_request",
-            DiagnosticContext::default(),
-        );
+    .map_err(diagnosed(DiagnosticLevel::Error, "slow_proxy", "hash_legacy_request", || {
         CompetitionTransactionError::Failed("慢速代理旧版请求摘要编码失败".to_owned())
-    })
+    }))
 }

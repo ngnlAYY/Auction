@@ -14,7 +14,7 @@ use auction_application::recovery::{
     MAX_EXTERNAL_RECOVERY_BLOCK_MAIL_IDS, SentDetailMatch, sent_detail_match,
     sent_list_projection_may_match,
 };
-use auction_time::{TimeDelta, Timestamp};
+use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -102,13 +102,6 @@ pub(super) fn apply_scan_blockers(
     blockers
 }
 
-/// Sent 页面只有分钟精度；恢复截止按所在分钟下界比较，保留整个重叠分钟。
-fn cutoff_minute(cutoff_at: Timestamp) -> Timestamp {
-    cutoff_at
-        - TimeDelta::seconds(i64::from(cutoff_at.to_utc_datetime().second()))
-        - TimeDelta::nanoseconds(i64::from(cutoff_at.timestamp_subsec_nanos()))
-}
-
 impl SentMatchPlan {
     pub(super) fn new(
         expectations: &[ExternalRecoveryDeliveryExpectation],
@@ -123,7 +116,8 @@ impl SentMatchPlan {
             // Sent 列表/详情只精确到分钟；分钟下界只扩大候选，精确匹配仍使用原始 cutoff。
             // 与 cutoff 重叠的分钟无法证明实际发送时刻，后续必须进入未决阻塞。
             cutoff_at: Some(cutoff_at),
-            scan_from: Some(cutoff_minute(cutoff_at)),
+            // Sent 页面只有分钟精度；恢复截止按所在分钟下界比较，保留整个重叠分钟。
+            scan_from: Some(cutoff_at.trunc_to_minute()),
             frozen_count,
             restored_payload_count: expectations.len().saturating_sub(frozen_count),
             ..Self::default()

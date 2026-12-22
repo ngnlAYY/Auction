@@ -7,7 +7,7 @@ use auction_time::Timestamp;
 
 use crate::errors::ApplicationError;
 use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnosed, record_error,
 };
 use crate::ports::core::RepositoryError;
 use crate::ports::recovery::{
@@ -56,19 +56,16 @@ impl RecoveryHealthService {
             Some(reader) => reader
                 .funding_policy()
                 .await
-                .map_err(|error| {
-                    record_error(
-                        DiagnosticLevel::Warn,
-                        error.diagnostic_kind(),
-                        "recovery_health",
-                        "read_funding_policy",
-                        DiagnosticContext::default(),
-                    );
-
-                    ApplicationError::Repository(RepositoryError::Failed(
-                        "recovery health 资金策略暂不可用".to_owned(),
-                    ))
-                })?
+                .map_err(diagnosed(
+                    DiagnosticLevel::Warn,
+                    "recovery_health",
+                    "read_funding_policy",
+                    || {
+                        ApplicationError::Repository(RepositoryError::Failed(
+                            "recovery health 资金策略暂不可用".to_owned(),
+                        ))
+                    },
+                ))?
                 .observes_cash(),
             None => true,
         };

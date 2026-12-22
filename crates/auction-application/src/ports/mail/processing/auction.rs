@@ -9,9 +9,7 @@ use uuid::Uuid;
 
 use super::acceptance::{MailAuctionAcceptance, MailAuctionIntakeLookup};
 use super::errors::MailProcessingError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{CompetitionTransactionError, RequestHash};
 
@@ -124,16 +122,12 @@ impl MailAuctionIntakeResult {
             .added_count
             .checked_add(self.existing_count)
             .ok_or(MailProcessingError::OwnerResultInvalid)?;
-        let lot_count = i32::try_from(self.lot_ids.len()).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "mail_intake",
-                "convert_lot_count",
-                DiagnosticContext::default(),
-            );
-            MailProcessingError::OwnerResultInvalid
-        })?;
+        let lot_count = i32::try_from(self.lot_ids.len()).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "mail_intake",
+            "convert_lot_count",
+            || MailProcessingError::OwnerResultInvalid,
+        ))?;
         if total_count != lot_count {
             return Err(MailProcessingError::OwnerResultInvalid);
         }

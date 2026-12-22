@@ -46,8 +46,7 @@ async fn refresh(service: &RuntimeSwitchRefreshService, switches: &RuntimeSwitch
         if previous != current {
             tracing::info!(
                 role = switches.status().role.label(),
-                audit_mode =
-                    auction_application::runtime_switches::audit_label(current.audit_failure_mode),
+                audit_mode = current.audit_failure_mode.as_str(),
                 cache_enabled = current.cache_enabled,
                 "运行时就绪开关已应用"
             );

@@ -17,19 +17,15 @@ pub enum DiagnosticLevel {
     Debug,
 }
 
-/// 附加观测的处置闭集；不代表或改变持久化状态。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DiagnosticDisposition {
-    /// 未确认对应的持久化失败、退避或人工处置事实。
-    Unpersisted,
-}
-
-impl DiagnosticDisposition {
-    /// 稳定日志标签；只能由枚举产生。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Unpersisted => "unpersisted",
-        }
+auction_domain::closed_enum! {
+    [label]
+    /// 附加观测的处置闭集；不代表或改变持久化状态。
+    ///
+    /// 稳定日志标签只能由枚举产生。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DiagnosticDisposition {
+        /// 未确认对应的持久化失败、退避或人工处置事实。
+        Unpersisted => "unpersisted",
     }
 }
 
@@ -96,6 +92,21 @@ pub fn record_error(
         }
         None if diagnostic_enabled(&diagnostic) => emit_safe_diagnostic(&diagnostic),
         None => {}
+    }
+}
+
+/// 记录固定类别后以调用方给定的错误替换原因，上下文为空；直接用作 `map_err` 一类组合子的参数。
+///
+/// `replacement` 只在出错时构造。需要携带业务标识等上下文的调用点仍直接调用 [`record_error`]。
+pub fn diagnosed<E: DiagnosticError, R>(
+    level: DiagnosticLevel,
+    kind: &'static str,
+    phase: &'static str,
+    replacement: impl FnOnce() -> R,
+) -> impl FnOnce(E) -> R {
+    move |error| {
+        record_error(level, error.diagnostic_kind(), kind, phase, DiagnosticContext::default());
+        replacement()
     }
 }
 
@@ -216,5 +227,28 @@ pub fn diagnostic_enabled(diagnostic: &SafeDiagnostic<'_>) -> bool {
         DiagnosticLevel::Debug => {
             tracing::enabled!(target: "auction::diagnostics", tracing::Level::DEBUG)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DiagnosticLevel, diagnosed};
+
+    #[test]
+    fn diagnosed_replaces_only_the_error_branch() {
+        let failed = u8::try_from(256_u32).map_err(diagnosed(
+            DiagnosticLevel::Debug,
+            "test",
+            "narrow",
+            || "replaced",
+        ));
+        assert_eq!(failed, Err("replaced"));
+        let passed = u8::try_from(7_u32).map_err(diagnosed(
+            DiagnosticLevel::Debug,
+            "test",
+            "narrow",
+            || "replaced",
+        ));
+        assert_eq!(passed, Ok(7));
     }
 }

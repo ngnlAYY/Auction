@@ -2,13 +2,16 @@
 
 use super::errors::FundingRuleError;
 
-/// 每 (合同, 载体义务, 原 delivery, 轮) 至多一个本金结论，两者互斥。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PrincipalConclusion {
-    /// 买家已付款，本金并入收款分账。
-    PaymentPrincipal,
-    /// 载体被退回，本金经精确 Take 回补。
-    RtsPrincipal,
+crate::closed_enum! {
+    [parse = from_name]
+    /// 每 (合同, 载体义务, 原 delivery, 轮) 至多一个本金结论，两者互斥。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PrincipalConclusion {
+        /// 买家已付款，本金并入收款分账。
+        PaymentPrincipal => "payment_principal",
+        /// 载体被退回，本金经精确 Take 回补。
+        RtsPrincipal => "rts_principal",
+    }
 }
 
 /// 在已有结论上落新结论：相同为幂等重放（返回 `false` 表示无新增），相反为冲突。
