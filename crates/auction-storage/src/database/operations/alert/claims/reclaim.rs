@@ -11,7 +11,9 @@ use super::mapping::{digest_from_bytes, map_batch_items, request_hash_from_bytes
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::operations::alert::MAX_ATTEMPTS;
-use crate::database::operations::alert::delivery::terminalize_prepared_delivery;
+use crate::database::operations::alert::delivery::{
+    restore_resolution_notifications, terminalize_prepared_delivery,
+};
 use crate::database::storage_error;
 
 pub(super) async fn reclaim_batch(
@@ -41,6 +43,7 @@ pub(super) async fn reclaim_batch(
             row.field("delivery_id", "读取 operations alert delivery ID 失败")?;
         terminalize_prepared_delivery(transaction, delivery_id, request.now, "retry_exhausted")
             .await?;
+        restore_resolution_notifications(transaction, batch_id).await?;
         return Ok(None);
     }
     let command_id: Uuid = row.field("command_id", "读取 operations alert 命令 ID 失败")?;
@@ -76,6 +79,8 @@ pub(super) async fn reclaim_batch(
         .sql_context("收口 operations alert target 变更批次失败")?;
         terminalize_prepared_delivery(transaction, delivery_id, request.now, "dependency_mismatch")
             .await?;
+        // 本批摘要确定未发出：与其他终结路径一样同事务归还已恢复项，下一封摘要重新包含它们。
+        restore_resolution_notifications(transaction, batch_id).await?;
         return Ok(None);
     }
     let item_rows = sqlx::query(

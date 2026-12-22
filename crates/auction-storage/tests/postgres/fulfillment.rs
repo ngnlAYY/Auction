@@ -49,7 +49,7 @@ const LOTS: [(&str, i32, &str); 4] =
     [("Cloth", 1, "live"), ("Cloth", 2, "live"), ("Heavy", 1, "live"), ("Light", 1, "withdrawn")];
 
 /// 在 `world` 写入一场 live 场次、两名竞买人与上面四件 lot。
-async fn seed(admin: &DatabaseStore, world: &str) -> LiveAuction {
+pub(crate) async fn seed(admin: &DatabaseStore, world: &str) -> LiveAuction {
     let spec = LiveAuctionSpec {
         seed: SEED,
         world,
@@ -61,7 +61,10 @@ async fn seed(admin: &DatabaseStore, world: &str) -> LiveAuction {
 }
 
 /// 经生产端口完成出价、进入 Final、领取与结算，全部以运行账号提交；返回冻结的结算时刻。
-async fn settle_through_ports(service: &DatabaseStore, seeded: &LiveAuction) -> Timestamp {
+pub(crate) async fn settle_through_ports(
+    service: &DatabaseStore,
+    seeded: &LiveAuction,
+) -> Timestamp {
     let bids = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
     for (lot_id, bidder) in
         [(seeded.lots[0], seeded.bidders[0]), (seeded.lots[1], seeded.bidders[1])]
@@ -127,7 +130,7 @@ fn statuses(page: &PublicFulfillmentPage) -> Vec<PublicFulfillmentStatus> {
 }
 
 /// 指定 lot 某种义务的标识。
-async fn obligation_id(pool: &PgPool, lot_id: Uuid, kind: &str) -> Uuid {
+pub(crate) async fn obligation_id(pool: &PgPool, lot_id: Uuid, kind: &str) -> Uuid {
     sqlx::query_scalar(
         "SELECT id FROM public.settlement_obligations WHERE lot_id = $1 AND obligation_kind = $2",
     )

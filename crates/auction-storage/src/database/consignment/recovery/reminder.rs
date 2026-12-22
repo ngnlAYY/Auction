@@ -5,6 +5,8 @@
 //! 派出前的复验只读、只给出结论，提醒可能已派出（投递已离开 `pending`）时一律零补发，结果未知不自动重发。
 //! 逾期本身不处罚，本写端也不改任何合同、挂单或资金行。
 
+use std::sync::Arc;
+
 use auction_application::consignment::{
     ConsignmentError, RecoveryOperation, RemindContract, ReminderOutcome, ReminderReceipt,
     ScanCursor, ScanPage, payment_reminder_delivery_command, payment_reminder_delivery_id,
@@ -133,14 +135,14 @@ pub(super) async fn remind(
         sellers: &locks.sellers,
         equipment: &locks.equipment,
     };
-    let notifications = std::sync::Arc::clone(&store.notification_metrics);
+    let notifications = Arc::clone(store.notification_metrics());
     let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
-        let notifications = std::sync::Arc::clone(&notifications);
+        let notifications = Arc::clone(&notifications);
         Box::pin(async move {
             let current = pre_read(tx.connection(), command.contract_id).await?;
             let current = current.unwrap_or_default();
             tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
-            remind_in_tx(tx, command, notifications.as_ref()).await
+            remind_in_tx(tx, command, &notifications).await
         })
     })
     .await
@@ -177,7 +179,7 @@ fn decision_of(code: &str) -> Option<ReminderDecision> {
 async fn remind_in_tx(
     tx: &mut DepositTransaction<'_, '_>,
     command: &RemindContract,
-    notifications: &dyn NotificationRecorder,
+    notifications: &Arc<dyn NotificationRecorder>,
 ) -> Result<Step<ReminderReceipt>, WriteError> {
     let ledger = LedgerCommand {
         command_id: command.command_id.as_uuid(),
@@ -279,7 +281,7 @@ async fn queue_delivery(
     tx: &mut DepositTransaction<'_, '_>,
     command: &RemindContract,
     contract: &ContractFacts,
-    notifications: &dyn NotificationRecorder,
+    notifications: &Arc<dyn NotificationRecorder>,
 ) -> Result<Uuid, WriteError> {
     let delivery = payment_reminder_delivery_command(
         command.contract_id,

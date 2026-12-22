@@ -167,7 +167,6 @@ mod tests {
                 oldest_returned_mail_age_seconds: 0,
                 claimed: 0,
                 oldest_claimed_age_seconds: 0,
-                last_update_at: None,
             },
             &policy,
         );
@@ -225,7 +224,6 @@ mod tests {
                 oldest_returned_mail_age_seconds: 0,
                 claimed: 0,
                 oldest_claimed_age_seconds: 0,
-                last_update_at: None,
             }),
             ..OperationsAlertSnapshot::default()
         };

@@ -109,8 +109,8 @@ impl DatabaseStore {
     /// 当前进程的通知指标记录器；关闭指标时为 no-op，不影响入队、抑制或退役结果。
     pub(crate) fn notification_metrics(
         &self,
-    ) -> &dyn auction_application::notification_metrics::NotificationRecorder {
-        self.notification_metrics.as_ref()
+    ) -> &std::sync::Arc<dyn auction_application::notification_metrics::NotificationRecorder> {
+        &self.notification_metrics
     }
 
     /// 当前生效的出价被超通知模板；只在创建通知时读取，发送阶段使用冻结正文。返回的快照

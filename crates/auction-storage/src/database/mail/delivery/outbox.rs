@@ -95,11 +95,14 @@ async fn insert_postgres_once(
 ///
 /// `delivery_id` 为 `None` 时按命令 ID 派生 `auction/mail-delivery-v1/*`；寄售通知等需要显式投递
 /// ID 的来源传 `Some`。校验、冲突检查、审计与提交流程完全相同。
+/// 创建计量只登记在事务上，由调用方确认提交后才计；序列化重跑、回滚与幂等重放都不计。
 pub(crate) async fn enqueue_in_transaction(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command: &MailDeliveryCommand,
     prepared_status: Option<&str>,
-    notifications: Option<&dyn auction_application::notification_metrics::NotificationRecorder>,
+    notifications: Option<
+        &std::sync::Arc<dyn auction_application::notification_metrics::NotificationRecorder>,
+    >,
     delivery_id: Option<Uuid>,
 ) -> Result<MailDeliveryResult, MailDeliveryTransactionError> {
     let (result, created) =
@@ -109,10 +112,13 @@ pub(crate) async fn enqueue_in_transaction(
         && let Some(notifications) = notifications
         && let Some(kind) = notification_kind(command)
     {
-        notifications.observe_stage(
-            kind,
-            auction_application::notification_metrics::NotificationStage::Created,
-        );
+        let notifications = std::sync::Arc::clone(notifications);
+        transaction.observe_after_commit(move || {
+            notifications.observe_stage(
+                kind,
+                auction_application::notification_metrics::NotificationStage::Created,
+            );
+        });
     }
     Ok(result)
 }

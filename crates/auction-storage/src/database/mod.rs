@@ -80,7 +80,7 @@ pub use maintenance::shutdown_window::{
     PostgresShutdownWindow, ShutdownEndingLot, ShutdownFinalAuction, ShutdownWindowError,
 };
 #[cfg(feature = "test-db")]
-pub use settlement::fulfillment::asset_conflict_gate_passes;
+pub use settlement::fulfillment::{asset_conflict_gate_passes, fulfillment_lock_statements};
 #[cfg(feature = "test-db")]
 pub use settlement::returns::benchmark_sql as settlement_return_benchmark_sql;
 mod commands;

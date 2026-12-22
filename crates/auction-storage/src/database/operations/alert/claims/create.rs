@@ -221,8 +221,8 @@ pub(crate) async fn claim_postgres(
             .sql_context("读取 operations alert 摘要 signal 失败")?;
             let remaining = request.max_items.saturating_sub(digest_rows.len());
             if remaining > 0 {
-                // 已恢复项只在生成摘要批次时附带一次；领取即标记，避免批次失败后同一
-                // 恢复项在后续摘要重复出现（恢复本身仍完整保留在告警台历史）。
+                // 已恢复项只在生成摘要批次时附带；领取即标记，同一恢复项不会同时进入两封摘要。
+                // 批次确定未发出而终结时由 `restore_resolution_notifications` 归还标记。
                 resolved_rows = sqlx::query(
                     "SELECT fingerprint, kind, scope, source, state_version, resolved_at
                      FROM public.operations_alert_signals

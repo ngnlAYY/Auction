@@ -64,7 +64,9 @@ macro_rules! retire {
 pub(super) async fn retire_expired(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     retire!(
         transaction,
@@ -82,7 +84,9 @@ pub(super) async fn retire_expired(
 pub(super) async fn retire_renamed(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     retire!(
         transaction,
@@ -99,7 +103,9 @@ pub(super) async fn retire_renamed(
 pub(super) async fn retire_receipts(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     retire!(
         transaction,
@@ -129,7 +135,9 @@ pub(super) async fn retire_receipts(
 pub(super) async fn retire_player_notifications(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     // 冻结收件人已改名（Admin 改名、rebind 或论坛身份同步）；谓词与发送围栏共用。
     retire!(
@@ -177,7 +185,9 @@ pub(super) async fn retire_player_notifications(
 pub(super) async fn retire_voided_reminders(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     let voided = super::reminder_gate::voided_deliveries(transaction).await.map_err(|error| {
         match error {
@@ -210,13 +220,15 @@ pub(super) async fn retire_voided_reminders(
     record_retirement(transaction, rows, now, notifications, "consignment_notice_invalidated").await
 }
 
-/// 每条退役行追加一条确定未写入的失败审计与处置事实，并按通知种类记一次 retired 指标；
+/// 每条退役行追加一条确定未写入的失败审计与处置事实，提交后按通知种类记一次 retired 指标；
 /// 不改变 failed 状态语义。
 async fn record_retirement(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     rows: Vec<sqlx::postgres::PgRow>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
     failure_code: &str,
 ) -> Result<(), auction_application::core::RepositoryError> {
     for row in rows {
@@ -230,10 +242,13 @@ async fn record_retirement(
                 payload.get("template").and_then(serde_json::Value::as_str),
             )
         {
-            notifications.observe_stage(
-                kind,
-                auction_application::notification_metrics::NotificationStage::Retired,
-            );
+            let notifications = std::sync::Arc::clone(notifications);
+            transaction.observe_after_commit(move || {
+                notifications.observe_stage(
+                    kind,
+                    auction_application::notification_metrics::NotificationStage::Retired,
+                );
+            });
         }
         let command_id: Uuid = row.try_get("command_id").map_err(map_storage_error)?;
         let fencing_version: i64 = row.try_get("fencing_version").map_err(map_storage_error)?;
@@ -284,7 +299,9 @@ async fn record_retirement(
 async fn retire_pending(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     let rows = sqlx::query(
         "UPDATE public.lot_watch_pending_notifications AS pending
@@ -307,10 +324,13 @@ async fn retire_pending(
         let user_id: Uuid = row.try_get("user_id").map_err(map_storage_error)?;
         let lot_id: Uuid = row.try_get("lot_id").map_err(map_storage_error)?;
         let cycle: i64 = row.try_get("leadership_cycle").map_err(map_storage_error)?;
-        notifications.observe_stage(
-            auction_application::notification_metrics::NotificationKind::LotWatchMail,
-            auction_application::notification_metrics::NotificationStage::Retired,
-        );
+        let notifications = std::sync::Arc::clone(notifications);
+        transaction.observe_after_commit(move || {
+            notifications.observe_stage(
+                auction_application::notification_metrics::NotificationKind::LotWatchMail,
+                auction_application::notification_metrics::NotificationStage::Retired,
+            );
+        });
         insert_audit(
             transaction,
             AuditRow {

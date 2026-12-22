@@ -19,6 +19,8 @@ mod transaction;
 mod validation;
 
 pub(crate) use conflicts::{assetless_mail_notification, exclude_equipment_loss_conflicts};
+#[cfg(feature = "test-db")]
+pub use locks::fulfillment_lock_statements;
 
 /// 集成测试入口：在回滚事务内对任意 EID 跑一次装备损失的资产冲突门，只返回是否放行；
 /// 标的、付款与原投递取随机 ID，因此只有全库出站与历史投递会参与判定。

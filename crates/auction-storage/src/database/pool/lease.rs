@@ -47,12 +47,17 @@ impl<DB: Database> DerefMut for TrackedConnection<DB> {
     }
 }
 
+/// 只在事务确认提交后执行一次的进程内观测；不得承载业务写入或外部调用。
+type CommitObservation = Box<dyn FnOnce() + Send + Sync>;
+
 /// SQLx 原事务与持有计量一起移动；计量失败不会触碰事务结果。
 pub struct TrackedTransaction<'connection, DB: Database> {
     inner: Transaction<'connection, DB>,
     guard: Option<DatabaseConnectionGuard>,
     /// 与来源连接一同移动的普通业务配额；commit/rollback 结束才释放。
     permit: Option<OwnedSemaphorePermit>,
+    /// 提交成功后按登记顺序执行；回滚、提交失败、结果未知或丢弃时随事务一起丢掉。
+    commit_observations: Vec<CommitObservation>,
 }
 
 impl<'connection, DB: Database> TrackedTransaction<'connection, DB> {
@@ -61,7 +66,7 @@ impl<'connection, DB: Database> TrackedTransaction<'connection, DB> {
         guard: Option<DatabaseConnectionGuard>,
         permit: Option<OwnedSemaphorePermit>,
     ) -> Self {
-        Self { inner, guard, permit }
+        Self { inner, guard, permit, commit_observations: Vec::new() }
     }
 
     /// 长期 owner 已持有连接时，不再重复增加普通循环计量。
@@ -69,21 +74,36 @@ impl<'connection, DB: Database> TrackedTransaction<'connection, DB> {
         Self::new(inner, None, None)
     }
 
+    /// 登记一项提交后的计量。可重试事务每次尝试都是新的守卫，因此重跑、回滚与提交失败都不计，
+    /// 确认提交的那一次恰好计一次。不随保存点回滚撤销，不得在保存点内登记。
+    pub(crate) fn observe_after_commit(
+        &mut self,
+        observation: impl FnOnce() + Send + Sync + 'static,
+    ) {
+        self.commit_observations.push(Box::new(observation));
+    }
+
     /// 原样提交；守卫覆盖 await、取消和错误映射前的 SQLSTATE 投影。
     pub async fn commit(self) -> Result<(), sqlx::Error> {
-        let Self { inner, guard, permit } = self;
+        let Self { inner, guard, permit, commit_observations } = self;
         let result = inner.commit().await;
         if let Err(error) = &result {
             super::observe_sql_error(error, DatabaseConflictSite::Unknown);
         }
         drop(guard);
         drop(permit);
+        if result.is_ok() {
+            for observation in commit_observations {
+                observation();
+            }
+        }
         result
     }
 
     /// 原样回滚；只有调用方收到成功才算已确认回滚。
     pub async fn rollback(self) -> Result<(), sqlx::Error> {
-        let Self { inner, guard, permit } = self;
+        let Self { inner, guard, permit, commit_observations } = self;
+        drop(commit_observations);
         let result = inner.rollback().await;
         drop(guard);
         drop(permit);

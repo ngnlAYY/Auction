@@ -8,6 +8,7 @@ use toml::Value;
 use uuid::Uuid;
 
 use super::FirstRunConfig;
+use crate::settings::HttpListenMode;
 use crate::{AppConfig, AuctionScheduleConfig, PostgresConnectionConfig, Role};
 
 fn fixture() -> FirstRunConfig {
@@ -132,6 +133,24 @@ fn security_warnings_and_secret_rotation_reload_without_exposing_secret() {
     assert_eq!(rotated.admin_secret(), Some(replacement.as_str()));
     assert_ne!(weak.admin_secret(), rotated.admin_secret());
     assert!(rotated.admin_security_warnings().is_empty());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+/// Public 经 Unix 入口而不信任上游时只告警：来源不可识别，按来源的额度变成全站共用。
+#[test]
+fn public_unix_listener_without_trusted_proxy_warns_about_shared_limits() {
+    let directory = std::env::temp_dir().join(format!("auction-public-unix-{}", Uuid::new_v4()));
+    fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+    let config_dir = directory.join("config");
+    fixture().write_to(&config_dir).unwrap();
+    let mut config =
+        AppConfig::load_from_path(Role::Public, config_dir.join("public.toml")).unwrap();
+    config.http_security.trusted_unix_proxy = false;
+    assert!(config.public_security_warnings().is_empty(), "TCP 入口有对端地址");
+    config.listener.as_mut().unwrap().mode = HttpListenMode::Unix;
+    assert_eq!(config.public_security_warnings().len(), 1);
+    config.http_security.trusted_unix_proxy = true;
+    assert!(config.public_security_warnings().is_empty());
     fs::remove_dir_all(directory).unwrap();
 }
 

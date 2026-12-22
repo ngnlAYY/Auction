@@ -1,4 +1,4 @@
-//! 迁移 `000160` 的保留期查找索引：结构（首列、部分谓词）与规划器可用性。
+//! 迁移 `000160` 的保留期查找索引与 `000166` 的投递未收口索引：结构（首列、部分谓词）与规划器可用性。
 //!
 //! 三个 realtime 外键列索引服务演练/清理的 `NOT EXISTS` 与 RESTRICT 检查；两个 `audit_records`
 //! 表达式部分索引服务文件回执判重。EXPLAIN 在小表上必须禁用顺序扫描才稳定，只断言计划出现索引名。
@@ -100,4 +100,17 @@ async fn postgres_retention_artifact_replay_probe_uses_partial_indexes() {
     ] {
         assert!(plan.contains(index), "{index} 未被计划使用：{plan}");
     }
+}
+
+/// 投递水位只读未收口的行：计划只经部分索引进入 `deliveries`，任何子查询都不得再遍历全部历史。
+#[tokio::test]
+async fn postgres_delivery_watermark_reads_only_unsettled_deliveries() {
+    let (_database, store) = support::TestDatabase::owner().await;
+    let plan = plan_of(
+        store.postgres_pool(),
+        auction_storage::alert_benchmark_sql::delivery_snapshot_sql(),
+    )
+    .await;
+    assert!(plan.contains("deliveries_unsettled_idx"), "{plan}");
+    assert_eq!(plan.matches("\"Relation Name\":\"deliveries\"").count(), 1, "{plan}");
 }

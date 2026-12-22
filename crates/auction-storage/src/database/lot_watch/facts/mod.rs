@@ -56,7 +56,9 @@ pub(crate) async fn apply_bid(
     transaction: &mut Transaction<'_, Postgres>,
     bid: &AcceptedBid,
     occurred_at: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
     public_base_url: Option<&str>,
     mail_templates: &AdminRuntimeMailTemplatesConfig,
 ) -> Result<bool, CompetitionTransactionError> {

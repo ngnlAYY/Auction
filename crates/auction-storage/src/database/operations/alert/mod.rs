@@ -99,7 +99,7 @@ impl OperationsAlertStore for DatabaseStore {
     ) -> ApplicationFuture<'_, Option<OperationsAlertBatchClaim>> {
         Box::pin(async move {
             request.validate().map_err(ApplicationError::from)?;
-            claim_postgres(self.pool(), self.notification_metrics(), &request).await
+            claim_postgres(self.pool(), self.notification_metrics().as_ref(), &request).await
         })
     }
 

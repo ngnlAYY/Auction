@@ -27,7 +27,7 @@ pub(crate) use collection::{
     sent_unsatisfied_sql,
 };
 #[cfg(feature = "test-db")]
-pub use internal::asset_conflict_gate_passes;
+pub use internal::{asset_conflict_gate_passes, fulfillment_lock_statements};
 pub(crate) use internal::{assetless_mail_notification, exclude_equipment_loss_conflicts};
 mod mapping;
 mod reconcile;
@@ -92,7 +92,7 @@ impl SettlementFulfillmentStore for DatabaseStore {
             }
             prepare_postgres(
                 self.pool(),
-                self.notification_metrics(),
+                self.notification_metrics().as_ref(),
                 &claim,
                 &preparation,
                 prepared_at,

@@ -18,7 +18,9 @@ pub(crate) async fn resolve_pending(
     transaction: &mut Transaction<'_, Postgres>,
     lot_id: Uuid,
     occurred_at: Timestamp,
-    notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
+    notifications: &std::sync::Arc<
+        dyn auction_application::notification_metrics::NotificationRecorder,
+    >,
     public_base_url: Option<&str>,
     mail_templates: &AdminRuntimeMailTemplatesConfig,
 ) -> Result<bool, CompetitionTransactionError> {

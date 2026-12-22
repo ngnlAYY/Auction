@@ -165,7 +165,7 @@
 | --- | --- |
 | `[shutdown]` | 启动期排空与关键段预算，见[排空与停止预算](#排空与停止预算) |
 | `[listener]` | `mode = "tcp"`（`address`，默认 Public 8090、Admin 8091）或 `"unix"`（运行目录、socket 路径、组）；路径为规范绝对路径且不以 `/` 结尾，socket 路径直接位于运行目录下、不超过 100 字节；Unix 运行目录须归 root 或运行账号、禁止 group/other 写入、无符号链接 |
-| `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、未登录访客的反馈开关 `anonymous_feedback_enabled`（布尔，默认 `false`：只有已登录账号可以在 Public 反馈页提交；设为 `true` 后访客也可提交，受每来源每小时 5 条与全站访客合计每小时 60 条的固定额度约束；只有 Public 生效，重启后生效，Admin 读取但不使用，Admin runtime 覆盖不影响该部署值）、会话失败上限 `session_failure_rate_limit`（带会话 Cookie 却认证失败的每来源窗口最大次数；只有 Public 生效，Admin 读取并校验范围但不使用；范围 1–10000，不支持 0；省略时等于 `mutation_rate_limit`，窗口沿用 `rate_limit_window_seconds`，IPv6 按 /64，与 mutation 账本独立；示例只留注释，Admin runtime 覆盖不影响该部署值）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy` |
+| `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、未登录访客的反馈开关 `anonymous_feedback_enabled`（布尔，默认 `false`：只有已登录账号可以在 Public 反馈页提交；设为 `true` 后访客也可提交，受每来源每小时 5 条与全站访客合计每小时 60 条的固定额度约束；只有 Public 生效，重启后生效，Admin 读取但不使用，Admin runtime 覆盖不影响该部署值）、会话失败上限 `session_failure_rate_limit`（带会话 Cookie 却认证失败的每来源窗口最大次数；只有 Public 生效，Admin 读取并校验范围但不使用；范围 1–10000，不支持 0；省略时等于 `mutation_rate_limit`，窗口沿用 `rate_limit_window_seconds`，IPv6 按 /64，与 mutation 账本独立；示例只留注释，Admin runtime 覆盖不影响该部署值）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy`（只用于 Unix listener，默认 `false`；Unix 入口没有对端地址，不信任上游或上游不写 `X-Forwarded-For` 时全部访客共用一个来源，所有按来源的额度都变成全站总量，Public 的这种组合在 `config check` 与启动时告警但不拒绝） |
 | `[session]` | Public `max_public_sessions`（默认 10，满额注销最久未活动会话）；Admin `idle_ttl_seconds`（默认 900，人工活动或通过守卫的写入推进空闲截止）与 `absolute_ttl_seconds`（默认 28800，自登录起算）。GET 只校验会话。Admin 角色文件写 `max_public_sessions` 会被拒绝 |
 | `[tracing]` | OTLP/HTTP 导出（开关、endpoint、批量与超时、队列容量、采样百万分率） |
 | `[realtime]`（Public） | `consumer_key`（每实例唯一）、轮询间隔、每页流数与事件数、每连接缓冲 |
@@ -190,6 +190,15 @@ Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` �
 各循环预算按其工作方式分别校验（fulfillment/recovery 单项超时 < 租约；delivery 依靠续租可跨初始租约（只读准备与单次外部发送各用一份 `request_timeout_seconds`，交给 transport 的是准备请求截止而非租约截止）；MoogleMail 另校验读取/处理/整批预算），不能统一按“请求超时 < 租约”配置。启用外部功能的依赖：MoogleMail 需凭据来源、`user_login_data_key` 与 `equipment_data_key`；论坛需 `ehentai_cookie` 或 `credential_data_key`，以及 `equipment_data_key`（装备密钥只在 Worker 启动时检查，`config check` 不拦截）；告警扫描只需数据库，通知/Webhook 各有开关与地址要求。webhook 模板须产生 JSON 对象（支持 `{kind}/{scope}/{source}/{count}/{age_seconds}`），创建时冻结并携带冻结的 `Idempotency-Key`；连接建立前的失败（DNS、TCP、TLS 握手）确定未发出，按重试间隔自动补发，请求写出后的失败结果未知，转人工核对、不自动重发。
 
 #### MoogleMail 收件与维护
+
+邮箱标识 `mailbox_key`（顶层与 `additional_worlds`）在 `enabled = true` 时必须等于 `mooglemail:<world_id>`，否则 Worker 启动与 `config check` 失败：退件来源校验、内部履约、轮询读取与 SLI 快照都按这个键关联入站邮件。Admin runtime 的 `dashboard_mailboxes` 须填同样的键。
+
+此前改过该键的部署须在升级前改回。改键等于换了一个新邮箱：游标从空开始，旧键下的入站记录、待读队列、人工跳过与暂停状态都不会带过来，也不改写。入站去重与命令 ID 都包含邮箱键，因此仍在收件箱未读列表里的已处理邮件会以新身份再处理一遍，可能重复回信或重复登记投稿；旧待读队列里已打开但未提交的邮件则不会再被处理。改键前按以下顺序操作：
+
+1. 仍用旧键运行时，用 `auction-cli mail poll-status` 确认各世界的 `pending_reads` 为空；不为空先处理完。
+2. 在 Admin 暂停各世界的收件，再确认一次 `pending_reads` 为空，然后停止 Worker。
+3. 在游戏内核对各世界收件箱的未读列表，凡在 Admin“收件审核”已有记录的邮件（例如人工跳过的）都先人工处置，使其离开未读列表。
+4. 改回默认键后再升级并启动 Worker。无法确认第 1 或第 3 步时不要启动收件，先上报维护者；不要手工改写游标或入站记录。
 
 以下字段只属于 `worker.toml [worker.mooglemail]`，不由 Admin 参数界面接管：`poll_isolation_enabled`（默认 true，在线开关基线；false 恢复每轮三分支 join）、`maintenance_schedule`（省略时跟随生效的收件 schedule）、`read_mail_observation_interval_seconds`（默认 3600，60–86400，首次观察延后一个间隔）。两个世界同时启用时，启动时按收件日程首两个未来触发点计算相位 `min(150 秒, 间隔/2)`，main 零相位、isekai 用该相位；收件与维护整条日程平移后叠加 jitter，手动触发立即唤醒收件、不受相位影响。在线切换用 `auction-cli switch set mooglemail_poll_isolation_enabled false`，下一轮调度或维护门复读后生效，在途轮次按开始模式完整结束，不重写 `mail_poll_state.next_poll_at`；显式维护日程与观察间隔的修改仍需重启。详见本页字段注释与 `ops/config/examples/worker.toml`。
 

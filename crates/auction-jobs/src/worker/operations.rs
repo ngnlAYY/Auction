@@ -202,8 +202,11 @@ impl OperationsAlertRuntime {
         Ok(())
     }
 
-    /// 领取并发送一条独立 webhook；发送期间持关键外写守卫以防停机 0ms 强杀，发送结果未知时
-    /// 立即持久化 `manual_reconcile`。
+    /// 领取并发送一条独立 webhook；从领取到结果落库都持关键外写守卫，发送结果未知时立即持久化
+    /// `manual_reconcile`。
+    ///
+    /// 领取事务直接把投递置为 `sending`，租约过期的 `sending` 一律按结果未知转人工、绝不自动重发
+    /// （不变量 4）。守卫因此必须先于领取：停机先赢时不领取，确定未发出的告警仍由下次启动领取。
     pub async fn dispatch_webhook_with_lifecycle(
         &self,
         now: Timestamp,
@@ -213,6 +216,10 @@ impl OperationsAlertRuntime {
             return Ok(());
         };
         let lease_until = checked_add(now, self.policy.claim_lease)?;
+        let activity = lifecycle.activity(CriticalWriteKind::DeliverySend);
+        if !activity.enter_critical() {
+            return Ok(());
+        }
         let Some(dispatch) = self
             .store
             .claim_due_webhook(OperationsAlertWebhookClaimRequest {
@@ -222,13 +229,10 @@ impl OperationsAlertRuntime {
             })
             .await?
         else {
+            // 没有到期投递：领取事务已提交，本轮没有待收口的外写。
+            activity.complete();
             return Ok(());
         };
-        // 外发 POST 前进入关键写周期：停机先赢时未发出任何请求，留待租约到期恢复。
-        let activity = lifecycle.activity(CriticalWriteKind::DeliverySend);
-        if !activity.enter_critical() {
-            return Ok(());
-        }
         let mut outcome = match tokio::time::timeout(
             self.config.dispatch_timeout,
             webhook.sender.send(dispatch.payload.clone(), dispatch.command_id),
@@ -416,6 +420,8 @@ mod tests {
         }
 
         struct FakeAlertStore {
+            claims: AtomicUsize,
+            due: AtomicBool,
             finished: Mutex<Vec<OperationsAlertWebhookOutcome>>,
         }
 
@@ -483,6 +489,10 @@ mod tests {
                 &self,
                 _: OperationsAlertWebhookClaimRequest,
             ) -> ApplicationFuture<'_, Option<OperationsAlertWebhookDispatch>> {
+                self.claims.fetch_add(1, Ordering::SeqCst);
+                if !self.due.load(Ordering::SeqCst) {
+                    return Box::pin(async { Ok(None) });
+                }
                 Box::pin(async {
                     Ok(Some(OperationsAlertWebhookDispatch {
                         delivery_id: Uuid::from_u128(1),
@@ -551,7 +561,11 @@ mod tests {
             }
         }
 
-        let store = Arc::new(FakeAlertStore { finished: Mutex::default() });
+        let store = Arc::new(FakeAlertStore {
+            claims: AtomicUsize::new(0),
+            due: AtomicBool::new(true),
+            finished: Mutex::default(),
+        });
         let sender = Arc::new(HangingSender(AtomicUsize::new(0)));
         let runtime = super::OperationsAlertRuntime::new(
             Arc::new(DummySource),
@@ -597,11 +611,12 @@ mod tests {
             completed: Arc::new(AtomicUsize::new(0)),
         });
         let lifecycle = ExternalWriteLifecycle::new(Arc::new(GateFactory(port.clone())));
-        // 反例：停机先赢使 enter_critical 返回 false，不发任何 webhook 请求。
+        // 反例：停机先赢使 enter_critical 返回 false，不领取（领取会把投递置为 sending），也不发请求。
         runtime
             .dispatch_webhook_with_lifecycle(Timestamp::now(), &lifecycle)
             .await
             .expect("停机让出");
+        assert_eq!(store.claims.load(Ordering::SeqCst), 0);
         assert_eq!(sender.0.load(Ordering::SeqCst), 0);
         assert_eq!(port.entered.load(Ordering::SeqCst), 0);
 
@@ -618,5 +633,15 @@ mod tests {
             store.finished.lock().expect("锁").as_slice(),
             &[OperationsAlertWebhookOutcome::Unknown]
         );
+
+        // 没有到期投递：不发请求，活动照常收口，不留未收口记录。
+        store.due.store(false, Ordering::SeqCst);
+        runtime
+            .dispatch_webhook_with_lifecycle(Timestamp::now(), &lifecycle)
+            .await
+            .expect("空领取");
+        assert_eq!(sender.0.load(Ordering::SeqCst), 1);
+        assert_eq!(port.entered.load(Ordering::SeqCst), 2);
+        assert_eq!(port.completed.load(Ordering::SeqCst), 2);
     }
 }

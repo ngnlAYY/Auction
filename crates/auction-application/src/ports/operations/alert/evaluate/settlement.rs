@@ -35,7 +35,6 @@ pub(super) fn evaluate_delivery(
         )
         || snapshot.failed < 0
         || snapshot.returned_mail_manual_reconcile > snapshot.manual_reconcile
-        || snapshot.last_update_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
     {
         return Err(OperationsAlertError::Invalid);
     }
