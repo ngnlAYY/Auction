@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000168`（`fulfillment_asset_lock_indexes`，`compatible`：只新增履约同装备加锁所需的四个普通索引），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000169`（`preset_rules_wording`，`compatible`：只更正从未编辑过的预置规则正文），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

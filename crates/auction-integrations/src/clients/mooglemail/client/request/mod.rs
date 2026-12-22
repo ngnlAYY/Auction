@@ -79,7 +79,8 @@ impl MoogleMailClient {
         target: &MoogleMailTarget,
         cookie: &MoogleMailCookie,
     ) -> Result<Vec<u8>, MoogleMailError> {
-        // 详情 GET 会改变 Inbox/Read Mail 成员关系：写锁随发出阶段持有到物理请求结束。
+        // 详情 GET 可能改变 Inbox/Read Mail 成员关系（无附件邮件打开即已读；带附件或 COD 未付的
+        // 领取前仍算未读）：写锁随发出阶段持有到物理请求结束。
         let membership = if target.operation == MoogleMailOperation::Detail {
             Some(self.incoming_detail_guard(cookie, target.world).await?)
         } else {

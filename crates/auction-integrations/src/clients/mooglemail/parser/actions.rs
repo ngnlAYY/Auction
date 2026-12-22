@@ -208,7 +208,8 @@ impl MoogleMailParser {
         )? {
             return Ok(());
         }
-        // Inbox 只列未读邮件，写前详情 GET 本身就会使目标消失；缺席绝不是退回证明。
+        // Inbox 只列未读邮件：无附件邮件打开即已读，带附件（或 COD 未付）的领取前仍留在 Inbox。
+        // 目标消失也可能是已被领取或另行处理；缺席绝不是退回证明。
         Err(action_proof_error(operation, world))
     }
 

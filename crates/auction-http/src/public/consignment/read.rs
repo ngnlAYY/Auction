@@ -99,11 +99,8 @@ pub(super) async fn direct_command<S: ConsignmentState>(
 ) -> RouteResult {
     input::no_query(&uri)?;
     let command_id = CommandId::from_uuid(input::command_id(path)?);
-    let capabilities = state.consignment();
-    if !capabilities.enabled {
-        return Err(ConsignmentError::Disabled.into());
-    }
-    let reader = capabilities.public_read.as_ref().ok_or(ConsignmentError::Unavailable)?;
+    // 回执查询不随寄售开关关闭：停用前结果未知的登记仍须查到原决定，新登记由写端拒绝。
+    let reader = state.consignment().public_read.as_ref().ok_or(ConsignmentError::Unavailable)?;
     // 不变量 1：命令 ID 是客户端生成的 UUIDv4，只能查到匿名登记账本中的原决定。
     let receipt = reader
         .anonymous_command(command_id)

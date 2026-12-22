@@ -3,7 +3,7 @@
   "format": "auction-retention-policy.v2",
   "policy_id": "auction-retention-policy",
   "version": 2,
-  "database_schema_version": 168,
+  "database_schema_version": 169,
   "authority": "user-decisions-7-23-25-26-29-31",
   "inventory_authorizes_mutation": false,
   "deletion_requires_dry_run_and_operator_approval": true,
@@ -77,7 +77,7 @@
           }
         ],
         "retain_forever": [],
-        "notes": "浏览器回补窗口 24 小时；事件保留 30 天。序号与消费进度永久保留；被 realtime_failures 引用的候选行仍受 RESTRICT 外键阻断，演练单列 blocked_rows。"
+        "notes": "事件保留 30 天，保留期内的事件都可经回放补齐。序号与消费进度永久保留；被 realtime_failures 引用的候选行仍受 RESTRICT 外键阻断，演练单列 blocked_rows。"
       }
     },
     {
