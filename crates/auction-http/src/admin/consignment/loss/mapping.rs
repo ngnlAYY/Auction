@@ -5,6 +5,7 @@ use auction_application::consignment::{
     LossCaseOutcome, LossCaseOutcomeReceipt, LossCaseState, LossProofReceipt, PositionLossReceipt,
     ReceiptDisposition,
 };
+use auction_application::core::lower_hex;
 use auction_contracts::{
     AdminLossCase, AdminLossOutcome, ConfirmPositionLossRequest, ListingStateV2, ListingVersion,
     LossCaseDisposition, LossCaseOperation, LossCaseOutcomeKind,
@@ -59,7 +60,7 @@ pub(super) fn case_dto(
         loss_fact_id: record.loss_fact_id,
         proof_id: record.proof_id,
         proof_source_kind: record.proof_source_kind,
-        proof_digest: hex_digest(&record.proof_digest),
+        proof_digest: lower_hex(&record.proof_digest),
         listing_id: record.listing_id,
         seller_user_id: record.seller_user_id,
         generation: version_dto(record.generation)?,
@@ -173,18 +174,8 @@ pub(super) fn proof_receipt_dto(
         command_id: command_id.as_uuid(),
         position_id: position_id.as_uuid(),
         proof_id: receipt.proof_id,
-        proof_digest: hex_digest(&receipt.proof_digest),
+        proof_digest: lower_hex(&receipt.proof_digest),
     };
     serde_json::to_value(&dto).map_err(outcome_unknown)?;
     Ok(dto)
-}
-
-fn hex_digest(digest: &[u8; 32]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(64);
-    for byte in digest {
-        text.push(char::from(HEX[usize::from(byte >> 4)]));
-        text.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    text
 }

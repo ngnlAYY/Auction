@@ -22,9 +22,9 @@ use crate::mapping::public_timestamp;
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
 use crate::session::{
-    authenticated_public_mutation_identity, authentication_error, internal_error,
-    is_unauthenticated, no_store_headers, public_session_cookie, read_public_session_cookie,
-    session_guard, session_unavailable,
+    authenticated_expected_identity, authentication_error, internal_error, is_unauthenticated,
+    no_store_headers, public_session_cookie, read_public_session_cookie, session_guard,
+    session_unavailable,
 };
 use crate::state::PublicApiState;
 
@@ -58,7 +58,7 @@ pub(crate) async fn set_session_preference(
     if let Some(response) = session_guard(&state, &parts.headers, address, false) {
         return response;
     }
-    let identity = match authenticated_public_mutation_identity(&state, &parts.headers).await {
+    let identity = match authenticated_expected_identity(&state, &parts.headers).await {
         Ok(value) => value,
         Err(response) => return *response,
     };

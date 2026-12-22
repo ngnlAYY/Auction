@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 
 use auction_application::auction::{CreateProxyCommand, LowerProxyCommand};
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     ApiResponse, CreateProxyAuthorizationRequest, LowerProxyAuthorizationRequest,
 };
@@ -66,18 +66,13 @@ pub(crate) async fn create_proxy_authorization(
         Ok(amount) => amount,
         // 兼容旧 v1 的两阶段分类：正数网格错误失败关闭为依赖不可用，不进入竞价事务。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                "服务暂时不可用",
-            );
+            return competition_unavailable();
         }
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_proxy",
                 "read_create_lot",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return internal_error();
         }
@@ -92,11 +87,10 @@ pub(crate) async fn create_proxy_authorization(
         match CreateProxyCommand::legacy_request_hash(lot_id, bidder_id, mode, maximum_amount) {
             Ok(request_hash) => request_hash,
             Err(diagnostic_cause) => {
-                diagnostics::error(
+                diagnostics::error_plain(
                     "public_proxy",
                     "hash_create",
-                    DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    diagnostic_cause.diagnostic_kind(),
                 );
                 return internal_error();
             }
@@ -177,18 +171,13 @@ pub(crate) async fn lower_proxy_authorization(
         Ok(amount) => amount,
         // 降低上限沿用代理创建的旧 wire 分类，且不因兼容外壳放宽领域网格。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                "服务暂时不可用",
-            );
+            return competition_unavailable();
         }
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_proxy",
                 "read_lower_lot",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return internal_error();
         }
@@ -208,11 +197,10 @@ pub(crate) async fn lower_proxy_authorization(
     ) {
         Ok(request_hash) => request_hash,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "public_proxy",
                 "hash_lower",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return internal_error();
         }
@@ -260,27 +248,18 @@ pub(crate) async fn lower_proxy_authorization(
 /// 旧 v1 只允许对当前公开 projection 中可见的 lot 创建或降低代理授权。
 async fn require_visible_proxy_lot(state: &PublicApiState, lot_id: Uuid) -> Option<Response> {
     let Some(reader) = state.lots() else {
-        return Some(api_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "temporarily_unavailable",
-            "服务暂时不可用",
-        ));
+        return Some(competition_unavailable());
     };
     match reader.public_lot(lot_id).await {
         Ok(Some(_)) => None,
         Ok(None) => Some(not_found_error().into_response()),
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_proxy",
                 "read_visible_lot",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
-            Some(api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                "服务暂时不可用",
-            ))
+            Some(competition_unavailable())
         }
     }
 }

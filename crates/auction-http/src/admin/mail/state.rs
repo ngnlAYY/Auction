@@ -2,19 +2,20 @@
 
 use auction_application::admin::{AdminMailPollState, AdminMailPollStateRequest};
 use auction_application::core::ApplicationError;
-use auction_contracts::{AdminMailPollingResponse, AdminMailStateResponse, ApiResponse};
+use auction_contracts::{AdminMailPollingResponse, AdminMailStateResponse};
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
-use super::{feature_unavailable, map_error};
+use super::map_error;
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{Reject, query_rejection};
 use crate::mapping::timestamp;
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 /// 读取指定邮箱的轮询状态。
@@ -39,7 +40,7 @@ pub(crate) async fn state(
     if let Err(error) = request.validate() {
         return Err(map_error(ApplicationError::from(error)).into());
     }
-    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let port = state.admin_mail().ok_or_else(database_unavailable)?;
     // 读取结果必须属于实际请求的邮箱；否则别的邮箱的进度/游标会被当成当前 URL 的状态。
     let requested_mailbox_key = request.mailbox_key.clone();
     let result = port.poll_state(request).await.map_err(map_error)?;
@@ -53,12 +54,7 @@ pub(crate) async fn state(
     };
     let mut polling = map_poll_state(result);
     polling.diagnostics = diagnostics;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("邮件轮询状态已加载", AdminMailStateResponse { polling })),
-    )
-        .into_response())
+    Ok(response::ok("邮件轮询状态已加载", AdminMailStateResponse { polling }))
 }
 
 /// 将应用层轮询状态映射为安全 HTTP 投影。

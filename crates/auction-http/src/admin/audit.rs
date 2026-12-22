@@ -8,12 +8,9 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
-use auction_contracts::{
-    AdminAuditCursorResponse, AdminAuditRecordResponse, AdminAuditResponse, ApiResponse,
-};
+use auction_contracts::{AdminAuditCursorResponse, AdminAuditRecordResponse, AdminAuditResponse};
 use auction_time::Timestamp;
 use axum::{
-    Json,
     extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
@@ -22,6 +19,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
@@ -29,7 +27,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -158,8 +156,7 @@ pub(crate) async fn list(
         next_cursor: result.next_cursor.map(map_cursor),
         next_cursor_token,
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("审计记录已加载", response)))
-        .into_response())
+    Ok(response::ok("审计记录已加载", response))
 }
 
 fn optional_text(

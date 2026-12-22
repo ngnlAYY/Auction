@@ -7,24 +7,24 @@ use std::net::SocketAddr;
 use auction_application::admin::{AdminLotAction, AdminLotUpdateCommand, AdminLotUpdateError};
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{ApplicationError, CompetitionTransactionError, RequestHash};
-use auction_contracts::{AdminLotUpdateRequest, AdminLotUpdateResponse, ApiResponse};
+use auction_contracts::{AdminLotUpdateRequest, AdminLotUpdateResponse};
 use auction_domain::{CommandId, LotId};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
-    not_found_error, require_empty_query,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, decode_json,
+    feature_unavailable, not_found_error, require_empty_query,
 };
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 执行 Admin draft lot 修改。
@@ -40,14 +40,7 @@ pub(crate) async fn update(
     require_empty_query(&uri, "拍品修改不接受查询参数")?;
     let lot_uuid = parse_canonical_uuid(&lot_id)
         .ok_or_else(|| api_response(StatusCode::BAD_REQUEST, "invalid_lot_id", "拍品 ID 无效"))?;
-    let input: AdminLotUpdateRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminLotUpdateRequest = decode_json(&body)?;
     if input.command_id.is_nil() {
         return Err(
             api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
@@ -95,15 +88,7 @@ pub(crate) async fn update(
     if !result.validate() || result.id != lot_uuid.into() || result.state_version <= 0 {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "拍品已更新",
-            AdminLotUpdateResponse { lot: super::lots::map_lot(result) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok("拍品已更新", AdminLotUpdateResponse { lot: super::lots::map_lot(result) }))
 }
 
 fn map_error(error: ApplicationError) -> Response {

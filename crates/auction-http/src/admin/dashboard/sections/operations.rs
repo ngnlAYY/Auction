@@ -11,6 +11,7 @@ use auction_observability::DashboardStatus;
 use serde_json::json;
 
 use super::fallback::unknown_section;
+use super::section_status;
 use crate::admin::dashboard::projection::DashboardProjection;
 use crate::mapping::timestamp;
 
@@ -57,11 +58,7 @@ fn map_fulfillment_baseline(
             assessment.manual_reconcile || assessment.failed || assessment.backlog
         });
     AdminDashboardSectionResponse {
-        status: if degraded {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(degraded),
         observed_at: Some(observed_at.clone()),
         error_code: None,
         data: Some(json!({
@@ -88,17 +85,12 @@ fn map_fulfillment_collection_wait(
 ) -> AdminDashboardSectionResponse {
     let observed_at = timestamp(auction_time::Timestamp::now());
     let assessment = policy.map(|policy| assess_fulfillment(snapshot, policy));
-    let degraded_reason = if assessment.is_some_and(|assessment| assessment.manual_reconcile) {
-        Some("manual_reconcile")
-    } else if assessment.is_some_and(|assessment| assessment.failed) {
-        Some("fulfillment_failed")
-    } else if assessment.is_some_and(|assessment| assessment.backlog) {
-        Some("fulfillment_backlog")
-    } else if assessment.is_some_and(|assessment| assessment.collection_overdue) {
-        Some("fulfillment_collection_overdue")
-    } else {
-        None
-    };
+    let degraded = assessment.is_some_and(|assessment| {
+        assessment.manual_reconcile
+            || assessment.failed
+            || assessment.backlog
+            || assessment.collection_overdue
+    });
     // 长期未领取与告警扫描同一阈值判定；没有告警策略时不声称超期。
     let (collection_overdue_count, collection_overdue_items) = if policy.is_some() {
         (snapshot.collection_overdue, collection_overdue_items)
@@ -106,11 +98,7 @@ fn map_fulfillment_collection_wait(
         (0, &[][..])
     };
     AdminDashboardSectionResponse {
-        status: if degraded_reason.is_some() {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(degraded),
         observed_at: Some(observed_at.clone()),
         error_code: None,
         data: Some(json!({
@@ -154,23 +142,14 @@ pub(crate) fn map_delivery(
 ) -> AdminDashboardSectionResponse {
     let observed_at = timestamp(auction_time::Timestamp::now());
     let assessment = policy.map(|policy| assess_delivery(snapshot, policy));
-    let degraded_reason = if assessment.is_some_and(|assessment| assessment.manual_reconcile) {
-        Some("manual_reconcile")
-    } else if assessment.is_some_and(|assessment| assessment.returned_mail) {
-        Some("delivery_returned_mail")
-    } else if assessment.is_some_and(|assessment| assessment.queue_latency) {
-        Some("delivery_queue_latency")
-    } else if assessment.is_some_and(|assessment| assessment.pending) {
-        Some("delivery_backlog")
-    } else {
-        None
-    };
+    let degraded = assessment.is_some_and(|assessment| {
+        assessment.manual_reconcile
+            || assessment.returned_mail
+            || assessment.queue_latency
+            || assessment.pending
+    });
     AdminDashboardSectionResponse {
-        status: if degraded_reason.is_some() {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(degraded),
         observed_at: Some(observed_at.clone()),
         error_code: None,
         data: Some(json!({
@@ -193,33 +172,21 @@ pub(crate) fn map_recovery(
 ) -> AdminDashboardSectionResponse {
     let observed_at = timestamp(auction_time::Timestamp::now());
     let assessment = policy.map(|policy| assess_recovery(&snapshot, policy));
-    let degraded_reason = if assessment.is_some_and(|assessment| assessment.manual_reconcile) {
-        Some("manual_reconcile")
-    } else if assessment.is_some_and(|assessment| assessment.failed_action) {
-        Some("recovery_action_failed")
-    } else if assessment.is_some_and(|assessment| assessment.payment_overdue) {
-        Some("payment_overdue")
-    } else if assessment.is_some_and(|assessment| assessment.payment_mail_unsent) {
-        Some("payment_mail_unsent")
-    } else if assessment.is_some_and(|assessment| assessment.relist_pending) {
-        Some("relist_pending")
-    } else if snapshot.worlds.iter().any(|world| {
+    let degraded = assessment.is_some_and(|assessment| {
+        assessment.manual_reconcile
+            || assessment.failed_action
+            || assessment.payment_overdue
+            || assessment.payment_mail_unsent
+            || assessment.relist_pending
+    }) || snapshot.worlds.iter().any(|world| {
         // 只记账策略将两项现金来源同时标为不适用；混合或未知状态仍需告警。
         !matches!(
             (world.balance_status.as_str(), world.evidence_status.as_str()),
             ("ok", "fresh") | ("not_applicable", "not_applicable")
         )
-    }) {
-        Some("recovery_source_degraded")
-    } else {
-        None
-    };
+    });
     AdminDashboardSectionResponse {
-        status: if degraded_reason.is_some() {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(degraded),
         observed_at: Some(observed_at.clone()),
         error_code: None,
         data: Some(json!({

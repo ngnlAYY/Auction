@@ -8,19 +8,20 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{AdminAuctionCreateResponse, AdminCreateAuctionRequest, ApiResponse};
 use auction_domain::{AuctionId, CommandId};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
-use super::{feature_unavailable, invalid_create_command, map_create_error};
+use super::{invalid_create_command, map_create_error};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::diagnostics;
-use crate::errors::{Reject, api_response, require_empty_query};
+use crate::errors::{Reject, decode_json, require_empty_query};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 创建 Admin draft 拍卖。
@@ -33,14 +34,7 @@ pub(crate) async fn create(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "创建拍卖不接受查询参数")?;
-    let input: AdminCreateAuctionRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminCreateAuctionRequest = decode_json(&body)?;
     let command_id = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_create_command)?;
     let auction_id = parse_canonical_uuid(&input.auction_id).ok_or_else(invalid_create_command)?;
     let (Some(preview_scheduled_at), Some(scheduled_open_at), Some(scheduled_end_at)) =
@@ -75,7 +69,7 @@ pub(crate) async fn create(
     if !command.validate() {
         return Err(invalid_create_command().into());
     }
-    let port = state.auction_create().ok_or_else(feature_unavailable)?;
+    let port = state.auction_create().ok_or_else(database_unavailable)?;
     let result = port.create(command).await.map_err(map_create_error)?;
     if !result.validate()
         || result.auction.id.as_uuid() != auction_id
@@ -89,15 +83,13 @@ pub(crate) async fn create(
     {
         return Err(internal_error().into());
     }
-    Ok((
+    Ok(response::envelope(
         StatusCode::CREATED,
-        no_store_headers(),
-        Json(ApiResponse::created(
+        ApiResponse::created(
             "后台拍卖已创建",
             AdminAuctionCreateResponse { auction: super::map_auction_command(result) },
-        )),
-    )
-        .into_response())
+        ),
+    ))
 }
 
 #[cfg(test)]

@@ -21,16 +21,18 @@ use axum::{
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable, require_empty_query,
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, decode_json, feature_unavailable,
+    require_empty_query,
 };
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 录入端口只在配置 `equipment_data_key` 时装配；提示指向缺少的密钥而不是数据库。
@@ -51,14 +53,7 @@ pub(crate) async fn add_item(
     if !World::is_code(world_id.as_str()) {
         return Err(api_response(StatusCode::BAD_REQUEST, "invalid_world", "拍卖世界无效").into());
     }
-    let mut input: AdminIntakeRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let mut input: AdminIntakeRequest = decode_json(&body)?;
     let command_id = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_command)?;
     let equipment_url = input.equipment_url.take().unwrap_or_default();
     let (source_kind, equipment, equipment_url) = match input.source_kind.as_deref() {
@@ -108,12 +103,10 @@ pub(crate) async fn add_item(
     {
         return Err(internal_error().into());
     }
-    Ok((
+    Ok(response::envelope(
         StatusCode::CREATED,
-        no_store_headers(),
-        Json(ApiResponse::created("拍品已加入最新一期拍卖", map_result(result))),
-    )
-        .into_response())
+        ApiResponse::created("拍品已加入最新一期拍卖", map_result(result)),
+    ))
 }
 
 fn into_canonical_equipment(

@@ -10,15 +10,8 @@ use axum::{
 };
 
 use crate::diagnostics;
-use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, not_found_error,
-    storage_unavailable,
-};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response, not_found_error, storage_unavailable};
 use crate::session::internal_error;
-
-pub(crate) fn feature_unavailable() -> Response {
-    crate::errors::feature_unavailable(DATABASE_NOT_CONFIGURED)
-}
 
 pub(crate) fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);

@@ -6,17 +6,17 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::operations::{WorkerControlCondition, WorkerControlTrigger};
 use auction_contracts::{AdminMailPollTriggerRequest, AdminMailPollTriggerResponse, ApiResponse};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
-use super::feature_unavailable;
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::diagnostics;
-use crate::errors::{Reject, api_response, require_empty_query};
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::errors::{Reject, api_response, decode_json, require_empty_query};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 通过 Worker control 一次唤醒全部已装配邮箱的轮询器。
@@ -29,20 +29,13 @@ pub(crate) async fn trigger_poll(
 ) -> Result<Response, Reject> {
     authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "邮件轮询触发不接受查询参数")?;
-    let input: AdminMailPollTriggerRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminMailPollTriggerRequest = decode_json(&body)?;
     if input.command_id.is_nil() {
         return Err(
             api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
         );
     }
-    let admin_mail = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let admin_mail = state.admin_mail().ok_or_else(database_unavailable)?;
     let snapshot = match admin_mail.dashboard_snapshot().await {
         Ok(snapshot) => snapshot,
         Err(diagnostic_cause) => {
@@ -81,18 +74,16 @@ pub(crate) async fn trigger_poll(
     {
         return Err(map_worker_trigger(result).into());
     }
-    Ok((
+    Ok(response::envelope(
         StatusCode::ACCEPTED,
-        no_store_headers(),
-        Json(ApiResponse::accepted(
+        ApiResponse::accepted(
             "邮件轮询已触发",
             AdminMailPollTriggerResponse {
                 command_id: input.command_id.to_string(),
                 pollers: result.pollers,
             },
-        )),
-    )
-        .into_response())
+        ),
+    ))
 }
 
 fn worker_unavailable() -> Response {

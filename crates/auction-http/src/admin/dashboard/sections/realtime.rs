@@ -3,9 +3,9 @@
 use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::realtime::RealtimeAdminPort;
 use auction_contracts::AdminDashboardSectionResponse;
-use auction_observability::DashboardStatus;
 use serde_json::json;
 
+use super::section_status;
 use crate::diagnostics;
 use crate::mapping::timestamp;
 
@@ -36,11 +36,7 @@ pub(crate) async fn load_realtime_section(
         None
     };
     Ok(AdminDashboardSectionResponse {
-        status: if error_code.is_some() {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(error_code.is_some()),
         observed_at: Some(timestamp(snapshot.observed_at)),
         error_code: error_code.map(str::to_owned),
         data: Some(json!({

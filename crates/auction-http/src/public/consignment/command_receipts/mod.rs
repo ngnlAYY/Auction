@@ -23,7 +23,6 @@ use axum::http::{HeaderMap, Uri};
 use axum::middleware;
 use uuid::Uuid;
 
-use super::ConsignmentState;
 use super::deposit::{reservation_dto, withdrawal_dto};
 use super::input;
 use super::interaction::{
@@ -37,6 +36,7 @@ use crate::errors::consignment::unavailable;
 use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
+use crate::state::PublicApiState;
 
 #[cfg(test)]
 mod tests;
@@ -48,31 +48,22 @@ pub struct CommandReceiptCapabilities {
     pub read: Option<Arc<dyn OwnedCommandReadV2>>,
 }
 
-/// 路由只借用既有 Public 会话与回执读取能力。
-pub(crate) trait CommandReceiptState: ConsignmentState {
-    /// 当前装配为此进程提供的回执读取能力。
-    fn command_receipts(&self) -> &CommandReceiptCapabilities;
-}
-
 /// 把本人 v2 命令回执路由放入给定路由器，并沿用严格方法与无缓存边界。
-pub(crate) fn mount<S: CommandReceiptState>(router: Router<S>) -> Router<S> {
+pub(crate) fn mount(router: Router<PublicApiState>) -> Router<PublicApiState> {
     let routes = Router::new()
-        .route(
-            "/api/v2/me/consignment/commands/{command_id}",
-            method_strict::get(owned_command::<S>),
-        )
+        .route("/api/v2/me/consignment/commands/{command_id}", method_strict::get(owned_command))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(routes)
 }
 
-async fn owned_command<S: CommandReceiptState>(
-    State(state): State<S>,
+async fn owned_command(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let command_id = CommandId::from_uuid(input::command_id(path)?);
     let reader = state.command_receipts().read.as_ref().ok_or(ConsignmentError::Unavailable)?;

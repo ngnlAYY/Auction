@@ -9,8 +9,7 @@ mod reads;
 mod replay;
 
 pub(crate) use boundary::{
-    feature_unavailable, invalid_query, invalid_replay, map_realtime_error, map_replay_error,
-    parse_page, replay_unavailable,
+    invalid_replay, map_realtime_error, map_replay_error, parse_page, replay_unavailable,
 };
 pub(crate) use mapping::{map_event, map_failure, map_lag};
 pub(crate) use reads::{list_events, list_failures, list_lag};

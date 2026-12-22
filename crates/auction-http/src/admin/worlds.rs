@@ -10,16 +10,16 @@ use auction_application::core::{
 };
 use auction_contracts::{
     AdminWorldListResponse, AdminWorldResponse, AdminWorldSetEnabledRequest,
-    AdminWorldSetEnabledResponse, ApiResponse,
+    AdminWorldSetEnabledResponse,
 };
 use auction_domain::{CommandId, World};
 use axum::{
-    Json,
     extract::{ConnectInfo, Path, Request, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable, storage_unavailable,
@@ -27,9 +27,7 @@ use crate::errors::{
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
-use crate::session::{
-    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_mutation, authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 pub(crate) async fn list(
@@ -50,12 +48,7 @@ pub(crate) async fn list(
     let worlds = port.list_worlds().await.map_err(map_error)?;
     let worlds =
         worlds.into_iter().map(map_world).collect::<Option<Vec<_>>>().ok_or_else(internal_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("业务世界状态已加载", AdminWorldListResponse { worlds })),
-    )
-        .into_response())
+    Ok(response::ok("业务世界状态已加载", AdminWorldListResponse { worlds }))
 }
 
 pub(crate) async fn set_enabled(
@@ -102,12 +95,7 @@ pub(crate) async fn set_enabled(
         .await
         .map_err(map_error)?;
     let world = map_world(result).ok_or_else(internal_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("业务世界状态已更新", AdminWorldSetEnabledResponse { world })),
-    )
-        .into_response())
+    Ok(response::ok("业务世界状态已更新", AdminWorldSetEnabledResponse { world }))
 }
 
 fn map_world(world: WorldSnapshot) -> Option<AdminWorldResponse> {

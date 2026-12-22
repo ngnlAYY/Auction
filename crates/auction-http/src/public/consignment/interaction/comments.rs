@@ -29,7 +29,6 @@ use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
 
-use super::InteractionState;
 use crate::errors::api_response;
 use crate::errors::consignment::outcome_unknown;
 use crate::errors::consignment::unavailable;
@@ -37,15 +36,16 @@ use crate::middleware::boundary;
 use crate::public::consignment::input;
 use crate::public::consignment::response;
 use crate::public::consignment::response::RouteResult;
+use crate::state::PublicApiState;
 
 /// 列出指定挂单对当前查看方（匿名访客或已登录用户）可见的留言线程。
-pub(super) async fn list_comments<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn list_comments(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::optional_viewer_identity(state.public_state(), &headers).await?;
+    let identity = input::optional_viewer_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let listing_id = input::listing_id(path)?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -59,16 +59,15 @@ pub(super) async fn list_comments<S: InteractionState>(
 }
 
 /// 买家/匿名访客向卖家留言或卖家回复指定线程。
-pub(super) async fn create_comment<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn create_comment(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
     let identity =
-        input::comment_mutation_identity(state.public_state(), &parts.headers, address, &parts.uri)
-            .await?;
+        input::comment_mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = input::listing_id(path)?;
     let wire: CreateCommentRequest = input::decode_write(&parts.headers, body).await?;
     if identity.is_some() && wire.guest_name.is_some() {
@@ -88,7 +87,7 @@ pub(super) async fn create_comment<S: InteractionState>(
             return Err(ConsignmentError::Disabled.into());
         }
         if !replay {
-            input::anonymous_comment_quota(state.public_state(), address)?;
+            input::anonymous_comment_quota(&state, address)?;
         }
     }
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;

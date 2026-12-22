@@ -8,16 +8,16 @@ use auction_application::admin::{
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
-    AdminRenameListResponse, AdminRenamePaginationResponse, AdminRenameResponse, ApiResponse,
+    AdminRenameListResponse, AdminRenamePaginationResponse, AdminRenameResponse,
 };
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 use uuid::Uuid;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, feature_unavailable, query_rejection,
@@ -25,7 +25,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{parse_page, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -75,8 +75,7 @@ pub(crate) async fn list(
         renames: result.entries.into_iter().map(map_record).collect(),
         pagination: AdminRenamePaginationResponse { page, page_size, total: result.total },
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("改名历史已加载", response)))
-        .into_response())
+    Ok(response::ok("改名历史已加载", response))
 }
 
 fn map_record(record: AdminRenameRecord) -> AdminRenameResponse {
@@ -108,8 +107,9 @@ mod tests {
 
     use auction_application::admin::{AdminRenamePage, AdminRenameReader};
     use auction_application::core::ApplicationFuture;
+    use axum::http::StatusCode;
 
-    use super::{AdminRenameListRequest, AdminRenameRecord, StatusCode, Uuid};
+    use super::{AdminRenameListRequest, AdminRenameRecord, Uuid};
     use crate::server::contract_fixtures::{
         AdminPorts, admin_get, admin_state_with, assert_http, time,
     };

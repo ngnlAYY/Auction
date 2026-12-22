@@ -26,7 +26,6 @@ use axum::http::{HeaderMap, Uri};
 use axum::middleware;
 use uuid::Uuid;
 
-use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
@@ -34,6 +33,7 @@ use crate::errors::consignment::{invalid_listing, outcome_unknown, unavailable};
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 use crate::query::parse_public_uuid;
+use crate::state::PublicApiState;
 
 #[cfg(test)]
 mod tests;
@@ -49,19 +49,13 @@ pub struct RecoveryCapabilities {
     pub loss: Option<Arc<dyn SellerLossCaseRead>>,
 }
 
-/// 路由只借用既有 Public 会话与重列 / 损失回执能力。
-pub(crate) trait RecoveryState: ConsignmentState {
-    /// 当前装配为此进程提供的能力。
-    fn recovery(&self) -> &RecoveryCapabilities;
-}
-
 /// 把重列与本人损失回执两条路由放入给定路由器，并沿用严格方法与无缓存边界。
-pub(crate) fn mount<S: RecoveryState>(router: Router<S>) -> Router<S> {
+pub(crate) fn mount(router: Router<PublicApiState>) -> Router<PublicApiState> {
     let routes = Router::new()
-        .route("/api/v2/consignment/listings/{listing_id}/relist", method_strict::post(relist::<S>))
+        .route("/api/v2/consignment/listings/{listing_id}/relist", method_strict::post(relist))
         .route(
             "/api/v2/me/consignment/positions/{position_id}/loss-case",
-            method_strict::get(loss_case::<S>),
+            method_strict::get(loss_case),
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
@@ -69,15 +63,14 @@ pub(crate) fn mount<S: RecoveryState>(router: Router<S>) -> Router<S> {
 }
 
 /// 不变量 1、6：守卫与认证先于目标与正文解码；同 ID 同请求由写端账本回原回执，异请求 409。
-async fn relist<S: RecoveryState>(
-    State(state): State<S>,
+async fn relist(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = input::listing_id(path)?;
     let wire: RelistListingV2 = input::decode_write(&parts.headers, body).await?;
     let capabilities = state.recovery();
@@ -146,13 +139,13 @@ pub(super) fn relist_receipt_dto(
     })
 }
 
-async fn loss_case<S: RecoveryState>(
-    State(state): State<S>,
+async fn loss_case(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let Ok(Path(raw)) = path else {
         return Err(ConsignmentError::InvalidListingId.into());

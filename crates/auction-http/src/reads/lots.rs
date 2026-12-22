@@ -3,7 +3,7 @@
 use auction_application::auction::{
     MAX_PUBLIC_LOT_OFFSET, PublicLotCategorySelection, PublicLotListRequest,
 };
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
+use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::public::PublicEquipmentLinkTarget;
 use auction_contracts::{ApiErrorResponse, ApiResponse};
 use axum::Json;
@@ -105,11 +105,10 @@ pub(crate) async fn list_lots(
     };
     let page_result =
         reader.list_public_lots(auction_id, request.clone()).await.map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_catalog",
                 "read_lot_page",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             lot_dependency_unavailable()
         })?;
@@ -124,11 +123,10 @@ pub(crate) async fn list_lots(
         return Err(lot_dependency_unavailable());
     }
     let targets = lot_page_equipment_targets(&mut page_result).map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "public_catalog",
             "project_lot_page",
             diagnostics::invalid_state(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
         lot_dependency_unavailable()
     })?;
@@ -162,11 +160,10 @@ pub(crate) async fn lot_detail(
         return Err(lot_dependency_unavailable());
     };
     let detail = reader.public_lot(lot_id).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "public_catalog",
             "read_lot_detail",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
+            diagnostic_cause.diagnostic_kind(),
         );
         lot_dependency_unavailable()
     })?;
@@ -177,11 +174,10 @@ pub(crate) async fn lot_detail(
         return Err(lot_dependency_unavailable());
     }
     let target = lot_detail_equipment_target(&mut detail, lot_id).map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "public_catalog",
             "project_lot_detail",
             diagnostics::invalid_state(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
         lot_dependency_unavailable()
     })?;
@@ -218,7 +214,7 @@ async fn resolve_equipment_urls(
                 Err(cause) => ("read_equipment_links", cause.diagnostic_kind()),
                 Ok(_) => ("validate_equipment_links", SafeErrorKind::DEPENDENCY_MISMATCH),
             };
-            diagnostics::warn("public_catalog", phase, safe_kind, DiagnosticContext::default());
+            diagnostics::warn_plain("public_catalog", phase, safe_kind);
             drop(diagnostic_outcome);
             Err(lot_dependency_unavailable())
         }

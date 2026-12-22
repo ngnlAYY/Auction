@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::realtime::{PublicRealtimeEvent, RealtimeEventSink, RealtimeSinkError};
 use auction_observability::RealtimeRecorder;
 use auction_time::Timestamp;
@@ -74,22 +74,20 @@ impl RealtimeHub {
         user_id: Uuid,
     ) -> Result<RealtimeSubscription, RealtimeSubscriptionError> {
         validate_stream_key(&stream_key).map_err(|diagnostic_cause| {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "realtime_hub",
                 "validate_stream_key",
                 diagnostics::invalid_state(&diagnostic_cause),
-                DiagnosticContext::default(),
             );
             RealtimeSubscriptionError::Unavailable
         })?;
         let connection_permit = self.connections.acquire(user_id)?;
         let (sender, receiver) = mpsc::channel(self.client_buffer);
         let mut state = self.state.lock().map_err(|diagnostic_cause| {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "realtime_hub",
                 "lock_subscriptions",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             RealtimeSubscriptionError::Unavailable
         })?;
@@ -215,11 +213,10 @@ impl RealtimeEventSink for RealtimeHubSink {
             let created_at = event.created_at;
             let frame = crate::public::realtime::encode_websocket_frame(event).map_err(
                 |diagnostic_cause| {
-                    diagnostics::error(
+                    diagnostics::error_plain(
                         "realtime_hub",
                         "encode_frame",
-                        DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        diagnostic_cause.diagnostic_kind(),
                     );
                     RealtimeSinkError {
                         failure_code: "encode_failed".to_owned(),

@@ -1,6 +1,7 @@
 //! HTTP 稳定错误外壳：`ApiErrorResponse` 信封与查询拒绝、能力缺失、依赖不可用、资源不存在
 //! 这几类跨 handler 共用的状态码与 code。
 
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::ApiErrorResponse;
 use axum::Json;
 use axum::http::{StatusCode, Uri};
@@ -109,9 +110,28 @@ pub(crate) fn feature_unavailable(message: &'static str) -> Response {
     api_response(StatusCode::NOT_IMPLEMENTED, "feature_not_supported", message)
 }
 
-/// 稳定 503：数据库或依赖暂时不可用。
+/// 稳定 503：数据库或依赖暂时不可用；元组形态供返回 `Result` 的处理器使用。
+pub(crate) fn storage_unavailable_error(
+    message: &'static str,
+) -> (StatusCode, Json<ApiErrorResponse>) {
+    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", message)
+}
+
+/// [`storage_unavailable_error`] 的 [`Response`] 形态。
 pub(crate) fn storage_unavailable(message: &'static str) -> Response {
-    api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", message)
+    storage_unavailable_error(message).into_response()
+}
+
+/// 读端口失败的统一折叠：先记安全类别，再按依赖不可用返回，不读取原错误内容。
+pub(crate) fn read_failed<E: DiagnosticError>(
+    kind: &'static str,
+    phase: &'static str,
+    message: &'static str,
+) -> impl FnOnce(E) -> (StatusCode, Json<ApiErrorResponse>) {
+    move |cause| {
+        diagnostics::warn_plain(kind, phase, cause.diagnostic_kind());
+        storage_unavailable_error(message)
+    }
 }
 
 /// 稳定 404：请求的资源不存在或对当前调用方不可见。

@@ -9,25 +9,24 @@ use std::net::SocketAddr;
 use auction_application::settlement::SettlementReturnCommand;
 use auction_contracts::{
     AdminSettlementReturnHandleAction, AdminSettlementReturnHandleRequest,
-    AdminSettlementReturnRecheckRequest, ApiResponse,
+    AdminSettlementReturnRecheckRequest,
 };
 use auction_domain::{CommandId, SettlementReturnAction};
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 use uuid::Uuid;
 
-use super::boundary::{
-    feature_unavailable, invalid_command, map_settlement_return_error, parse_return_id,
-};
+use super::boundary::{invalid_command, map_settlement_return_error, parse_return_id};
 use super::mapping::map_command_result;
-use crate::errors::{Reject, invalid_json, require_empty_query};
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
+use crate::errors::{Reject, decode_json, require_empty_query};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 未绑定案件提交只读重新核验；Admin 进程不直连游戏，由 Worker 读取原退件后写入核验事实。
@@ -41,9 +40,7 @@ pub(crate) async fn recheck(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     reject_query(&uri)?;
-    let Ok(input) = serde_json::from_slice::<AdminSettlementReturnRecheckRequest>(&body) else {
-        return Err(invalid_json().into());
-    };
+    let input: AdminSettlementReturnRecheckRequest = decode_json(&body)?;
     let request = CommandInput {
         command_id: input.command_id,
         expected_version: input.expected_version,
@@ -63,9 +60,7 @@ pub(crate) async fn handle(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     reject_query(&uri)?;
-    let Ok(input) = serde_json::from_slice::<AdminSettlementReturnHandleRequest>(&body) else {
-        return Err(invalid_json().into());
-    };
+    let input: AdminSettlementReturnHandleRequest = decode_json(&body)?;
     let action = handle_action(input.action);
     let request = CommandInput {
         command_id: input.command_id,
@@ -112,7 +107,7 @@ async fn execute(
     if !valid_input(&input) {
         return Err(invalid_command().into());
     }
-    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
+    let port = state.settlement_returns().ok_or_else(database_unavailable)?;
     let command = SettlementReturnCommand::new(
         CommandId::from_uuid(input.command_id),
         return_id,
@@ -134,12 +129,7 @@ async fn execute(
     {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(action_message(input.action), map_command_result(result))),
-    )
-        .into_response())
+    Ok(response::ok(action_message(input.action), map_command_result(result)))
 }
 
 fn reject_query(uri: &Uri) -> Result<(), Reject> {

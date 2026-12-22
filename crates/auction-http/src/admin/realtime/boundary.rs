@@ -13,10 +13,7 @@ use axum::{
 };
 
 use crate::diagnostics;
-use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, not_found_error,
-    query_rejection, storage_unavailable,
-};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response, not_found_error, storage_unavailable};
 
 pub(crate) fn parse_page(query: &BTreeMap<&str, String>) -> Result<(i64, i64, i64), ()> {
     crate::query::parse_page(
@@ -103,14 +100,6 @@ pub(crate) fn invalid_replay() -> Response {
 
 pub(crate) fn replay_unavailable() -> Response {
     api_response(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
-}
-
-pub(crate) fn feature_unavailable() -> Response {
-    crate::errors::feature_unavailable(DATABASE_NOT_CONFIGURED)
-}
-
-pub(crate) fn invalid_query() -> Response {
-    query_rejection().into_response()
 }
 
 #[cfg(test)]

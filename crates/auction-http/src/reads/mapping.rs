@@ -8,7 +8,6 @@ use auction_application::auction::{
     PublicPreviewLotSummary, PublicPriceHistoryEntry, PublicPriceHistoryPage,
     PublicPriceHistoryStats,
 };
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::public::PublicEquipmentLinkTarget;
 use auction_contracts::{
     AuctionListResponse, AuctionSummaryResponse, AuctionSummaryV2Response,
@@ -193,11 +192,10 @@ pub(super) fn lot_detail_equipment_target(
         projected_game_equipment_url,
     };
     target.validate().map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "public_catalog",
             "validate_equipment_target",
             diagnostics::invalid_state(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
     })?;
     Ok(target)

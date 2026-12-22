@@ -5,7 +5,7 @@ use auction_application::auction::{
     MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES, MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES,
 };
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{
     DEFAULT_PUBLIC_FULFILLMENT_PAGE_SIZE, MAX_PUBLIC_FULFILLMENT_OFFSET,
     MAX_PUBLIC_FULFILLMENT_PAGE_SIZE, PublicFulfillmentLot, PublicFulfillmentPage,
@@ -20,7 +20,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 
 use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{api_error, not_found_error, query_rejection, storage_unavailable_error};
 use crate::mapping::public_timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_public_uuid, parse_query};
 use crate::state::PublicApiState;
@@ -158,17 +158,12 @@ fn map_lot(lot: PublicFulfillmentLot, view: PublicFulfillmentView) -> PublicFulf
 }
 
 fn unavailable() -> (StatusCode, Json<ApiErrorResponse>) {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "履约进度暂不可用")
+    storage_unavailable_error("履约进度暂不可用")
 }
 
 /// 读端口只有数据库实现，任何读取失败都按依赖不可用折叠；折叠前先投影安全分类。
 fn map_reader_error(error: ApplicationError) -> (StatusCode, Json<ApiErrorResponse>) {
-    diagnostics::warn(
-        "public_fulfillment",
-        "read_fulfillment",
-        DiagnosticError::diagnostic_kind(&error),
-        DiagnosticContext::default(),
-    );
+    diagnostics::warn_plain("public_fulfillment", "read_fulfillment", error.diagnostic_kind());
     unavailable()
 }
 

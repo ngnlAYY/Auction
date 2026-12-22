@@ -9,24 +9,25 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{
     ApplicationError, CommandLedgerError, CompetitionTransactionError, RequestHash,
 };
-use auction_contracts::{
-    AdminUpdateAuctionScheduleRequest, AdminUpdateAuctionScheduleResponse, ApiResponse,
-};
+use auction_contracts::{AdminUpdateAuctionScheduleRequest, AdminUpdateAuctionScheduleResponse};
 use auction_domain::{AuctionId, CommandId};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
-use super::{feature_unavailable, map_auction};
+use super::map_auction;
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, Reject, api_response, require_empty_query};
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, decode_json, require_empty_query,
+};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 修改 Draft/Preview 拍卖的预览、开拍与计划结束时间。
@@ -45,14 +46,7 @@ pub(crate) async fn update(
             api_response(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效").into()
         );
     };
-    let input: AdminUpdateAuctionScheduleRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminUpdateAuctionScheduleRequest = decode_json(&body)?;
     let command_uuid = parse_canonical_uuid(&input.command_id).ok_or_else(invalid_command)?;
     let (Some(preview_scheduled_at), Some(scheduled_open_at), Some(scheduled_end_at)) =
         (input.preview_scheduled_at, input.scheduled_open_at, input.scheduled_end_at)
@@ -77,7 +71,7 @@ pub(crate) async fn update(
             return Err(internal_error().into());
         }
     };
-    let port = state.auction_schedule().ok_or_else(feature_unavailable)?;
+    let port = state.auction_schedule().ok_or_else(database_unavailable)?;
     let result = port
         .update_schedule(AdminUpdateAuctionScheduleCommand {
             command_id: CommandId::from_uuid(command_uuid),
@@ -101,15 +95,10 @@ pub(crate) async fn update(
     {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "拍卖计划时间已更新",
-            AdminUpdateAuctionScheduleResponse { auction: map_auction(result) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "拍卖计划时间已更新",
+        AdminUpdateAuctionScheduleResponse { auction: map_auction(result) },
+    ))
 }
 
 fn invalid_command() -> Response {

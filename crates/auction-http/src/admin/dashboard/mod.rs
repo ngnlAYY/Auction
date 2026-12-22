@@ -11,19 +11,19 @@ use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, WorkerControlCondition, WorkerControlExternalAccounts,
     WorkerControlStatus,
 };
-use auction_contracts::{AdminDashboardSectionResponse, ApiResponse};
+use auction_contracts::AdminDashboardSectionResponse;
 use auction_observability::HealthError;
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
 use self::projection::DashboardProjection;
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::storage_unavailable;
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 pub(crate) struct AdminDashboardSections {
@@ -239,8 +239,7 @@ pub(crate) async fn get(
             reconciliation,
         },
     );
-    (StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("管理概览已加载", response)))
-        .into_response()
+    response::ok("管理概览已加载", response)
 }
 
 fn map_error(error: HealthError) -> Response {

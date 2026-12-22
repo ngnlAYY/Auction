@@ -8,7 +8,7 @@ use auction_application::consignment::{
     PrivateListingQuery,
 };
 use auction_contracts::{AdminDelistListing, ListingVersion};
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::Path;
 use axum::extract::rejection::PathRejection;
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -169,28 +169,13 @@ pub(super) async fn delist_request(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<AdminDelistListing, Box<Response>> {
-    if !application_json(headers) {
-        return Err(Box::new(json_error(
-            headers,
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "unsupported_media_type",
-            "请求必须使用 JSON",
-        )));
-    }
-    let bytes = match to_bytes(body, DELIST_BODY_LIMIT).await {
-        Ok(bytes) => bytes,
-        Err(cause) => {
-            let response = if cause
-                .source()
-                .is_some_and(<dyn std::error::Error + 'static>::is::<LengthLimitError>)
-            {
-                json_error(headers, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", "请求体过大")
-            } else {
-                error(headers, ConsignmentError::InvalidListingRequest)
-            };
-            return Err(Box::new(response));
-        }
-    };
+    let bytes = bounded_json_body(
+        headers,
+        body,
+        DELIST_BODY_LIMIT,
+        ConsignmentError::InvalidListingRequest,
+    )
+    .await?;
     parse_delist(&bytes).map_err(|failure| Box::new(error(headers, failure)))
 }
 
@@ -199,6 +184,30 @@ pub(super) async fn deposit_write<T: DeserializeOwned>(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<T, Box<Response>> {
+    let bytes = bounded_json_body(
+        headers,
+        body,
+        DEPOSIT_BODY_LIMIT,
+        ConsignmentError::InvalidDepositRequest,
+    )
+    .await?;
+    if bytes.iter().copied().find(|byte| !byte.is_ascii_whitespace()) != Some(b'{') {
+        return Err(Box::new(error(headers, ConsignmentError::InvalidDepositRequest)));
+    }
+    serde_json::from_slice(&bytes).map_err(|parse_error| {
+        // 解码器细节可能含输入片段，只保留固定安全错误。
+        drop(parse_error);
+        Box::new(error(headers, ConsignmentError::InvalidDepositRequest))
+    })
+}
+
+/// 写入正文的公共门：媒体类型、长度上限与读取失败；`invalid` 是超限之外读取失败的固定错误。
+async fn bounded_json_body(
+    headers: &HeaderMap,
+    body: Body,
+    limit: usize,
+    invalid: ConsignmentError,
+) -> Result<Bytes, Box<Response>> {
     if !application_json(headers) {
         return Err(Box::new(json_error(
             headers,
@@ -207,27 +216,16 @@ pub(super) async fn deposit_write<T: DeserializeOwned>(
             "请求必须使用 JSON",
         )));
     }
-    let bytes = match to_bytes(body, DEPOSIT_BODY_LIMIT).await {
-        Ok(bytes) => bytes,
-        Err(cause) => {
-            let response = if cause
-                .source()
-                .is_some_and(<dyn std::error::Error + 'static>::is::<LengthLimitError>)
-            {
-                json_error(headers, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", "请求体过大")
-            } else {
-                error(headers, ConsignmentError::InvalidDepositRequest)
-            };
-            return Err(Box::new(response));
-        }
-    };
-    if bytes.iter().copied().find(|byte| !byte.is_ascii_whitespace()) != Some(b'{') {
-        return Err(Box::new(error(headers, ConsignmentError::InvalidDepositRequest)));
-    }
-    serde_json::from_slice(&bytes).map_err(|parse_error| {
-        // 解码器细节可能含输入片段，只保留固定安全错误。
-        drop(parse_error);
-        Box::new(error(headers, ConsignmentError::InvalidDepositRequest))
+    to_bytes(body, limit).await.map_err(|cause| {
+        let response = if cause
+            .source()
+            .is_some_and(<dyn std::error::Error + 'static>::is::<LengthLimitError>)
+        {
+            json_error(headers, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", "请求体过大")
+        } else {
+            error(headers, invalid)
+        };
+        Box::new(response)
     })
 }
 

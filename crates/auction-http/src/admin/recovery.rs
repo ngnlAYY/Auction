@@ -9,25 +9,24 @@ use auction_application::recovery::{
 };
 use auction_contracts::{
     AdminRecoveryConfirmationRequest, AdminRecoveryConfirmationResponse,
-    AdminRecoveryConfirmationResultResponse, ApiResponse,
+    AdminRecoveryConfirmationResultResponse,
 };
 use auction_domain::{CommandId, SettlementId};
-use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
-    DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable, require_empty_query,
+    DATABASE_NOT_CONFIGURED, Reject, api_response, decode_json, feature_unavailable,
+    require_empty_query,
 };
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_canonical_uuid;
-use crate::session::{
-    authenticated_admin_mutation, internal_error, map_recovery_command_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_mutation, internal_error, map_recovery_command_error};
 use crate::state::AdminApiState;
 
 /// 以版本 fence 确认一个已解决 custody 证据的 recovery case。
@@ -53,14 +52,7 @@ pub(crate) async fn admin_confirm_recovery(
         )
         .into());
     }
-    let value: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let value: serde_json::Value = decode_json(&body)?;
     // Go encoding/json 会把整个 struct 请求的 null 解码为零值，再由业务边界返回命令无效。
     let input: AdminRecoveryConfirmationRequest = if value.is_null() {
         AdminRecoveryConfirmationRequest::default()
@@ -129,8 +121,7 @@ pub(crate) async fn admin_confirm_recovery(
         return Err(internal_error().into());
     }
     let data = AdminRecoveryConfirmationResponse { recovery: map_recovery_confirmation(result) };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复确认已提交", data)))
-        .into_response())
+    Ok(response::ok("恢复确认已提交", data))
 }
 
 fn map_recovery_confirmation(
