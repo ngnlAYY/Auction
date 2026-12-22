@@ -17,20 +17,20 @@ use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::Uri;
 
-use super::InteractionState;
 use crate::errors::api_response;
 use crate::errors::consignment::unavailable;
 use crate::public::consignment::input;
 use crate::public::consignment::response;
 use crate::public::consignment::response::RouteResult;
+use crate::state::PublicApiState;
 
 /// 读取当前登录账号的三类寄售 MM 互动通知偏好与管理员全局开关快照。
-pub(super) async fn get_preference<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn get_preference(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let record = service
@@ -39,7 +39,6 @@ pub(super) async fn get_preference<S: InteractionState>(
         .map_err(unavailable)?
         .ok_or(ConsignmentError::Unavailable)?;
     let global_enabled = state
-        .public_state()
         .runtime_switch_snapshot()
         .is_some_and(RuntimeSwitches::consignment_mm_notifications_enabled);
     response::loaded(ConsignmentNotificationPreferenceResponse {
@@ -52,14 +51,13 @@ pub(super) async fn get_preference<S: InteractionState>(
 }
 
 /// 更新当前登录账号的寄售 MM 互动通知偏好（带乐观锁版本与幂等命令 ID）。
-pub(super) async fn set_preference<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn set_preference(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let wire: UpdateConsignmentNotificationPreferenceRequest =
         input::decode_write(&parts.headers, body).await?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -81,7 +79,6 @@ pub(super) async fn set_preference<S: InteractionState>(
     match result {
         Ok(record) => {
             let global_enabled = state
-                .public_state()
                 .runtime_switch_snapshot()
                 .is_some_and(RuntimeSwitches::consignment_mm_notifications_enabled);
             response::applied(

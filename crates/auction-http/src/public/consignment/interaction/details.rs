@@ -18,7 +18,6 @@ use axum::extract::Request;
 use axum::extract::State;
 use axum::extract::rejection::PathRejection;
 
-use super::InteractionState;
 use crate::errors::consignment::invalid_listing;
 use crate::errors::consignment::outcome_unknown;
 use crate::mapping::wire_code;
@@ -27,17 +26,17 @@ use crate::public::consignment::input;
 use crate::public::consignment::mapping;
 use crate::public::consignment::response;
 use crate::public::consignment::response::RouteResult;
+use crate::state::PublicApiState;
 
 /// 卖家编辑活动挂单的公开备注与允许砍价开关（同命令重放返回原结果，关闭允许收尾编辑）。
-pub(super) async fn update_details<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn update_details(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = input::listing_id(path)?;
     let wire: UpdateListingDetailsRequest = input::decode_write(&parts.headers, body).await?;
     let expected_version = u64::try_from(wire.expected_version.get()).map_err(invalid_listing)?;

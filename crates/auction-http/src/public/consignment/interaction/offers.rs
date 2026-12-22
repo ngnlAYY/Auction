@@ -47,7 +47,6 @@ use axum::http::StatusCode;
 use axum::http::Uri;
 use uuid::Uuid;
 
-use super::InteractionState;
 use crate::errors::api_response;
 use crate::errors::consignment::outcome_unknown;
 use crate::errors::consignment::unavailable;
@@ -59,15 +58,16 @@ use crate::public::consignment::response;
 use crate::public::consignment::response::RouteError;
 use crate::public::consignment::response::RouteResult;
 use crate::query::parse_public_uuid;
+use crate::state::PublicApiState;
 
 /// 列出指定挂单下对当前登录用户可见的砍价列表（卖家见全部，买家只见自己的砍价）。
-pub(super) async fn list_offers_on_listing<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn list_offers_on_listing(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let listing_id = input::listing_id(path)?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -81,12 +81,12 @@ pub(super) async fn list_offers_on_listing<S: InteractionState>(
 }
 
 /// 列出当前登录玩家收到与发出的全部砍价记录。
-pub(super) async fn list_my_offers<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn list_my_offers(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let summary =
@@ -97,15 +97,14 @@ pub(super) async fn list_my_offers<S: InteractionState>(
 }
 
 /// 买家向可议价挂单发起砍价（软关闭仅允许已入账命令重放，新命令返回 404）。
-pub(super) async fn create_offer<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn create_offer(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = input::listing_id(path)?;
     let wire: CreateOfferRequest = input::decode_write(&parts.headers, body).await?;
     let buyer_user_id = UserId::from_uuid(identity.user_id);
@@ -137,15 +136,14 @@ pub(super) async fn create_offer<S: InteractionState>(
 }
 
 /// 买家撤回自己的待决砍价（软关闭仍允许撤回以收尾）。
-pub(super) async fn withdraw_offer<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn withdraw_offer(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let offer_id = parse_offer_id(path)?;
     let wire: OfferActionRequest = input::decode_write(&parts.headers, body).await?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -174,15 +172,14 @@ pub(super) async fn withdraw_offer<S: InteractionState>(
 }
 
 /// 卖家拒绝待决砍价（软关闭仍允许拒绝并附可选拒绝理由）。
-pub(super) async fn reject_offer<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn reject_offer(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let offer_id = parse_offer_id(path)?;
     let wire: RejectOfferRequest = input::decode_write(&parts.headers, body).await?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -212,15 +209,14 @@ pub(super) async fn reject_offer<S: InteractionState>(
 }
 
 /// 卖家同意待决砍价（软关闭仅允许已入账命令重放，新命令返回 404）。
-pub(super) async fn accept_offer<S: InteractionState>(
-    State(state): State<S>,
+pub(super) async fn accept_offer(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let offer_id = parse_offer_id(path)?;
     let wire: OfferActionRequest = input::decode_write(&parts.headers, body).await?;
     let seller_user_id = UserId::from_uuid(identity.user_id);

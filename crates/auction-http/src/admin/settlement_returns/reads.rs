@@ -1,18 +1,18 @@
 //! 结算退件列表与详情的只读处理器；响应都是安全投影并带 `no-store`。
 
-use auction_contracts::ApiResponse;
 use axum::{
-    Json,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
-use super::boundary::{feature_unavailable, map_settlement_return_error, parse_return_id};
+use super::boundary::{map_settlement_return_error, parse_return_id};
 use super::filters::{ListQuery, list_query};
 use super::mapping::{map_detail, map_page};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{Reject, query_rejection, require_empty_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 /// 读取一页结算退件案件；隔离记录与未知义务也会列出。
@@ -25,15 +25,14 @@ pub(crate) async fn list(
     let Ok(ListQuery { page, request }) = list_query(&uri) else {
         return Err(query_rejection().into());
     };
-    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
+    let port = state.settlement_returns().ok_or_else(database_unavailable)?;
     let (limit, offset) = (request.limit, request.offset);
     let result = port
         .list_settlement_returns(request)
         .await
         .map_err(|error| map_settlement_return_error("list", error))?;
     let response = map_page(result, page, limit, offset).ok_or_else(internal_error)?;
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件列表已加载", response)))
-        .into_response())
+    Ok(response::ok("结算退件列表已加载", response))
 }
 
 /// 读取单个案件详情：事件、派发链、Take、代管、资产位置、允许动作与阻断原因。
@@ -46,14 +45,13 @@ pub(crate) async fn detail(
     authenticated_admin_session(&state, &headers).await?;
     require_empty_query(&uri, "查询参数无效")?;
     let return_id = parse_return_id(&return_id)?;
-    let port = state.settlement_returns().ok_or_else(feature_unavailable)?;
+    let port = state.settlement_returns().ok_or_else(database_unavailable)?;
     let detail = port
         .settlement_return_detail(return_id)
         .await
         .map_err(|error| map_settlement_return_error("detail", error))?;
     let response = map_detail(detail, return_id).ok_or_else(internal_error)?;
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("结算退件详情已加载", response)))
-        .into_response())
+    Ok(response::ok("结算退件详情已加载", response))
 }
 
 #[cfg(test)]

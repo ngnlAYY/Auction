@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use auction_application::core::{IpCidr, diagnostics::DiagnosticContext};
+use auction_application::core::IpCidr;
 use auction_contracts::ApiErrorResponse;
 use auction_observability::{HttpRecorder, METRICS_ROUTE};
 use axum::{
@@ -214,11 +214,10 @@ async fn enforce_request(boundary: &HttpBoundary, mut request: Request, next: Ne
                 response
             }
             Ok(Err(diagnostic_cause)) => {
-                diagnostics::error(
+                diagnostics::error_plain(
                     "http_boundary",
                     "catch_panic",
                     diagnostics::panic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
                 );
 
                 error_response(
@@ -229,11 +228,10 @@ async fn enforce_request(boundary: &HttpBoundary, mut request: Request, next: Ne
                 )
             }
             Err(diagnostic_cause) => {
-                diagnostics::warn(
+                diagnostics::warn_plain(
                     "http_boundary",
                     "request_timeout",
                     diagnostics::timeout_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
                 );
 
                 error_response(

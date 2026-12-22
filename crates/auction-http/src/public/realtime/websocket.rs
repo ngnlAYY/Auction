@@ -3,7 +3,6 @@
 use std::net::SocketAddr;
 
 use auction_application::auction::PublicRealtimeAuctionStatus;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_observability::{HttpRecorder, ProcessMetrics};
 use axum::{
     extract::{
@@ -22,9 +21,10 @@ use super::session::{RealtimeSession, SessionCheckError};
 use super::target::{
     WEBSOCKET_QUERY_KEYS, auction_stream_key, declares_independent_build, parse_websocket_target,
 };
-use crate::diagnostics;
 use crate::diagnostics::RequestDiagnostics;
-use crate::errors::{api_response, not_found_error, query_rejection};
+use crate::errors::{
+    api_response, not_found_error, query_rejection, read_failed, storage_unavailable,
+};
 use crate::query::parse_query;
 use crate::realtime_hub::{ObservedFrame, RealtimeSubscription, RealtimeSubscriptionError};
 use crate::server::build_identity::{BuildReport, build_hello_frame};
@@ -82,30 +82,18 @@ pub(crate) async fn websocket(
     };
 
     let Some(reader) = state.auctions() else {
-        return api_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "实时事件暂不可用",
-        );
+        return storage_unavailable("实时事件暂不可用");
     };
     match reader.public_realtime_auction_status(auction_id).await {
         Ok(Some(PublicRealtimeAuctionStatus::Settled)) | Ok(None) => {
             return not_found_error().into_response();
         }
         Ok(Some(_)) => {}
-        Err(diagnostic_cause) => {
-            diagnostics::warn(
-                "public_realtime",
-                "read_auction_status",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
-            );
-
-            return api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "storage_unavailable",
-                "实时事件暂不可用",
-            );
+        Err(cause) => {
+            return read_failed("public_realtime", "read_auction_status", "实时事件暂不可用")(
+                cause,
+            )
+            .into_response();
         }
     }
 
@@ -142,6 +130,8 @@ pub(crate) async fn websocket(
     let independent_declared = declares_independent_build(&query);
     let diagnostic_context = RequestDiagnostics::capture();
     upgrade
+        // 客户端只发 Pong 与 Close；默认 128 KiB 读缓冲按连接常驻且每次读取前清零，按消息上限收紧。
+        .read_buffer_size(MAX_MESSAGE_BYTES)
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| {

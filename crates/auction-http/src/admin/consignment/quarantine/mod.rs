@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, DepositCommandService, DepositRead, ListingBusinessRejection,
-    ReleaseQuarantineAdminInput,
+    OperationsHoldReceipt, ReleaseQuarantineAdminInput,
 };
 use auction_contracts::{
     AdminDelistListing, ConsignmentDelistReceiptV2, ReleaseConsignmentHoldRequest,
@@ -21,6 +21,7 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
 use axum::{Router, middleware};
+use uuid::Uuid;
 
 use super::AdminConsignmentState;
 use super::boundary::{accepted, deposit_error as error, disabled, ok, receipt_ok};
@@ -231,20 +232,12 @@ async fn delist<S: AdminDepositState>(
             request_id(&headers),
         );
         let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
-            Ok(Ok(Some(receipt))) => match mapping::delist_receipt_dto(receipt, listing_id) {
-                Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => {
-                    receipt_ok("挂单已下架", receipt)
-                }
-                Ok(receipt @ ConsignmentDelistReceiptV2::HoldSet { .. }) => {
-                    receipt_ok("运营止售已设置", receipt)
-                }
-                Err(failure) => Err(failure),
-            },
+            Ok(Ok(Some(receipt))) => delist_result(receipt, listing_id),
             Ok(Ok(None)) => return Err(disabled(&headers).into()),
             Ok(Err(failure)) => Err(failure),
             Err(elapsed) => Err(outcome_unknown(elapsed)),
         };
-        return Err(result.unwrap_or_else(|failure| error(&headers, failure)).into());
+        return Ok(result.unwrap_or_else(|failure| error(&headers, failure)));
     }
     let command = service.set_operations_hold(
         identity.actor.clone(),
@@ -255,19 +248,24 @@ async fn delist<S: AdminDepositState>(
         request_id(&headers),
     );
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
-        Ok(Ok(receipt)) => match mapping::delist_receipt_dto(receipt, listing_id) {
-            Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => {
-                receipt_ok("挂单已下架", receipt)
-            }
-            Ok(receipt @ ConsignmentDelistReceiptV2::HoldSet { .. }) => {
-                receipt_ok("运营止售已设置", receipt)
-            }
-            Err(failure) => Err(failure),
-        },
+        Ok(Ok(receipt)) => delist_result(receipt, listing_id),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     Ok(result.unwrap_or_else(|failure| error(&headers, failure)))
+}
+
+/// 止售回执按处置结果选提示语；首次执行与停用后的重放共用。
+fn delist_result(
+    receipt: OperationsHoldReceipt,
+    listing_id: Uuid,
+) -> Result<Response, ConsignmentError> {
+    match mapping::delist_receipt_dto(receipt, listing_id)? {
+        receipt @ ConsignmentDelistReceiptV2::Closed { .. } => receipt_ok("挂单已下架", receipt),
+        receipt @ ConsignmentDelistReceiptV2::HoldSet { .. } => {
+            receipt_ok("运营止售已设置", receipt)
+        }
+    }
 }
 
 async fn release_hold<S: AdminDepositState>(

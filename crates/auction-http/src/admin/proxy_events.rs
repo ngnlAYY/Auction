@@ -10,17 +10,16 @@ use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminProxyEventListResponse, AdminProxyEventPaginationResponse, AdminProxyEventResponse,
-    ApiResponse,
 };
 use auction_domain::{LotId, ProxyStatus};
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 use uuid::Uuid;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
@@ -28,7 +27,7 @@ use crate::errors::{
 };
 use crate::mapping::{decode_admin_proxy_event_cursor, encode_admin_proxy_event_cursor, timestamp};
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -120,8 +119,7 @@ pub(crate) async fn list(
             },
         }
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("代理历史已加载", response)))
-        .into_response())
+    Ok(response::ok("代理历史已加载", response))
 }
 
 fn valid_page(page: &AdminProxyEventPage, request: AdminProxyEventListRequest) -> bool {

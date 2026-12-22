@@ -1,7 +1,8 @@
 //! 匿名公开读取的独立闸门：每来源固定窗口限流 + 进程内并发上限。
 //! 本层只挂在匿名读路由组；出价、会话与身份读不经过这里，因此读突发既不能消耗写入配额，
 //! 也不能同时占用全部服务池连接。拒绝立即返回，不把读请求堆积在等待队列中；来源超额与许可
-//! 耗尽分别计入 `kind=anonymous_read` 的频率拒绝计数与读闸繁忙计数。
+//! 耗尽分别计入 `kind=anonymous_read` 的频率拒绝计数与读闸繁忙计数。公开目录路由组只在这里
+//! 做来源限流（[`rate_only`]），并发许可交给 [`super::coalesce`] 由实际计算者持有。
 
 use std::net::SocketAddr;
 
@@ -12,6 +13,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::security::AnonymousReadGate;
 use crate::errors::api_response;
@@ -22,20 +24,42 @@ pub(crate) async fn enforce(
     request: Request,
     next: Next,
 ) -> Response {
-    // TCP 对端按受信任、已规范化的地址计来源额度；Unix 入口没有对端地址，只受进程级并发上限约束。
-    let address = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|value| value.0.ip());
-    if let Some(address) = address
-        && let Some(retry_after) = gate.allow(address)
-    {
-        gate.metrics().observe_rate_limit_rejection(HttpRateLimitKind::AnonymousRead);
-        return busy_response("rate_limited", "读取请求过于频繁", retry_after);
+    if let Some(rejected) = over_source_limit(&gate, &request) {
+        return rejected;
     }
-    let Some(_permit) = gate.try_acquire() else {
-        gate.metrics().observe_read_gate_busy();
-        return busy_response("read_busy", "读取并发已达上限", 1);
-    };
     // 许可覆盖 handler 的完整生命周期（含数据库读取与响应映射），响应生成后自动归还。
+    match acquire(&gate) {
+        Ok(_permit) => next.run(request).await,
+        Err(busy) => *busy,
+    }
+}
+
+/// 只核对每来源额度：并发许可由内层的在途合并层在实际计算时获取。
+pub(crate) async fn rate_only(
+    State(gate): State<AnonymousReadGate>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(rejected) = over_source_limit(&gate, &request) {
+        return rejected;
+    }
     next.run(request).await
+}
+
+/// 非阻塞取得进程内并发许可；耗尽时记一次读闸繁忙并给出拒绝响应。
+pub(crate) fn acquire(gate: &AnonymousReadGate) -> Result<OwnedSemaphorePermit, Box<Response>> {
+    gate.try_acquire().ok_or_else(|| {
+        gate.metrics().observe_read_gate_busy();
+        Box::new(busy_response("read_busy", "读取并发已达上限", 1))
+    })
+}
+
+fn over_source_limit(gate: &AnonymousReadGate, request: &Request) -> Option<Response> {
+    // TCP 对端按受信任、已规范化的地址计来源额度；Unix 入口没有对端地址，只受进程级并发上限约束。
+    let address = request.extensions().get::<ConnectInfo<SocketAddr>>()?.0.ip();
+    let retry_after = gate.allow(address)?;
+    gate.metrics().observe_rate_limit_rejection(HttpRateLimitKind::AnonymousRead);
+    Some(busy_response("rate_limited", "读取请求过于频繁", retry_after))
 }
 
 /// 仅对同路径上的 `GET` 请求应用匿名公开读取闸门；同路径的 `POST` 写请求继续走自身的限流与守卫。

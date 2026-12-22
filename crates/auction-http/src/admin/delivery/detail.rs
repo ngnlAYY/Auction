@@ -3,21 +3,21 @@
 //! 缺省响应是已发布页面能按闭集解码的投影；结算退件 Take 投递与本版本新增的处置种类只在
 //! 扩展投影包含，规则见 `projection` 模块。实见附件只随 `include=sent_proof` 输出。
 
-use auction_contracts::{AdminDeliveryDetailWithActionsResponse, ApiResponse};
+use auction_contracts::AdminDeliveryDetailWithActionsResponse;
 use axum::{
-    Json,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
-use uuid::Uuid;
 
 use super::mapping::map_actions;
 use super::projection::DeliveryProjection;
-use super::{feature_unavailable, map_delivery_error, map_detail};
-use crate::errors::{Reject, api_response, invalid_query};
+use super::{invalid_delivery_id, map_delivery_error, map_detail, parse_delivery_id};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
+use crate::errors::{Reject, invalid_query};
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_session, no_store_headers};
+use crate::session::authenticated_admin_session;
 use crate::state::AdminApiState;
 
 /// 读取单条 delivery 的完整证据详情；不返回 payload、正文或凭据秘密。
@@ -29,17 +29,10 @@ pub(crate) async fn detail(
 ) -> Result<Response, Reject> {
     authenticated_admin_session(&state, &headers).await?;
     let (projection, include_sent_proof) = detail_projection(&uri)?;
-    let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
-        );
+    let Ok(delivery_id) = parse_delivery_id(&delivery_id) else {
+        return Err(invalid_delivery_id().into());
     };
-    if delivery_id.is_nil() {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
-        );
-    }
-    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let port = state.delivery_admin().ok_or_else(database_unavailable)?;
     if projection == DeliveryProjection::DispositionActions {
         let (detail, guard, acknowledge) =
             port.detail_with_guard(delivery_id).await.map_err(map_delivery_error)?;
@@ -48,18 +41,11 @@ pub(crate) async fn detail(
             detail,
             actions: map_actions(&guard, acknowledge),
         };
-        return Err((
-            StatusCode::OK,
-            no_store_headers(),
-            Json(ApiResponse::ok("交付详情已加载", response)),
-        )
-            .into_response()
-            .into());
+        return Ok(response::ok("交付详情已加载", response));
     }
     let detail = port.detail(delivery_id).await.map_err(map_delivery_error)?;
     let response = projection.project_detail(map_detail(detail, false))?;
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("交付详情已加载", response)))
-        .into_response())
+    Ok(response::ok("交付详情已加载", response))
 }
 
 /// 详情的查询参数只有可选的 `include`。未登记的键或重复出现为“投递详情查询参数无效”，`include`

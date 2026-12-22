@@ -9,20 +9,21 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 
-use super::{DepositState, no_query};
+use super::no_query;
 use crate::errors::consignment::unavailable;
 use crate::mapping::owned_v2;
 use crate::public::consignment::input;
 use crate::public::consignment::mapping;
 use crate::public::consignment::response::{RouteResult, loaded};
+use crate::state::PublicApiState;
 
 /// 按当前会话与有效态读取本人 v2 历史；寄售停用后历史仍可查。
-pub(super) async fn list_owned<S: DepositState>(
-    State(state): State<S>,
+pub(super) async fn list_owned(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     let query = input::private_query(&uri)?;
     let reader = state.deposit().read.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let page = reader
@@ -39,13 +40,13 @@ pub(super) async fn list_owned<S: DepositState>(
 }
 
 /// 按当前会话读取单条 v2 挂单。
-pub(super) async fn owned_detail<S: DepositState>(
-    State(state): State<S>,
+pub(super) async fn owned_detail(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     no_query(&uri)?;
     let listing_id = input::listing_id(path)?;
     let reader = state.deposit().read.as_ref().ok_or(ConsignmentError::Unavailable)?;

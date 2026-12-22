@@ -3,7 +3,7 @@
 //! PostgreSQL 快照读取边界负责。
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{
     DEFAULT_PUBLIC_COMPENSATION_MOVEMENT_PAGE_SIZE, DEFAULT_PUBLIC_COMPENSATION_PAGE_SIZE,
     MAX_PUBLIC_COMPENSATION_OFFSET, PublicCompensationListRequest, PublicCompensationLot,
@@ -25,7 +25,9 @@ use axum::{
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{
+    api_error, not_found_error, query_rejection, read_failed, storage_unavailable_error,
+};
 use crate::mapping::{
     decode_public_compensation_cursor, encode_public_compensation_cursor, public_timestamp,
 };
@@ -72,11 +74,7 @@ pub(crate) async fn pool(
     };
 
     let Some(reader) = state.compensation() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿池暂不可用",
-        ));
+        return Err(storage_unavailable_error("补偿池暂不可用"));
     };
     let result = reader
         .list_public_compensation(PublicCompensationListRequest {
@@ -87,11 +85,7 @@ pub(crate) async fn pool(
         .await
         .map_err(map_reader_error)?;
     if !valid_pool_page(&result, page_size, offset, raw_cursor.is_some()) {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿池返回数据无效",
-        ));
+        return Err(storage_unavailable_error("补偿池返回数据无效"));
     }
 
     // 汇总带共用补偿池的当前余额，要随每次查看更新：可以保存，但使用前必须再验证。
@@ -114,11 +108,7 @@ pub(crate) async fn movements(
 > {
     let RoundPage { auction_id, page, page_size, offset } = parse_round_page(&auction_id, &uri)?;
     let Some(reader) = state.compensation() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿账本暂不可用",
-        ));
+        return Err(storage_unavailable_error("补偿账本暂不可用"));
     };
     let result = reader
         .list_public_compensation_movements(
@@ -135,11 +125,7 @@ pub(crate) async fn movements(
         || result.offset != offset
         || result.validate().is_err()
     {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿账本返回数据无效",
-        ));
+        return Err(storage_unavailable_error("补偿账本返回数据无效"));
     }
 
     let equipment_urls = resolve_movement_equipment_urls(&state, &mut result).await?;
@@ -163,11 +149,7 @@ pub(crate) async fn lots(
 > {
     let RoundPage { auction_id, page, page_size, offset } = parse_round_page(&auction_id, &uri)?;
     let Some(reader) = state.compensation() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "逐件结算明细暂不可用",
-        ));
+        return Err(storage_unavailable_error("逐件结算明细暂不可用"));
     };
     let result = reader
         .list_public_compensation_lots(
@@ -184,11 +166,7 @@ pub(crate) async fn lots(
         || result.offset != offset
         || result.validate().is_err()
     {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "逐件结算明细返回数据无效",
-        ));
+        return Err(storage_unavailable_error("逐件结算明细返回数据无效"));
     }
 
     // 投影已经校验，只供解析器核对；直接转移，避免逐行复制后再丢弃。
@@ -207,13 +185,8 @@ pub(crate) async fn lots(
     let mut headers = HeaderMap::new();
     // 逐件明细同样可能被冲正更新；与流水一致使用分钟级缓存。
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(LOW_FREQUENCY_CACHE_CONTROL));
-    let lots = map_compensation_lot_page(result, page, &equipment_urls).ok_or_else(|| {
-        api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "逐件结算明细返回数据无效",
-        )
-    })?;
+    let lots = map_compensation_lot_page(result, page, &equipment_urls)
+        .ok_or_else(|| storage_unavailable_error("逐件结算明细返回数据无效"))?;
     Ok((headers, Json(ApiResponse::ok("逐件结算明细已加载", lots))))
 }
 
@@ -301,11 +274,7 @@ async fn resolve_movement_equipment_urls(
                 });
             }
             _ => {
-                return Err(api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "storage_unavailable",
-                    "补偿池返回数据无效",
-                ));
+                return Err(storage_unavailable_error("补偿池返回数据无效"));
             }
         }
     }
@@ -321,11 +290,7 @@ async fn resolve_equipment_urls(
         return Ok(std::collections::HashMap::new());
     }
     if targets.iter().any(|target| target.validate().is_err()) {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿池返回数据无效",
-        ));
+        return Err(storage_unavailable_error("补偿池返回数据无效"));
     }
     let Some(resolver) = state.equipment_links() else {
         return Err(api_error(
@@ -336,21 +301,16 @@ async fn resolve_equipment_urls(
     };
     let links =
         resolver.resolve_public_equipment_links(&targets).await.map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_compensation",
                 "resolve_equipment_links",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
 
             api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
         })?;
     if links.len() != targets.len() {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "补偿池返回数据无效",
-        ));
+        return Err(storage_unavailable_error("补偿池返回数据无效"));
     }
     let mut urls = std::collections::HashMap::with_capacity(targets.len());
     for (target, link) in targets.into_iter().zip(links) {
@@ -362,11 +322,7 @@ async fn resolve_equipment_urls(
                     && suffix[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
             });
         if !matches_target {
-            return Err(api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "storage_unavailable",
-                "补偿池返回数据无效",
-            ));
+            return Err(storage_unavailable_error("补偿池返回数据无效"));
         }
         urls.insert(target.lot_id, url);
     }
@@ -489,13 +445,7 @@ fn map_movement(
 
 /// 读端口只有数据库实现，任何读取失败都按依赖不可用折叠；折叠前先投影安全分类。
 fn map_reader_error(error: ApplicationError) -> (StatusCode, Json<ApiErrorResponse>) {
-    diagnostics::warn(
-        "public_compensation",
-        "read_compensation",
-        DiagnosticError::diagnostic_kind(&error),
-        DiagnosticContext::default(),
-    );
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "补偿池暂不可用")
+    read_failed("public_compensation", "read_compensation", "补偿池暂不可用")(error)
 }
 
 #[cfg(test)]

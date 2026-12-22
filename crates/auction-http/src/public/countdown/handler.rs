@@ -1,7 +1,7 @@
 //! 图片读取与安全头：只接收公开拍卖身份及闭集计时器，不接受自定义正文或任意时间。
 
 use auction_application::auction::PublicAuctionCountdown;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::ApiErrorResponse;
 use axum::{
     Json,
@@ -12,7 +12,7 @@ use axum::{
 
 use super::svg::{TimerKind, render};
 use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{api_error, not_found_error, query_rejection, storage_unavailable_error};
 use crate::middleware::response_cache::LOW_FREQUENCY_CACHE_CONTROL;
 use crate::query::{parse_public_uuid, parse_query};
 use crate::state::PublicApiState;
@@ -36,11 +36,10 @@ pub(crate) async fn get(
         .public_auction_countdown(auction_id)
         .await
         .map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_countdown",
                 "read_snapshot",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             unavailable()
         })?
@@ -50,11 +49,10 @@ pub(crate) async fn get(
     }
     let finished = timer_finished(kind, &snapshot);
     let body = render(kind, &snapshot).map_err(|diagnostic_cause| {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "public_countdown",
             "render_countdown",
             diagnostics::invalid_state(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
         unavailable()
     })?;
@@ -92,7 +90,7 @@ fn timer_finished(kind: TimerKind, snapshot: &PublicAuctionCountdown) -> bool {
 }
 
 fn unavailable() -> (StatusCode, Json<ApiErrorResponse>) {
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "拍卖倒计时暂不可用")
+    storage_unavailable_error("拍卖倒计时暂不可用")
 }
 
 #[cfg(test)]

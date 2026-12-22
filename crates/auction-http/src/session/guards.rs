@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{AdminSessionIdentity, PublicSessionIdentity};
 use auction_contracts::ApiErrorResponse;
 use auction_observability::HttpRateLimitKind;
@@ -150,11 +150,10 @@ async fn authenticated_admin_session_with_csrf(
         Ok(identity) => Ok((raw_csrf, identity)),
         Err(error) if is_unauthenticated(&error) => Err(Box::new(authentication_error())),
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "admin_session",
                 "validate_csrf",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             Err(Box::new(session_unavailable()))
         }
@@ -203,19 +202,18 @@ async fn public_cookie_identity(
         Ok(identity) => Ok(identity),
         Err(error) if is_unauthenticated(&error) => Err(Box::new(authentication_error())),
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 component,
                 "authenticate_identity",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             Err(Box::new(unavailable()))
         }
     }
 }
 
-/// Public 账号写操作在当前 Cookie 认证后核对确认宿主。
-pub(crate) async fn authenticated_public_mutation_identity(
+/// Public 账号写操作与账户读取在当前 Cookie 认证后核对页面确认的账号。
+pub(crate) async fn authenticated_expected_identity(
     state: &PublicApiState,
     headers: &HeaderMap,
 ) -> Result<PublicSessionIdentity, Box<Response>> {

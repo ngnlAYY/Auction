@@ -4,22 +4,21 @@ use std::net::SocketAddr;
 
 use auction_contracts::{
     AdminCredentialCheckRequest, AdminCredentialCheckResponse, AdminCredentialCheckScopeResponse,
-    ApiResponse,
 };
 use axum::{
-    Json,
     body::Bytes,
     extract::rejection::PathRejection,
     extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
 use super::{feature_unavailable, invalid_request, map_error, mutation_boundary};
+use crate::admin::response;
 use crate::errors::{Reject, decode_json};
 use crate::mapping::timestamp;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::authenticated_admin_mutation;
 use crate::state::AdminApiState;
 
 pub(crate) async fn check(
@@ -45,27 +44,22 @@ pub(crate) async fn check(
     let input: AdminCredentialCheckRequest = decode_json(&body)?;
     let port = state.credential_check().ok_or_else(feature_unavailable)?;
     Ok(match port.check(credential_id, input.expected_state_version).await {
-        Ok(result) => (
-            StatusCode::OK,
-            no_store_headers(),
-            Json(ApiResponse::ok(
-                "Cookie 校验完成",
-                AdminCredentialCheckResponse {
-                    credential_id: result.credential_id.to_string(),
-                    state_version: result.state_version,
-                    checked_at: timestamp(result.checked_at),
-                    checks: result
-                        .checks
-                        .into_iter()
-                        .map(|check| AdminCredentialCheckScopeResponse {
-                            world: check.world.as_str().to_owned(),
-                            status: check.status.as_str().to_owned(),
-                        })
-                        .collect(),
-                },
-            )),
-        )
-            .into_response(),
+        Ok(result) => response::ok(
+            "Cookie 校验完成",
+            AdminCredentialCheckResponse {
+                credential_id: result.credential_id.to_string(),
+                state_version: result.state_version,
+                checked_at: timestamp(result.checked_at),
+                checks: result
+                    .checks
+                    .into_iter()
+                    .map(|check| AdminCredentialCheckScopeResponse {
+                        world: check.world.as_str().to_owned(),
+                        status: check.status.as_str().to_owned(),
+                    })
+                    .collect(),
+            },
+        ),
         Err(error) => map_error(error),
     })
 }

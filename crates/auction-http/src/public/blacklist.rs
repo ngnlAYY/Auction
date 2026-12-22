@@ -1,6 +1,5 @@
 //! Public 黑名单 HTTP 适配器。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::public::{MAX_PUBLIC_BLACKLIST_OFFSET, PublicBlacklistEntry};
 use auction_contracts::{
     ApiErrorResponse, ApiResponse, PublicBlacklistEntryResponse, PublicBlacklistResponse,
@@ -11,8 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
 };
 
-use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_error, query_rejection, read_failed, storage_unavailable_error};
 use crate::mapping::public_timestamp;
 use crate::middleware::response_cache::LOW_FREQUENCY_CACHE_CONTROL;
 use crate::query::{page_offset, parse_positive_i64, parse_public_page_size, parse_query};
@@ -36,29 +34,16 @@ pub(crate) async fn list(
         .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, "invalid_pagination", "分页参数无效"))?;
 
     let Some(reader) = state.blacklist() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "黑名单暂不可用",
-        ));
+        return Err(storage_unavailable_error("黑名单暂不可用"));
     };
     let request = auction_application::public::PublicBlacklistRequest { limit: page_size, offset };
-    let result = reader.list_public_blacklist(request).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
-            "public_blacklist",
-            "read_page",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
-        );
-
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "黑名单暂不可用")
-    })?;
+    let result = reader.list_public_blacklist(request).await.map_err(read_failed(
+        "public_blacklist",
+        "read_page",
+        "黑名单暂不可用",
+    ))?;
     if result.validate().is_err() || result.limit != page_size || result.offset != offset {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "黑名单暂不可用",
-        ));
+        return Err(storage_unavailable_error("黑名单暂不可用"));
     }
 
     // 名单只是公示，只在管理员增删时变化；竞价准入由服务端即时判定，不读这份缓存。

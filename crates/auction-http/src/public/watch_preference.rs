@@ -1,7 +1,7 @@
 //! 当前会话账号统一警告渠道；严格 JSON、CSRF 与无查询参数边界。
 use std::net::SocketAddr;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{
     LotWatchError, LotWatchPreference, LotWatchPreferencePort, SetLotWatchPreferenceCommand,
 };
@@ -18,8 +18,7 @@ use crate::errors::{api_response, query_rejection};
 use crate::middleware::strict_json;
 use crate::query::parse_public_uuid;
 use crate::session::{
-    authenticated_public_identity, authenticated_public_mutation_identity, no_store_headers,
-    session_guard,
+    authenticated_expected_identity, authenticated_public_identity, no_store_headers, session_guard,
 };
 use crate::state::PublicApiState;
 
@@ -55,7 +54,7 @@ pub(crate) async fn set_watch_preference(
     if let Some(response) = session_guard(&state, &parts.headers, address, false) {
         return response;
     }
-    let identity = match authenticated_public_mutation_identity(&state, &parts.headers).await {
+    let identity = match authenticated_expected_identity(&state, &parts.headers).await {
         Ok(value) => value,
         Err(response) => return *response,
     };
@@ -104,11 +103,10 @@ async fn load_pm_available(port: &dyn LotWatchPreferencePort, user_id: uuid::Uui
     match port.pm_available(user_id).await {
         Ok(available) => available,
         Err(cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_watch_preference",
                 "read_pm_available",
-                DiagnosticError::diagnostic_kind(&cause),
-                DiagnosticContext::default(),
+                cause.diagnostic_kind(),
             );
             false
         }

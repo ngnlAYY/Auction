@@ -13,18 +13,18 @@ use auction_contracts::{
 };
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
 use super::{boundary, map_user};
+use crate::admin::response;
 use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::authenticated_admin_mutation;
 use crate::state::AdminApiState;
 
 /// 创建 Admin 用户。
@@ -81,15 +81,13 @@ pub(crate) async fn create(
         .await
         .map_err(boundary::map_error)?;
     let generated_key = result.generated_key.as_ref().map(|key| key.with_encoded(str::to_owned));
-    Ok((
+    Ok(response::envelope(
         StatusCode::CREATED,
-        no_store_headers(),
-        Json(ApiResponse::created(
+        ApiResponse::created(
             "用户已创建",
             AdminUserMutationResponse { user: map_user(result.user), generated_key },
-        )),
-    )
-        .into_response())
+        ),
+    ))
 }
 
 /// 修改 Admin 用户属性或登录 key 状态。
@@ -132,15 +130,10 @@ pub(crate) async fn mutate(
         .await
         .map_err(boundary::map_error)?;
     let generated_key = result.generated_key.as_ref().map(|key| key.with_encoded(str::to_owned));
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "用户已更新",
-            AdminUserMutationResponse { user: map_user(result.user), generated_key },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "用户已更新",
+        AdminUserMutationResponse { user: map_user(result.user), generated_key },
+    ))
 }
 
 /// 回滚一条未失效且仍匹配当前用户名的改名记录。
@@ -171,13 +164,8 @@ pub(crate) async fn revert_rename(
         })
         .await
         .map_err(boundary::map_revert_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "用户名已回滚",
-            AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "用户名已回滚",
+        AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
+    ))
 }

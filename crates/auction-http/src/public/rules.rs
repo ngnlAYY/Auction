@@ -1,6 +1,5 @@
 //! Public 站点文档（规则、关于）HTTP 适配器。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::public::{
     PUBLIC_RULES_DEFAULT_LOCALE, PublicRulesDocument, PublicRulesRequest, SiteDocumentKind,
 };
@@ -11,8 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
 };
 
-use crate::diagnostics;
-use crate::errors::{api_error, query_rejection};
+use crate::errors::{api_error, query_rejection, read_failed, storage_unavailable_error};
 use crate::mapping::public_timestamp;
 use crate::middleware::response_cache::LOW_FREQUENCY_CACHE_CONTROL;
 use crate::query::parse_query;
@@ -50,22 +48,13 @@ async fn read_document(
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "invalid_locale", "语言参数无效"))?;
 
     let Some(reader) = state.rules() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "规则内容暂不可用",
-        ));
+        return Err(storage_unavailable_error("规则内容暂不可用"));
     };
-    let mut document = reader.get_public_rules(request).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
-            "public_rules",
-            "read_requested_locale",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
-        );
-
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "规则内容暂不可用")
-    })?;
+    let mut document = reader.get_public_rules(request).await.map_err(read_failed(
+        "public_rules",
+        "read_requested_locale",
+        "规则内容暂不可用",
+    ))?;
     if document.is_none() && requested_locale != PUBLIC_RULES_DEFAULT_LOCALE {
         document = reader
             .get_public_rules(PublicRulesRequest {
@@ -73,20 +62,7 @@ async fn read_document(
                 locale: PUBLIC_RULES_DEFAULT_LOCALE.to_owned(),
             })
             .await
-            .map_err(|diagnostic_cause| {
-                diagnostics::warn(
-                    "public_rules",
-                    "read_fallback_locale",
-                    DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
-                );
-
-                api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "storage_unavailable",
-                    "规则内容暂不可用",
-                )
-            })?;
+            .map_err(read_failed("public_rules", "read_fallback_locale", "规则内容暂不可用"))?;
     }
     let Some(document) = document else {
         return Err(match kind {
@@ -101,11 +77,7 @@ async fn read_document(
         });
     };
     if document.validate().is_err() {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "规则内容暂不可用",
-        ));
+        return Err(storage_unavailable_error("规则内容暂不可用"));
     }
 
     // 站点文档只在管理端发布新修订时变化；响应自带 revision 与发布时间，旧副本可以识别。

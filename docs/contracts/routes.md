@@ -31,7 +31,7 @@
 | 409 | `command_conflict` 及各业务冲突码 | 同一 `command_id` 携带不同请求；版本不匹配；业务规则拒绝 |
 | 405 | `method_not_allowed`（带 `Allow`） | 路径存在但方法不受支持 |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | 请求体超过路由上限；写接口非 JSON 内容类型 |
-| 429 | `rate_limited`（带 `Retry-After`）、`read_busy`（带 `Retry-After`）、`realtime_busy` | 速率或连接数超限；Public 的 `/api/` 请求带会话 Cookie 却认证失败（401，或 `GET /api/v1/session` 的 `data: null`）的次数超过每来源窗口上限（上限为 `[http_security] session_failure_rate_limit`，省略时等于 `mutation_rate_limit`，窗口同 `rate_limit_window_seconds`，见[ops/config/README.md](../../ops/config/README.md)；独立账本，IPv6 按 /64）后，该来源后续带会话 Cookie 的 `/api/` 请求（含被封来源携带过期 Cookie 的匿名读）在查库之前返回 `rate_limited`（带 `Retry-After`）；认证成功、不带 Cookie 的请求与 `POST /api/v1/session` 登录不受影响，会话失败 429 计入 `auction_http_rate_limit_rejections_total{kind="session_failure"}`；匿名读的来源窗口或进程内并发已达上限（两类拒绝分别计入 `auction_http_rate_limit_rejections_total{kind="anonymous_read"}` 与 `auction_http_read_gate_busy_total`，口径见[crates/auction-observability/README.md#http-与连接口径](../../crates/auction-observability/README.md#http-与连接口径)） |
+| 429 | `rate_limited`（带 `Retry-After`）、`read_busy`（带 `Retry-After`）、`realtime_busy` | 速率或连接数超限；Public 的 `/api/` 请求带会话 Cookie 却认证失败（401，或 `GET /api/v1/session` 的 `data: null`）的次数超过每来源窗口上限（上限为 `[http_security] session_failure_rate_limit`，省略时等于 `mutation_rate_limit`，窗口同 `rate_limit_window_seconds`，见[ops/config/README.md](../../ops/config/README.md)；独立账本，IPv6 按 /64）后，该来源后续带会话 Cookie 的 `/api/` 请求（含被封来源携带过期 Cookie 的匿名读）在查库之前返回 `rate_limited`（带 `Retry-After`）；认证成功、不带 Cookie 的请求与 `POST /api/v1/session` 登录不受影响，会话失败 429 计入 `auction_http_rate_limit_rejections_total{kind="session_failure"}`；匿名读的来源窗口或进程内并发已达上限（[公开目录读取合并在途计算](#公开目录在途合并)时，并发许可只由实际计算者占用；两类拒绝分别计入 `auction_http_rate_limit_rejections_total{kind="anonymous_read"}` 与 `auction_http_read_gate_busy_total`，口径见[crates/auction-observability/README.md#http-与连接口径](../../crates/auction-observability/README.md#http-与连接口径)） |
 | 501 | `feature_not_supported` | 部分可选端口未装配（如 Admin 缺少数据密钥）；无数据库的 Public 读取/会话常用 503 |
 | 503 | `storage_unavailable`、`temporarily_unavailable`、`realtime_unavailable` | 依赖或实时 Hub 暂不可用 |
 | 422 | `invalid_watch`、`invalid_watch_preference`、`invalid_session_preference`、`pm_channel_unavailable`、`not_acknowledgeable`、`invalid_feedback` | 标记或账号偏好输入不满足约束；PM 渠道不可用；投递没有确认处置资格；反馈内容或处置参数不满足约束 |
@@ -48,6 +48,10 @@
 ### 缓存头
 
 公开目录类读取（拍卖列表、当前拍卖、批次列表、批次详情、竞价日志，以及匿名公开的寄售服务状态与公开挂单列表/详情）在成功时（拍卖路由限进行中场次）返回 `Cache-Control: private, max-age=2, stale-while-revalidate=5`：只有浏览器自己可以保存 2 秒（过期后 5 秒内允许先用旧副本再后台再验证），共享缓存与 CDN 不得保存。这些内容与身份无关，`private` 表达的是新鲜度：竞价事件之后客户端立即带 `If-None-Match` 再验证，共享缓存里哪怕 2 秒的旧副本也会把它答成 304，页面停在事件之前的价格与领先者上。补偿池汇总带共用补偿池的当前余额，履约进度随寄出、领取、付款、退回与撤销持续变化，两者都为 `no-cache`（可保存，每次使用前必须再验证）；世界目录、规则、关于、黑名单与注册说明属于低频变化内容，使用下文的低频档。成功正文（上限 2 MiB）附带由 SHA-256 内容摘要生成的强 `ETag`；请求 `If-None-Match` 精确匹配、弱比较匹配或为 `*` 时返回 304，保留 `Cache-Control` 与 `ETag`，不带正文与 `Content-Length`。`no-store` 响应绝不缓冲、绝不附加 ETag，缓存中间件也不放宽处理器已有的禁止存储策略；错误响应保持 `no-store`。倒计时 SVG 在仍倒数或尚未排期时为 `Cache-Control: public, max-age=5`，计时目标已过去（图片固定为结束态）时改用低频档；含会话或命令结果的响应以及全部 Admin 接口返回 `no-store`。批次列表与详情响应中的完整游戏装备 URL 含公开访问 key，进行中场次按上述目录短缓存策略只由浏览器保存最多 2 秒（`stale-while-revalidate` 另至多 5 秒），该 URL 不进入日志或调试输出。
+
+#### 公开目录在途合并
+
+非寄售的公开目录 GET（世界目录、注册与反馈受理说明、规则与关于、黑名单、补偿池、拍卖列表与当前拍卖、场次摘要、批次列表与详情、竞价日志、履约清单、价格历史）对同一路径与查询串的并发请求合并计算：跟随者排队等待，只复用在它到达之后才开始的计算结果，因此读到的数据不早于自行查询。只共享大小不超过 2 MiB 的成功响应，错误各自计算；领头请求被客户端断开时跟随者自行计算。匿名读并发许可只由实际计算者占用，许可耗尽时计算者得到 `429 read_busy`，排队者不占许可、等待时间受请求超时约束。来源频率限制与 ETag 再验证仍逐请求处理。
 
 已结算与低频变化的内容使用更长缓存，并允许共享缓存与 CDN 保存，按内容多久变一次分两档：
 

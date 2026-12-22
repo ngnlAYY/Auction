@@ -4,7 +4,7 @@ use std::{panic::AssertUnwindSafe, sync::Arc, time::Duration};
 
 use auction_application::core::ApplicationFuture;
 use auction_application::core::RepositoryError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::operations::ProcessReadinessPort;
 use auction_observability::{ReadinessCacheOutcome, ReadinessCheckResult, ReadinessRecorder};
 use futures_util::FutureExt;
@@ -111,11 +111,10 @@ impl ProcessReadinessPort for HttpReadinessProbe {
                 let mut observation = CheckObservation::new(Arc::clone(&self.metrics));
                 let result = self.source.check().await;
                 if let Err(error) = &result {
-                    diagnostics::warn(
+                    diagnostics::warn_plain(
                         "http_readiness",
                         "check_source_direct",
                         error.diagnostic_kind(),
-                        DiagnosticContext::default(),
                     );
                 }
                 observation.result = if result.is_ok() {
@@ -158,31 +157,28 @@ async fn refresh(source: Arc<dyn ProcessReadinessPort>, mut completion: RefreshC
         Ok(Ok(Ok(()))) => (true, ReadinessCheckResult::Ready),
         Ok(Err(timeout)) => {
             // 截止前没有完整依赖证明，超时按未就绪处理；只保留类型，不记录错误原文。
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "http_readiness",
                 "check_source_timeout",
                 diagnostics::timeout_kind(&timeout),
-                DiagnosticContext::default(),
             );
             let _elapsed = timeout;
             (false, ReadinessCheckResult::Timeout)
         }
         Ok(Ok(Err(error))) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "http_readiness",
                 "check_source_refresh",
                 error.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             (false, ReadinessCheckResult::NotReady)
         }
         Err(panic_payload) => {
             // panic 无法证明依赖就绪；载荷可能含敏感值，不格式化也不写入日志。
-            diagnostics::error(
+            diagnostics::error_plain(
                 "http_readiness",
                 "check_source_panic",
                 diagnostics::panic_kind(&panic_payload),
-                DiagnosticContext::default(),
             );
             drop(panic_payload);
             (false, ReadinessCheckResult::NotReady)

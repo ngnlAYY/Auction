@@ -9,25 +9,25 @@ use auction_application::core::ApplicationError;
 use auction_application::delivery::{
     DeliveryAdminError, ManualSentEvidence, SentConfirmationCommand,
 };
-use auction_contracts::{
-    AdminDeliverySentEvidenceRequest, AdminDeliverySentProofConfirmRequest, ApiResponse,
-};
+use auction_contracts::{AdminDeliverySentEvidenceRequest, AdminDeliverySentProofConfirmRequest};
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
-use uuid::Uuid;
 
-use super::{feature_unavailable, map_sent_proof_preview, map_sent_proof_result};
+use super::{
+    invalid_delivery_id, map_sent_proof_preview, map_sent_proof_result, parse_delivery_id,
+};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, Reject, api_response, invalid_query, require_empty_query,
+    CAPABILITY_NOT_PROVIDED, Reject, api_response, decode_json, invalid_query, require_empty_query,
 };
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 只读预览：返回闭集 blockers，不写入任何事实。
@@ -44,11 +44,7 @@ pub(crate) async fn preview(
     let Ok(delivery_id) = parse_delivery_id(&delivery_id) else {
         return Err(invalid_delivery_id().into());
     };
-    let Ok(input) =
-        serde_json::from_slice::<auction_contracts::AdminDeliverySentProofPreviewRequest>(&body)
-    else {
-        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
-    };
+    let input: auction_contracts::AdminDeliverySentProofPreviewRequest = decode_json(&body)?;
     let Ok(evidence) = manual_evidence(input.evidence) else {
         return Err(invalid_evidence().into());
     };
@@ -57,20 +53,15 @@ pub(crate) async fn preview(
     if evidence.validate().is_err() {
         return Err(invalid_evidence().into());
     }
-    let service = state.delivery_sent_proof().ok_or_else(feature_unavailable)?;
+    let service = state.delivery_sent_proof().ok_or_else(database_unavailable)?;
     let preview = service
         .preview(delivery_id, evidence, &input.evidence_reference)
         .await
         .map_err(map_sent_proof_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "人工 Sent 证明预览",
-            map_sent_proof_preview(preview, include_responsibility_reasons),
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "人工 Sent 证明预览",
+        map_sent_proof_preview(preview, include_responsibility_reasons),
+    ))
 }
 
 fn preview_projection(uri: &Uri) -> Result<bool, &'static str> {
@@ -96,9 +87,7 @@ pub(crate) async fn confirm(
     let Ok(delivery_id) = parse_delivery_id(&delivery_id) else {
         return Err(invalid_delivery_id().into());
     };
-    let Ok(input) = serde_json::from_slice::<AdminDeliverySentProofConfirmRequest>(&body) else {
-        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
-    };
+    let input: AdminDeliverySentProofConfirmRequest = decode_json(&body)?;
     if input.command_id.is_nil() || input.expected_fencing_version <= 0 {
         return Err(api_response(
             StatusCode::BAD_REQUEST,
@@ -130,27 +119,10 @@ pub(crate) async fn confirm(
         )
         .into());
     }
-    let service = state.delivery_sent_proof().ok_or_else(feature_unavailable)?;
+    let service = state.delivery_sent_proof().ok_or_else(database_unavailable)?;
     let result =
         service.confirm(command, &input.evidence_reference).await.map_err(map_sent_proof_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("人工 Sent 证明已提交", map_sent_proof_result(result))),
-    )
-        .into_response())
-}
-
-fn parse_delivery_id(value: &str) -> Result<Uuid, ()> {
-    let delivery_id = Uuid::parse_str(value).map_err(drop)?;
-    if delivery_id.is_nil() {
-        return Err(());
-    }
-    Ok(delivery_id)
-}
-
-fn invalid_delivery_id() -> Response {
-    api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
+    Ok(response::ok("人工 Sent 证明已提交", map_sent_proof_result(result)))
 }
 
 /// 合同的 32 字节摘要与 CLI 使用同一数组编码；时间必须是带时区的 RFC3339。

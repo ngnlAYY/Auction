@@ -10,22 +10,22 @@ use auction_contracts::{
     AdminMailDisplayResponse, AdminMailEquipmentDiagnosticResponse,
     AdminMailIntakeDeliveryResponse, AdminMailIntakeDetailResponse, AdminMailIntakeListResponse,
     AdminMailIntakeMetadataResponse, AdminMailIntakeSummaryResponse, AdminMailPaginationResponse,
-    ApiResponse,
 };
 use auction_time::Timestamp;
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 use uuid::Uuid;
 
-use super::{feature_unavailable, map_error};
+use super::map_error;
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{Reject, api_response, not_found_error, query_rejection, require_empty_query};
 use crate::mapping::timestamp;
 use crate::query::{parse_positive_i64, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 /// 读取 Admin 入站邮件安全摘要列表。
@@ -75,27 +75,22 @@ pub(crate) async fn list_intakes(
     if let Err(error) = request.validate() {
         return Err(map_error(ApplicationError::from(error)).into());
     }
-    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let port = state.admin_mail().ok_or_else(database_unavailable)?;
     let result = port.list_intakes(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "邮件入站列表已加载",
-            AdminMailIntakeListResponse {
-                intakes: result.items.into_iter().map(map_summary).collect(),
-                pagination: AdminMailPaginationResponse {
-                    page: result.page,
-                    page_size: result.page_size,
-                    total: result.total,
-                },
+    Ok(response::ok(
+        "邮件入站列表已加载",
+        AdminMailIntakeListResponse {
+            intakes: result.items.into_iter().map(map_summary).collect(),
+            pagination: AdminMailPaginationResponse {
+                page: result.page,
+                page_size: result.page_size,
+                total: result.total,
             },
-        )),
-    )
-        .into_response())
+        },
+    ))
 }
 
 /// 读取单条 Admin 入站邮件详情。
@@ -117,7 +112,7 @@ pub(crate) async fn detail_intake(
             api_response(StatusCode::BAD_REQUEST, "invalid_intake_id", "邮件入站 ID 无效").into()
         );
     }
-    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let port = state.admin_mail().ok_or_else(database_unavailable)?;
     let result = port.intake_detail(intake_id).await.map_err(map_error)?;
     let result = result.ok_or_else(not_found_error)?;
     if !result.summary.validate()
@@ -128,12 +123,7 @@ pub(crate) async fn detail_intake(
     {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("邮件入站详情已加载", map_detail(result))),
-    )
-        .into_response())
+    Ok(response::ok("邮件入站详情已加载", map_detail(result)))
 }
 
 fn parse_time(value: Option<&String>) -> Result<Option<Timestamp>, ()> {

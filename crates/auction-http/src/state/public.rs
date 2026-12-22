@@ -25,15 +25,13 @@ use tokio::sync::watch;
 
 use crate::middleware::HttpBoundary;
 use crate::middleware::security::{AnonymousReadGate, PublicHttpSecurity};
-use crate::public::consignment::command_receipts::{
-    CommandReceiptCapabilities, CommandReceiptState,
-};
-use crate::public::consignment::deposit::{DepositCapabilities, DepositState};
-use crate::public::consignment::interaction::{InteractionCapabilities, InteractionState};
-use crate::public::consignment::orders::{OrderCapabilities, OrderReadState};
-use crate::public::consignment::purchase::{PurchaseCapabilities, PurchaseState};
-use crate::public::consignment::recovery::{RecoveryCapabilities, RecoveryState};
-use crate::public::consignment::rights::{RightsCapabilities, RightsState};
+use crate::public::consignment::command_receipts::CommandReceiptCapabilities;
+use crate::public::consignment::deposit::DepositCapabilities;
+use crate::public::consignment::interaction::InteractionCapabilities;
+use crate::public::consignment::orders::OrderCapabilities;
+use crate::public::consignment::purchase::PurchaseCapabilities;
+use crate::public::consignment::recovery::RecoveryCapabilities;
+use crate::public::consignment::rights::RightsCapabilities;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
 use crate::realtime_hub::{RealtimeHub, RealtimeSubscriptionError};
 
@@ -261,6 +259,34 @@ impl PublicApiState {
         }
     }
 
+    pub(crate) fn deposit(&self) -> &DepositCapabilities {
+        &self.deposit
+    }
+
+    pub(crate) fn purchase(&self) -> &PurchaseCapabilities {
+        &self.purchase
+    }
+
+    pub(crate) fn orders(&self) -> &OrderCapabilities {
+        &self.orders
+    }
+
+    pub(crate) fn rights(&self) -> &RightsCapabilities {
+        &self.rights
+    }
+
+    pub(crate) fn recovery(&self) -> &RecoveryCapabilities {
+        &self.recovery
+    }
+
+    pub(crate) fn command_receipts(&self) -> &CommandReceiptCapabilities {
+        &self.command_receipts
+    }
+
+    pub(crate) fn interaction(&self) -> &InteractionCapabilities {
+        &self.interaction
+    }
+
     pub(crate) fn realtime_hub(&self) -> Option<Arc<RealtimeHub>> {
         self.realtime_hub.as_ref().map(Arc::clone)
     }
@@ -283,51 +309,5 @@ impl ConsignmentState for PublicApiState {
 
     fn consignment(&self) -> &ConsignmentCapabilities {
         &self.consignment
-    }
-}
-
-impl DepositState for PublicApiState {
-    fn deposit(&self) -> &DepositCapabilities {
-        &self.deposit
-    }
-}
-
-impl PurchaseState for PublicApiState {
-    fn purchase(&self) -> &PurchaseCapabilities {
-        &self.purchase
-    }
-}
-
-impl OrderReadState for PublicApiState {
-    fn orders(&self) -> &OrderCapabilities {
-        &self.orders
-    }
-}
-
-impl RightsState for PublicApiState {
-    fn public_state(&self) -> &Self {
-        self
-    }
-
-    fn rights(&self) -> &RightsCapabilities {
-        &self.rights
-    }
-}
-
-impl CommandReceiptState for PublicApiState {
-    fn command_receipts(&self) -> &CommandReceiptCapabilities {
-        &self.command_receipts
-    }
-}
-
-impl RecoveryState for PublicApiState {
-    fn recovery(&self) -> &RecoveryCapabilities {
-        &self.recovery
-    }
-}
-
-impl InteractionState for PublicApiState {
-    fn interaction(&self) -> &InteractionCapabilities {
-        &self.interaction
     }
 }

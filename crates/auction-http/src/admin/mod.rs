@@ -7,6 +7,7 @@
 mod lifecycle;
 mod recovery;
 mod reports;
+mod response;
 mod session;
 
 pub(crate) mod alerts;

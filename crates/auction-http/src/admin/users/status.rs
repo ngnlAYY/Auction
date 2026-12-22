@@ -4,22 +4,22 @@ use std::net::SocketAddr;
 
 use auction_application::admin::{AdminUserMutationAction, AdminUserMutationCommand};
 use auction_contracts::{
-    AdminUserBlacklistRequest, AdminUserMutationResponse, AdminUserUnblacklistRequest, ApiResponse,
+    AdminUserBlacklistRequest, AdminUserMutationResponse, AdminUserUnblacklistRequest,
 };
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
 use super::{boundary, map_user};
+use crate::admin::response;
 use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::authenticated_admin_mutation;
 use crate::state::AdminApiState;
 
 /// 将用户加入黑名单。
@@ -90,13 +90,8 @@ async fn mutate_status(
         })
         .await
         .map_err(boundary::map_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "用户黑名单状态已更新",
-            AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "用户黑名单状态已更新",
+        AdminUserMutationResponse { user: map_user(result.user), generated_key: None },
+    ))
 }

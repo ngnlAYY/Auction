@@ -7,15 +7,15 @@ use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminSettlementCatalogEntryResponse, AdminSettlementCatalogPaginationResponse,
-    AdminSettlementCatalogResponse, ApiResponse,
+    AdminSettlementCatalogResponse,
 };
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, feature_unavailable, invalid_query,
@@ -23,7 +23,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{parse_page, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -87,22 +87,17 @@ pub(crate) async fn list(
         })
         .collect();
 
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "结算报表目录已加载",
-            AdminSettlementCatalogResponse {
-                auctions,
-                pagination: AdminSettlementCatalogPaginationResponse {
-                    page,
-                    page_size,
-                    total: result.total,
-                },
+    Ok(response::ok(
+        "结算报表目录已加载",
+        AdminSettlementCatalogResponse {
+            auctions,
+            pagination: AdminSettlementCatalogPaginationResponse {
+                page,
+                page_size,
+                total: result.total,
             },
-        )),
-    )
-        .into_response())
+        },
+    ))
 }
 
 #[cfg(test)]

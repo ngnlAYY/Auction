@@ -5,21 +5,22 @@ use std::net::SocketAddr;
 use auction_application::admin::{AdminMailPollingCommand, admin_mail_aggregate_id};
 use auction_application::core::RequestHash;
 use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
-use auction_contracts::{AdminMailPollingRequest, AdminMailStateResponse, ApiResponse};
+use auction_contracts::{AdminMailPollingRequest, AdminMailStateResponse};
 use auction_domain::CommandId;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
-use super::{feature_unavailable, map_error};
+use super::map_error;
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::diagnostics;
-use crate::errors::{Reject, api_response, require_empty_query};
+use crate::errors::{Reject, api_response, decode_json, require_empty_query};
 use crate::middleware::boundary::request_id;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 以版本 fence 暂停或恢复指定邮箱轮询。
@@ -32,14 +33,7 @@ pub(crate) async fn set_paused(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "邮件轮询命令不接受查询参数")?;
-    let input: AdminMailPollingRequest = match serde_json::from_slice(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminMailPollingRequest = decode_json(&body)?;
     if input.command_id.is_nil() {
         return Err(
             api_response(StatusCode::BAD_REQUEST, "invalid_command_id", "命令 ID 无效").into()
@@ -58,7 +52,7 @@ pub(crate) async fn set_paused(
                 return Err(internal_error().into());
             }
         };
-    let port = state.admin_mail().ok_or_else(feature_unavailable)?;
+    let port = state.admin_mail().ok_or_else(database_unavailable)?;
     let result = port
         .set_polling_paused(AdminMailPollingCommand {
             command_id: CommandId::from_uuid(input.command_id),
@@ -86,13 +80,8 @@ pub(crate) async fn set_paused(
         );
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "邮件轮询状态已更新",
-            AdminMailStateResponse { polling: super::state::map_poll_state(result) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "邮件轮询状态已更新",
+        AdminMailStateResponse { polling: super::state::map_poll_state(result) },
+    ))
 }

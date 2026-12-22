@@ -19,11 +19,10 @@ use auction_domain::UserId;
 use axum::Router;
 use axum::middleware;
 
-use super::ConsignmentState;
-use super::command_receipts::CommandReceiptState;
 use crate::middleware::method_strict;
 use crate::middleware::security::AnonymousReadGate;
 use crate::middleware::{boundary, read_gate, response_cache};
+use crate::state::PublicApiState;
 
 pub(super) use comments::comment_receipt_dto;
 pub(super) use details::update_details_dto;
@@ -38,14 +37,8 @@ pub struct InteractionCapabilities {
     pub service: Option<Arc<ConsignmentInteractionService>>,
 }
 
-/// 路由只借用既有寄售状态、回执读取端口与互动能力。
-pub(crate) trait InteractionState: ConsignmentState + CommandReceiptState {
-    /// 当前装配为此进程提供的寄售互动能力。
-    fn interaction(&self) -> &InteractionCapabilities;
-}
-
-pub(super) async fn ensure_enabled_or_replaying<S: InteractionState>(
-    state: &S,
+pub(super) async fn ensure_enabled_or_replaying(
+    state: &PublicApiState,
     actor_user_id: UserId,
     command_id: CommandId,
 ) -> Result<(), ConsignmentError> {
@@ -60,21 +53,21 @@ pub(super) async fn ensure_enabled_or_replaying<S: InteractionState>(
 }
 
 /// 挂载寄售备注、留言、砍价与通知偏好全部路由；公开留言读取额外经过匿名读闸门。
-pub(crate) fn mount<S: InteractionState>(
-    router: Router<S>,
+pub(crate) fn mount(
+    router: Router<PublicApiState>,
     anonymous_read_gate: AnonymousReadGate,
-) -> Router<S> {
+) -> Router<PublicApiState> {
     use method_strict::MethodRouterExt as _;
 
     let routes = Router::new()
         .route(
             "/api/v2/consignment/listings/{listing_id}/details",
-            method_strict::patch(details::update_details::<S>),
+            method_strict::patch(details::update_details),
         )
         .route(
             "/api/v2/consignment/listings/{listing_id}/comments",
-            axum::routing::get(comments::list_comments::<S>)
-                .post(comments::create_comment::<S>)
+            axum::routing::get(comments::list_comments)
+                .post(comments::create_comment)
                 .strict_methods("GET, POST")
                 .route_layer(middleware::from_fn_with_state(
                     anonymous_read_gate,
@@ -83,27 +76,27 @@ pub(crate) fn mount<S: InteractionState>(
         )
         .route(
             "/api/v2/consignment/listings/{listing_id}/offers",
-            axum::routing::get(offers::list_offers_on_listing::<S>)
-                .post(offers::create_offer::<S>)
+            axum::routing::get(offers::list_offers_on_listing)
+                .post(offers::create_offer)
                 .strict_methods("GET, POST"),
         )
-        .route("/api/v2/me/consignment/offers", method_strict::get(offers::list_my_offers::<S>))
+        .route("/api/v2/me/consignment/offers", method_strict::get(offers::list_my_offers))
         .route(
             "/api/v2/consignment/offers/{offer_id}/withdraw",
-            method_strict::post(offers::withdraw_offer::<S>),
+            method_strict::post(offers::withdraw_offer),
         )
         .route(
             "/api/v2/consignment/offers/{offer_id}/accept",
-            method_strict::post(offers::accept_offer::<S>),
+            method_strict::post(offers::accept_offer),
         )
         .route(
             "/api/v2/consignment/offers/{offer_id}/reject",
-            method_strict::post(offers::reject_offer::<S>),
+            method_strict::post(offers::reject_offer),
         )
         .route(
             "/api/v2/me/consignment/notification-preference",
-            axum::routing::get(notification::get_preference::<S>)
-                .put(notification::set_preference::<S>)
+            axum::routing::get(notification::get_preference)
+                .put(notification::set_preference)
                 .strict_methods("GET, PUT"),
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))

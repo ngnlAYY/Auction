@@ -4,7 +4,7 @@ use auction_application::auction::{
     MAX_PUBLIC_BID_LOG_OFFSET, MAX_PUBLIC_HISTORY_NAME_TERMS, MAX_PUBLIC_PRICE_HISTORY_OFFSET,
     PublicBidLogListRequest, PublicPriceHistoryListRequest, PublicPriceHistorySort,
 };
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{ApiErrorResponse, ApiResponse};
 use auction_domain::AuctionStatus;
 use auction_time::{Duration, Timestamp};
@@ -98,11 +98,10 @@ pub(crate) async fn list_bid_log(
         ));
     };
     let page_result = reader.list_public_bid_log(request).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "public_history",
             "read_bid_log",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
+            diagnostic_cause.diagnostic_kind(),
         );
 
         api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "公开竞价日志暂不可用")
@@ -229,11 +228,10 @@ pub(crate) async fn list_price_history(
     // 读端口只有数据库实现，任何读取失败都按依赖不可用折叠；折叠前先投影安全分类。
     let page_result =
         reader.list_public_price_history(request).await.map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_history",
                 "read_price_history",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             api_error(
                 StatusCode::SERVICE_UNAVAILABLE,

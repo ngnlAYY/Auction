@@ -43,33 +43,24 @@ pub struct RightsCapabilities {
     pub service: Option<Arc<RightsService>>,
 }
 
-/// 路由只借用既有 Public 来源守卫与受限权利能力。
-pub(crate) trait RightsState: Clone + Send + Sync + 'static {
-    /// 既有来源检查与变更限流所用的状态。
-    fn public_state(&self) -> &PublicApiState;
-
-    /// 当前装配为此进程提供的受限权利能力。
-    fn rights(&self) -> &RightsCapabilities;
-}
-
 /// 将六条受限权利路由放入给定路由器，并沿用严格方法与无缓存边界。
-pub(crate) fn mount<S: RightsState>(router: Router<S>) -> Router<S> {
+pub(crate) fn mount(router: Router<PublicApiState>) -> Router<PublicApiState> {
     let routes = Router::new()
-        .route("/api/v2/consignment/rights/locators", method_strict::post(locate::<S>))
-        .route("/api/v2/consignment/rights/challenges", method_strict::post(challenge::<S>))
-        .route("/api/v2/consignment/rights/verify", method_strict::post(verify::<S>))
-        .route("/api/v2/consignment/rights/current", method_strict::get(current::<S>))
-        .route("/api/v2/consignment/rights/current/claim", method_strict::post(claim::<S>))
+        .route("/api/v2/consignment/rights/locators", method_strict::post(locate))
+        .route("/api/v2/consignment/rights/challenges", method_strict::post(challenge))
+        .route("/api/v2/consignment/rights/verify", method_strict::post(verify))
+        .route("/api/v2/consignment/rights/current", method_strict::get(current))
+        .route("/api/v2/consignment/rights/current/claim", method_strict::post(claim))
         .route(
             "/api/v2/consignment/rights/current/commands/{command_id}",
-            method_strict::get(command_receipt::<S>),
+            method_strict::get(command_receipt),
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(routes)
 }
 
-fn service<S: RightsState>(state: &S) -> Result<&RightsService, RightsRouteError> {
+fn service(state: &PublicApiState) -> Result<&RightsService, RightsRouteError> {
     state
         .rights()
         .service
@@ -78,12 +69,12 @@ fn service<S: RightsState>(state: &S) -> Result<&RightsService, RightsRouteError
 }
 
 /// 变更请求的来源检查与限流；与目标无关，先于 Cookie 与正文。
-fn mutation_guard<S: RightsState>(
-    state: &S,
+fn mutation_guard(
+    state: &PublicApiState,
     headers: &HeaderMap,
     address: SocketAddr,
 ) -> Result<(), RightsRouteError> {
-    match session_guard(state.public_state(), headers, address, false) {
+    match session_guard(state, headers, address, false) {
         Some(response) => Err(Box::new(response).into()),
         None => Ok(()),
     }
@@ -94,8 +85,8 @@ fn browser_for(headers: &HeaderMap) -> BrowserCookie {
     BrowserCookie::from_headers(headers).unwrap_or_else(BrowserCookie::mint)
 }
 
-async fn locate<S: RightsState>(
-    State(state): State<S>,
+async fn locate(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
@@ -122,8 +113,8 @@ async fn locate<S: RightsState>(
     with_browser_cookie(result, &browser)
 }
 
-async fn challenge<S: RightsState>(
-    State(state): State<S>,
+async fn challenge(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
@@ -149,8 +140,8 @@ async fn challenge<S: RightsState>(
     with_browser_cookie(result, &browser)
 }
 
-async fn verify<S: RightsState>(
-    State(state): State<S>,
+async fn verify(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
@@ -176,7 +167,7 @@ async fn verify<S: RightsState>(
     with_browser_cookie(result, &browser)
 }
 
-async fn current<S: RightsState>(State(state): State<S>, headers: HeaderMap, uri: Uri) -> Response {
+async fn current(State(state): State<PublicApiState>, headers: HeaderMap, uri: Uri) -> Response {
     let result = async {
         let cookies = input::session_cookies(&headers)?;
         input::no_query(&uri)?;
@@ -190,8 +181,8 @@ async fn current<S: RightsState>(State(state): State<S>, headers: HeaderMap, uri
     result.unwrap_or_else(IntoResponse::into_response)
 }
 
-async fn claim<S: RightsState>(
-    State(state): State<S>,
+async fn claim(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
@@ -220,8 +211,8 @@ async fn claim<S: RightsState>(
     result.unwrap_or_else(IntoResponse::into_response)
 }
 
-async fn command_receipt<S: RightsState>(
-    State(state): State<S>,
+async fn command_receipt(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,

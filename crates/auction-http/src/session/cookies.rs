@@ -1,6 +1,5 @@
 //! Public/Admin Cookie、Basic Auth 和 CSRF 头的安全解析与生成。
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -109,11 +108,10 @@ pub(crate) fn admin_cookie(
         value.push_str("; Secure");
     }
     HeaderValue::from_str(&value).map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "admin_session",
             "encode_cookie",
             diagnostics::invalid_header(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
     })
 }
@@ -166,11 +164,10 @@ pub(crate) fn public_session_cookie(
         value.push_str("; Secure");
     }
     HeaderValue::from_str(&value).map_err(|diagnostic_cause| {
-        diagnostics::error(
+        diagnostics::error_plain(
             "public_session",
             "encode_cookie",
             diagnostics::invalid_header(&diagnostic_cause),
-            DiagnosticContext::default(),
         );
     })
 }

@@ -14,7 +14,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response, feature_unavailable, not_found_error};
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, api_response, feature_unavailable, not_found_error,
+    storage_unavailable,
+};
 
 macro_rules! map_temporarily_unavailable {
     () => {
@@ -230,11 +233,7 @@ pub(crate) fn map_competition_error(error: ApplicationError) -> Response {
         }
         ApplicationError::Domain(DomainError::InvalidBidState(_))
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Failed(_)) => {
-            api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                "服务暂时不可用",
-            )
+            competition_unavailable()
         }
         ApplicationError::CommandLedger(CommandLedgerError::Conflict)
         | ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict)
@@ -315,7 +314,7 @@ pub(crate) fn authentication_error() -> Response {
 }
 
 pub(crate) fn session_unavailable() -> Response {
-    api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "会话服务暂不可用")
+    storage_unavailable("会话服务暂不可用")
 }
 
 /// Public 竞价命令依赖失败沿用旧 v1 的统一 503 外壳。
