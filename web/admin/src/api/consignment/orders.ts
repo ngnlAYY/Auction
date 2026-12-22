@@ -143,7 +143,12 @@ export async function fetchAdminOrderEvidence(
   if (!is(ConsignmentUuidSchema, contractId)) return err("invalid_listing_id");
   const bounds = validate(page, pageSize, MAX_PUBLIC_PAGE_SIZE, LISTING_MAX_OFFSET);
   if (!bounds.ok) return bounds;
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  // 缺省响应不含退件条目的资产腿与依据 ID；本页总是显式请求。
+  const query = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+    include: "return_evidence",
+  });
   const result = await readListingResponse(
     host,
     `${ORDERS_URL}/${contractId}/evidence?${query}`,

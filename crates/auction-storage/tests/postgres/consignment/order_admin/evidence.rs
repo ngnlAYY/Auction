@@ -8,13 +8,13 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    DepositBusinessRejection, OrderResolveAction, SeasonCloseCommand, SeasonCloseTarget,
-    SeasonStore, SeasonTaskStore,
+    AdminOrderRead, DepositBusinessRejection, ListingPageWindow, OrderEvidence, OrderResolveAction,
+    SeasonCloseCommand, SeasonCloseTarget, SeasonStore, SeasonTaskStore,
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
 use auction_domain::{CommandId, World};
-use auction_storage::{DepositRepository, DepositSettings};
+use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -37,6 +37,7 @@ use super::super::ledger136::fixture::{
 };
 use super::super::ledger136::purchase::{buyer_claimed_original_from, buyer_claimed_original_sql};
 use super::super::recovery::sale_recovery::refund_call::{closures, fund_the_sale};
+use super::super::recovery::unpaid_recovery::{DISPOSITION, disposition_sql};
 use super::super::recovery::{PROOF, command_ids, proof_sql};
 use super::super::returns::fixture::{
     Claim, Rts, SIGNED_VALIDATOR, claim_take, consume_input, original_facts, seed_original_started,
@@ -219,6 +220,49 @@ async fn postgres_consignment_order_resolve_refuses_loss_evidence_of_another_con
     assert_eq!(funds(&pool).await, (101, 0, 0));
 }
 
+/// Admin 订单证据里该原件腿接管条目的（消费 ID, 处置 ID）。
+async fn consumed_return_ids(
+    store: &DatabaseStore,
+    expected_intake: Uuid,
+) -> (Option<Uuid>, Option<Uuid>) {
+    let window = ListingPageWindow::new(None, Some(50)).expect("分页");
+    let page = store.order_evidence(contract(), window).await.expect("读取证据").expect("订单存在");
+    page.items
+        .into_iter()
+        .find_map(|item| match item {
+            OrderEvidence::ReturnTake {
+                intake_id, leg, consumption_id, disposition_id, ..
+            } if intake_id == expected_intake => {
+                assert_eq!(leg, "original", "被退回的腿");
+                Some((consumption_id, disposition_id))
+            }
+            _ => None,
+        })
+        .expect("退件接管条目")
+}
+
+/// 退回处置 ID 随接管条目给出（`cancel_unpaid` 与 `retain_entitlement` 的依据），条目不因连接增行。
+#[tokio::test]
+async fn postgres_consignment_order_evidence_exposes_the_return_disposition_id() {
+    let (database, owner) = TestDatabase::owner().await;
+    let pool = owner.postgres_pool();
+    let store = std::sync::Arc::new(database.store().await.expect("以运行账号连接"));
+    let rts = Rts { n: 1 };
+    let (receipt, claim) = seed_original_started(pool, &store, rts).await;
+    return_service(&store)
+        .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
+        .await
+        .expect("消费");
+    succeeds(pool, &disposition_sql(DISPOSITION, ("retain", "unchanged", "forbidden"), true)).await;
+
+    let (consumption, disposition) = consumed_return_ids(&store, receipt.intake_id).await;
+    let stored: Uuid = sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
+        .one(pool, "消费")
+        .await;
+    assert_eq!(consumption, Some(stored));
+    assert_eq!(disposition, Some(Uuid::parse_str(DISPOSITION).expect("处置")));
+}
+
 /// 正例：退件消费证据（原件已精确收回并经真实写端消费）经资金写端全额退款；证据查询在通过路径上执行到。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_consumption() {
@@ -232,10 +276,11 @@ async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_cons
         .await
         .expect("消费");
     fund_the_sale(pool).await;
-    let consumption: Uuid =
-        sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
-            .one(pool, "消费")
-            .await;
+    // 依据 ID 取自 Admin 证据读取，维护者不必查库。
+    let runtime = database.store().await.expect("运行账号");
+    let (consumption, disposition) = consumed_return_ids(&runtime, receipt.intake_id).await;
+    let consumption = consumption.expect("已消费的接管给出消费 ID");
+    assert_eq!(disposition, None, "尚未处置");
     let service = service(database.store().await.expect("运行账号"));
 
     // 接管与消费已追加订单阶段事件，订单版本随之前进：按当前版本提交。

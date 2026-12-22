@@ -177,7 +177,9 @@ async fn replay_postgres_inner(
         created_at: command.created_at,
     };
     if replay.validate().is_err() {
-        return Err(admin_error(RealtimeAdminError::ReplayMismatch));
+        // 原事件与流序号已在上面核对；到这里只剩命令带来的 schema 版本与负载不合注册表，是确定的
+        // 输入错误。整笔回滚、不留命令账本（不变量 1、6），改正后可用新命令重放。
+        return Err(admin_error(RealtimeAdminError::InvalidCommand));
     }
     sqlx::query(
         "UPDATE public.realtime_streams

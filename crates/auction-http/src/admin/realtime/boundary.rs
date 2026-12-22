@@ -108,7 +108,7 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::map_replay_error;
-    use crate::server::contract_fixtures::assert_http;
+    use crate::server::contract_fixtures::{assert_http, response_json};
 
     #[tokio::test]
     async fn stale_realtime_replay_error_contract_fixture() {
@@ -118,5 +118,21 @@ mod tests {
             map_replay_error(RealtimeAdminError::AlreadyResolved.into()),
         )
         .await;
+    }
+
+    /// 输入不合注册表是确定拒绝；原记录不一致仍是需要修数据的内部错误，两者不得混用。
+    #[tokio::test]
+    async fn invalid_replay_input_is_a_definite_rejection_unlike_a_record_mismatch() {
+        for (error, status, code) in [
+            (RealtimeAdminError::InvalidCommand, StatusCode::BAD_REQUEST, "invalid_replay"),
+            (
+                RealtimeAdminError::ReplayMismatch,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+            ),
+        ] {
+            let body = response_json(status, map_replay_error(error.into())).await;
+            assert_eq!(body["code"], code);
+        }
     }
 }

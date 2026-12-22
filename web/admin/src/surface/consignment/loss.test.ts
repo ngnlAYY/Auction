@@ -138,6 +138,8 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
     });
     mount();
     await settle();
+    // 刷新后仍能取得灭失证据 ID，供订单处置 `refund_lost` 填写。
+    expect(present(tree, lossCase(1).proof_id)).toBe(true);
     submitForm(tree);
     await settle();
     expect(posts).toHaveLength(1);

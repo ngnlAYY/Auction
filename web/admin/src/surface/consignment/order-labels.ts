@@ -45,6 +45,8 @@ const KIND_KEYS = {
 
 type Evidence<K extends OrderEvidenceItemV2["kind"]> = Extract<OrderEvidenceItemV2, { kind: K }>;
 
+type ReturnLeg = NonNullable<Evidence<"return_take">["return_evidence"]>["leg"];
+
 const EVIDENCE_KIND_KEYS = {
   round: "consignment-evidence-kind-round",
   attempt: "consignment-evidence-kind-attempt",
@@ -63,6 +65,14 @@ const LEG_KEYS = {
   payout: "consignment-evidence-leg-payout",
   refund: "consignment-evidence-leg-refund",
 } satisfies Record<Evidence<"round">["leg"], string>;
+
+const RETURN_LEG_KEYS = {
+  original: "consignment-evidence-leg-original",
+  carrier: "consignment-evidence-leg-carrier",
+  cash_refund: "consignment-evidence-return-leg-cash-refund",
+  cash_payout: "consignment-evidence-return-leg-cash-payout",
+  cash_principal: "consignment-evidence-return-leg-cash-principal",
+} satisfies Record<ReturnLeg, string>;
 
 const TAKE_KEYS = {
   pending: "consignment-evidence-take-pending",
@@ -117,6 +127,16 @@ export const RESOLVE_ACTION_KEYS = {
   redispatch_original: "consignment-resolve-action-redispatch-original",
 } satisfies Record<Evidence<"resolution">["action"], string>;
 
+/** 各动作的“依据 ID”从哪里取；服务端只接受这些来源，见 routes.md 的 resolve 行。 */
+export const RESOLVE_BASIS_KEYS = {
+  cancel_unpaid: "consignment-resolve-basis-cancel-unpaid",
+  refund_returned: "consignment-resolve-basis-refund-returned",
+  refund_lost: "consignment-resolve-basis-refund-lost",
+  refund_season: "consignment-resolve-basis-refund-season",
+  retain_entitlement: "consignment-resolve-basis-retain-entitlement",
+  redispatch_original: "consignment-resolve-basis-redispatch-original",
+} satisfies Record<Evidence<"resolution">["action"], string>;
+
 export function orderStateKey(state: OrderStateV2): string {
   return STATE_KEYS[state];
 }
@@ -135,6 +155,7 @@ export function evidenceKindKey(kind: OrderEvidenceItemV2["kind"]): string {
 
 export const evidenceKeys = {
   leg: (leg: Evidence<"round">["leg"]) => LEG_KEYS[leg],
+  returnLeg: (leg: ReturnLeg) => RETURN_LEG_KEYS[leg],
   take: (state: Evidence<"return_take">["state"]) => TAKE_KEYS[state],
   category: (category: Evidence<"observation">["category"]) => CATEGORY_KEYS[category],
   conclusion: (conclusion: Evidence<"observation">["conclusion"]) => CONCLUSION_KEYS[conclusion],

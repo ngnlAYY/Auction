@@ -152,6 +152,12 @@ pub enum OrderEvidence {
         /// Take 起写 fence；未起写时为空。
         fence: Option<u64>,
         state: &'static str,
+        /// 被退回的资产腿（`ReturnLeg` 稳定码）。
+        leg: &'static str,
+        /// 退件消费 ID；未消费时为空。
+        consumption_id: Option<Uuid>,
+        /// 退回处置 ID；未处置时为空。
+        disposition_id: Option<Uuid>,
     },
     Observation {
         observation_id: Uuid,

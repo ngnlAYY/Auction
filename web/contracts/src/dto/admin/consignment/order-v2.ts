@@ -118,8 +118,24 @@ export const OrderEvidenceItemV2Schema = v.union([
       original_round_id: ConsignmentUuidSchema,
       fence: requiredNullable(FENCE),
       state: v.picklist(["pending", "write_started", "taken", "consumed", "reconcile"]),
+      /** 资产腿与处置表单要填的依据 ID；只在请求带 `include=return_evidence` 时输出。 */
+      return_evidence: v.exactOptional(
+        strictStruct({
+          leg: v.picklist(["original", "carrier", "cash_refund", "cash_payout", "cash_principal"]),
+          /** 退件消费 ID；未消费时为 null。 */
+          consumption_id: requiredNullable(ConsignmentUuidSchema),
+          /** 退回处置 ID；未处置时为 null。 */
+          disposition_id: requiredNullable(ConsignmentUuidSchema),
+        }),
+      ),
     }),
     v.check(({ fence, state }) => (fence === null) === (state === "pending")),
+    v.check(
+      ({ state, return_evidence: evidence }) =>
+        evidence === undefined ||
+        ((evidence.consumption_id !== null) === (state === "consumed") &&
+          (evidence.disposition_id === null || evidence.consumption_id !== null)),
+    ),
   ),
   strictStruct({
     kind: v.literal("observation"),

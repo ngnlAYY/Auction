@@ -74,7 +74,9 @@ fn map_recovery_error_code(
         | "lease_expired_outcome_unknown"
         | "task_panic"
         | "preflight_unproven" => Ok(PublicRecoveryErrorCode::OutcomeUnknown),
+        // recovery_prepare_identity_unproven：按旧命令 ID 查找投递失败，多为瞬时读库故障，下次分派会重试。
         "delivery_unavailable"
+        | "recovery_prepare_identity_unproven"
         | "recovery_observation_failed"
         | "recovery_buyer_blacklist_unavailable"
         | "recovery_buyer_blacklist_owner_unavailable"
@@ -413,6 +415,15 @@ mod tests {
         assert_eq!(
             map_optional_recovery_error_code(Some("send_unattributed".to_owned())),
             Ok(Some("recovery_evidence_mismatch".to_owned()))
+        );
+    }
+
+    /// Worker 分派时查找旧投递失败写下的释放码可映射，整场报告不因它返回 503。
+    #[test]
+    fn unproven_prepare_identity_maps_to_the_published_delivery_unavailable() {
+        assert_eq!(
+            map_optional_recovery_error_code(Some("recovery_prepare_identity_unproven".to_owned())),
+            Ok(Some("recovery_delivery_unavailable".to_owned()))
         );
     }
 

@@ -473,6 +473,8 @@ fn digest(value: Option<&Value>) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
+/// 投递来源的拍卖义务与恢复记录。恢复动作投递的 `origin_id` 恒为 `recovery:<恢复记录 UUID>`
+/// （应用层 `delivery_shape` 强制），义务取该记录的付款义务。
 async fn origin_chain(
     transaction: &mut Transaction<'_, Postgres>,
     delivery_id: Uuid,
@@ -494,11 +496,9 @@ async fn origin_chain(
                   OR (
                       delivery.origin_kind = 'settlement_recovery_action'
                       AND candidate.id = (
-                          SELECT action_recovery.payment_obligation_id
-                          FROM public.settlement_recovery_actions action
-                          JOIN public.settlement_recoveries action_recovery
-                            ON action_recovery.id = action.recovery_id
-                          WHERE action.id::text = delivery.origin_id
+                          SELECT origin_recovery.payment_obligation_id
+                          FROM public.settlement_recoveries origin_recovery
+                          WHERE 'recovery:' || origin_recovery.id::text = delivery.origin_id
                       )
                   )
                LIMIT 1
@@ -508,14 +508,12 @@ async fn origin_chain(
            LEFT JOIN LATERAL (
                SELECT candidate.*
                FROM public.settlement_recoveries candidate
-               WHERE candidate.payment_obligation_id = obligation.id
-                  OR (
+               WHERE (
+                      delivery.origin_kind = 'settlement'
+                      AND candidate.payment_obligation_id = obligation.id
+                  ) OR (
                       delivery.origin_kind = 'settlement_recovery_action'
-                      AND candidate.id = (
-                          SELECT action.recovery_id
-                          FROM public.settlement_recovery_actions action
-                          WHERE action.id::text = delivery.origin_id
-                      )
+                      AND 'recovery:' || candidate.id::text = delivery.origin_id
                   )
                LIMIT 1
            ) recovery ON true
@@ -529,11 +527,9 @@ async fn origin_chain(
     let contract_id: Option<Uuid> = row.try_get("contract_id").map_err(map_storage_error)?;
     let obligation = match obligation_id {
         None => None,
-        Some(_) if contract_id.is_some() => {
-            // 寄售义务没有拍卖与 lot：详情 DTO 只表达拍卖来源，不能把寄售义务投影成拍卖义务，
-            // 失败关闭；寄售来源的展示需先扩展 DTO。
-            return Err(DeliveryAdminError::Unavailable);
-        }
+        // 寄售义务没有拍卖与 lot，不能投影成拍卖义务：来源义务留空，其余字段与来源无关，照常返回。
+        // 处置弹窗靠这份详情取准入；准入仍由领域守卫判定，不因来源留空而放宽（不变量 4、6）。
+        Some(_) if contract_id.is_some() => None,
         Some(obligation_id) => Some(DeliveryAdminObligation {
             obligation_id,
             auction_id: row.try_get("auction_id").map_err(map_storage_error)?,

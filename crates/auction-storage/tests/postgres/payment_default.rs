@@ -8,6 +8,7 @@
 //! 只用直接 SQL 构造事实，经 `RecoveryWorkStore`、`RecoveryResolutionStore` 驱动。
 
 use auction_application::admin::RECOVERY_BUYER_BLACKLIST_PAYMENT_DEFAULT_REASON;
+use auction_application::delivery::DeliveryAdminPort;
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_domain::{RecoveryPolicy, RecoveryStage};
 use auction_storage::DatabaseStore;
@@ -314,6 +315,19 @@ async fn postgres_recalled_payment_return_blacklists_and_closes_the_recall() {
     .bind(recall_delivery)
     .run(pool, "写入人工核对指针")
     .await;
+
+    // Admin 详情按 `recovery:<id>` 来源找到所属恢复记录与付款义务。
+    let detail =
+        DeliveryAdminPort::detail(&store, recall_delivery).await.expect("读取召回投递详情");
+    let origin = detail.recovery.expect("召回投递的恢复记录");
+    assert_eq!(
+        (origin.recovery_id, origin.manual_reconcile_delivery_id),
+        (overdue.recovery_id, Some(recall_delivery))
+    );
+    assert_eq!(
+        detail.obligation.expect("召回投递的付款义务").obligation_id,
+        overdue.sale.payment_obligation
+    );
 
     let received_at = declared_at + Duration::minutes(10);
     let mail_id = insert_return_mail(pool, &overdue.sale, &overdue.sent_mid, received_at).await;

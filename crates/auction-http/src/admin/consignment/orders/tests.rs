@@ -1,11 +1,12 @@
 //! Admin 订单 recheck / resolve 处理器的进程内 HTTP 测试：认证先于业务、动作闭集、回执按处置分形、
-//! 确定拒绝的状态码、回执与请求不符按结果未知失败关闭。端口是内存假实现，不连数据库。
+//! 确定拒绝的状态码、回执与请求不符按结果未知失败关闭；证据读取的附加投影只在显式请求时输出。端口是内存假实现，不连数据库。
 
 use std::sync::{Arc, Mutex};
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, OrderAdminService,
-    OrderAdminStore, OrderResolveAction, OrderResolveReceipt, RecheckOrderCommand,
+    AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentError, ConsignmentFuture,
+    DepositBusinessRejection, ListingPageWindow, ListingReadPage, OrderAdminService,
+    OrderAdminStore, OrderEvidence, OrderResolveAction, OrderResolveReceipt, RecheckOrderCommand,
     RecheckOrderReceipt, ResolveOrderCommand,
 };
 use auction_domain::CommandId;
@@ -15,7 +16,7 @@ use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::mount_writes;
+use super::{mount, mount_writes};
 use crate::admin::consignment::tests::sessions::{
     admin_request, json_body, placeholder_state, send,
 };
@@ -262,4 +263,78 @@ async fn a_receipt_for_another_command_is_an_unknown_outcome() {
     )
     .await;
     assert_eq!(error["code"], "outcome_unknown");
+}
+
+/// 只提供证据读取的假端口：固定一条已消费并处置的原件腿退件接管。
+struct FakeEvidence;
+
+impl AdminOrderRead for FakeEvidence {
+    fn list_admin_orders(
+        &self,
+        _query: AdminOrderQuery,
+    ) -> ConsignmentFuture<'_, ListingReadPage<AdminOrder>> {
+        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    }
+
+    fn admin_order(&self, _contract_id: Uuid) -> ConsignmentFuture<'_, Option<AdminOrder>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn order_evidence(
+        &self,
+        _contract_id: Uuid,
+        window: ListingPageWindow,
+    ) -> ConsignmentFuture<'_, Option<ListingReadPage<OrderEvidence>>> {
+        let item = OrderEvidence::ReturnTake {
+            intake_id: fixture_uuid(0x50),
+            work_id: fixture_uuid(0x51),
+            original_round_id: fixture_uuid(0x52),
+            fence: Some(1),
+            state: "consumed",
+            leg: "original",
+            consumption_id: Some(fixture_uuid(0x53)),
+            disposition_id: Some(fixture_uuid(0x54)),
+        };
+        Box::pin(async move { Ok(Some(ListingReadPage { items: vec![item], total: 1, window })) })
+    }
+}
+
+/// 已发布的缺省证据响应保持原字段集合（旧页面按闭集解码）；只有精确的 `include=return_evidence`
+/// 附带资产腿与依据 ID，其他取值与重复出现为 400 `invalid_query`。
+#[tokio::test]
+async fn return_evidence_is_projected_only_on_explicit_request() {
+    let app = mount(Router::new())
+        .with_state(placeholder_state().with_orders(Some(Arc::new(FakeEvidence))));
+    let get = |query: &str| {
+        let uri = format!("{}{query}", path("evidence"));
+        admin_request(Method::GET, &uri, Body::empty(), true)
+    };
+    let mut published = json!({
+        "kind": "return_take",
+        "intake_id": fixture_uuid(0x50),
+        "work_id": fixture_uuid(0x51),
+        "original_round_id": fixture_uuid(0x52),
+        "fence": 1,
+        "state": "consumed",
+    });
+    let reply = json_body(send(&app, get("?page=1")).await, StatusCode::OK).await;
+    assert_eq!(reply["data"]["items"], json!([published]));
+
+    published["return_evidence"] = json!({
+        "leg": "original",
+        "consumption_id": fixture_uuid(0x53),
+        "disposition_id": fixture_uuid(0x54),
+    });
+    let reply = json_body(send(&app, get("?include=return_evidence")).await, StatusCode::OK).await;
+    assert_eq!(reply["data"]["items"], json!([published]));
+
+    for query in [
+        "?include=",
+        "?include=RETURN_EVIDENCE",
+        "?include=return_evidence,leg",
+        "?include=return_evidence&include=return_evidence",
+    ] {
+        let reply = json_body(send(&app, get(query)).await, StatusCode::BAD_REQUEST).await;
+        assert_eq!(reply["code"], "invalid_query", "{query}");
+    }
 }

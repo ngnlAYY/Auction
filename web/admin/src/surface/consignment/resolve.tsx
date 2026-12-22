@@ -22,7 +22,7 @@ import type { PendingCommands } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, usePendingCommands } from "../pending/sources";
 import { useFocusField } from "../validation";
-import { RESOLVE_ACTION_KEYS } from "./order-labels";
+import { RESOLVE_ACTION_KEYS, RESOLVE_BASIS_KEYS } from "./order-labels";
 import { consignmentErrorMessage } from "./presentation";
 
 /** 表单提供的动作：wire 闭集的全部六项，顺序与后端声明一致。 */
@@ -182,12 +182,19 @@ export function OrderResolvePanel(props: {
             spellcheck={false}
             value={evidenceId()}
             aria-invalid={invalidEvidence() ? "true" : "false"}
-            aria-describedby={invalidEvidence() ? "resolve-evidence-error" : undefined}
+            aria-describedby={
+              invalidEvidence()
+                ? "resolve-evidence-basis resolve-evidence-error"
+                : "resolve-evidence-basis"
+            }
             onInput={(event) => {
               evidenceId.set(event.currentTarget.value);
               invalidEvidence.set(false);
             }}
           />
+          <p id="resolve-evidence-basis" class="ui-field-message">
+            {t(RESOLVE_BASIS_KEYS[action()])}
+          </p>
           <FieldMessage
             id="resolve-evidence-error"
             message={invalidEvidence() ? t("consignment-resolve-evidence-invalid") : null}

@@ -1,12 +1,9 @@
 //! 义务表读侧的寄售来源过滤：告警、巡检、SLI 与 Admin 只读视图不把寄售夹具当作拍卖卡住或拍卖义务
 //! 展示；需要人工的寄售履约状态仍对运营可见。
 
-use std::assert_matches;
-
 use auction_application::consignment::ConsignmentGraphStore;
-use auction_application::core::ApplicationError;
 use auction_application::delivery::{
-    DeliveryAdminError, DeliveryAdminPort, PlayerSupportRequest, PlayerSupportSelector,
+    DeliveryAdminPort, PlayerSupportRequest, PlayerSupportSelector,
 };
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, OperationsAlertFulfillmentSnapshot,
@@ -180,7 +177,7 @@ async fn postgres_consignment_obligations_stay_out_of_auction_admin_views() {
     .expect("读取玩家支持汇总");
     assert!(bundle.obligations.is_empty(), "寄售义务不是拍卖义务：{:?}", bundle.obligations);
 
-    // 投递详情：来源是寄售义务时失败关闭，不把它投影成拍卖义务。
+    // 投递详情：来源是寄售义务时照常返回，但不把它投影成拍卖义务。
     let delivery = Uuid::parse_str("c5d00000-0000-4000-8000-000000000001").expect("夹具 UUID");
     let payment: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.settlement_obligations WHERE obligation_kind = 'winner_equipment_cod'",
@@ -200,9 +197,8 @@ async fn postgres_consignment_obligations_stay_out_of_auction_admin_views() {
         ),
     )
     .await;
-    let detail = DeliveryAdminPort::detail(&seeded.runtime, delivery).await;
-    assert_matches!(
-        detail,
-        Err(ApplicationError::DeliveryAdmin(error)) if error == DeliveryAdminError::Unavailable
-    );
+    let detail =
+        DeliveryAdminPort::detail(&seeded.runtime, delivery).await.expect("寄售来源的投递详情");
+    assert_eq!(detail.delivery.id, delivery);
+    assert_eq!((detail.obligation, detail.recovery), (None, None));
 }

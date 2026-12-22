@@ -72,5 +72,7 @@ test("订单证据分页解码，页码与页长必须原样回显", async () =>
     SIGNAL(),
   );
   expect(mismatch).toEqual({ ok: false, error: "invalid_response" });
-  expect(requests[0]?.url.startsWith(`${ORDERS_URL}/${contractId}/evidence?`)).toBe(true);
+  expect(requests[0]?.url).toBe(
+    `${ORDERS_URL}/${contractId}/evidence?page=${data.page}&page_size=${data.page_size}&include=return_evidence`,
+  );
 });

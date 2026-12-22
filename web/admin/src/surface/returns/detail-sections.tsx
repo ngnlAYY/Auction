@@ -243,7 +243,10 @@ export function DispatchSection(props: {
         when={props.dispatches.length === 0}
         fallback={
           <div class="ui-table-wrap">
-            <table class="ui-table" aria-label={t("settlement-return-dispatches-title")}>
+            <table
+              class="ui-table ui-card-table"
+              aria-label={t("settlement-return-dispatches-title")}
+            >
               <thead>
                 <tr>
                   <th scope="col">{t("settlement-return-dispatch-no")}</th>
@@ -292,7 +295,7 @@ function DispatchRow(props: {
   );
   return (
     <tr>
-      <td>
+      <td data-label={t("settlement-return-dispatch-no")}>
         {number()}
         <Show when={props.returned}>
           {" "}
@@ -303,29 +306,29 @@ function DispatchRow(props: {
           <span class={badgeClass("neutral")}>{t("settlement-return-dispatch-this-case")}</span>
         </Show>
       </td>
-      <td>
+      <td class="ui-card-table__wide" data-label={t("settlement-return-dispatch-delivery")}>
         <Link href={`/deliveries/${props.dispatch.delivery_id}`}>
           <TruncatedText value={props.dispatch.delivery_id} portal />
         </Link>
       </td>
-      <td>
+      <td data-label={t("settlement-return-dispatch-status")}>
         <Show when={props.dispatch.delivery_status} fallback={status()}>
           {(deliveryStatus) => (
             <span class={deliveryStatusBadgeClass(deliveryStatus())}>{status()}</span>
           )}
         </Show>
       </td>
-      <td>
+      <td data-label={t("settlement-return-dispatch-sending")}>
         <Show when={props.dispatch.sending_at} fallback={empty()}>
           {(sendingAt) => <Time value={sendingAt()} />}
         </Show>
       </td>
-      <td>
+      <td data-label={t("settlement-return-dispatch-completed")}>
         <Show when={props.dispatch.completed_at} fallback={empty()}>
           {(completedAt) => <Time value={completedAt()} />}
         </Show>
       </td>
-      <td>
+      <td class="ui-card-table__wide" data-label={t("settlement-return-dispatch-authorized")}>
         <Show when={props.dispatch.authorized_by} fallback={empty()}>
           {(caseId) => (
             <Link href={`/settlement-returns/${caseId()}`}>
@@ -348,7 +351,7 @@ export function EventSection(props: {
         {t("settlement-return-events-title")}
       </h2>
       <div class="ui-table-wrap">
-        <table class="ui-table" aria-label={t("settlement-return-events-title")}>
+        <table class="ui-table ui-card-table" aria-label={t("settlement-return-events-title")}>
           <thead>
             <tr>
               <th scope="col">{t("settlement-return-field-version")}</th>
@@ -362,13 +365,17 @@ export function EventSection(props: {
             <For each={props.events} keyed={(event) => event.case_version}>
               {(event) => (
                 <tr>
-                  <td>{event().case_version}</td>
-                  <td>{label(eventKey, event().event_kind)}</td>
-                  <td>
+                  <td data-label={t("settlement-return-field-version")}>{event().case_version}</td>
+                  <td data-label={t("settlement-return-event-kind")}>
+                    {label(eventKey, event().event_kind)}
+                  </td>
+                  <td data-label={t("settlement-return-event-time")}>
                     <Time value={event().occurred_at} />
                   </td>
-                  <td>{event().actor_id ?? t("settlement-return-event-worker")}</td>
-                  <td>
+                  <td data-label={t("settlement-return-event-actor")}>
+                    {event().actor_id ?? t("settlement-return-event-worker")}
+                  </td>
+                  <td class="ui-card-table__wide" data-label={t("settlement-return-event-details")}>
                     <TruncatedText value={eventDetailsText(event().details)} size="wide" portal />
                   </td>
                 </tr>
