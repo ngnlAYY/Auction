@@ -89,7 +89,7 @@ async fn resolve(
         return Ok(subject_case_owner(subject, obligation_id));
     };
     // 义务行存在但种类无法解析（只可能来自本版闭集之外的未来迁移）：不猜旧 owner。
-    let Some(kind) = parse_kind(kind) else { return Ok(None) };
+    let Some(kind) = SettlementObligationKind::from_name(kind) else { return Ok(None) };
     if !system_return_matches_obligation(&sender, subject, kind, obligation_id) {
         return Ok(None);
     }
@@ -101,12 +101,8 @@ async fn resolve(
         SettlementObligationKind::WinnerEquipmentCod
         | SettlementObligationKind::WinnerPaymentCarrierCod
         | SettlementObligationKind::WinnerEquipmentHandoff => {
-            let recovery_leg = match kind {
-                SettlementObligationKind::WinnerEquipmentHandoff => "equipment_obligation_id",
-                _ => "payment_obligation_id",
-            };
-            let matching: i64 = sqlx::query_scalar(match recovery_leg {
-                "equipment_obligation_id" => {
+            let matching: i64 = sqlx::query_scalar(match kind {
+                SettlementObligationKind::WinnerEquipmentHandoff => {
                     "SELECT count(*) FROM public.settlement_recoveries
                      WHERE equipment_obligation_id = $1"
                 }
@@ -158,17 +154,4 @@ fn subject_case_owner(subject: &str, obligation_id: uuid::Uuid) -> Option<Legacy
         return Some(LegacyAuctionOwner::BuyerRefund);
     }
     None
-}
-
-fn parse_kind(value: &str) -> Option<SettlementObligationKind> {
-    Some(match value {
-        "winner_equipment_cod" => SettlementObligationKind::WinnerEquipmentCod,
-        "winner_payment_carrier_cod" => SettlementObligationKind::WinnerPaymentCarrierCod,
-        "winner_equipment_handoff" => SettlementObligationKind::WinnerEquipmentHandoff,
-        "seller_payout" => SettlementObligationKind::SellerPayout,
-        "buyer_refund" => SettlementObligationKind::BuyerRefund,
-        "unsold_return" => SettlementObligationKind::UnsoldReturn,
-        "withdrawn_return" => SettlementObligationKind::WithdrawnReturn,
-        _ => return None,
-    })
 }

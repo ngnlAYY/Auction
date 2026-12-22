@@ -19,27 +19,15 @@ macro_rules! delivery_claimable_state {
         r#"(
                (
                    status = 'pending'
-                   AND (
-                       origin_kind <> 'operations_alert'
-                       OR EXISTS (
-                           SELECT 1
-                           FROM public.operations_alert_batches AS alert_batch
-                           WHERE alert_batch.delivery_id = deliveries.id
-                             AND alert_batch.status = 'enqueued'
-                       )
-                   )
+                   OR (status = 'claimed' AND lease_expires_at <= (SELECT at FROM sql_clock))
                )
-               OR (
-                   status = 'claimed'
-                   AND lease_expires_at <= (SELECT at FROM sql_clock)
-                   AND (
-                       origin_kind <> 'operations_alert'
-                       OR EXISTS (
-                           SELECT 1
-                           FROM public.operations_alert_batches AS alert_batch
-                           WHERE alert_batch.delivery_id = deliveries.id
-                             AND alert_batch.status = 'enqueued'
-                       )
+               AND (
+                   origin_kind <> 'operations_alert'
+                   OR EXISTS (
+                       SELECT 1
+                       FROM public.operations_alert_batches AS alert_batch
+                       WHERE alert_batch.delivery_id = deliveries.id
+                         AND alert_batch.status = 'enqueued'
                    )
                )
            )"#

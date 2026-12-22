@@ -10,6 +10,8 @@ use auction_time::Timestamp;
 use serde_json::{Value, json};
 
 use super::super::super::DatabaseStore;
+use super::fixed_posts::catalog_page_count;
+use super::fixed_posts::lock_content_claim;
 use crate::database::SqlContext;
 use crate::database::storage_error;
 
@@ -69,7 +71,7 @@ pub(super) async fn register_content_write_intent_postgres(
 ) -> Result<(), ApplicationError> {
     let encoded = encode_intent(intent)?;
     let mut transaction = store.pool().begin().await.sql_context("开启论坛写前意图事务失败")?;
-    lock_row(&mut transaction, topic).await?;
+    lock_content_claim(&mut transaction, topic).await?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
          SET content_write_intent = $11::jsonb
@@ -91,7 +93,7 @@ pub(super) async fn register_content_write_intent_postgres(
     .bind(&topic.thread_id)
     .bind(&topic.catalog_post_id)
     .bind(&topic.system_log_post_id)
-    .bind(page_count(topic)?)
+    .bind(catalog_page_count(topic)?)
     .bind(topic.content_revision)
     .bind(topic.content_claim_token)
     .bind(&topic.content_claim_owner)
@@ -119,7 +121,7 @@ pub(super) async fn clear_content_write_gate_postgres(
     cleared_at: Timestamp,
 ) -> Result<(), ApplicationError> {
     let mut transaction = store.pool().begin().await.sql_context("开启论坛未知写入对账事务失败")?;
-    lock_row(&mut transaction, topic).await?;
+    lock_content_claim(&mut transaction, topic).await?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
          SET title = $11,
@@ -146,7 +148,7 @@ pub(super) async fn clear_content_write_gate_postgres(
     .bind(&topic.thread_id)
     .bind(&topic.catalog_post_id)
     .bind(&topic.system_log_post_id)
-    .bind(page_count(topic)?)
+    .bind(catalog_page_count(topic)?)
     .bind(topic.content_revision)
     .bind(topic.content_claim_token)
     .bind(&topic.content_claim_owner)
@@ -175,29 +177,6 @@ pub(super) fn valid_intent(topic: &ForumReplyTopic, intent: &ForumFixedPostConte
         && valid_body(&intent.system_log_body)
         && intent.continuation_bodies.len() == topic.catalog_continuation.len()
         && intent.continuation_bodies.iter().all(valid_body)
-}
-
-fn page_count(topic: &ForumReplyTopic) -> Result<i32, ApplicationError> {
-    topic
-        .catalog_continuation
-        .len()
-        .checked_add(1)
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))
-}
-
-async fn lock_row(
-    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    topic: &ForumReplyTopic,
-) -> Result<(), ApplicationError> {
-    sqlx::query(
-        "SELECT auction_id FROM public.auction_forum_sync WHERE auction_id = $1 FOR UPDATE",
-    )
-    .bind(topic.auction_id.as_uuid())
-    .fetch_optional(&mut **transaction)
-    .await
-    .sql_context("锁定论坛内容租约失败")?;
-    Ok(())
 }
 
 #[cfg(test)]

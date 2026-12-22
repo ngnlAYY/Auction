@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::release::release_kind_from_db;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 按隔离、清单摘要、会话绑定摘要与旧 owner 派生事实查找已存在的观察行。
@@ -208,9 +209,7 @@ pub(crate) async fn load_quarantine(
     let mail_key = OriginalMailKey::new(&bot_uid, parse_world(&world)?, &external_mid)
         .map_err(super::invariant_decoding("consignment_quarantine_mail_key"))?;
     let reason_text: String = row.try_get("responsibility_code")?;
-    let reason = QUARANTINE_REASONS
-        .into_iter()
-        .find(|reason| reason.as_str() == reason_text)
+    let reason = QuarantineReason::parse(&reason_text)
         .ok_or_else(|| super::invariant("consignment_quarantine_reason"))?;
     let locator: String = row.try_get("reread_locator")?;
     Ok(Some(StoredQuarantine {
@@ -224,26 +223,6 @@ pub(crate) async fn load_quarantine(
         reason,
         metadata: QuarantineMetadata::decode(&locator)?,
     }))
-}
-
-const QUARANTINE_REASONS: [QuarantineReason; 12] = [
-    QuarantineReason::DuplicateRawEid,
-    QuarantineReason::CanonicalAliasAmbiguous,
-    QuarantineReason::UnknownAttachment,
-    QuarantineReason::ListDetailConflict,
-    QuarantineReason::AssetCountUnknown,
-    QuarantineReason::SameNameChangedUid,
-    QuarantineReason::IdentityUnproven,
-    QuarantineReason::AmountUnproven,
-    QuarantineReason::ReturnUnproven,
-    QuarantineReason::TakeUnproven,
-    QuarantineReason::UnsafeReturnShape,
-    QuarantineReason::SuspectedSystemRts,
-];
-
-/// 把持久责任码解析回领域闭集。
-pub(crate) fn quarantine_reason(value: &str) -> Option<QuarantineReason> {
-    QUARANTINE_REASONS.into_iter().find(|reason| reason.as_str() == value)
 }
 
 /// 读取世界收件能力；没有有效就绪行时不授权。
@@ -312,7 +291,8 @@ pub(crate) async fn load_release(
     .await?;
     row.map(|row| {
         let kind: String = row.try_get("kind")?;
-        let kind = release_kind(&kind)?;
+        let kind = release_kind_from_db(&kind)
+            .ok_or_else(|| super::invariant("consignment_release_kind"))?;
         let case_return_mail_id: Option<Uuid> = row.try_get("case_return_mail_id")?;
         let recovery_return_mail_id: Option<Uuid> = row.try_get("recovery_return_mail_id")?;
         // 案件解除的义务来自原退件证据，可为空；恢复解除仍取接管事实的义务。
@@ -333,18 +313,6 @@ pub(crate) async fn load_release(
         })
     })
     .transpose()
-}
-
-fn release_kind(value: &str) -> Result<ReleaseKind, WriteError> {
-    match value {
-        "accepted" => Ok(ReleaseKind::Accept),
-        "return_decided" => Ok(ReleaseKind::Return),
-        "archived_empty" => Ok(ReleaseKind::ArchiveEmpty),
-        "auction_return_case" => Ok(ReleaseKind::AuctionReturnCase),
-        "auction_recovery_return" => Ok(ReleaseKind::AuctionRecoveryReturn),
-        "acquire_return" => Ok(ReleaseKind::AcquireReturn),
-        _ => Err(super::invariant("consignment_release_kind")),
-    }
 }
 
 #[cfg(feature = "test-db")]

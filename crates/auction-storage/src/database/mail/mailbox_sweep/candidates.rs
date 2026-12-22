@@ -360,21 +360,21 @@ pub(super) async fn record_sweep_attempt<'e>(
     world_id: &str,
     delivery_id: Uuid,
     start: Option<MoogleMailboxSweepPosition>,
-    sweep_id: Option<Uuid>,
+    sweep_id: Uuid,
     failed_fence: Option<i64>,
     oldest_visible: Option<Timestamp>,
 ) -> Result<bool, auction_application::core::ApplicationError> {
     // Sweep 身份识别同一轮的串行推进；乐观匹配轮首游标拒绝另一轮的迟到批次。
     // 只有 Sent 覆盖范围内不存在任何后缀候选时，较小排序键才代表本轮合法回绕。
-    // `oldest_visible = None` 表示直接详情请求不设 Sent 可见下界；巡检轮转传入本轮冻结下界。
-    if sweep_id.is_some_and(|id| id.is_nil())
+    // `oldest_visible = None` 只用于常规候选推进（failed_fence 为 None）；失败投递传入本轮冻结下界。
+    if sweep_id.is_nil()
         || start.is_some_and(|position| {
             position.delivery_id.is_nil() || position.created_at.timestamp_nanos_opt().is_none()
         })
     {
         return Err(storage_error("MoogleMail 维护轮转快照无效"));
     }
-    let attempt_id = sweep_id.map(|_| Uuid::new_v4());
+    let attempt_id = Uuid::new_v4();
     let result = sqlx::query(concat!(
         r#"INSERT INTO public.mailbox_sweep_cursors
                (world_id, last_created_at, last_delivery_id, last_sweep_id, last_attempt_id)

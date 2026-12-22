@@ -30,9 +30,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::mail::originals::invariant_decoding;
-use crate::database::mail::originals::proofs::{
-    insert_start, load_attempt, load_start, load_work_for_update,
-};
+use crate::database::mail::originals::proofs::{insert_start, load_attempt, load_start, load_work};
 use crate::database::settlement::funding::consignment::blockers::open_cash_return_block_in_tx;
 use crate::database::settlement::funding::lock_funding_worlds;
 
@@ -117,7 +115,7 @@ async fn start_in_tx(
     let Some(intake) = load_intake(tx.connection(), command.intake_id).await? else {
         return insert_rejection(tx.connection(), ledger, Rejection::SourceMismatch).await;
     };
-    let work = load_work_for_update(tx.connection(), intake.take_work_id)
+    let work = load_work(tx.connection(), intake.take_work_id)
         .await?
         .ok_or_else(|| WriteError::invariant("consignment_intake_work_missing"))?;
     // 请求自称的工作与投递必须就是该 intake 唯一 Take 工作绑定的那一个。

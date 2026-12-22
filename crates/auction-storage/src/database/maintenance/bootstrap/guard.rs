@@ -6,6 +6,7 @@ use super::{
     model::{PostgresBootstrapResult, PostgresDatabaseBootstrapError},
     sql,
 };
+use crate::database::maintenance::SESSION_SETTINGS;
 use crate::database::maintenance::rebuild::DATABASE_ADVISORY_LOCK_PREFIX;
 
 /// 持有集群级 advisory lock 的 bootstrap 会话；维护连接从构造到 Drop 始终指向 `postgres` 数据库，
@@ -146,12 +147,7 @@ struct ClusterPrivileges {
 async fn configure_session(
     connection: &mut PgConnection,
 ) -> Result<(), PostgresDatabaseBootstrapError> {
-    for (stage, statement) in [
-        ("search_path", "SET search_path = pg_catalog"),
-        ("standard_conforming_strings", "SET standard_conforming_strings = on"),
-        ("statement_timeout", "SET statement_timeout = '30s'"),
-        ("lock_timeout", "SET lock_timeout = '5s'"),
-    ] {
+    for (stage, statement) in SESSION_SETTINGS {
         sqlx::query(statement)
             .execute(&mut *connection)
             .await

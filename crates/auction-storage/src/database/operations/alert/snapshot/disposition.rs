@@ -20,18 +20,10 @@ use auction_application::operations::{
 use auction_application::shadow_run::{record_comparison, record_uncomparable};
 use auction_time::Timestamp;
 
+use super::reads::UNDISPOSED;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::{DatabaseStore, TrackedPool};
-
-/// 分类口径的“未处置”判据，与 `reads::UNDISPOSED` 逐字同义：只按当前 fence 与写入时固定
-/// 的 `resolves_alert` 过滤。
-const CLASSIFIED_UNDISPOSED: &str = r#"NOT EXISTS (
-                    SELECT 1 FROM public.delivery_dispositions disposition
-                    WHERE disposition.delivery_id = d.id
-                      AND disposition.fencing_version = d.fencing_version
-                      AND disposition.resolves_alert
-                )"#;
 
 /// 迁移前的关注提醒预检退役排除：只有开始发送前失去资格的提醒解除失败计数。
 const LEGACY_LOT_WATCH_INVALIDATED: &str = r#"NOT (d.origin_kind = 'lot_watch'
@@ -62,7 +54,8 @@ const LEGACY_POSTAGE: &str = "d.failure_code IN ('send_rejected', 'send_rejected
 const NOTIFICATION_SCOPE: &str = "d.origin_kind NOT IN ('settlement', 'settlement_recovery_action', \
      'settlement_return_action', 'operations_alert')";
 
-/// 投递与通知来源的配对口径；一条语句让两个口径共享同一语句级快照。
+/// 投递与通知来源的配对口径；一条语句让两个口径共享同一语句级快照。每个聚合都只数
+/// `failed` 投递，外层的同一条件不排除任何计入行。
 static PAIRED_DELIVERY_COUNTS: LazyLock<String> = LazyLock::new(|| {
     // 结算退件 Take 投递归所属案件，失败由退件告警承担，两种口径都不计入投递失败。
     let legacy_delivery = format!(
@@ -79,14 +72,14 @@ static PAIRED_DELIVERY_COUNTS: LazyLock<String> = LazyLock::new(|| {
     );
     let classified_delivery = format!(
         "d.origin_kind NOT IN ('operations_alert', 'settlement_return_action') \
-         AND d.status = 'failed' AND {CLASSIFIED_UNDISPOSED}"
+         AND d.status = 'failed' AND {UNDISPOSED}"
     );
     let legacy_notification = format!(
         "{NOTIFICATION_SCOPE} AND d.status = 'failed'
              AND {LEGACY_LOT_WATCH_INVALIDATED} AND {LEGACY_ADMIN_RECONCILE}"
     );
     let classified_notification =
-        format!("{NOTIFICATION_SCOPE} AND d.status = 'failed' AND {CLASSIFIED_UNDISPOSED}");
+        format!("{NOTIFICATION_SCOPE} AND d.status = 'failed' AND {UNDISPOSED}");
     format!(
         r#"SELECT
                COUNT(*) FILTER (WHERE {legacy_delivery})::bigint AS legacy_delivery_failed,
@@ -114,7 +107,8 @@ static PAIRED_DELIVERY_COUNTS: LazyLock<String> = LazyLock::new(|| {
                    ($1::timestamptz - MIN(d.created_at)
                        FILTER (WHERE {classified_notification} AND {LEGACY_POSTAGE}))
                )::bigint, 0) AS classified_oldest_postage_age
-           FROM public.deliveries d"#
+           FROM public.deliveries d
+           WHERE d.status = 'failed'"#
     )
 });
 
@@ -277,6 +271,28 @@ async fn paired_counts(
     })
 }
 
+/// `classified` 口径下只补读履约终态：投递与通知的读数已由各自来源按同一范围和判据读出。
+async fn classified_fulfillment_failed(
+    pool: &TrackedPool<sqlx::Postgres>,
+) -> Result<i64, ApplicationError> {
+    sqlx::query(sqlx::AssertSqlSafe(PAIRED_FULFILLMENT_COUNTS.as_str()))
+        .fetch_one(pool)
+        .await
+        .sql_context("读取履约终态配对口径失败")?
+        .field("classified_failed", "读取处置读侧配对计数失败")
+}
+
+/// 配对口径读取失败的统一告警。
+fn warn_paired_counts(mode: DispositionReadMode, error: &ApplicationError) {
+    tracing::warn!(
+        target: "auction::storage::disposition_reads",
+        mode = mode.label(),
+        phase = "read_paired_counts",
+        safe_kind = error.diagnostic_kind().label(),
+        "处置读侧的配对口径不可读"
+    );
+}
+
 /// 按运行时开关选择告警读侧口径。
 ///
 /// - `classified`：统一处置事实（`resolves_alert`，履约终态为装备损失处置）；
@@ -286,14 +302,30 @@ async fn paired_counts(
 /// 读取失败时按模式收口，绝不把分类口径冒充旧口径的裁决值：
 /// - `legacy`/`shadow` 把投递、通知与履约三个受影响来源标为不可用（观察者看到“来源不可读”，
 ///   而不是未经批准的切换结果），并把影子样本记为不可比较；
-/// - `classified` 保留 `snapshot_postgres` 已得到的分类读值并记录告警，因为它本来就是分类口径，
-///   不构成向新口径的静默切换。
+/// - `classified` 不读配对投递口径：保留 `snapshot_postgres` 已得到的投递与通知分类读值，只补读
+///   履约终态；该读取失败时履约来源不可用并记录告警。
 pub(crate) async fn apply_read_mode(
     store: &DatabaseStore,
     now: Timestamp,
     mut snapshot: OperationsAlertSnapshot,
 ) -> Result<OperationsAlertSnapshot, ApplicationError> {
     let mode = store.runtime_switches().disposition_read_mode();
+    if mode == DispositionReadMode::Classified {
+        match classified_fulfillment_failed(store.pool()).await {
+            Ok(failed) => {
+                if let Some(fulfillment) = snapshot.fulfillment.as_mut() {
+                    fulfillment.failed = failed;
+                }
+            }
+            Err(error) => {
+                warn_paired_counts(mode, &error);
+                // 履约快照仍是迁移前终态判据，不能冒充分类读数；按来源不可用收口。
+                snapshot.fulfillment = None;
+                snapshot.collection_overdue_items.clear();
+            }
+        }
+        return Ok(snapshot);
+    }
     match paired_counts(store.pool(), now).await {
         Ok(paired) => {
             if mode == DispositionReadMode::Shadow {
@@ -304,19 +336,7 @@ pub(crate) async fn apply_read_mode(
             Ok(snapshot)
         }
         Err(error) => {
-            tracing::warn!(
-                target: "auction::storage::disposition_reads",
-                mode = mode.label(),
-                phase = "read_paired_counts",
-                safe_kind = error.diagnostic_kind().label(),
-                "处置读侧的配对口径不可读"
-            );
-            if mode == DispositionReadMode::Classified {
-                // 履约快照仍是迁移前终态判据，不能冒充分类读数；按来源不可用收口。
-                snapshot.fulfillment = None;
-                snapshot.collection_overdue_items.clear();
-                return Ok(snapshot);
-            }
+            warn_paired_counts(mode, &error);
             snapshot.delivery = None;
             snapshot.notification = None;
             snapshot.fulfillment = None;

@@ -82,7 +82,7 @@ pub(in crate::database::consignment) async fn maybe_enqueue_interaction_notice_i
     let world_code = settlement_world_code(world);
     let command =
         interaction_notice_delivery_command(notice_id, world_code, &username, result_code, body)?;
-    enqueue_in_transaction(tx.tracked(), &command, None, Some(store.notification_metrics()))
+    enqueue_in_transaction(tx.tracked(), &command, None, Some(store.notification_metrics()), None)
         .await
         .map_err(|error| match error {
             MailDeliveryTransactionError::Sqlx(sqlx) => WriteError::from(sqlx),

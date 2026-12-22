@@ -3,7 +3,8 @@
 use auction_observability::{HealthError, Heartbeat, HeartbeatCommand, TracingHealth};
 
 use super::mapping::{
-    parse_role, parse_service, parse_status, parse_tracing, storage_error, storage_error_from,
+    column, parse_role, parse_service, parse_status, parse_tracing, storage_error,
+    storage_error_from,
 };
 use crate::database::DatabaseStore;
 
@@ -88,8 +89,6 @@ pub(super) async fn publish_postgres(
 }
 
 pub(super) async fn list_postgres(store: &DatabaseStore) -> Result<Vec<Heartbeat>, HealthError> {
-    use sqlx::Row;
-
     let rows = sqlx::query(
         "SELECT service_name, process_role, instance_id, version, started_at, status, readiness,
                 audit_failure_count, tracing_status, tracing_dropped_span_count,
@@ -105,68 +104,55 @@ pub(super) async fn list_postgres(store: &DatabaseStore) -> Result<Vec<Heartbeat
 
     rows.into_iter()
         .map(|row| {
-            let service_name = parse_service(
-                row.try_get("service_name")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳名称失败"))?,
-            )?;
-            let process_role = parse_role(
-                row.try_get("process_role")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳职责失败"))?,
-            )?;
-            let status = parse_status(
-                row.try_get("status")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳状态失败"))?,
-            )?;
+            let service_name =
+                parse_service(column(&row, "service_name", "读取服务心跳名称失败")?)?;
+            let process_role = parse_role(column(&row, "process_role", "读取服务心跳职责失败")?)?;
+            let status = parse_status(column(&row, "status", "读取服务心跳状态失败")?)?;
             let tracing = TracingHealth {
-                status: parse_tracing(
-                    row.try_get("tracing_status")
-                        .map_err(|error| storage_error_from(error, "读取 tracing 状态失败"))?,
+                status: parse_tracing(column(&row, "tracing_status", "读取 tracing 状态失败")?)?,
+                dropped_span_count: column(
+                    &row,
+                    "tracing_dropped_span_count",
+                    "读取 tracing 丢弃计数失败",
                 )?,
-                dropped_span_count: row
-                    .try_get("tracing_dropped_span_count")
-                    .map_err(|error| storage_error_from(error, "读取 tracing 丢弃计数失败"))?,
-                export_failure_count: row
-                    .try_get("tracing_export_failure_count")
-                    .map_err(|error| storage_error_from(error, "读取 tracing 失败计数失败"))?,
-                last_success_at: row
-                    .try_get("tracing_last_success_at")
-                    .map_err(|error| storage_error_from(error, "读取 tracing 成功时间失败"))?,
-                last_failure_at: row
-                    .try_get("tracing_last_failure_at")
-                    .map_err(|error| storage_error_from(error, "读取 tracing 失败时间失败"))?,
-                last_error_code: row
-                    .try_get("tracing_last_error_code")
-                    .map_err(|error| storage_error_from(error, "读取 tracing 错误码失败"))?,
+                export_failure_count: column(
+                    &row,
+                    "tracing_export_failure_count",
+                    "读取 tracing 失败计数失败",
+                )?,
+                last_success_at: column(
+                    &row,
+                    "tracing_last_success_at",
+                    "读取 tracing 成功时间失败",
+                )?,
+                last_failure_at: column(
+                    &row,
+                    "tracing_last_failure_at",
+                    "读取 tracing 失败时间失败",
+                )?,
+                last_error_code: column(
+                    &row,
+                    "tracing_last_error_code",
+                    "读取 tracing 错误码失败",
+                )?,
             };
             let heartbeat = Heartbeat {
                 service_name,
                 process_role,
-                instance_id: row
-                    .try_get("instance_id")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳实例失败"))?,
-                version: row
-                    .try_get("version")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳版本失败"))?,
-                started_at: row
-                    .try_get("started_at")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳启动时间失败"))?,
+                instance_id: column(&row, "instance_id", "读取服务心跳实例失败")?,
+                version: column(&row, "version", "读取服务心跳版本失败")?,
+                started_at: column(&row, "started_at", "读取服务心跳启动时间失败")?,
                 status,
-                readiness: row
-                    .try_get("readiness")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳 readiness 失败"))?,
-                audit_failure_count: row
-                    .try_get("audit_failure_count")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳审计计数失败"))?,
+                readiness: column(&row, "readiness", "读取服务心跳 readiness 失败")?,
+                audit_failure_count: column(
+                    &row,
+                    "audit_failure_count",
+                    "读取服务心跳审计计数失败",
+                )?,
                 tracing,
-                observation_sequence: row
-                    .try_get("observation_sequence")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳序列失败"))?,
-                observed_at: row
-                    .try_get("observed_at")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳观察时间失败"))?,
-                expires_at: row
-                    .try_get("expires_at")
-                    .map_err(|error| storage_error_from(error, "读取服务心跳过期时间失败"))?,
+                observation_sequence: column(&row, "observation_sequence", "读取服务心跳序列失败")?,
+                observed_at: column(&row, "observed_at", "读取服务心跳观察时间失败")?,
+                expires_at: column(&row, "expires_at", "读取服务心跳过期时间失败")?,
             };
             heartbeat
                 .validate()

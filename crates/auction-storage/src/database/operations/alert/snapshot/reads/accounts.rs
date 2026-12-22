@@ -164,6 +164,7 @@ pub(super) async fn notification_snapshot(
              WHERE d.origin_kind NOT IN
                  ('settlement', 'settlement_recovery_action',
                   'settlement_return_action', 'operations_alert')
+               AND d.status = 'failed'
                AND /* undisposed */",
         );
         query = query.replace("/* undisposed */", UNDISPOSED).replace(

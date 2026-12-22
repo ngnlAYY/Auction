@@ -26,6 +26,18 @@ use crate::database::mail::delivery::disposition::mail_handed_over;
 use crate::database::recovery::commands::reset_after_delivery_retry;
 use crate::database::settlement::fulfillment::SettlementDeliveryEligibility;
 
+/// 锁定投递并读出完整命令快照列；变更前后两次读取同一列集合。
+const LOCKED_DELIVERY_ROW: &str = r#"SELECT id, command_id, request_digest, activation_command_id,
+        activation_request_digest, origin_kind, origin_id, recipient, payload,
+        result_metadata, status,
+        lease_token,
+        lease_expires_at, fencing_version, attempt_count, claimed_at,
+        sending_at, completed_at, external_reference, failure_code,
+        activated_at, created_at, updated_at
+ FROM public.deliveries
+ WHERE id = $1
+ FOR UPDATE"#;
+
 pub(super) async fn execute_transaction(
     pool: &TrackedPool<Postgres>,
     command: &DeliveryAdminCommand,
@@ -119,23 +131,12 @@ pub(super) async fn execute_transaction(
         .await
         .map_err(DeliveryAdminTransactionError::Sqlx)?;
     }
-    let row = sqlx::query(
-        r#"SELECT id, command_id, request_digest, activation_command_id,
-                  activation_request_digest, origin_kind, origin_id, recipient, payload,
-                  result_metadata, status,
-                  lease_token,
-                  lease_expires_at, fencing_version, attempt_count, claimed_at,
-                  sending_at, completed_at, external_reference, failure_code,
-                  activated_at, created_at, updated_at
-           FROM public.deliveries
-           WHERE id = $1
-           FOR UPDATE"#,
-    )
-    .bind(command.delivery_id)
-    .fetch_optional(transaction.connection())
-    .await
-    .map_err(DeliveryAdminTransactionError::Sqlx)?
-    .ok_or(DeliveryAdminError::NotFound)?;
+    let row = sqlx::query(LOCKED_DELIVERY_ROW)
+        .bind(command.delivery_id)
+        .fetch_optional(transaction.connection())
+        .await
+        .map_err(DeliveryAdminTransactionError::Sqlx)?
+        .ok_or(DeliveryAdminError::NotFound)?;
     // 已锁行的完整命令快照必须可读，避免以安全详情的部分字段改写不能重放的记录。
     let current = stored_snapshot(&row).ok_or(DeliveryAdminError::CommandSnapshotUnreadable)?;
     // 兼容滚动升级期间尚未取得 advisory lock 的旧实例：delivery 行锁等待结束后重新读取
@@ -260,22 +261,11 @@ pub(super) async fn execute_transaction(
         .await?;
     }
 
-    let updated_row = sqlx::query(
-        r#"SELECT id, command_id, request_digest, activation_command_id,
-                  activation_request_digest, origin_kind, origin_id, recipient, payload,
-                  result_metadata, status,
-                  lease_token,
-                  lease_expires_at, fencing_version, attempt_count, claimed_at,
-                  sending_at, completed_at, external_reference, failure_code,
-                  activated_at, created_at, updated_at
-           FROM public.deliveries
-           WHERE id = $1
-           FOR UPDATE"#,
-    )
-    .bind(command.delivery_id)
-    .fetch_one(transaction.connection())
-    .await
-    .map_err(DeliveryAdminTransactionError::Sqlx)?;
+    let updated_row = sqlx::query(LOCKED_DELIVERY_ROW)
+        .bind(command.delivery_id)
+        .fetch_one(transaction.connection())
+        .await
+        .map_err(DeliveryAdminTransactionError::Sqlx)?;
     let (payload, snapshot) =
         legacy_result_payload(&updated_row).map_err(DeliveryAdminTransactionError::Business)?;
     if snapshot.status != next_status

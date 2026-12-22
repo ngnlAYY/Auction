@@ -25,6 +25,44 @@ use super::validation::{is_zero_time, valid_live_lease, valid_snapshot};
 use crate::database::RowField;
 use crate::database::delivery::admin::map_storage_error;
 
+/// 退役与抑制原因。只有确定未开始外部写入的终态才能显示它们；进入围栏后的未知结果不改写语义。
+fn pre_send_reasons(
+    pre_send_terminal: bool,
+    failure_code: Option<&str>,
+    reason_code: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    if !pre_send_terminal {
+        return (None, None);
+    }
+    (
+        reason_code_filtered(reason_code, &DELIVERY_ADMIN_RETIREMENT_REASONS),
+        suppression_reason_for(failure_code, reason_code),
+    )
+}
+
+/// 持久化 JSON 的结构校验；旧版 CanonicalObject 要求两个持久化 JSON 都是对象，不能把损坏正文降级
+/// 成空投影。
+fn valid_stored_documents(payload: &Value, result_metadata: &Value, status: &str) -> bool {
+    payload.is_object()
+        && result_metadata.is_object()
+        && valid_terminal_alert_metadata(result_metadata)
+        && valid_quarantined_mail_metadata(result_metadata, status)
+        && valid_preflight_retirement_metadata(result_metadata)
+}
+
+/// 安全投影与租约、引用及准备拒绝事实的一致性校验。
+fn consistent_snapshot(
+    snapshot: &DeliveryAdminSnapshot,
+    lease_token: Option<&Uuid>,
+    payload: &Value,
+    result_metadata: &Value,
+) -> bool {
+    valid_live_lease(snapshot.status, lease_token, snapshot.lease_expires_at.as_ref())
+        && valid_snapshot(snapshot)
+        && valid_failed_reference_metadata(snapshot, payload, result_metadata)
+        && valid_preparation_rejection_metadata(snapshot, result_metadata)
+}
+
 pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdminError> {
     let attempt_count: i32 = row.try_get("attempt_count").map_err(map_storage_error)?;
     let attempt_count =
@@ -38,23 +76,12 @@ pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdm
     let sending_at: Option<Timestamp> = row.try_get("sending_at").map_err(map_storage_error)?;
     let failure_code: Option<String> = row.try_get("failure_code").map_err(map_storage_error)?;
     let reason_code = reason_code_from_metadata(&result_metadata);
-    // 只有确定未开始外部写入的终态才能显示退役或抑制原因；进入围栏后的未知结果不改写语义。
-    let pre_send_terminal = status == DeliveryStatus::Failed && sending_at.is_none();
-    let retirement_reason = pre_send_terminal
-        .then(|| reason_code_filtered(reason_code.as_deref(), &DELIVERY_ADMIN_RETIREMENT_REASONS))
-        .flatten();
-    let suppression_reason = if pre_send_terminal {
-        suppression_reason_for(failure_code.as_deref(), reason_code.as_deref())
-    } else {
-        None
-    };
-    // 旧版 CanonicalObject 要求两个持久化 JSON 都是对象；不能把损坏正文降级成空投影。
-    if !payload.is_object()
-        || !result_metadata.is_object()
-        || !valid_terminal_alert_metadata(&result_metadata)
-        || !valid_quarantined_mail_metadata(&result_metadata, status.as_str())
-        || !valid_preflight_retirement_metadata(&result_metadata)
-    {
+    let (retirement_reason, suppression_reason) = pre_send_reasons(
+        status == DeliveryStatus::Failed && sending_at.is_none(),
+        failure_code.as_deref(),
+        reason_code.as_deref(),
+    );
+    if !valid_stored_documents(&payload, &result_metadata, status.as_str()) {
         return Err(DeliveryAdminError::StoredResultCorrupt);
     }
     let snapshot = DeliveryAdminSnapshot {
@@ -83,11 +110,7 @@ pub(crate) fn snapshot(row: &PgRow) -> Result<DeliveryAdminSnapshot, DeliveryAdm
         created_at: row.try_get("created_at").map_err(map_storage_error)?,
         updated_at: row.try_get("updated_at").map_err(map_storage_error)?,
     };
-    if !valid_live_lease(snapshot.status, lease_token.as_ref(), snapshot.lease_expires_at.as_ref())
-        || !valid_snapshot(&snapshot)
-        || !valid_failed_reference_metadata(&snapshot, &payload, &result_metadata)
-        || !valid_preparation_rejection_metadata(&snapshot, &result_metadata)
-    {
+    if !consistent_snapshot(&snapshot, lease_token.as_ref(), &payload, &result_metadata) {
         return Err(DeliveryAdminError::StoredResultCorrupt);
     }
     Ok(snapshot)
@@ -221,11 +244,7 @@ impl LegacyDeliveryPayload {
     fn safe_snapshot(&self) -> Result<DeliveryAdminSnapshot, DeliveryAdminError> {
         if self.command_id == [0; 16]
             || self.request_digest == [0; 32]
-            || !self.payload.is_object()
-            || !self.result_metadata.is_object()
-            || !valid_terminal_alert_metadata(&self.result_metadata)
-            || !valid_quarantined_mail_metadata(&self.result_metadata, &self.status)
-            || !valid_preflight_retirement_metadata(&self.result_metadata)
+            || !valid_stored_documents(&self.payload, &self.result_metadata, &self.status)
             || !valid_activation_snapshot(self)
         {
             return Err(DeliveryAdminError::StoredResultCorrupt);
@@ -234,17 +253,11 @@ impl LegacyDeliveryPayload {
             .map_err(|_| DeliveryAdminError::StoredResultCorrupt)?;
         let lease_token = self.lease_token.map(Uuid::from_bytes);
         let reason_code = reason_code_from_metadata(&self.result_metadata);
-        let pre_send_terminal = self.status == "failed" && self.sending_at.is_none();
-        let retirement_reason = pre_send_terminal
-            .then(|| {
-                reason_code_filtered(reason_code.as_deref(), &DELIVERY_ADMIN_RETIREMENT_REASONS)
-            })
-            .flatten();
-        let suppression_reason = if pre_send_terminal {
-            suppression_reason_for(self.failure_code.as_deref(), reason_code.as_deref())
-        } else {
-            None
-        };
+        let (retirement_reason, suppression_reason) = pre_send_reasons(
+            self.status == "failed" && self.sending_at.is_none(),
+            self.failure_code.as_deref(),
+            reason_code.as_deref(),
+        );
         let snapshot = DeliveryAdminSnapshot {
             id: Uuid::from_bytes(self.id),
             origin_kind: self.origin_kind.clone(),
@@ -273,14 +286,12 @@ impl LegacyDeliveryPayload {
             created_at: self.created_at,
             updated_at: self.updated_at,
         };
-        if !valid_live_lease(
-            snapshot.status,
+        if !consistent_snapshot(
+            &snapshot,
             lease_token.as_ref(),
-            snapshot.lease_expires_at.as_ref(),
-        ) || !valid_snapshot(&snapshot)
-            || !valid_failed_reference_metadata(&snapshot, &self.payload, &self.result_metadata)
-            || !valid_preparation_rejection_metadata(&snapshot, &self.result_metadata)
-        {
+            &self.payload,
+            &self.result_metadata,
+        ) {
             return Err(DeliveryAdminError::StoredResultCorrupt);
         }
         Ok(snapshot)

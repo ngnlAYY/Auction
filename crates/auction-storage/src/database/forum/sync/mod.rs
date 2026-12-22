@@ -15,7 +15,7 @@ mod authorization;
 mod claims;
 mod publishing;
 pub(super) mod settlement;
-mod snapshot;
+pub(super) mod snapshot;
 pub(super) mod validation;
 
 use claims::claim_due_postgres;
@@ -25,33 +25,6 @@ use validation::{
     MAX_CLAIM_BATCH_SIZE, MAX_FAILURE_CODE_BYTES, MAX_FAILURE_DETAIL_BYTES, MAX_WORKER_ID_BYTES,
     storage_error, valid_claim, valid_rendered, valid_rendered_post, valid_text,
 };
-pub(super) fn lot_code(
-    category: &str,
-    lot_number: i32,
-) -> Result<String, auction_application::core::ApplicationError> {
-    validation::lot_code(category, lot_number)
-}
-
-pub(super) fn parse_world(
-    value: &str,
-) -> Result<auction_domain::World, auction_application::core::ApplicationError> {
-    validation::parse_world(value)
-}
-
-pub(super) async fn load_current_snapshot_postgres(
-    store: &super::super::DatabaseStore,
-    auction_id: auction_domain::AuctionId,
-) -> Result<ForumAuctionSnapshot, auction_application::core::ApplicationError> {
-    snapshot::load_current_snapshot_postgres(store, auction_id).await
-}
-
-pub(super) fn valid_fixed_post_update(
-    catalog: &ForumRenderedThread,
-    system_log: &ForumRenderedPost,
-) -> bool {
-    validation::valid_rendered(catalog) && validation::valid_rendered_post(system_log)
-}
-
 impl ForumSyncStore for DatabaseStore {
     fn claim_due(
         &self,

@@ -5,6 +5,7 @@ use auction_application::consignment::{
 };
 use auction_domain::{CommandId, DeliveryId};
 use auction_time::Timestamp;
+use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -22,8 +23,8 @@ pub(crate) struct WorkRow {
     pub(crate) manifest_digest: [u8; 32],
 }
 
-/// 读取并锁定工作行。
-pub(crate) async fn load_work_for_update(
+/// 读取工作行（串行化由调用方的寄售锁集保证）。
+pub(crate) async fn load_work(
     connection: &mut PgConnection,
     work_id: Uuid,
 ) -> Result<Option<WorkRow>, WriteError> {
@@ -40,21 +41,14 @@ pub(crate) async fn load_work_for_update(
             work_id: row.try_get("id")?,
             decision_id: row.try_get("decision_id")?,
             delivery_id: row.try_get("delivery_id")?,
-            action: action(row.try_get("action")?)?,
+            action: DispositionAction::parse(row.try_get("action")?)
+                .ok_or_else(|| invariant("consignment_work_action"))?,
             expected_observation_id: row.try_get("expected_observation_id")?,
             manifest_digest: <[u8; 32]>::try_from(digest)
                 .map_err(invariant_decoding("consignment_work_manifest_digest"))?,
         })
     })
     .transpose()
-}
-
-fn action(value: &str) -> Result<DispositionAction, WriteError> {
-    match value {
-        "take" => Ok(DispositionAction::Take),
-        "return" => Ok(DispositionAction::Return),
-        _ => Err(invariant("consignment_work_action")),
-    }
 }
 
 /// 已成功起写事实。
@@ -184,21 +178,12 @@ pub(crate) async fn upsert_proof(
 ) -> Result<(Uuid, ProofDisposition), WriteError> {
     let conclusion = proof.conclusion;
     let kind = proof.kind.as_str();
-    let existing = sqlx::query(
-        "SELECT id, conclusion, digest, observation_id
-         FROM public.mail_disposition_proofs
-         WHERE work_id = $1 AND asset_leg = 'original'
-         ORDER BY CASE WHEN conclusion = 'evidence_quarantined' THEN 1 ELSE 0 END,
-                  proven_at DESC, id DESC
-         LIMIT 1",
-    )
-    .bind(proof.work_id)
-    .fetch_optional(&mut *connection)
-    .await?;
+    let existing = latest_proof(&mut *connection, proof.work_id).await?;
     if let Some(row) = existing {
         let stored: String = row.try_get("conclusion")?;
         let id: Uuid = row.try_get("id")?;
-        let stored = conclusion_of(&stored)?;
+        let stored = ProofDisposition::parse(&stored)
+            .ok_or_else(|| invariant("consignment_proof_conclusion"))?;
         if stored != ProofDisposition::EvidenceQuarantined {
             if stored != conclusion {
                 return Err(conflict(DepositBusinessRejection::EvidenceConflict));
@@ -236,13 +221,22 @@ pub(crate) async fn upsert_proof(
     Ok((proof.proof_id, conclusion))
 }
 
-fn conclusion_of(value: &str) -> Result<ProofDisposition, WriteError> {
-    match value {
-        "take_proven" => Ok(ProofDisposition::TakeProven),
-        "return_proven" => Ok(ProofDisposition::ReturnProven),
-        "evidence_quarantined" => Ok(ProofDisposition::EvidenceQuarantined),
-        _ => Err(invariant("consignment_proof_conclusion")),
-    }
+/// 工作原附件腿的权威证明行：结论性证明优先于待核证明，同类取最新。
+async fn latest_proof(
+    connection: &mut PgConnection,
+    work_id: Uuid,
+) -> Result<Option<PgRow>, WriteError> {
+    Ok(sqlx::query(
+        "SELECT id, conclusion, digest, observation_id
+         FROM public.mail_disposition_proofs
+         WHERE work_id = $1 AND asset_leg = 'original'
+         ORDER BY CASE WHEN conclusion = 'evidence_quarantined' THEN 1 ELSE 0 END,
+                  proven_at DESC, id DESC
+         LIMIT 1",
+    )
+    .bind(work_id)
+    .fetch_optional(connection)
+    .await?)
 }
 
 /// 读取已有证明回执；用于同一工作不同命令的相容重放。
@@ -252,24 +246,11 @@ pub(crate) async fn existing_proof_receipt(
     command_id: CommandId,
     decision_id: Uuid,
 ) -> Result<Option<ProofReceipt>, WriteError> {
-    let row = sqlx::query(
-        "SELECT id, conclusion FROM public.mail_disposition_proofs
-         WHERE work_id = $1 AND asset_leg = 'original'
-         ORDER BY CASE WHEN conclusion = 'evidence_quarantined' THEN 1 ELSE 0 END,
-                  proven_at DESC, id DESC
-         LIMIT 1",
-    )
-    .bind(work_id)
-    .fetch_optional(connection)
-    .await?;
+    let row = latest_proof(connection, work_id).await?;
     let Some(row) = row else { return Ok(None) };
     let conclusion: String = row.try_get("conclusion")?;
-    let disposition = match conclusion.as_str() {
-        "take_proven" => ProofDisposition::TakeProven,
-        "return_proven" => ProofDisposition::ReturnProven,
-        "evidence_quarantined" => ProofDisposition::EvidenceQuarantined,
-        _ => return Err(invariant("consignment_proof_conclusion")),
-    };
+    let disposition = ProofDisposition::parse(&conclusion)
+        .ok_or_else(|| invariant("consignment_proof_conclusion"))?;
     Ok(Some(ProofReceipt::new(command_id, disposition, decision_id, row.try_get("id")?)))
 }
 
@@ -278,16 +259,7 @@ pub(crate) async fn load_proof_identity(
     connection: &mut PgConnection,
     work_id: Uuid,
 ) -> Result<Option<([u8; 32], Uuid)>, WriteError> {
-    let row = sqlx::query(
-        "SELECT digest, observation_id FROM public.mail_disposition_proofs
-         WHERE work_id = $1 AND asset_leg = 'original'
-         ORDER BY CASE WHEN conclusion = 'evidence_quarantined' THEN 1 ELSE 0 END,
-                  proven_at DESC, id DESC
-         LIMIT 1",
-    )
-    .bind(work_id)
-    .fetch_optional(connection)
-    .await?;
+    let row = latest_proof(connection, work_id).await?;
     row.map(|row| {
         let digest: &[u8] = row.try_get("digest")?;
         Ok((

@@ -1,8 +1,6 @@
 //! 论坛回帖存储的输入闭集、文本边界和能力错误。
 
-use auction_application::core::ApplicationError;
 use auction_application::forum::{ForumBidCommandRecord, ForumReplyTopic};
-use auction_domain::World;
 pub(super) use auction_domain::valid_text;
 use auction_time::Timestamp;
 
@@ -68,10 +66,6 @@ pub(super) fn valid_optional_text(value: &str, maximum: usize) -> bool {
 }
 
 pub(super) use super::super::sync::validation::valid_decimal_id;
-
-pub(super) fn parse_world(value: &str) -> Result<World, ApplicationError> {
-    super::super::sync::parse_world(value)
-}
 
 #[cfg(test)]
 mod tests {

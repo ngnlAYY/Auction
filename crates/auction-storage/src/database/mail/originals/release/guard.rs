@@ -35,3 +35,18 @@ pub(super) fn release_db_kind(kind: ReleaseKind) -> &'static str {
         ReleaseKind::AuctionRecoveryReturn => "auction_recovery_return",
     }
 }
+
+/// [`release_db_kind`] 的反向解析；未知标签返回 `None`，由调用方失败关闭。
+pub(in crate::database::mail::originals) fn release_kind_from_db(
+    value: &str,
+) -> Option<ReleaseKind> {
+    Some(match value {
+        "accepted" => ReleaseKind::Accept,
+        "return_decided" => ReleaseKind::Return,
+        "archived_empty" => ReleaseKind::ArchiveEmpty,
+        "acquire_return" => ReleaseKind::AcquireReturn,
+        "auction_return_case" => ReleaseKind::AuctionReturnCase,
+        "auction_recovery_return" => ReleaseKind::AuctionRecoveryReturn,
+        _ => return None,
+    })
+}

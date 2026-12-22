@@ -6,7 +6,8 @@ use sqlx::{Postgres, Row};
 
 use crate::database::accounts::credentials::lock_mail_runtime_generation_row;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
-use crate::database::delivery::equipment_loss::{Error, snapshot};
+use crate::database::delivery::equipment_loss::snapshot;
+use crate::database::delivery::manual_command::ManualCommandError as Error;
 use crate::database::{TrackedTransaction as Transaction, settlement::funding};
 
 pub(super) async fn replay(
