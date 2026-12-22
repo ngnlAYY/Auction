@@ -32,10 +32,9 @@ pub use console::{
     AdminPendingCounts, MAX_OPERATIONS_ALERT_CONSOLE_OFFSET,
     MAX_OPERATIONS_ALERT_CONSOLE_PAGE_SIZE, MAX_OPERATIONS_ALERT_SILENCE_SECONDS,
     MAX_OPERATIONS_ALERT_WEBHOOK_VIEW, MIN_OPERATIONS_ALERT_SILENCE_SECONDS,
-    OperationsAlertAcknowledgeCommand, OperationsAlertCommandResult, OperationsAlertConsole,
-    OperationsAlertConsoleEntry, OperationsAlertConsolePage, OperationsAlertConsoleQuery,
-    OperationsAlertFilter, OperationsAlertSilenceCommand, OperationsAlertWebhookEntry,
-    parse_alert_id,
+    OperationsAlertCommandResult, OperationsAlertConsole, OperationsAlertConsoleEntry,
+    OperationsAlertConsolePage, OperationsAlertConsoleQuery, OperationsAlertFilter,
+    OperationsAlertOperatorCommand, OperationsAlertWebhookEntry, parse_alert_id,
 };
 pub use delivery::{
     OperationsAlertBatchClaim, OperationsAlertBatchItem, OperationsAlertClaimRequest,

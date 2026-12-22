@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::ports::core::ApplicationFuture;
+use crate::ports::mail::maintenance::strip_list_truncation;
 
 /// 恢复核对回执格式；CLI 输出文件与文档共用。
 pub const EXTERNAL_RECOVERY_RECEIPT_FORMAT: &str = "auction-external-recovery.v1";
@@ -268,7 +269,7 @@ pub enum SentDetailMatch {
 }
 
 /// Sent 列表标题会被服务端按字节截断；只接受可证明的前缀。
-/// 截断点可能同时留下替换符与省略号且顺序不定，与收件人投影一样循环剥离，取最长可证明前缀。
+/// 截断点可能同时留下替换符与省略号且顺序不定，与收件人投影一样剥离截断标记，取最长可证明前缀。
 /// 该判定只用于筛选详情候选（详情仍要求完整身份），放宽只会多读详情，不能单独产生隔离。
 pub fn subject_is_list_projection(list_subject: &str, detail_subject: &str) -> bool {
     if list_subject.is_empty() || detail_subject.is_empty() {
@@ -277,17 +278,7 @@ pub fn subject_is_list_projection(list_subject: &str, detail_subject: &str) -> b
     if detail_subject.starts_with(list_subject) {
         return true;
     }
-    let mut prefix = list_subject;
-    loop {
-        let shorter = prefix
-            .strip_suffix('\u{FFFD}')
-            .or_else(|| prefix.strip_suffix('\u{2026}'))
-            .or_else(|| prefix.strip_suffix("..."));
-        match shorter {
-            Some(shorter) => prefix = shorter,
-            None => break,
-        }
-    }
+    let prefix = strip_list_truncation(list_subject);
     !prefix.is_empty() && detail_subject.starts_with(prefix)
 }
 

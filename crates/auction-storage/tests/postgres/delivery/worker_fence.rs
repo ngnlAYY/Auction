@@ -6,8 +6,6 @@
 //! 推进）返回 Deferred，记成功轮次、不计未持久化错误。三例都不 poll 外部发送，投递按原 fence 释放回
 //! pending，不冻结尝试、不写 sending 审计。MoogleMail 传输与周计划/生命周期端口是替身，其余为生产代码。
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
@@ -21,9 +19,9 @@ use auction_application::auction::{
 use auction_application::core::diagnostics::SafeErrorKind;
 use auction_application::core::{ApplicationError, ApplicationFuture};
 use auction_application::delivery::{
-    AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DeliveryPreparation,
-    DeliveryPreparedSend, DeliverySendIntervals, DeliverySendResult, DeliveryTransport,
-    DeliveryTransportError, DeliveryWorkClaim, DeliveryWorkStore,
+    AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DeliveryPreparedSend,
+    DeliverySendIntervals, DeliveryTransport, DeliveryTransportError, DeliveryWorkClaim,
+    DeliveryWorkStore,
 };
 use auction_application::mail::MailSendClasses;
 use auction_application::notification_metrics::noop_notification_recorder;
@@ -270,10 +268,6 @@ impl DeliveryTransport for ScriptedTransport {
         true
     }
 
-    fn prepare(&self, _claim: DeliveryWorkClaim) -> DeliveryPreparation<'_> {
-        Box::pin(async { Err(not_sent()) })
-    }
-
     fn prepare_authorized(
         &self,
         claim: DeliveryWorkClaim,
@@ -299,14 +293,6 @@ impl DeliveryTransport for ScriptedTransport {
                 .with_fence_lease(Box::new(SessionProbe(Arc::clone(&self.revocations))))
                 .with_send_expectation(expectation))
         })
-    }
-
-    fn send(
-        &self,
-        _claim: DeliveryWorkClaim,
-    ) -> Pin<Box<dyn Future<Output = Result<DeliverySendResult, DeliveryTransportError>> + Send + '_>>
-    {
-        Box::pin(async { Err(not_sent()) })
     }
 }
 

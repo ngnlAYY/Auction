@@ -3,15 +3,16 @@
 use auction_domain::{SettlementReturnTakeUnknownReason, World};
 
 use super::super::OperationsAlertError;
-use super::super::assessment::{assess_delivery, assess_fulfillment, assess_recovery};
+use super::super::assessment::{
+    assess_delivery, assess_fulfillment, assess_recovery, fulfillment_backlog,
+};
 use super::super::model::{
     OperationsAlertDeliverySnapshot, OperationsAlertFulfillmentSnapshot, OperationsAlertPolicy,
     OperationsAlertRecoverySnapshot, OperationsAlertSourceObservation,
 };
 use super::super::signals::thresholds::reached;
 use super::super::signals::{
-    OPERATIONS_ALERT_ACCOUNT_BUSY_AGE, OperationsAlertKind, OperationsAlertSignal,
-    OperationsAlertSource, raise,
+    OPERATIONS_ALERT_ACCOUNT_BUSY_AGE, OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
 
 pub(super) fn evaluate_delivery(
@@ -41,46 +42,38 @@ pub(super) fn evaluate_delivery(
         return Err(OperationsAlertError::Invalid);
     }
     let assessment = assess_delivery(snapshot, policy);
-    let mut signals = Vec::new();
+    let mut signals = SignalSet::new(OperationsAlertSource::Delivery);
     // 领取后长期没有推进属于队列延迟，与“从未领取”的 pending 积压是两个不同故障面。
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.queue_latency,
         OperationsAlertKind::QueueLatency,
         "delivery",
-        OperationsAlertSource::Delivery,
         snapshot.claimed,
         snapshot.oldest_claimed_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.pending,
         OperationsAlertKind::DeliveryPending,
         "delivery",
-        OperationsAlertSource::Delivery,
         snapshot.pending,
         snapshot.oldest_pending_age_seconds,
     )?;
     // 退信仍计入总人工对账水位；独立 signal 只补充可执行提醒，不能替代总水位。
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.returned_mail,
         OperationsAlertKind::DeliveryReturnedMail,
         "delivery",
-        OperationsAlertSource::Delivery,
         snapshot.returned_mail_manual_reconcile,
         snapshot.oldest_returned_mail_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.manual_reconcile,
         OperationsAlertKind::DeliveryManualReconcile,
         "delivery",
-        OperationsAlertSource::Delivery,
         snapshot.manual_reconcile,
         snapshot.oldest_manual_reconcile_age_seconds,
     )?;
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Delivery, signals)
+    signals.available()
 }
 
 pub(super) fn evaluate_fulfillment(
@@ -137,78 +130,51 @@ pub(super) fn evaluate_fulfillment(
         return Err(OperationsAlertError::Invalid);
     }
     let assessment = assess_fulfillment(snapshot, policy);
-    // 等待前置义务超过策略年龄后才计入积压；等待买家付款的 COD 在付款期限内始终不算。
-    let waiting_overdue = snapshot.waiting_prerequisite
-        >= policy.fulfillment_backlog_count_threshold
-        && snapshot.oldest_prerequisite_wait_age_seconds
-            >= policy.fulfillment_backlog_age_threshold.as_secs() as i64;
-    let backlog = if waiting_overdue {
-        actionable
-            .checked_add(snapshot.waiting_prerequisite)
-            .ok_or(OperationsAlertError::Invalid)?
-    } else {
-        actionable
-    };
-    let oldest_backlog_age = if waiting_overdue {
-        snapshot.oldest_backlog_age_seconds.max(snapshot.oldest_prerequisite_wait_age_seconds)
-    } else {
-        snapshot.oldest_backlog_age_seconds
-    };
-    let mut signals = Vec::new();
-    raise(
-        &mut signals,
+    let (backlog, oldest_backlog_age) = fulfillment_backlog(&snapshot, policy);
+    let backlog = backlog.ok_or(OperationsAlertError::Invalid)?;
+    let mut signals = SignalSet::new(OperationsAlertSource::Fulfillment);
+    signals.raise(
         assessment.backlog,
         OperationsAlertKind::FulfillmentBacklog,
         "auction",
-        OperationsAlertSource::Fulfillment,
         backlog,
         oldest_backlog_age,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.failed,
         OperationsAlertKind::FulfillmentFailed,
         "auction",
-        OperationsAlertSource::Fulfillment,
         snapshot.failed,
         0,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.manual_reconcile,
         OperationsAlertKind::FulfillmentManualReconcile,
         "auction",
-        OperationsAlertSource::Fulfillment,
         snapshot.manual_reconcile,
         0,
     )?;
     // 长期未领取只提醒人工跟进：计数是达到阈值的件数（超期件数），年龄是最久一笔的寄出时长；
     // 告警不改变义务，也不触发重发或撤回。
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.collection_overdue,
         OperationsAlertKind::FulfillmentCollectionOverdue,
         "auction",
-        OperationsAlertSource::Fulfillment,
         snapshot.collection_overdue,
         snapshot.oldest_awaiting_collection_age_seconds,
     )?;
     // 结算退件按未结案案件计数，不设阈值：每件都需要 Admin 决定或核对；结案后由扫描关闭。
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.settlement_return_pending > 0,
         OperationsAlertKind::SettlementReturnPending,
         "auction",
-        OperationsAlertSource::Fulfillment,
         snapshot.settlement_return_pending,
         snapshot.oldest_settlement_return_pending_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.settlement_return_quarantined > 0,
         OperationsAlertKind::SettlementReturnQuarantined,
         "auction",
-        OperationsAlertSource::Fulfillment,
         snapshot.settlement_return_quarantined,
         snapshot.oldest_settlement_return_quarantined_age_seconds,
     )?;
@@ -216,17 +182,15 @@ pub(super) fn evaluate_fulfillment(
     for (reason, watermark) in
         SettlementReturnTakeUnknownReason::ALL.iter().zip(snapshot.settlement_return_take_unknown)
     {
-        raise(
-            &mut signals,
+        signals.raise(
             watermark.count > 0,
             OperationsAlertKind::SettlementReturnTakeUnknown,
             reason.as_str(),
-            OperationsAlertSource::Fulfillment,
             watermark.count,
             watermark.oldest_age_seconds,
         )?;
     }
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Fulfillment, signals)
+    signals.available()
 }
 
 pub(super) fn evaluate_recovery(
@@ -252,51 +216,41 @@ pub(super) fn evaluate_recovery(
         return Err(OperationsAlertError::Invalid);
     }
     let assessment = assess_recovery(snapshot, policy);
-    let mut signals = Vec::new();
-    raise(
-        &mut signals,
+    let mut signals = SignalSet::new(OperationsAlertSource::Recovery);
+    signals.raise(
         assessment.payment_overdue,
         OperationsAlertKind::RecoveryPaymentOverdue,
         "auction",
-        OperationsAlertSource::Recovery,
         snapshot.payment_overdue_count,
         snapshot.oldest_overdue_age_seconds,
     )?;
     // 付款邮件未寄出但已逾期是独立的可处置故障：即使付款逾期总量尚未达到策略阈值，
     // 也必须让运维先核对付款投递，不能把它只留在延后审计里。
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.payment_mail_unsent,
         OperationsAlertKind::RecoveryPaymentMailUnsent,
         "auction",
-        OperationsAlertSource::Recovery,
         snapshot.payment_mail_unsent_count,
         snapshot.oldest_payment_mail_unsent_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.relist_pending,
         OperationsAlertKind::RecoveryRelistPending,
         "auction",
-        OperationsAlertSource::Recovery,
         snapshot.relist_pending_count,
         0,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.failed_action,
         OperationsAlertKind::RecoveryFailed,
         "auction",
-        OperationsAlertSource::Recovery,
         snapshot.failed_action_count,
         0,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         assessment.manual_reconcile,
         OperationsAlertKind::RecoveryManualReconcile,
         "auction",
-        OperationsAlertSource::Recovery,
         snapshot.manual_reconcile_count,
         0,
     )?;
@@ -323,48 +277,46 @@ pub(super) fn evaluate_recovery(
         }
         // 账号忙本身让来源不可用；持续超过阈值时再补一条可处置信号，
         // 让“一次瞬时忙”与“熔断/账号长期不可用”在仪表盘上可区分。
-        raise(
-            &mut signals,
+        signals.raise(
             world.balance_status == "busy"
                 && reached(world.balance_stall_age_seconds, OPERATIONS_ALERT_ACCOUNT_BUSY_AGE),
             OperationsAlertKind::AccountBusy,
             world.world.clone(),
-            OperationsAlertSource::Recovery,
             1,
             world.balance_stall_age_seconds,
         )?;
         match world.balance_status.as_str() {
             "ok" | "not_applicable" => {}
-            "low" => signals.push(OperationsAlertSignal::new(
+            "low" => signals.raise(
+                true,
                 OperationsAlertKind::BalanceLow,
                 world.world.clone(),
-                OperationsAlertSource::Recovery,
                 world.balance_credits,
                 0,
-            )?),
+            )?,
             "unknown" | "stale" | "busy" | "unavailable" => available = false,
             _ => return Err(OperationsAlertError::Invalid),
         }
         match world.evidence_status.as_str() {
             "fresh" | "not_applicable" => {}
-            "stale" => signals.push(OperationsAlertSignal::new(
+            "stale" => signals.raise(
+                true,
                 OperationsAlertKind::EvidenceStale,
                 world.world.clone(),
-                OperationsAlertSource::Recovery,
                 1,
                 world.evidence_age_seconds,
-            )?),
+            )?,
             "unknown" | "unavailable" => available = false,
             _ => return Err(OperationsAlertError::Invalid),
         }
     }
     if available {
-        OperationsAlertSourceObservation::available(OperationsAlertSource::Recovery, signals)
+        signals.available()
     } else {
         // 外部余额不可用不抹除数据库积压与 EvidenceStale，但保留来源不完整状态。
         let mut observation =
             OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Recovery)?;
-        observation.signals.extend(signals);
+        observation.signals.extend(signals.into_signals());
         observation.validate()?;
         Ok(observation)
     }

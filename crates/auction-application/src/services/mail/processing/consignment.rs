@@ -177,7 +177,7 @@ mod tests {
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
         EnvelopeObservation, PendingReason, QuarantineReason, ReservationBinding, ReservationState,
-        SenderIdentity, TrustedConsignmentRts,
+        TrustedConsignmentRts,
     };
     use auction_domain::consignment::{
         LegacyAuctionOwner, ListingEquipmentIdentity, ListingVersion, OriginalMailKey,
@@ -227,23 +227,8 @@ mod tests {
     fn observation() -> EnvelopeObservation {
         EnvelopeObservation {
             observation_id: Uuid::from_u128(90),
-            session_binding_digest: [1; 32],
-            manifest_digest: [2; 32],
             parser_version: "consignment-test-parser".to_owned(),
-            subject_is_consign: true,
-            sender_identity: SenderIdentity::Verified,
-            list_detail_consistent: true,
-            asset_count: Some(0),
-            duplicate_raw_eid: false,
-            canonical_alias_ambiguous: false,
-            unknown_attachment: false,
-            credits: Some(0),
-            cod: Some(0),
-            returnable: true,
-            takeable: Some(true),
-            system_rts: false,
-            legacy_auction_owner: None,
-            items: Vec::new(),
+            ..crate::services::mail::observation_fixture::observation()
         }
     }
 

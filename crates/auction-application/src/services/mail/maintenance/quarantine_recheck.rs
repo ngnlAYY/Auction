@@ -225,16 +225,14 @@ impl QuarantineRecheckService {
                 return Ok(QuarantineRecheckRound::LeaseLost);
             }
             Err(QuarantineRecheckReadError::InvalidObservation) => {
-                self.work.reconcile(&claim, DispositionReconcileReason::EvidenceConflict).await?;
-                return Ok(QuarantineRecheckRound::Reconciled);
+                return self.evidence_conflict(&claim).await;
             }
         };
         if observation.remote_observation_id.is_empty()
             || observation.observation.observation_id.is_nil()
             || observation.observation.manifest_digest == [0; 32]
         {
-            self.work.reconcile(&claim, DispositionReconcileReason::EvidenceConflict).await?;
-            return Ok(QuarantineRecheckRound::Reconciled);
+            return self.evidence_conflict(&claim).await;
         }
         match self.work.check_current(&claim).await {
             Ok(()) => {}
@@ -265,8 +263,7 @@ impl QuarantineRecheckService {
             Err(ConsignmentError::Business(_))
             | Err(ConsignmentError::CommandIdConflict)
             | Err(ConsignmentError::OutcomeUnknown) => {
-                self.work.reconcile(&claim, DispositionReconcileReason::EvidenceConflict).await?;
-                return Ok(QuarantineRecheckRound::Reconciled);
+                return self.evidence_conflict(&claim).await;
             }
             Err(ConsignmentError::Unavailable) => {
                 self.work
@@ -290,8 +287,7 @@ impl QuarantineRecheckService {
             || receipt.digest != observation_digest
             || receipt.quarantine_version < claim.quarantine_version
         {
-            self.work.reconcile(&claim, DispositionReconcileReason::EvidenceConflict).await?;
-            return Ok(QuarantineRecheckRound::Reconciled);
+            return self.evidence_conflict(&claim).await;
         }
         if let Some(owner) = legacy_owner {
             // 裁定：重检命中旧拍卖 owner 时由系统自动交还原 owner，零资产动作；交接失败
@@ -339,6 +335,15 @@ impl QuarantineRecheckService {
             quarantine_version: receipt.quarantine_version,
             observation_id: receipt.observation_id,
         })
+    }
+
+    /// 证据无法采信：把工作留在核对态并结束本轮。
+    async fn evidence_conflict(
+        &self,
+        claim: &QuarantineRecheckClaim,
+    ) -> Result<QuarantineRecheckRound, ConsignmentError> {
+        self.work.reconcile(claim, DispositionReconcileReason::EvidenceConflict).await?;
+        Ok(QuarantineRecheckRound::Reconciled)
     }
 }
 

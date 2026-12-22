@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use auction_application::operations::{
     OperationsAlertConsoleEntry, OperationsAlertConsolePage, OperationsAlertConsoleQuery,
     OperationsAlertError, OperationsAlertFilter, OperationsAlertKind,
-    OperationsAlertSilenceCommand, OperationsAlertSource, parse_alert_id,
+    OperationsAlertOperatorCommand, OperationsAlertSource, parse_alert_id,
 };
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -116,25 +116,32 @@ fn filter_and_pagination_are_fail_closed() {
 #[test]
 fn silence_hash_binds_action_duration_actor_and_reason() {
     let fingerprint = [3; 32];
-    let base = OperationsAlertSilenceCommand::request_hash(&fingerprint, 1, 3_600, "admin", "note");
+    let base =
+        OperationsAlertOperatorCommand::request_hash(&fingerprint, 1, Some(3_600), "admin", "note");
     assert_eq!(
         base,
-        OperationsAlertSilenceCommand::request_hash(&fingerprint, 1, 3_600, "admin", "note")
+        OperationsAlertOperatorCommand::request_hash(&fingerprint, 1, Some(3_600), "admin", "note")
     );
     for other in [
-        OperationsAlertSilenceCommand::request_hash(&fingerprint, 1, 7_200, "admin", "note"),
-        OperationsAlertSilenceCommand::request_hash(&fingerprint, 1, 3_600, "other", "note"),
-        OperationsAlertSilenceCommand::request_hash(&fingerprint, 1, 3_600, "admin", "other"),
+        OperationsAlertOperatorCommand::request_hash(&fingerprint, 1, Some(7_200), "admin", "note"),
+        OperationsAlertOperatorCommand::request_hash(&fingerprint, 1, Some(3_600), "other", "note"),
+        OperationsAlertOperatorCommand::request_hash(
+            &fingerprint,
+            1,
+            Some(3_600),
+            "admin",
+            "other",
+        ),
     ] {
         assert_ne!(base, other);
     }
 
     assert_matches!(
-        OperationsAlertSilenceCommand::new(Uuid::new_v4(), [0; 32], 1, 3_600, "admin", ""),
+        OperationsAlertOperatorCommand::new(Uuid::new_v4(), [0; 32], 1, Some(3_600), "admin", ""),
         Err(OperationsAlertError::Invalid)
     );
     assert_matches!(
-        OperationsAlertSilenceCommand::new(Uuid::nil(), fingerprint, 1, 3_600, "admin", ""),
+        OperationsAlertOperatorCommand::new(Uuid::nil(), fingerprint, 1, Some(3_600), "admin", ""),
         Err(OperationsAlertError::Invalid)
     );
 }

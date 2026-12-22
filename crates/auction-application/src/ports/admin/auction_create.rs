@@ -8,6 +8,7 @@ use jiff::civil::Date;
 use uuid::Variant;
 
 use crate::ports::admin::AdminAuctionSummary;
+use crate::ports::admin::time_bounds::valid_nonzero_time;
 use crate::ports::auction::AuctionPolicyTemplate;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{CompetitionTransactionError, RequestHash};
@@ -43,9 +44,9 @@ impl AdminCreateAuctionCommand {
             && valid_text(&self.world_id, 64)
             && (1..=MAX_AUCTION_SEQUENCE).contains(&self.sequence)
             && self.expected_state_version == 0
-            && valid_time(self.preview_scheduled_at)
-            && valid_time(self.scheduled_open_at)
-            && valid_time(self.scheduled_end_at)
+            && valid_nonzero_time(self.preview_scheduled_at)
+            && valid_nonzero_time(self.scheduled_open_at)
+            && valid_nonzero_time(self.scheduled_end_at)
             && self.preview_scheduled_at < self.scheduled_open_at
             && self.scheduled_end_at > self.scheduled_open_at
             && valid_text(&self.actor_id, 128)
@@ -90,10 +91,6 @@ pub trait AdminAuctionCreateTransaction: Send {
         command: AdminCreateAuctionCommand,
         result: AdminAuctionSummary,
     ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send;
-}
-
-fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 #[cfg(test)]

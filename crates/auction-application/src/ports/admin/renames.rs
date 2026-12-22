@@ -6,6 +6,7 @@ use auction_domain::{valid_optional_text, valid_text};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
+use crate::ports::admin::time_bounds::valid_time;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::valid_page_window;
 
@@ -109,8 +110,4 @@ impl AdminRenamePage {
 /// Admin 改名历史读取端口。
 pub trait AdminRenameReader: Send + Sync {
     fn list(&self, request: AdminRenameListRequest) -> ApplicationFuture<'_, AdminRenamePage>;
-}
-
-fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_nanos_opt().is_some()
 }

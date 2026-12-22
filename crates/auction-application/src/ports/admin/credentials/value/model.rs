@@ -5,7 +5,8 @@ use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::limits::{MAX_ADMIN_CREDENTIAL_OFFSET, MAX_ADMIN_CREDENTIAL_PAGE_SIZE, valid_time};
+use super::limits::{MAX_ADMIN_CREDENTIAL_OFFSET, MAX_ADMIN_CREDENTIAL_PAGE_SIZE};
+use crate::ports::admin::time_bounds::valid_time;
 use crate::ports::core::valid_page_window;
 
 auction_domain::closed_enum! {

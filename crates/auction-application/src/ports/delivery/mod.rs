@@ -42,7 +42,7 @@ pub use support::{
 };
 pub use worker::{
     AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DELIVERY_PREFLIGHT_TIMEOUT,
-    DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparation, DeliveryPreparedSend,
+    DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedSend,
     DeliveryRecipientExclusion, DeliverySendResult, DeliveryTransport, DeliveryTransportError,
     DeliveryWorkClaim, DeliveryWorkStore,
 };

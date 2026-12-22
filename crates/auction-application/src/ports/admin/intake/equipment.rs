@@ -1,7 +1,6 @@
 //! Admin canonical 装备事实、来源类型和短生命周期密钥清理。
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{Ordering, compiler_fence};
 
 use auction_domain::{EquipmentKey, valid_text, valid_text_allow_empty};
 use serde::{Deserialize, Serialize};
@@ -9,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::boundary::AdminIntakeError;
 use crate::ports::core::decimal_identity;
+use crate::ports::mail::zeroize_bytes;
 
 auction_domain::closed_enum! {
     /// Admin 装备来源的闭集。
@@ -75,11 +75,7 @@ impl CanonicalEquipment {
     /// 清零 key 的 UTF-8 缓冲区，供请求生命周期结束前调用。
     pub fn clear_secret(&mut self) {
         let mut bytes = std::mem::take(&mut self.key).into_bytes();
-        for byte in &mut bytes {
-            // SAFETY: `byte` 指向已初始化且独占的敏感字节；volatile 写避免清零被优化掉。
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
-        compiler_fence(Ordering::SeqCst);
+        zeroize_bytes(&mut bytes);
     }
 
     /// 校验 canonical 输入的边界和封闭字段。

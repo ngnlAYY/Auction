@@ -6,7 +6,7 @@ use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::validation::valid_time;
+use crate::ports::admin::time_bounds::valid_time;
 use crate::ports::core::valid_page_window;
 
 /// Admin 用户列表允许的最大页大小。
