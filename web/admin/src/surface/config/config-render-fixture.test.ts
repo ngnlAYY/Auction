@@ -26,8 +26,8 @@ export async function loadConfigFixture() {
       "NumberInput",
       "FieldAnnouncerContext",
     ),
-    loadRenderModule<typeof import("./field-announcement")>(
-      new URL("./field-announcement.tsx", import.meta.url).pathname,
+    loadRenderModule<typeof import("../field-announcement")>(
+      new URL("../field-announcement.tsx", import.meta.url).pathname,
       "FieldLiveRegion",
       "useFieldAnnouncer",
     ),

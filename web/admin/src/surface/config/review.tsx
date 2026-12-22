@@ -7,8 +7,11 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createMemo, For, Show } from "solid-js";
 
+import { isJsonObject } from "../../api/validation";
+import { rustJsonText } from "../json";
 import { ROOT as EARLY_BIRD_ROOT, defaultBlock as earlyBirdDefaultBlock } from "./early-bird";
 import { isHot } from "./hot-fields";
+import { isJsonValue } from "./model/nested";
 import { controlLabel, fieldId } from "./validation";
 
 /** 一项实际发生变化的配置路径及其前后值。 */
@@ -66,7 +69,7 @@ function editableValue(path: string, value: AdminJsonValue): AdminJsonValue {
   if (path === EARLY_BIRD_ROOT && (value === null || isJsonObject(value))) {
     const block: Record<string, AdminJsonValue> = {};
     for (const [key, item] of Object.entries(earlyBirdDefaultBlock())) {
-      if (isAdminJsonValue(item)) {
+      if (isJsonValue(item)) {
         block[key] = item;
       }
     }
@@ -105,42 +108,6 @@ function displayValue(value: AdminJsonValue): string {
     return t("admin-runtime-review-empty");
   }
   return rustJsonText(value);
-}
-
-// serde_json 默认以 BTreeMap 保存对象，`Value::to_string()` 的键按字典序输出。
-// 展示用的自由 JSON 也按同一顺序序列化，避免浏览器与 Rust 的差异清单显示不同文本。
-function rustJsonText(value: AdminJsonValue): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(rustJsonText).join(",")}]`;
-  }
-  if (isJsonObject(value)) {
-    const fields = Object.keys(value)
-      .sort(compareText)
-      .map((key) => `${JSON.stringify(key)}:${rustJsonText(value[key] ?? null)}`);
-    return `{${fields.join(",")}}`;
-  }
-  const text = JSON.stringify(value);
-  return typeof text === "string" ? text : "null";
-}
-
-function isJsonObject(value: AdminJsonValue): value is Readonly<Record<string, AdminJsonValue>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isAdminJsonValue(value: unknown): value is AdminJsonValue {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return true;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  if (Array.isArray(value)) {
-    return value.every(isAdminJsonValue);
-  }
-  if (typeof value === "object") {
-    return Object.values(value).every(isAdminJsonValue);
-  }
-  return false;
 }
 
 /** 变更清单：先列热读字段，再列必须重启才生效的字段。 */

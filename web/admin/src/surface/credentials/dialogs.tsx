@@ -1,6 +1,6 @@
 // 凭据删除确认对话框。
 
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -26,25 +26,16 @@ export function CredentialDeleteDialog(props: CredentialDeleteDialogProps): JSX.
       onClose={() => props.onCancel()}
     >
       <p>{t("admin-credentials-delete-warning", { label: props.credential.label })}</p>
-      <DialogActions>
-        <button
-          type="button"
-          class="ui-button"
-          disabled={props.busy}
-          autofocus={true}
-          onClick={() => props.onCancel()}
-        >
-          {t("admin-credentials-cancel")}
-        </button>
-        <button
-          type="button"
-          class="ui-button ui-button--danger"
-          disabled={props.busy || props.blocked}
-          onClick={() => props.onConfirm(props.credential)}
-        >
-          {props.busy ? t("admin-action-working") : t("admin-credentials-action-delete")}
-        </button>
-      </DialogActions>
+      <ConfirmActions
+        cancelLabel={t("admin-credentials-cancel")}
+        confirmLabel={props.busy ? t("admin-action-working") : t("admin-credentials-action-delete")}
+        onCancel={() => props.onCancel()}
+        onConfirm={() => props.onConfirm(props.credential)}
+        cancelDisabled={props.busy}
+        confirmDisabled={props.busy || props.blocked}
+        tone="danger"
+        autofocusCancel={true}
+      />
     </Dialog>
   );
 }

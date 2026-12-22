@@ -7,28 +7,24 @@ import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
 import { createAdminCredential, prepareAdminCredentialCreateOnce } from "../../api/credentials";
-import { FieldLiveRegion, useFieldAnnouncer } from "../config/field-announcement";
+import { FieldLiveRegion, useFieldAnnouncer } from "../field-announcement";
 import { type CommandDelivery, commandDeliveryReported, requirePendingCommands } from "../pending";
 import { advanceCommandReload } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import {
   CREDENTIAL_FIELD_ALL,
+  type CredentialField,
   CredentialFieldError,
-  credentialFieldErrorsDefault,
+  type CredentialFieldErrors,
+  type CredentialFieldFeedback,
   credentialFieldErrorsFirstInvalid,
   credentialFieldErrorsFromServer,
-  credentialFieldErrorsSet,
   credentialFieldId,
   credentialFieldIssue,
   credentialFieldIssueMessage,
   useCredentialFields,
 } from "./field-validation";
-import {
-  type CredentialFeedback,
-  credentialFeedbackIsSuccess,
-  credentialFeedbackMessage,
-  credentialKindLabel,
-} from "./labels";
+import { type CredentialFeedback, credentialFeedbackMessage, credentialKindLabel } from "./labels";
 import { createCredentialSecretDraft } from "./secret-draft";
 
 // 新凭据尚无服务端 ID，导入入口在本会话内共用一个串行实体。
@@ -40,6 +36,72 @@ type CredentialSource = "cookie" | "forum_login";
 /** 创建表单在写入成功后推进父页的读取世代。 */
 export interface CredentialCreateFormProps {
   readonly reloadGeneration: Cell<number>;
+}
+
+/** 一个文本控件连同字段错误；阻断期间忽略输入与离焦。 */
+function CredentialInput(props: {
+  readonly field: CredentialField;
+  readonly label: string;
+  readonly name: string;
+  readonly type: "text" | "password";
+  readonly autocomplete: "off" | "username" | "current-password";
+  /** 账号与密钥类原文输入：关闭首字母大写、自动更正与拼写检查。 */
+  readonly literal?: boolean;
+  readonly required?: boolean;
+  readonly maxlength?: number;
+  /** 常驻说明段的 id；错误出现时与错误段一起描述控件。 */
+  readonly helpId?: string;
+  /** 排在控件与错误之间的说明段。 */
+  readonly help?: JSX.Element;
+  readonly value: Cell<string>;
+  readonly fields: CredentialFieldFeedback;
+  readonly blocked: boolean;
+}): JSX.Element {
+  const errorId = (): string => `import-${props.field.replace("_", "-")}-error`;
+  const describedBy = (): string | undefined => {
+    if (props.fields.error(props.field) === null) {
+      return props.helpId;
+    }
+    return props.helpId === undefined ? errorId() : `${props.helpId} ${errorId()}`;
+  };
+  return (
+    <>
+      <label class="ui-field" for={credentialFieldId(props.field)}>
+        <span class="ui-field__label">{props.label}</span>
+        <input
+          class="ui-input"
+          id={credentialFieldId(props.field)}
+          name={props.name}
+          type={props.type}
+          autocomplete={props.autocomplete}
+          autocapitalize={props.literal === true ? "none" : undefined}
+          autocorrect={props.literal === true ? "off" : undefined}
+          spellcheck={props.literal === true ? "false" : undefined}
+          disabled={props.blocked}
+          required={props.required === true}
+          maxlength={props.maxlength}
+          aria-invalid={props.fields.error(props.field) !== null ? "true" : "false"}
+          aria-describedby={describedBy()}
+          value={props.value()}
+          onInput={(event) => {
+            if (props.blocked) {
+              return;
+            }
+            const value = event.currentTarget.value;
+            props.fields.edited(props.field, value);
+            props.value.set(value);
+          }}
+          onBlur={() => {
+            if (!props.blocked) {
+              props.fields.blurred(props.field, props.value.peek());
+            }
+          }}
+        />
+      </label>
+      {props.help}
+      <CredentialFieldError id={errorId()} issue={props.fields.error(props.field)} />
+    </>
+  );
 }
 
 /** 录入凭据。已提交的导入由会话持有，离页后仍可用同一命令原样重试。 */
@@ -122,37 +184,18 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
     const login =
       submittedSource === "forum_login" ? { username: username(), password: password() } : null;
     // 已聚焦的错误字段经常驻播报区反馈，其他情况移焦后读出字段错误。
-    let errors = credentialFieldErrorsDefault();
-    errors = credentialFieldErrorsSet(
-      errors,
-      "label",
-      credentialFieldIssue("label", submittedLabel),
-    );
-    if (submittedPlayerName !== null) {
-      errors = credentialFieldErrorsSet(
-        errors,
-        "player_name",
-        credentialFieldIssue("player_name", submittedPlayerName),
-      );
-    }
-    if (login !== null) {
-      errors = credentialFieldErrorsSet(
-        errors,
-        "username",
-        credentialFieldIssue("username", login.username),
-      );
-      errors = credentialFieldErrorsSet(
-        errors,
-        "password",
-        credentialFieldIssue("password", login.password),
-      );
-    } else {
-      errors = credentialFieldErrorsSet(
-        errors,
-        "secret",
-        credentialFieldIssue("secret", rawSecret),
-      );
-    }
+    const errors: CredentialFieldErrors = {
+      label: credentialFieldIssue("label", submittedLabel),
+      ...(submittedPlayerName === null
+        ? {}
+        : { player_name: credentialFieldIssue("player_name", submittedPlayerName) }),
+      ...(login === null
+        ? { secret: credentialFieldIssue("secret", rawSecret) }
+        : {
+            username: credentialFieldIssue("username", login.username),
+            password: credentialFieldIssue("password", login.password),
+          }),
+    };
     fields.show(errors);
     const firstInvalid = credentialFieldErrorsFirstInvalid(errors);
     if (firstInvalid !== null) {
@@ -211,35 +254,17 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
             <option value="forum_cookie">{t("admin-credentials-kind-forum")}</option>
           </select>
         </label>
-        <label class="ui-field" for="import-label">
-          <span class="ui-field__label">{t("admin-credentials-label")}</span>
-          <input
-            class="ui-input"
-            id="import-label"
-            name="label"
-            autocomplete="off"
-            type="text"
-            disabled={blocked()}
-            required
-            aria-invalid={fields.error("label") !== null ? "true" : "false"}
-            aria-describedby={fields.error("label") !== null ? "import-label-error" : undefined}
-            value={label()}
-            onInput={(event) => {
-              if (blocked()) {
-                return;
-              }
-              const value = event.currentTarget.value;
-              fields.edited("label", value);
-              label.set(value);
-            }}
-            onBlur={() => {
-              if (!blocked()) {
-                fields.blurred("label", label.peek());
-              }
-            }}
-          />
-        </label>
-        <CredentialFieldError id="import-label-error" issue={fields.error("label")} />
+        <CredentialInput
+          field="label"
+          label={t("admin-credentials-label")}
+          name="label"
+          type="text"
+          autocomplete="off"
+          required={true}
+          value={label}
+          fields={fields}
+          blocked={blocked()}
+        />
         <label class="ui-field" for="import-world">
           <span class="ui-field__label">{t("admin-credentials-world")}</span>
           <select
@@ -262,44 +287,23 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           </select>
         </label>
         <Show when={kind() === "mail_cookie"}>
-          <label class="ui-field" for="import-player-name">
-            <span class="ui-field__label">{t("admin-credentials-player-name")}</span>
-            <input
-              class="ui-input"
-              id="import-player-name"
-              name="player_name"
-              type="text"
-              disabled={blocked()}
-              autocomplete="off"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              aria-invalid={fields.error("player_name") !== null ? "true" : "false"}
-              aria-describedby={
-                fields.error("player_name") !== null
-                  ? "import-player-name-help import-player-name-error"
-                  : "import-player-name-help"
-              }
-              value={playerName()}
-              onInput={(event) => {
-                if (blocked()) {
-                  return;
-                }
-                const value = event.currentTarget.value;
-                fields.edited("player_name", value);
-                playerName.set(value);
-              }}
-              onBlur={() => {
-                if (!blocked()) {
-                  fields.blurred("player_name", playerName.peek());
-                }
-              }}
-            />
-          </label>
-          <p id="import-player-name-help" class="ui-field__hint">
-            {t("admin-credentials-player-name-help")}
-          </p>
-          <CredentialFieldError id="import-player-name-error" issue={fields.error("player_name")} />
+          <CredentialInput
+            field="player_name"
+            label={t("admin-credentials-player-name")}
+            name="player_name"
+            type="text"
+            autocomplete="off"
+            literal={true}
+            helpId="import-player-name-help"
+            help={
+              <p id="import-player-name-help" class="ui-field__hint">
+                {t("admin-credentials-player-name-help")}
+              </p>
+            }
+            value={playerName}
+            fields={fields}
+            blocked={blocked()}
+          />
         </Show>
         <label class="ui-field" for="import-source">
           <span class="ui-field__label">{t("admin-credentials-source")}</span>
@@ -334,122 +338,53 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           when={source() === "cookie"}
           fallback={
             <>
-              <label class="ui-field" for="import-username">
-                <span class="ui-field__label">{t("admin-credentials-login-username")}</span>
-                <input
-                  class="ui-input"
-                  id="import-username"
-                  name="username"
-                  type="text"
-                  autocomplete="username"
-                  autocapitalize="none"
-                  autocorrect="off"
-                  spellcheck="false"
-                  disabled={blocked()}
-                  required
-                  maxlength={256}
-                  aria-invalid={fields.error("username") !== null ? "true" : "false"}
-                  aria-describedby={
-                    fields.error("username") !== null
-                      ? "import-login-help import-username-error"
-                      : "import-login-help"
-                  }
-                  value={username()}
-                  onInput={(event) => {
-                    if (blocked()) {
-                      return;
-                    }
-                    const value = event.currentTarget.value;
-                    fields.edited("username", value);
-                    username.set(value);
-                  }}
-                  onBlur={() => {
-                    if (!blocked()) {
-                      fields.blurred("username", username.peek());
-                    }
-                  }}
-                />
-              </label>
-              <CredentialFieldError id="import-username-error" issue={fields.error("username")} />
-              <label class="ui-field" for="current-password">
-                <span class="ui-field__label">{t("admin-credentials-login-password")}</span>
-                <input
-                  class="ui-input"
-                  id="current-password"
-                  name="password"
-                  type="password"
-                  autocomplete="current-password"
-                  autocapitalize="none"
-                  autocorrect="off"
-                  spellcheck="false"
-                  disabled={blocked()}
-                  required
-                  maxlength={4096}
-                  aria-invalid={fields.error("password") !== null ? "true" : "false"}
-                  aria-describedby={
-                    fields.error("password") !== null
-                      ? "import-login-help import-password-error"
-                      : "import-login-help"
-                  }
-                  value={password()}
-                  onInput={(event) => {
-                    if (blocked()) {
-                      return;
-                    }
-                    const value = event.currentTarget.value;
-                    fields.edited("password", value);
-                    password.set(value);
-                  }}
-                  onBlur={() => {
-                    if (!blocked()) {
-                      fields.blurred("password", password.peek());
-                    }
-                  }}
-                />
-              </label>
-              <CredentialFieldError id="import-password-error" issue={fields.error("password")} />
+              <CredentialInput
+                field="username"
+                label={t("admin-credentials-login-username")}
+                name="username"
+                type="text"
+                autocomplete="username"
+                literal={true}
+                required={true}
+                maxlength={256}
+                helpId="import-login-help"
+                value={username}
+                fields={fields}
+                blocked={blocked()}
+              />
+              <CredentialInput
+                field="password"
+                label={t("admin-credentials-login-password")}
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                literal={true}
+                required={true}
+                maxlength={4096}
+                helpId="import-login-help"
+                value={password}
+                fields={fields}
+                blocked={blocked()}
+              />
               <p id="import-login-help" class="ui-field__hint">
                 {t("admin-credentials-login-help")}
               </p>
             </>
           }
         >
-          <label class="ui-field" for={credentialFieldId("secret")}>
-            <span class="ui-field__label">{t("admin-credentials-secret")}</span>
-            <input
-              class="ui-input"
-              id={credentialFieldId("secret")}
-              name="cookie"
-              type="password"
-              autocomplete="off"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              disabled={blocked()}
-              required
-              aria-invalid={fields.error("secret") !== null ? "true" : "false"}
-              aria-describedby={
-                fields.error("secret") !== null
-                  ? "import-secret-help import-secret-error"
-                  : "import-secret-help"
-              }
-              value={secret()}
-              onInput={(event) => {
-                if (blocked()) {
-                  return;
-                }
-                const value = event.currentTarget.value;
-                fields.edited("secret", value);
-                secret.set(value);
-              }}
-              onBlur={() => {
-                if (!blocked()) {
-                  fields.blurred("secret", secret.peek());
-                }
-              }}
-            />
-          </label>
-          <CredentialFieldError id="import-secret-error" issue={fields.error("secret")} />
+          <CredentialInput
+            field="secret"
+            label={t("admin-credentials-secret")}
+            name="cookie"
+            type="password"
+            autocomplete="off"
+            literal={true}
+            required={true}
+            helpId="import-secret-help"
+            value={secret}
+            fields={fields}
+            blocked={blocked()}
+          />
           <p id="import-secret-help" class="ui-field__hint">
             {t("admin-credentials-secret-help")}
           </p>
@@ -463,7 +398,7 @@ export function CredentialCreateForm(props: CredentialCreateFormProps): JSX.Elem
           {(current) => (
             <p
               class={
-                credentialFeedbackIsSuccess(current())
+                current().kind === "success"
                   ? "ui-field-message ui-field-message--success"
                   : "ui-field-message ui-field-message--error"
               }

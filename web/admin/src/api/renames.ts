@@ -17,7 +17,6 @@ import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
 
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -31,6 +30,7 @@ import type { AdminSessionHost } from "./session";
 import { type PreparedJsonCommand, prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
 import type { AdminUser } from "./users";
 import { decodeUserMutation, matchesUserMutationTarget } from "./users/decode";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { MAX_JSON_SAFE_INTEGER, validAdminTime, validTrimmedText } from "./validation";
 
 /** 改名命令准备阶段读取历史的固定数量；可见列表数量由页面显式传入。 */

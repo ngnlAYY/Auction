@@ -2,7 +2,6 @@
 
 import { DEFAULT_SETUP_SCHEDULE, type SetupDatabaseRequest } from "@auction/contracts/setup";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
-import { unreachable } from "@auction/web-shared/result";
 
 /** 字段顺序同时决定渲染、错误摘要和首个错误焦点的顺序。 */
 export type SetupField =
@@ -107,148 +106,126 @@ export const SETUP_FIELDS: readonly SetupField[] = [
   ...SETUP_FIELD_ADVANCED,
 ];
 
+/** 单个字段的控件与默认值元数据。 */
+interface SetupFieldSpec {
+  /** 控件 ID，同时是标签的译文键。 */
+  readonly id: string;
+  /** 配置 owner 的 UTF-8 字节上限；星期与时间按固定取值长度。 */
+  readonly maximumBytes?: number;
+  /** 数字字段的下界、上界与步长。 */
+  readonly bounds?: readonly [minimum: number, maximum: number, step: number];
+  /** 输入类型；省略时数字字段为 `number`，其余为 `text`。 */
+  readonly type?: "password" | "url" | "time";
+  /** 自动填充提示；省略时关闭。 */
+  readonly autocomplete?: "username" | "new-password";
+  /** 草稿初值；省略时为空。 */
+  readonly initial?: string;
+}
+
+const PORT_BOUNDS = [1, 65_535, 1] as const;
+
+// 排期初值与首次 wire 的兼容默认值一致，恢复进阶参数不触碰这些值。
+const SETUP_FIELD_SPEC: Readonly<Record<SetupField, SetupFieldSpec>> = {
+  database_host: { id: "setup-database-host", maximumBytes: 253, initial: "127.0.0.1" },
+  database_port: { id: "setup-database-port", bounds: PORT_BOUNDS, initial: "5432" },
+  database_username: { id: "setup-database-username", maximumBytes: 128 },
+  database_password: {
+    id: "setup-database-password",
+    maximumBytes: 4_096,
+    type: "password",
+    autocomplete: "new-password",
+  },
+  database_name: { id: "setup-database-name", maximumBytes: 128, initial: "auction" },
+  admin_actor: { id: "setup-admin-actor", maximumBytes: 128, autocomplete: "username" },
+  admin_secret: {
+    id: "setup-admin-secret",
+    maximumBytes: 512,
+    type: "password",
+    autocomplete: "new-password",
+  },
+  admin_confirmation: {
+    id: "setup-admin-confirmation",
+    maximumBytes: 512,
+    type: "password",
+    autocomplete: "new-password",
+  },
+  public_origin: { id: "setup-public-origin", type: "url" },
+  admin_origin: { id: "setup-admin-origin", type: "url" },
+  public_listener_port: { id: "setup-public-listener-port", bounds: PORT_BOUNDS, initial: "8090" },
+  admin_listener_port: { id: "setup-admin-listener-port", bounds: PORT_BOUNDS, initial: "8091" },
+  schedule_timezone: {
+    id: "setup-schedule-timezone",
+    maximumBytes: 128,
+    initial: DEFAULT_SETUP_SCHEDULE.timezone,
+  },
+  schedule_preview_day: {
+    id: "setup-schedule-preview-day",
+    maximumBytes: 9,
+    initial: DEFAULT_SETUP_SCHEDULE.preview_day,
+  },
+  schedule_preview_time: {
+    id: "setup-schedule-preview-time",
+    maximumBytes: 5,
+    type: "time",
+    initial: DEFAULT_SETUP_SCHEDULE.preview_time,
+  },
+  schedule_open_day: {
+    id: "setup-schedule-open-day",
+    maximumBytes: 9,
+    initial: DEFAULT_SETUP_SCHEDULE.open_day,
+  },
+  schedule_open_time: {
+    id: "setup-schedule-open-time",
+    maximumBytes: 5,
+    type: "time",
+    initial: DEFAULT_SETUP_SCHEDULE.open_time,
+  },
+  schedule_end_day: {
+    id: "setup-schedule-end-day",
+    maximumBytes: 9,
+    initial: DEFAULT_SETUP_SCHEDULE.nominal_end_day,
+  },
+  schedule_end_time: {
+    id: "setup-schedule-end-time",
+    maximumBytes: 5,
+    type: "time",
+    initial: DEFAULT_SETUP_SCHEDULE.nominal_end_time,
+  },
+  start_price: { id: "setup-start-price", bounds: [1_000, 1_000_000_000, 1_000], initial: "1000" },
+  log_filter: { id: "setup-log-filter", maximumBytes: 256, initial: "info,auction=debug" },
+  worker_concurrency: { id: "setup-worker-concurrency", bounds: [1, 8, 1], initial: "4" },
+  worker_poll: { id: "setup-worker-poll", bounds: [11, 300, 1], initial: "15" },
+  realtime_poll: { id: "setup-realtime-poll", bounds: [100, 5_000, 1], initial: "250" },
+};
+
 /** 控件 ID 复用既有标签键，辅助文案固定使用 `-help` 后缀。 */
 export function setupFieldId(field: SetupField): string {
-  switch (field) {
-    case "database_host":
-      return "setup-database-host";
-    case "database_port":
-      return "setup-database-port";
-    case "database_username":
-      return "setup-database-username";
-    case "database_password":
-      return "setup-database-password";
-    case "database_name":
-      return "setup-database-name";
-    case "admin_actor":
-      return "setup-admin-actor";
-    case "admin_secret":
-      return "setup-admin-secret";
-    case "admin_confirmation":
-      return "setup-admin-confirmation";
-    case "public_origin":
-      return "setup-public-origin";
-    case "admin_origin":
-      return "setup-admin-origin";
-    case "public_listener_port":
-      return "setup-public-listener-port";
-    case "admin_listener_port":
-      return "setup-admin-listener-port";
-    case "schedule_timezone":
-      return "setup-schedule-timezone";
-    case "schedule_preview_day":
-      return "setup-schedule-preview-day";
-    case "schedule_preview_time":
-      return "setup-schedule-preview-time";
-    case "schedule_open_day":
-      return "setup-schedule-open-day";
-    case "schedule_open_time":
-      return "setup-schedule-open-time";
-    case "schedule_end_day":
-      return "setup-schedule-end-day";
-    case "schedule_end_time":
-      return "setup-schedule-end-time";
-    case "start_price":
-      return "setup-start-price";
-    case "log_filter":
-      return "setup-log-filter";
-    case "worker_concurrency":
-      return "setup-worker-concurrency";
-    case "worker_poll":
-      return "setup-worker-poll";
-    case "realtime_poll":
-      return "setup-realtime-poll";
-    default:
-      return unreachable(field);
-  }
+  return SETUP_FIELD_SPEC[field].id;
 }
 
 /** 数字输入的上下界与步长；不是数字字段时返回 `null`。 */
 export function setupFieldNumberBounds(
   field: SetupField,
 ): readonly [minimum: number, maximum: number, step: number] | null {
-  switch (field) {
-    case "database_port":
-    case "public_listener_port":
-    case "admin_listener_port":
-      return [1, 65_535, 1];
-    case "start_price":
-      return [1_000, 1_000_000_000, 1_000];
-    case "worker_concurrency":
-      return [1, 8, 1];
-    case "worker_poll":
-      return [11, 300, 1];
-    case "realtime_poll":
-      return [100, 5_000, 1];
-    default:
-      return null;
-  }
+  return SETUP_FIELD_SPEC[field].bounds ?? null;
 }
 
 /** 与配置 owner 的 UTF-8 字节上限对齐；HTML maxlength 仅作宽松输入辅助。 */
 export function setupFieldMaximumBytes(field: SetupField): number | null {
-  switch (field) {
-    case "database_host":
-      return 253;
-    case "database_username":
-    case "database_name":
-    case "admin_actor":
-      return 128;
-    case "database_password":
-      return 4_096;
-    case "admin_secret":
-    case "admin_confirmation":
-      return 512;
-    case "log_filter":
-      return 256;
-    case "schedule_timezone":
-      return 128;
-    default:
-      if (setupFieldIsWeekday(field)) {
-        return 9;
-      }
-      if (setupFieldIsScheduleTime(field)) {
-        return 5;
-      }
-      return null;
-  }
+  return SETUP_FIELD_SPEC[field].maximumBytes ?? null;
 }
 
 /** 控件的 HTML `type`；密码字段在揭示时由调用方改为文本。 */
 export function setupFieldInputType(
   field: SetupField,
 ): "password" | "url" | "time" | "number" | "text" {
-  switch (field) {
-    case "database_password":
-    case "admin_secret":
-    case "admin_confirmation":
-      return "password";
-    case "public_origin":
-    case "admin_origin":
-      return "url";
-    default:
-      if (setupFieldIsScheduleTime(field)) {
-        return "time";
-      }
-      if (setupFieldNumberBounds(field) !== null) {
-        return "number";
-      }
-      return "text";
-  }
+  const spec = SETUP_FIELD_SPEC[field];
+  return spec.type ?? (spec.bounds === undefined ? "text" : "number");
 }
 
 /** 浏览器自动填充提示；数据库密码与管理员密钥都按新密码处理。 */
 export function setupFieldAutocomplete(field: SetupField): "username" | "new-password" | "off" {
-  switch (field) {
-    case "admin_actor":
-      return "username";
-    case "database_password":
-    case "admin_secret":
-    case "admin_confirmation":
-      return "new-password";
-    default:
-      return "off";
-  }
+  return SETUP_FIELD_SPEC[field].autocomplete ?? "off";
 }
 
 /** 星期字段使用固定下拉选项，不交给自由文本输入。 */
@@ -322,71 +299,18 @@ export interface SetupDraft {
   readonly confirmedDatabaseTarget: DatabaseTarget | null;
 }
 
-const EMPTY_SETUP_VALUES: Readonly<Record<SetupField, string>> = {
-  database_host: "",
-  database_port: "",
-  database_username: "",
-  database_password: "",
-  database_name: "",
-  admin_actor: "",
-  admin_secret: "",
-  admin_confirmation: "",
-  public_origin: "",
-  admin_origin: "",
-  public_listener_port: "",
-  admin_listener_port: "",
-  schedule_timezone: "",
-  schedule_preview_day: "",
-  schedule_preview_time: "",
-  schedule_open_day: "",
-  schedule_open_time: "",
-  schedule_end_day: "",
-  schedule_end_time: "",
-  start_price: "",
-  log_filter: "",
-  worker_concurrency: "",
-  worker_poll: "",
-  realtime_poll: "",
-};
-
-const DEFAULT_SETUP_VALUES: readonly (readonly [SetupField, string])[] = [
-  ["database_host", "127.0.0.1"],
-  ["database_port", "5432"],
-  ["database_name", "auction"],
-  ["public_listener_port", "8090"],
-  ["admin_listener_port", "8091"],
-  ["start_price", "1000"],
-  ["log_filter", "info,auction=debug"],
-  ["worker_concurrency", "4"],
-  ["worker_poll", "15"],
-  ["realtime_poll", "250"],
-];
-
 /** 创建本次设置会话的默认草稿，并为管理员账号生成一对随机密钥。 */
 export function createSetupDraft(): SetupDraft {
-  let draft: SetupDraft = {
-    values: EMPTY_SETUP_VALUES,
+  // 元数据表是覆盖全部字段的 `Record`，按它的条目生成的对象同样覆盖全部字段。
+  const values = Object.fromEntries(
+    Object.entries(SETUP_FIELD_SPEC).map(([field, spec]) => [field, spec.initial ?? ""]),
+  ) as Record<SetupField, string>;
+  return setupDraftGenerateAdminSecret({
+    values,
     metricsEnabled: true,
     scheduleEnabled: false,
     confirmedDatabaseTarget: null,
-  };
-  for (const [field, value] of DEFAULT_SETUP_VALUES) {
-    draft = setupDraftSet(draft, field, value);
-  }
-  draft = setupDraftGenerateAdminSecret(draft);
-  // 排期草稿与首次 wire 的兼容默认值一致，恢复进阶参数不触碰这些值。
-  for (const [field, value] of [
-    ["schedule_timezone", DEFAULT_SETUP_SCHEDULE.timezone],
-    ["schedule_preview_day", DEFAULT_SETUP_SCHEDULE.preview_day],
-    ["schedule_preview_time", DEFAULT_SETUP_SCHEDULE.preview_time],
-    ["schedule_open_day", DEFAULT_SETUP_SCHEDULE.open_day],
-    ["schedule_open_time", DEFAULT_SETUP_SCHEDULE.open_time],
-    ["schedule_end_day", DEFAULT_SETUP_SCHEDULE.nominal_end_day],
-    ["schedule_end_time", DEFAULT_SETUP_SCHEDULE.nominal_end_time],
-  ] as const) {
-    draft = setupDraftSet(draft, field, value);
-  }
-  return draft;
+  });
 }
 
 /** 读取字段的原始输入文本；数字也保持在用户输入时的表示。 */

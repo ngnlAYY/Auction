@@ -22,7 +22,6 @@ import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/tr
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminApiFailure,
   type AdminWriteFailure,
@@ -42,6 +41,7 @@ import {
   sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { validAdminTime, validCount } from "./validation";
 
 /** 告警条目的 wire 投影别名，与 Rust 的 `AdminAlert` 对应。 */

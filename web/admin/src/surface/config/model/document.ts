@@ -4,7 +4,7 @@ import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
-import { MAX_JSON_SAFE_INTEGER } from "../../../api/validation";
+import { isJsonObject, parseRustI64, parseRustU64 } from "../../../api/validation";
 import {
   ensureBlock as earlyBirdEnsureBlock,
   field as earlyBirdField,
@@ -18,27 +18,19 @@ import {
   UNSIGNED_NUMBER_FIELDS as OPERATIONAL_UNSIGNED_NUMBER_FIELDS,
 } from "../operational-fields";
 import type { RuntimeEquipmentColorForm } from "./equipment-colors";
-import {
-  LIST_FIELDS,
-  MAX_DASHBOARD_MAILBOXES,
-  type RuntimeConfigForm,
-  runtimeConfigFormEditedInput,
-  runtimeConfigFormEditsField,
-  SIGNED_NUMBER_FIELDS,
-  TEXT_FIELDS,
-  UNSIGNED_NUMBER_FIELDS,
-} from "./index";
-import type { RuntimeMailboxForm } from "./mailboxes";
+import { runtimeConfigFormEditedInput, runtimeConfigFormEditsField } from "./inputs";
+import { MAX_DASHBOARD_MAILBOXES, type RuntimeMailboxForm } from "./mailboxes";
 import {
   type ColorSelection,
   cloneJsonValue,
   colorSelectionWrite,
-  isJsonObject,
-  lines,
   listText,
   nestedValue,
   setNestedValue,
+  trimmedLines,
 } from "./nested";
+import { LIST_FIELDS, SIGNED_NUMBER_FIELDS, TEXT_FIELDS, UNSIGNED_NUMBER_FIELDS } from "./paths";
+import type { RuntimeConfigForm } from "./state";
 
 type JsonObject = Readonly<Record<string, AdminJsonValue>>;
 
@@ -88,7 +80,7 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
   for (const path of [...LIST_FIELDS, ...OPERATIONAL_LIST_FIELDS]) {
     const input = runtimeConfigFormEditedInput(form, path);
     if (input !== null) {
-      const updated = write(path, lines(input));
+      const updated = write(path, trimmedLines(input));
       if (!updated.ok) {
         return updated;
       }
@@ -276,7 +268,7 @@ function equipmentColorDocument(
       original = text.value;
     }
     if (original !== value) {
-      object = { ...object, [name]: lines(value) };
+      object = { ...object, [name]: trimmedLines(value) };
     }
   }
   for (const [name, value] of [
@@ -287,27 +279,4 @@ function equipmentColorDocument(
     object = { ...object, [name]: value };
   }
   return ok(object);
-}
-
-/** Rust `u64::from_str` 的十进制语法；超过 JS 安全整数时按既有精度边界拒绝。 */
-function parseRustU64(value: string): number | null {
-  if (!/^\+?[0-9]+$/u.test(value)) {
-    return null;
-  }
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number <= MAX_JSON_SAFE_INTEGER && number >= 0
-    ? number
-    : null;
-}
-
-/** Rust `i64::from_str` 的十进制语法；超过 JS 安全整数时按既有精度边界拒绝。 */
-function parseRustI64(value: string): number | null {
-  if (!/^[+-]?[0-9]+$/u.test(value)) {
-    return null;
-  }
-  const number = Number(value);
-  if (!Number.isSafeInteger(number) || Math.abs(number) > MAX_JSON_SAFE_INTEGER) {
-    return null;
-  }
-  return Object.is(number, -0) ? 0 : number;
 }

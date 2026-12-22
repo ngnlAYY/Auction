@@ -17,7 +17,6 @@ import { isResponseOk } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -35,6 +34,7 @@ import {
   sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { validAdminTime, validCount, validSafeText } from "./validation";
 
 /** 反馈条目的 wire 投影别名，与 Rust 的 `AdminFeedbackEntry` 对应。 */

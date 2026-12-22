@@ -17,7 +17,7 @@ import {
   runtimeConfigFormDefault,
   runtimeConfigFormSameEditsAs,
 } from "./model/state";
-import type { ConfigCommand, ConfigNotice } from "./page";
+import type { ConfigCommand, ConfigNotice } from "./notice";
 
 /**
  * 草稿由认证外壳持有，站内切页不丢失输入与重试命令；退出当前会话后随外壳销毁。

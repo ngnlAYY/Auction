@@ -67,7 +67,7 @@ export function page(): JSX.Element {
       if (page > BigInt(Number.MAX_SAFE_INTEGER)) {
         return Promise.resolve(err("admin_pagination_bounds"));
       }
-      return fetchAdminCredentials(host, "", "", "", Number(page), size, signal);
+      return fetchAdminCredentials(host, Number(page), size, signal);
     },
   );
   const alive = createAliveFlag();

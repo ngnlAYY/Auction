@@ -17,7 +17,6 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { decodeAuction, sendAuctionEdit } from "./auctions";
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -30,6 +29,7 @@ import {
 import { validate, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
 import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import {
   MAX_JSON_SAFE_INTEGER,
   validAdminTime,

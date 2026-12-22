@@ -2,12 +2,17 @@
 // 这里的判断全部按 fail-closed 处理；页面只消费后端安全投影，不借此放宽服务端规则。
 
 import { daysFromCivil, daysInMonth, padTwo } from "@auction/contracts/wire/timestamp";
-import { JSON_MAX_SAFE_INTEGER } from "@auction/web-shared/net/wire";
+import { JSON_MAX_SAFE_INTEGER, type JsonObject } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 /** JSON 能无损表达的最大整数；所有从 wire 读取的计数、金额与版本都不得超过它。 */
 export const MAX_JSON_SAFE_INTEGER: number = JSON_MAX_SAFE_INTEGER;
+
+/** 判断值是否为普通 JSON 对象（非 `null` 且非数组）。 */
+export function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 const U64_MAX = 18_446_744_073_709_551_615n;
 const I32_MAX = 2_147_483_647;
@@ -203,6 +208,38 @@ export function validOptionalTime(value: string | null): boolean {
 /** 计数、金额等非负 JSON 安全整数。 */
 export function validCount(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= MAX_JSON_SAFE_INTEGER;
+}
+
+/** JSON u64 投影：只接受 0 到安全整数上限的整数。 */
+export function safeU64(value: unknown): number | null {
+  return typeof value === "number" && validCount(value) ? value : null;
+}
+
+/** JSON i64 投影：只接受安全范围内的整数。 */
+export function safeI64(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    Math.abs(value) <= MAX_JSON_SAFE_INTEGER
+    ? value
+    : null;
+}
+
+/** Rust `u64::from_str` 的十进制语法；超过 JS 安全整数时按既有精度边界拒绝。 */
+export function parseRustU64(value: string): number | null {
+  if (!/^\+?[0-9]+$/u.test(value)) {
+    return null;
+  }
+  const number = Number(value);
+  return validCount(number) ? number : null;
+}
+
+/** Rust `i64::from_str` 的十进制语法；超过 JS 安全整数时按既有精度边界拒绝，`-0` 归一为 0。 */
+export function parseRustI64(value: string): number | null {
+  if (!/^[+-]?[0-9]+$/u.test(value)) {
+    return null;
+  }
+  const number = safeI64(Number(value));
+  return Object.is(number, -0) ? 0 : number;
 }
 
 /** 非空、首尾无空白、UTF-8 长度不超过上限且不含控制字符的文本。

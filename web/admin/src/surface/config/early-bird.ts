@@ -4,9 +4,9 @@
 
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustLines, rustTrim } from "@auction/web-shared/text";
 
-import { MAX_JSON_SAFE_INTEGER } from "../../api/validation";
+import { isJsonObject, parseRustU64, safeU64 } from "../../api/validation";
+import { trimmedLines } from "./model/nested";
 
 /** 早鸟区块在 runtime 文档中的路径。 */
 export const ROOT = "operations.schedule.early_bird";
@@ -166,19 +166,15 @@ export function ensureBlock(document: unknown): Result<Record<string, unknown>, 
 
 /** 输入框的提交值；数字或数字列表处于非法中间态时拒绝提交。 */
 export function submittedValue(path: string, input: string): Result<AdminJsonValue, null> {
-  const lines = (): string[] =>
-    rustLines(input)
-      .map(rustTrim)
-      .filter((line) => line !== "");
   if (TEXT_FIELDS.includes(path)) {
     return ok(input);
   }
   if (LIST_FIELDS.includes(path)) {
-    return ok(lines());
+    return ok(trimmedLines(input));
   }
   if (NUMBER_LIST_FIELDS.includes(path)) {
     const numbers: AdminJsonValue[] = [];
-    for (const line of lines()) {
+    for (const line of trimmedLines(input)) {
       const number = parseRustU64(line);
       if (number === null) {
         return err(null);
@@ -198,33 +194,10 @@ export function inputPaths(): readonly string[] {
   return [...TEXT_FIELDS, ...LIST_FIELDS, ...NUMBER_LIST_FIELDS, ...NUMBER_FIELDS];
 }
 
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function ownObject(value: unknown, key: string): Record<string, unknown> | null {
   if (!isJsonObject(value) || !Object.hasOwn(value, key)) {
     return null;
   }
   const child = value[key];
   return isJsonObject(child) ? child : null;
-}
-
-/** 与 serde_json 的 `as_u64` 在当前浏览器精度内一致的读取：只接受 JSON 安全整数。 */
-function safeU64(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= MAX_JSON_SAFE_INTEGER
-    ? value
-    : null;
-}
-
-/** Rust `u64::from_str` 的十进制语法；超过 JS 安全整数时按既有精度边界拒绝。 */
-function parseRustU64(value: string): number | null {
-  if (!/^\+?[0-9]+$/u.test(value)) {
-    return null;
-  }
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number <= MAX_JSON_SAFE_INTEGER ? number : null;
 }

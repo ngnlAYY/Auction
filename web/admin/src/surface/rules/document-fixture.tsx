@@ -70,16 +70,17 @@ export function WorkspaceHarness(): JSX.Element {
     <AdminRulesWorkspace
       kind="rules"
       document={document}
-      target={target()}
-      targetSignal={target}
-      draft={draft}
-      checkedCandidate={checkedCandidate}
-      baseline={baseline}
-      notice={notice}
-      busy={busy}
-      reloadGeneration={reloadGeneration}
+      drafts={{
+        target,
+        draft,
+        baseline,
+        checkedCandidate,
+        notice,
+        busy,
+        reloadGeneration,
+        dirty: () => true,
+      }}
       pending={pending}
-      dirty={() => true}
     />
   );
 }

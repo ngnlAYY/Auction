@@ -27,19 +27,6 @@ import {
 } from "./draft";
 import { issue, type SetupIssue } from "./validation";
 
-const issueReaders = new WeakMap<
-  Cell<readonly SetupIssue[]>,
-  (field: SetupField) => string | undefined
->();
-
-/** 把 O(1) 按字段错因读取器登记到对应的 `issues` 信号上，避免在 30+ 表单控件 JSX 中重复传参。 */
-export function registerSetupIssueReader(
-  issues: Cell<readonly SetupIssue[]>,
-  reader: (field: SetupField) => string | undefined,
-): void {
-  issueReaders.set(issues, reader);
-}
-
 /** 单个 Setup 字段控件；仅在 DOM 值变化时写回，避免打断数字输入尚未提交的编辑。 */
 export function SetupInput(props: {
   readonly field: SetupField;
@@ -59,11 +46,8 @@ export function SetupInput(props: {
   let inputElement: HTMLInputElement | null = null;
   let selectElement: HTMLSelectElement | null = null;
   const draftValue = createValueMemo(() => setupDraftValue(props.draft(), props.field));
-  const readIssue = issueReaders.get(props.issues);
-  const submittedIssue = createValueMemo(() =>
-    readIssue !== undefined
-      ? (readIssue(props.field) ?? null)
-      : (props.issues().find((item) => item.field === props.field)?.key ?? null),
+  const submittedIssue = createValueMemo(
+    () => props.issues().find((item) => item.field === props.field)?.key ?? null,
   );
   const error = createValueMemo(() => {
     const key = submittedIssue() ?? actorBlurIssue();

@@ -1,4 +1,4 @@
-// 运维配置和凭据表单的字段错误播报。
+// 表单字段错误的礼貌播报；运行配置与凭据表单共用。
 
 import { useFocusElementByIdAfterRender } from "@auction/web-shared/platform/a11y";
 import { sleep } from "@auction/web-shared/platform/timer";
