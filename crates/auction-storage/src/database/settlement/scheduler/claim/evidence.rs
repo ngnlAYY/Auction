@@ -19,7 +19,7 @@ pub(super) async fn insert_settlement_claim_audit(
     occurred_at: Timestamp,
 ) -> Result<(), sqlx::Error> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: deterministic_uuid(command_id, "settlement-claim-audit", 1),
             occurred_at: AuditTime::At(occurred_at),

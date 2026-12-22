@@ -77,10 +77,10 @@ pub(super) fn public_query(uri: &Uri) -> Result<PublicListingQuery, ConsignmentE
         ],
     )?;
     for key in ["category", "q"] {
-        if let Some(value) = query.get(key) {
-            if value.contains("://") || contains_equipment_link(value) {
-                return Err(ConsignmentError::InvalidQuery);
-            }
+        if let Some(value) = query.get(key)
+            && (value.contains("://") || contains_equipment_link(value))
+        {
+            return Err(ConsignmentError::InvalidQuery);
         }
     }
     let allow_offers = match query.get("allow_offers").map(String::as_str) {

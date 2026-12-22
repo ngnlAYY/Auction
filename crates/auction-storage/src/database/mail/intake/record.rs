@@ -29,7 +29,7 @@ pub(super) async fn append_mail_auction_record_inner(
         "mailbox_key": record.mailbox_key,
     });
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

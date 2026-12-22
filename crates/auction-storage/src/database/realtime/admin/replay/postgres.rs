@@ -271,7 +271,7 @@ async fn append_replay_audit(
         "schema_version": replay.schema_version,
     });
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(command.created_at),

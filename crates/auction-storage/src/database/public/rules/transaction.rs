@@ -217,7 +217,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
                 SiteDocumentKind::About => ("about.publish", "about_document"),
             };
             insert_audit(
-                &mut **self.transaction_mut(),
+                self.transaction_mut(),
                 AuditRow {
                     id: Uuid::new_v4(),
                     occurred_at: AuditTime::TransactionDefault,

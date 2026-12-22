@@ -100,7 +100,7 @@ impl LotWatchPreferenceTransaction for PostgresCompetitionTransaction {
             return Err(LotWatchError::Conflict);
         }
         insert_audit(
-            &mut **tx,
+            tx,
             AuditRow {
                 id: Uuid::new_v4(),
                 occurred_at: AuditTime::TransactionDefault,

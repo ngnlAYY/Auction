@@ -459,7 +459,7 @@ pub(crate) async fn hold_for_manual_reconcile(
         return Err(repository_error("结算退件对应的履约状态已变化").into());
     }
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),

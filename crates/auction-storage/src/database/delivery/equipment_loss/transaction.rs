@@ -143,7 +143,7 @@ pub(super) async fn apply(
         .execute(&mut **tx).await?;
     require_one(changed.rows_affected())?;
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: command.command_id,
             occurred_at: AuditTime::Clock,

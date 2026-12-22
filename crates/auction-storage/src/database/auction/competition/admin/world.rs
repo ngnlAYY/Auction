@@ -143,7 +143,7 @@ async fn append_admin_world_record_inner(
         "changed": changed,
     });
     insert_audit(
-        &mut **transaction.transaction_mut(),
+        transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

@@ -513,7 +513,7 @@ pub(super) async fn insert_recovery_audit(
         object.insert("request_id".to_owned(), json!(request_id));
     }
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

@@ -312,7 +312,7 @@ async fn retire_pending(
             auction_application::notification_metrics::NotificationStage::Retired,
         );
         insert_audit(
-            &mut **transaction,
+            transaction,
             AuditRow {
                 id: Uuid::new_v4(),
                 occurred_at: AuditTime::At(now),

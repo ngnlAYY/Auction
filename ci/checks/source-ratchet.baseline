@@ -1,12 +1,12 @@
 all:#[path] 0
 all:use_super::* 71
 all:let_=_error 0
-all:fn_lines_over_200 2950
+all:fn_lines_over_200 1811
 jobs:Err(_) 1
 jobs:map_err(|_|) 9
-application:Err(_) 6
+application:Err(_) 5
 application:map_err(|_|) 11
-http:Err(_) 16
+http:Err(_) 7
 http:map_err(|_|) 31
 storage:Err(_) 3
 storage:map_err(|_|) 257

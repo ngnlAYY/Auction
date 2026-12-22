@@ -267,7 +267,7 @@ pub(super) async fn insert_settlement_audit(
     }
     let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: deterministic_uuid(command_id, "settlement-audit", 1),
             occurred_at: AuditTime::At(occurred_at),

@@ -200,7 +200,7 @@ pub(crate) async fn resume_after_delivery_proof(
     .execute(&mut **transaction)
     .await?;
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::Clock,

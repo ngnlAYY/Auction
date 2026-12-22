@@ -327,7 +327,7 @@ async fn append_manual_reconcile_audit(
         "error_code": failure_code,
     });
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: audit_id,
             occurred_at: AuditTime::At(occurred_at),
@@ -455,7 +455,7 @@ async fn append_terminal_audit(
     }
     let metadata = serde_json::Value::Object(object);
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: audit_id,
             occurred_at: AuditTime::At(occurred_at),

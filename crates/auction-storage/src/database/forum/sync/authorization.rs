@@ -132,7 +132,7 @@ pub(super) async fn authorize(
         return Err(storage_error("论坛写入授权命令发生并发冲突"));
     }
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(authorized_at),

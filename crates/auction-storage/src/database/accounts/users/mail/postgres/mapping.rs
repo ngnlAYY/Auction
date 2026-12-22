@@ -123,7 +123,7 @@ pub(super) async fn persist_user_mail_result(
         | MailUserResultCode::NotRegistered => "rejected",
     };
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),

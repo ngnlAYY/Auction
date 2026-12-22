@@ -54,7 +54,7 @@ pub(crate) async fn create_withdrawal_round_in_tx(
     };
     let round_ref = dispatch_ref(&key);
     // 装备名取登记时的安全快照（与购买首轮同源）。
-    let item_name = latest_snapshot_name(&mut **tx, core.listing_id)
+    let item_name = latest_snapshot_name(tx, core.listing_id)
         .await?
         .ok_or_else(|| WriteError::invariant("consignment_withdrawal_snapshot_missing"))?;
     let bot_uid = custody_bot_uid(tx, core.position_id).await?;

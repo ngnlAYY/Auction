@@ -130,7 +130,7 @@ async fn audit_request(
     next: i64,
 ) -> Result<(), LotWatchError> {
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

@@ -56,7 +56,7 @@ pub(super) async fn tracked_marker(
     marker: Uuid,
 ) -> Result<(), WriteError> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: marker,
             occurred_at: AuditTime::TransactionDefault,

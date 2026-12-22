@@ -229,7 +229,7 @@ async fn append_audit(
     now: Timestamp,
 ) -> Result<(), ApplicationError> {
     insert_audit(
-        &mut **transaction.transaction_mut(),
+        transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),
