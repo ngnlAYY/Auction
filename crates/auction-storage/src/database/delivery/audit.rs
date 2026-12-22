@@ -49,7 +49,7 @@ pub(in crate::database) async fn append(
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id,
             occurred_at: AuditTime::At(audit.occurred_at),

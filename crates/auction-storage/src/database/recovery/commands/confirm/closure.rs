@@ -270,7 +270,7 @@ pub(super) async fn append_closure_audit(
     now: Timestamp,
 ) -> Result<(), RecoveryCommandError> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),

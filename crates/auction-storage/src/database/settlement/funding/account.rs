@@ -263,7 +263,7 @@ pub async fn check_funding_cash(
         .map_err(storage)
         .map_err(|error| reject("funding_cash_freeze_event_failed", "cash_gate", error))?;
         insert_audit(
-            &mut **tx,
+            tx,
             AuditRow {
                 id: event_id,
                 occurred_at: AuditTime::Clock,

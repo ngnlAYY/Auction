@@ -153,7 +153,7 @@ pub(in crate::database::recovery::commands) async fn insert_worker_recovery_audi
     metadata: Value,
 ) -> Result<(), RecoveryCommandError> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(occurred_at),

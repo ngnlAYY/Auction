@@ -74,7 +74,7 @@ pub(super) async fn write(
         "body_bytes": event.body.as_ref().map(String::len),
     });
     insert_audit(
-        &mut *tx,
+        &mut tx,
         AuditRow {
             id: audit_id,
             occurred_at: AuditTime::At(now),

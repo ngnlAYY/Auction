@@ -94,7 +94,7 @@ async fn seed_auction_with_levels(
                 world,
                 &format!("{}{index}", 1_000 + sequence * 100),
                 &format!("{seed} equipment {index}"),
-                *category,
+                category,
                 now - Duration::days(1),
             )
         }
@@ -145,7 +145,7 @@ async fn seed_auction_with_levels(
                 auction_id,
                 equipment_id,
                 number,
-                *lot_status,
+                lot_status,
                 50_000,
                 (*category, number),
             )
@@ -701,7 +701,7 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
             "main",
             &format!("{}", 5_000 + index),
             &format!("{seed} equipment {index}"),
-            *category,
+            category,
             now - Duration::days(1),
         )
         .insert(pool, "写入测试装备")

@@ -338,7 +338,7 @@ pub(super) async fn complete_action_in_transaction(
         "state": terminal.state(),
     });
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: audit_id,
             occurred_at: AuditTime::At(updated_at),

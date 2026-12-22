@@ -31,7 +31,7 @@ pub(super) async fn append_admin_intake_record_inner(
         "auction_state_version": record.result.auction_state_version,
     });
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

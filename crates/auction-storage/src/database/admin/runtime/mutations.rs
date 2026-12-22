@@ -31,7 +31,7 @@ pub(super) async fn insert_pending_postgres(
         .map_err(|error| command_sql_failed(&error, "开启 runtime 配置命令事务失败"))?;
 
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: command.audit_id,
             occurred_at: AuditTime::At(command.occurred_at),
@@ -124,7 +124,7 @@ pub(super) async fn apply_postgres(
     }
 
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             // 审计只追加：意图行（insert_pending_postgres 的 audit.id）已存在且被命令行引用，
             // 用同一 id 的 INSERT 只会命中 ON CONFLICT 而永不落盘，应用态必须作为新事实追加。

@@ -228,7 +228,7 @@ async fn set_once(
     .await?;
 
     insert_audit(
-        &mut *tx,
+        &mut tx,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

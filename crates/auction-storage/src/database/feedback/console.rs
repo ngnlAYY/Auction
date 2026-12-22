@@ -204,7 +204,7 @@ async fn dispose(
         "note_bytes": command.note.len(),
     });
     insert_audit(
-        &mut *transaction,
+        &mut transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(handled_at),

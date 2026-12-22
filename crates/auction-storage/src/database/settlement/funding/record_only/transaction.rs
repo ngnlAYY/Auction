@@ -224,7 +224,7 @@ async fn apply(
     .map_err(storage)?;
     // 显式 CLI 身份决定来源；未携带身份的 Admin 调用保持原来源，不改写历史事实。
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: command.command_id,
             occurred_at: AuditTime::Clock,

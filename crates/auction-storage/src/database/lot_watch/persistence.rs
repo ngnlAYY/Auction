@@ -28,7 +28,7 @@ pub(super) async fn audit(
     metadata: serde_json::Value,
 ) -> Result<(), CompetitionTransactionError> {
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

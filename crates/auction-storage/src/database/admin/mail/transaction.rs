@@ -274,7 +274,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 "state_version": result.state_version,
             });
             insert_audit(
-                &mut **self.transaction_mut(),
+                self.transaction_mut(),
                 AuditRow {
                     id: Uuid::new_v4(),
                     occurred_at: AuditTime::TransactionDefault,
@@ -308,7 +308,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 "state_version": result.state_version,
             });
             insert_audit(
-                &mut **self.transaction_mut(),
+                self.transaction_mut(),
                 AuditRow {
                     id: Uuid::new_v4(),
                     occurred_at: AuditTime::TransactionDefault,

@@ -31,7 +31,7 @@ pub(crate) async fn insert_auction_audit(
     record: AuctionAuditRecord,
 ) -> Result<(), CompetitionTransactionError> {
     insert_audit(
-        &mut **transaction.transaction_mut(),
+        transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(record.occurred_at),

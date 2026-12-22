@@ -63,7 +63,7 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
             "main",
             &format!("{}", 31_000 + index),
             &format!("{SEED} equipment {index}"),
-            *category,
+            category,
             now - Duration::days(1),
         )
         .insert(pool, "写入测试装备")
@@ -78,7 +78,7 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
                 auction_id,
                 equipment_id,
                 i32::try_from(index + 1).unwrap(),
-                *status,
+                status,
                 *start_price,
                 (*category, *category_number),
             )

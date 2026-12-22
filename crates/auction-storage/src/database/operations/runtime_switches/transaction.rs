@@ -72,7 +72,7 @@ pub(super) async fn write(
         _ => ("system", "system"),
     };
     insert_audit(
-        &mut *tx,
+        &mut tx,
         AuditRow {
             id: audit_id,
             occurred_at: AuditTime::At(now),

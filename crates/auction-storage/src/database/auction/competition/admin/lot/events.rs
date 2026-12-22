@@ -30,7 +30,7 @@ pub(super) async fn append_admin_lot_record_inner(
     });
     let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

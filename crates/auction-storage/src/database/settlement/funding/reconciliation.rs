@@ -321,7 +321,7 @@ async fn append_audit(
     let metadata =
         auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), metadata);
     insert_audit(
-        &mut **tx,
+        tx,
         AuditRow {
             id: command.command_id,
             occurred_at: AuditTime::Clock,

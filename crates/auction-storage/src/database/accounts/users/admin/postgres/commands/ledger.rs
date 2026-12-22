@@ -89,7 +89,7 @@ pub(super) async fn record_user_command(
     // （不变量 8：审计归属只随命令追加）。
     let (actor_type, source) = record.actor_kind.columns();
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(record.now),

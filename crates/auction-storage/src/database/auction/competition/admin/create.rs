@@ -212,7 +212,7 @@ async fn append_admin_auction_created_record_inner(
     let stream_key = format!("auction:{}", result.auction.id.as_uuid());
     let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        transaction,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,
