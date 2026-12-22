@@ -72,16 +72,29 @@ pub(super) async fn deploy_locked(
     // require_artifact_cli 已证明当前映像与制品内 CLI 字节一致；子进程复用该映像，不重开可变制品路径。
     let new_cli = Path::new("/proc/self/exe");
     let old_cli = install_dir.join("auction-cli");
+    // 校验快照与停机备份同目录：空间门禁已在停机前把两者一并计入该文件系统。
     progress("用旧 CLI 校验备份");
-    gates::verify_backup_with_cli(&old_cli, plan.config_dir.path(), &manifest_path, database)
-        .await
-        .context("旧 CLI 校验备份失败")
-        .map_err(|error| stopped_before_install(error, install_dir))?;
+    gates::verify_backup_with_cli(
+        &old_cli,
+        plan.config_dir.path(),
+        &manifest_path,
+        database,
+        plan.backup_dir,
+    )
+    .await
+    .context("旧 CLI 校验备份失败")
+    .map_err(|error| stopped_before_install(error, install_dir))?;
     progress("用新 CLI 校验备份");
-    gates::verify_backup_with_cli(new_cli, plan.config_dir.path(), &manifest_path, database)
-        .await
-        .context("新 CLI 校验备份失败")
-        .map_err(|error| stopped_before_install(error, install_dir))?;
+    gates::verify_backup_with_cli(
+        new_cli,
+        plan.config_dir.path(),
+        &manifest_path,
+        database,
+        plan.backup_dir,
+    )
+    .await
+    .context("新 CLI 校验备份失败")
+    .map_err(|error| stopped_before_install(error, install_dir))?;
     context.set_backup_id(Some(&manifest.archive_file_name))?;
     let context: &ReceiptContext = context;
 

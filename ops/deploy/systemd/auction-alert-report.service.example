@@ -22,6 +22,7 @@ ExecStart=/opt/auction/bin/auction-cli --config-dir /etc/auction alert report \
 # WAL 归档实际启用后再追加下面一行；暂存目录不存在时报告会如实标记 wal
 # 来源不可用，因此未启用 WAL 的部署不要提前打开它。
 #   --wal-staging-dir /var/lib/auction/wal-staging
+# 合并部署的 --config-dir 与暂存目录见 RECOVERY.md“合并部署的 WAL 路径”。
 Restart=no
 # 只读主机证据并写一次告警观察；正常远低于一分钟。
 TimeoutStartSec=2min

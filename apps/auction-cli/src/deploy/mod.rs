@@ -241,10 +241,10 @@ async fn run_inspected(
     }
 }
 
-/// 停机前启用终止信号屏蔽；窗口内收到信号只提示，流程继续到写出回执。
-pub(super) fn engage_shield(action: &'static str) -> anyhow::Result<TerminationShield> {
+/// 停机前启用终止信号屏蔽；窗口内收到信号只提示，流程继续到写出回执。`service restart` 共用。
+pub(crate) fn engage_shield(action: &'static str) -> anyhow::Result<TerminationShield> {
     TerminationShield::engage(move |signal| {
-        progress(format!("收到 {signal}：{action}已停机，将继续执行到写出回执"));
+        progress(format!("收到 {signal}：{action}已进入停机窗口，将继续执行到写出回执"));
     })
     .context("无法在停机前屏蔽终止信号，未停机")
 }

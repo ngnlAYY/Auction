@@ -2,6 +2,7 @@
 # WAL 校验后删除本地副本，基础备份在本地保留最近 3 份（更旧的删除）。
 # 与 auction-backup.service 共用 auction 账号、配置目录与 R2 令牌；不读写数据库。
 # 暂存目录由归档与基础备份命令（postgres 账号）写入，必须预建为 postgres:auction、2770（见 RECOVERY.md）。
+# 合并部署须把下面的 --config-dir、--staging-dir 与 ReadWritePaths 换成 RECOVERY.md“合并部署的 WAL 路径”中的值。
 [Unit]
 Description=Auction WAL staging uploader
 After=network-online.target

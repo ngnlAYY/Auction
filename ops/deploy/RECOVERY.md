@@ -83,7 +83,7 @@ timer 选每日 UTC 03:15（随机延迟 ≤15 分钟、CLI 最多两小时）�
 - 范围内容一律加密，即使异机副本关闭也一样；因此启用范围时 `age_recipient` 必填，且 PATH 中必须有 `age`。明文只存在于输出目录内的 0600 临时文件，封存后被主动删除；创建中途被杀可能留下 `.partial`，人工确认后删除，不能把它当作恢复材料。
 - 超过 `max_files`、`maximum_total_bytes`、单文件 64 MiB、符号链接、特殊文件、非 UTF-8 名称或控制字符时失败关闭，不做部分范围备份；失败阶段为 `scope`、错误码为 `scope_failed`，此时 archive/manifest 已存在但缺少 sidecar，不能当作完整恢复点。
 - 启用异机副本时，daily/monthly 的完成记录各自带 `scope`（密文与 sidecar 两个对象）；sidecar 最后上传，便于下载侧先核对摘要。旧待上传项没有范围对象时照常完成。
-- 本地保留清理只在回执的 `archive.scope` 与本机文件身份一致时删除这两个文件；身份不符或删除失败时保留并记录 `remove_failed`。
+- 本地保留清理只在回执的 `archive.scope` 与本机文件身份一致时删除这两个文件；身份不符或删除失败时保留并记录 `remove_failed`。对应的空锁文件 `.<archive>.scope.lock` 在 archive 淘汰后一并清理。
 
 恢复校验：
 
@@ -124,6 +124,8 @@ auction-cli backup scope-extract \
 
 ### 启用顺序
 
+以下路径按分体部署书写。合并部署先按[合并部署的 WAL 路径](#合并部署的-wal-路径)替换，否则第 5 步会因权限失败。
+
 1. 安装包含 WAL 子命令的 `auction-cli`。
 2. 在 postgres 账号 PATH 中安装 `zstd`、`age`、`pg_basebackup`（PG18），确认可执行且可运行 `/opt/auction/bin/auction-cli`。
 3. 建暂存目录 `postgres:auction 2770`（setgid），例如 tmpfiles 的 `d /var/lib/auction/wal-staging 2770 postgres auction - -`。
@@ -142,6 +144,25 @@ auction-cli backup scope-extract \
 6. 手工验证基础备份与上传：`sudo -u postgres … wal base-backup …` 输出 `status = created`，上传报告 `base.uploaded` 或 `base.already_present`，R2 `<prefix>/base/<ID>/` 三份对象齐全。同一天再次运行会创建新 ID，保留策略只在超过 3 份时删除最旧完整副本。
 7. 安装并启用 `auction-wal-upload.*` 与 `auction-base-backup.*`；只启用基础备份 timer 而不启用上传 timer 时，基础备份只在本地暂存。
 8. 以上全部通过后，才在停机门禁允许的窗口设置 `archive_mode = on`、`archive_timeout = 300` 并重启 PostgreSQL；不能用 `pg_ctl reload` 代替。
+
+### 合并部署的 WAL 路径
+
+合并部署的 `/var/lib/auction` 归运行账号且为 0700（`auction-server.service` 的 `StateDirectoryMode`，其中有配置与敏感文件），postgres 账号不能进入其下的任何目录。不要放宽它的权限：手工 `chmod` 会在下次服务启动时被 systemd 改回，之后 `archive_command` 持续失败、`pg_wal` 增长直到磁盘写满。暂存目录改放在它之外，一次性建立：
+
+```bash
+install -d -o postgres -g auction -m 2770 /var/lib/auction-wal
+```
+
+本章其余步骤与命令中的 `/var/lib/auction/wal-staging` 一律换成 `/var/lib/auction-wal`，`--config-dir /etc/auction` 换成 `/var/lib/auction/config`。安装 unit 示例时同步修改：
+
+| 位置 | 修改 |
+| --- | --- |
+| `postgresql.conf` 的 `archive_command` | `--staging-dir /var/lib/auction-wal` |
+| `auction-wal-upload.service` | `ExecStart` 的 `--config-dir` 与 `--staging-dir`；`ReadWritePaths=/var/lib/auction-wal` |
+| `auction-base-backup.service` | `ExecStart` 的 `--staging-dir`；`ReadWritePaths=/var/lib/auction-wal` |
+| `auction-alert-report.service` | `ExecStart` 的 `--config-dir`；启用 WAL 后追加 `--wal-staging-dir /var/lib/auction-wal` |
+
+`ReadWritePaths` 必须替换而不是追加：其中的路径不存在时 systemd 拒绝启动 unit。启用 `archive_mode` 之前，以 `sudo -u postgres test -w /var/lib/auction-wal` 确认 postgres 可写，并完成第 5、6 步的手工验证。
 
 ### 验证与失败处置
 

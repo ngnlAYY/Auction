@@ -40,6 +40,7 @@ archive_mode = off
 # archive_mode = on
 # archive_command = '/opt/auction/bin/auction-cli wal archive --staging-dir /var/lib/auction/wal-staging --recipient age1<收件人公钥> %p %f'
 # archive_timeout = 300
+# 合并部署的暂存目录是 /var/lib/auction-wal，见 ops/deploy/RECOVERY.md“合并部署的 WAL 路径”。
 
 # 不使用 archive_library：归档只走本机命令，压缩与加密都在暂存目录完成。
 # 时间点恢复窗口 14 天、WAL 与基础备份保留 21 天，由 R2 生命周期与锁定期实现。

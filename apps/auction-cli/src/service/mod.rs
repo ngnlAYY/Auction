@@ -12,7 +12,6 @@ use crate::cli::{
     OwnerSecretsArg, ReceiptContextArgs, ServiceAction, ServiceArgs, ShutdownArgs, UnitArgs,
 };
 use crate::config_dir::ConfigDir;
-use crate::deploy::unit_states;
 use crate::receipt::{self, Action, Outcome, ReceiptContext};
 
 mod guard;
@@ -173,18 +172,8 @@ async fn restart(
     if let Err(error) = state.verify_unchanged() {
         return Err(session.fail(error).await);
     }
-    if let Err(error) = stop_all(systemctl).await {
-        let observed = match unit_states(systemctl).await {
-            Ok(states) => serde_json::to_value(states)
-                .unwrap_or_else(|error| serde_json::json!({"status_error": error.to_string()})),
-            Err(status_error) => {
-                serde_json::json!({"status_error": format!("{status_error:#}")})
-            }
-        };
-        let error =
-            anyhow::anyhow!("restart 停止阶段失败；当前 unit 状态 {observed}；原因：{error:#}");
-        return Err(session.fail(error).await);
-    }
+    // 不变量：停机后必须走到持久回执；守卫持有到本函数返回，覆盖启动、成功回执与失败回执。
+    let _termination_shield = session.stop_shielded().await?;
     match launch(systemctl, &deployment, Some(&owner), timeout, Some(gate)).await {
         Ok(report) => {
             session
@@ -197,7 +186,7 @@ async fn restart(
         }
         Err(error) => {
             let error = error.context(
-                "重启未完成，所有服务角色当前均已停止；修正原因后请执行 auction-cli service start 恢复服务",
+                "重启未完成；请用 auction-cli service status 核对三角色状态，修正原因后执行 auction-cli service start 恢复服务（仍有角色在运行时先执行 auction-cli service stop）",
             );
             Err(session.fail(error).await)
         }

@@ -86,12 +86,14 @@ pub(crate) async fn database_facts(config: &AppConfig) -> anyhow::Result<Databas
     Ok(DatabaseFacts { version: migration.latest_version, size_bytes })
 }
 
-/// 用指定 CLI 离线校验备份；新旧 CLI 都必须通过，才算恢复点可用。
+/// 用指定 CLI 离线校验备份；新旧 CLI 都必须通过，才算恢复点可用。校验会把整份 archive 复制成匿名
+/// 快照，`snapshot_dir` 指定快照落点：必须是停机前空间门禁已按快照大小核对过的目录。
 pub(crate) async fn verify_backup_with_cli(
     cli: &Path,
     config_dir: &Path,
     manifest: &Path,
     database: &str,
+    snapshot_dir: &Path,
 ) -> anyhow::Result<()> {
     let manifest = manifest.to_str().context("备份 manifest 路径不是 UTF-8")?.to_owned();
     let database = database.to_owned();
@@ -99,6 +101,7 @@ pub(crate) async fn verify_backup_with_cli(
         cli,
         config_dir,
         &["backup", "verify", "--manifest", &manifest, "--database", &database],
+        snapshot_dir,
     )
     .await
     .with_context(|| format!("{} 未能校验本次备份", cli.display()))?;
@@ -182,20 +185,30 @@ pub(crate) fn resolve_install_dir(
     }
 }
 
+/// 显式设定 `TMPDIR`：新旧 CLI 都经它决定快照目录。继承的系统临时目录可能是装不下整份 dump 的
+/// tmpfs，且不在空间门禁内，会让部署在停机之后才因空间不足中止。
+fn cli_command(cli: &Path, config_dir: &str, arguments: &[&str], temp_dir: &Path) -> Command {
+    let mut command = Command::new(cli);
+    command
+        .arg("--config-dir")
+        .arg(config_dir)
+        .args(arguments)
+        .env("TMPDIR", temp_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
 async fn run_cli(
     cli: &Path,
     config_dir: &Path,
     arguments: &[&str],
+    temp_dir: &Path,
 ) -> anyhow::Result<std::process::Output> {
     let config_dir = config_dir.to_str().context("配置目录不是 UTF-8")?;
-    let child = Command::new(cli)
-        .arg("--config-dir")
-        .arg(config_dir)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
+    let child = cli_command(cli, config_dir, arguments, temp_dir)
         .spawn()
         .with_context(|| format!("启动 {} 失败", cli.display()))?;
     let output = tokio::time::timeout(CLI_TIMEOUT, child.wait_with_output())
@@ -223,7 +236,16 @@ async fn run_cli(
 mod tests {
     use std::path::Path;
 
-    use super::resolve_install_dir;
+    use super::{cli_command, resolve_install_dir};
+
+    /// 校验子进程的快照目录固定为空间门禁核对过的目录，不继承系统临时目录。
+    #[test]
+    fn backup_verification_snapshots_go_to_the_gated_directory() {
+        let backup_dir = Path::new("/var/backups/auction");
+        let command = cli_command(Path::new("/bin/true"), "/etc/auction", &[], backup_dir);
+        let temporary = command.as_std().get_envs().find(|(name, _)| *name == "TMPDIR");
+        assert_eq!(temporary.and_then(|(_, value)| value), Some(backup_dir.as_os_str()));
+    }
 
     #[test]
     fn stopped_roles_require_an_explicit_install_dir() {

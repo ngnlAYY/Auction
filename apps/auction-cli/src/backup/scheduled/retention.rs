@@ -9,8 +9,10 @@ use super::offsite::STAGING_DIRECTORY;
 use super::{
     completion,
     journal::Journal,
-    model::{FORMAT, Outcome, RunReceipt},
+    model::{CleanupRecord, FORMAT, Outcome, RunReceipt},
 };
+use crate::app::progress;
+use crate::backup::scope::scope_lock_archive;
 use crate::support::files::{FileIdentity, PrivateDirectory, is_not_found};
 
 pub(super) async fn clean(
@@ -166,7 +168,46 @@ pub(super) async fn clean(
         }
         current.cleanup.removed(archive.archive_file_name.clone());
     }
+    remove_orphan_scope_locks(output, &mut current.cleanup)
+}
+
+/// 删除 archive 已不存在的定时备份范围锁，使锁文件数不超过留存的备份数。
+///
+/// 不变量：范围锁只在 archive 发布之后才会被取得，而定时备份的 archive 名含一次性 UUID、不会重建，
+/// 因此 archive 缺失且取得到锁时，不会再有进程使用这个锁名。手工备份可以重用文件名，不在此清理。
+fn remove_orphan_scope_locks(
+    output: &PrivateDirectory,
+    cleanup: &mut CleanupRecord,
+) -> anyhow::Result<()> {
+    for name in output.names()? {
+        let Some(archive) = scope_lock_archive(&name) else { continue };
+        if !is_scheduled_archive(archive) || output.contains(archive)? {
+            continue;
+        }
+        let removed = match output.try_lock(&name) {
+            // 持锁删除；另一个进程仍持有时留给下一次清理。
+            Ok(Some(_lock)) => output
+                .open(&name)
+                .and_then(|file| Ok(FileIdentity::of(&file.metadata()?)))
+                .and_then(|identity| output.remove(&name, identity)),
+            Ok(None) => continue,
+            Err(error) => Err(error),
+        };
+        // 空锁文件不影响恢复点：删除失败记入回执，不使已完成的备份失败。
+        if let Err(error) = removed {
+            progress(format_args!("清理范围锁文件失败：{name}：{error:#}"));
+            cleanup.skip(&name, "scope_lock_remove_failed");
+        }
+    }
     Ok(())
+}
+
+/// 与 [`RunReceipt::archive_name`] 的命名一致：`scheduled-<UTC 时刻>-<UUID>.dump`。
+fn is_scheduled_archive(name: &str) -> bool {
+    name.strip_prefix("scheduled-")
+        .and_then(|rest| rest.strip_suffix(".dump"))
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(_, run_id)| Uuid::parse_str(run_id).is_ok())
 }
 
 fn receipt_id(name: &str) -> Option<Uuid> {
@@ -222,5 +263,38 @@ fn remove_optional(
         }
         Err(error) if is_not_found(&error) => Ok(()),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::remove_orphan_scope_locks;
+    use crate::backup::scheduled::model::RunReceipt;
+    use crate::support::files::PrivateDirectory;
+    use crate::support::temp_root::TempRoot;
+
+    /// 只删除 archive 已淘汰且无人持有的定时备份锁；留存备份、活动持有者与手工备份的锁保留。
+    #[test]
+    fn scope_locks_are_removed_with_their_archives() {
+        let root = TempRoot::new("scope-lock-retention", 0o700);
+        let output = PrivateDirectory::prepare(root.path()).expect("输出目录");
+        let archive = || RunReceipt::new("auction", Path::new("/unused")).archive_name();
+        let lock_name = |archive: &str| format!(".{archive}.scope.lock");
+        let (gone, retained, busy) = (archive(), archive(), archive());
+        output.create_file(&retained, 0o600).expect("留存 archive");
+        for name in [gone.as_str(), retained.as_str(), "manual.dump"] {
+            drop(output.try_lock(&lock_name(name)).expect("建锁").expect("取锁"));
+        }
+        let held = output.try_lock(&lock_name(&busy)).expect("建锁").expect("持锁");
+
+        let mut receipt = RunReceipt::new("auction", root.path());
+        remove_orphan_scope_locks(&output, &mut receipt.cleanup).expect("清理");
+        let exists = |name: &str| output.contains(&lock_name(name)).expect("查询");
+        assert!(!exists(&gone));
+        assert!(exists(&retained) && exists(&busy) && exists("manual.dump"));
+        assert_eq!(receipt.cleanup.skipped_count, 0);
+        drop(held);
     }
 }

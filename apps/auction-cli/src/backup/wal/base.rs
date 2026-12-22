@@ -23,10 +23,11 @@ use tokio::{
 
 use super::model::manifest::BaseManifest;
 use super::model::paths::{
-    base_cipher_path, base_id, base_manifest_path, require_staging_dir, valid_recipient,
+    base_cipher_path, base_id, base_manifest_path, require_staging_dir, valid_base_id,
+    valid_recipient,
 };
 use super::model::scan::{read_base_manifest, regular_or_none};
-use super::model::{BASE_CIPHER_SUFFIX, BASE_MANIFEST_FORMAT};
+use super::model::{BASE_CIPHER_SUFFIX, BASE_MANIFEST_FORMAT, BASE_MANIFEST_SUFFIX};
 use super::staging::{STAGED_MODE, STDERR_LIMIT, TempPathGuard, temp_path, write_staged_manifest};
 use crate::{
     app::progress,
@@ -68,8 +69,12 @@ pub(super) async fn run(request: &Request) -> anyhow::Result<Outcome> {
     let started =
         u64::try_from(started_at.timestamp()).context("基础备份开始时间早于 UNIX 纪元")?;
     let backup_id = base_id(started_at);
-    let lock_path = request.staging_dir.join(format!(".{backup_id}.lock"));
+    let lock_path = base_lock_path(&request.staging_dir, &backup_id);
     let _lock = files::lock_file(&lock_path, "同一基础备份身份正在创建")?;
+    // 残留清理是为本次腾空间的尽力动作：失败只写日志，不能让本周没有基础备份。
+    if let Err(error) = discard_interrupted(&request.staging_dir) {
+        progress(format_args!("wal_base_backup 清理中断残留失败：{error:#}"));
+    }
     if let Some(outcome) = resolve_existing(&request.staging_dir, &backup_id).await? {
         return Ok(outcome);
     }
@@ -103,6 +108,60 @@ pub(super) async fn run(request: &Request) -> anyhow::Result<Outcome> {
         },
     };
     publish(&tools, &request.staging_dir, &backup_id, started).await
+}
+
+fn base_lock_path(directory: &Path, backup_id: &str) -> PathBuf {
+    directory.join(format!(".{backup_id}.lock"))
+}
+
+/// 删除此前被强制终止（超时、OOM、重启）的基础备份留下的临时文件。备份身份按开始秒派生，下一次
+/// 运行不会复用旧名，只能在这里按命名规则回收。
+///
+/// 不变量：只删除从未发布的临时名，且先取得该身份的锁——创建进程从建立临时文件之前到退出一直
+/// 持有它，取不到即仍在运行，保留。已发布的密文是另一个硬链接，不受影响。
+fn discard_interrupted(directory: &Path) -> anyhow::Result<()> {
+    let mut removed = false;
+    for entry in fs::read_dir(directory)
+        .with_context(|| format!("枚举暂存目录失败：{}", directory.display()))?
+    {
+        let entry =
+            entry.with_context(|| format!("读取暂存目录项失败：{}", directory.display()))?;
+        let file_name = entry.file_name();
+        let Some(backup_id) = file_name.to_str().and_then(interrupted_base_id) else { continue };
+        let path = entry.path();
+        let _lock =
+            match files::lock_existing(&base_lock_path(directory, backup_id), "该基础备份仍在创建")
+            {
+                Ok(lock) => lock,
+                Err(error) => {
+                    progress(format_args!(
+                        "wal_base_backup status=interrupted_kept path={}：{error:#}",
+                        path.display()
+                    ));
+                    continue;
+                }
+            };
+        match process::remove_stale(&path, "中断的基础备份临时文件") {
+            Ok(()) => {
+                removed = true;
+                progress(format_args!(
+                    "wal_base_backup status=discarded_interrupted path={}",
+                    path.display()
+                ));
+            }
+            Err(error) => progress(format_args!("wal_base_backup {error:#}")),
+        }
+    }
+    if removed { files::sync_directory(directory, "暂存目录") } else { Ok(()) }
+}
+
+/// 基础备份密文或 manifest 的临时名所属的备份身份；其他文件名返回 None。
+fn interrupted_base_id(name: &str) -> Option<&str> {
+    let published = name.strip_suffix(".tmp")?;
+    let backup_id = published
+        .strip_suffix(BASE_MANIFEST_SUFFIX)
+        .or_else(|| published.strip_suffix(BASE_CIPHER_SUFFIX))?;
+    valid_base_id(backup_id).then_some(backup_id)
 }
 
 /// `-D -` 只允许 tar 格式且不能使用 WAL streaming；`-X fetch` 把所需 WAL 并入 `base.tar`。
@@ -373,10 +432,11 @@ mod tests {
 
     use super::super::model::manifest::BaseManifest;
     use super::{
-        CreateStatus, Request, Tool, Tools, base_cipher_path, base_manifest_path, resolve_existing,
-        run,
+        CreateStatus, Request, Tool, Tools, base_cipher_path, base_lock_path, base_manifest_path,
+        discard_interrupted, resolve_existing, run,
     };
     use crate::support::digest::sha256_file;
+    use crate::support::files;
     use crate::support::temp_root::TempRoot;
 
     struct Fixture {
@@ -473,6 +533,40 @@ mod tests {
         assert!(error.to_string().contains("zstd"));
         assert!(!base_cipher_path(&fixture.staging(), BACKUP_ID).exists());
         assert!(!base_manifest_path(&fixture.staging(), BACKUP_ID).exists());
+    }
+
+    /// 被杀进程留下的临时文件由下一次运行回收；仍持锁的身份、已发布密文与其他文件保留。
+    #[test]
+    fn interrupted_temporaries_are_discarded_unless_their_creator_is_alive() {
+        let fixture = Fixture::new();
+        let staging = fixture.staging();
+        let running = "base-20261111T031500Z";
+        let kept = [
+            format!("{BACKUP_ID}.tar.zst.age"),
+            format!("{running}.tar.zst.age.tmp"),
+            "000000010000000000000001.zst.age.tmp".to_owned(),
+            "base-other.tar.zst.age.tmp".to_owned(),
+        ];
+        let stale = [
+            format!("{BACKUP_ID}.tar.zst.age.tmp"),
+            format!("{BACKUP_ID}.tar.zst.age.manifest.json.tmp"),
+        ];
+        for name in kept.iter().chain(&stale) {
+            fs::write(staging.join(name), b"partial").expect("预置文件");
+        }
+        drop(files::lock_file(&base_lock_path(&staging, BACKUP_ID), "占用").expect("残留锁文件"));
+        let held = files::lock_file(&base_lock_path(&staging, running), "占用").expect("持锁");
+
+        discard_interrupted(&staging).expect("清理");
+        for name in &kept {
+            assert!(staging.join(name).exists(), "{name} 必须保留");
+        }
+        for name in &stale {
+            assert!(!staging.join(name).exists(), "{name} 必须清理");
+        }
+        drop(held);
+        discard_interrupted(&staging).expect("再次清理");
+        assert!(!staging.join(&kept[1]).exists(), "创建进程退出后回收");
     }
 
     #[tokio::test]

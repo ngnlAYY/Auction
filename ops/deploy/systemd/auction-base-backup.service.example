@@ -3,6 +3,7 @@
 # 连接使用 libpq 默认值（本机 socket、peer 认证），执行账号必须有 REPLICATION 权限或为
 # 超级用户；pg_basebackup -D - 要求集群没有额外表空间。
 # 暂存目录由归档命令与上传器共用，必须预建为 postgres:auction、2770（见 RECOVERY.md）。
+# 合并部署须把下面的 --staging-dir 与 ReadWritePaths 换成 RECOVERY.md“合并部署的 WAL 路径”中的值。
 # 把 --recipient 换成 [backup.offsite] age_recipient 的公钥；私钥离线保存，服务器只放公钥。
 [Unit]
 Description=Auction weekly PostgreSQL base backup

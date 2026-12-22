@@ -28,6 +28,9 @@ mod temporary;
 
 pub(crate) use sidecar::{ScopeSidecar, bundle_file_name, sidecar_file_name};
 
+/// 范围锁文件名固定为 `.<archive>.scope.lock`，由保留清理在 archive 淘汰后删除。
+const SCOPE_LOCK_SUFFIX: &str = ".scope.lock";
+
 /// 写入备份回执的范围投影；只含摘要与规模，可在后续异机阶段核对原文件。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,7 +85,7 @@ pub(crate) async fn create(
         anyhow::bail!("启用备份范围时必须配置 [backup.offsite].age_recipient");
     }
     let recipient_sha256 = sha256_bytes(recipient.as_bytes());
-    let lock_path = output_dir.join(format!(".{archive_name}.scope.lock"));
+    let lock_path = output_dir.join(format!(".{archive_name}{SCOPE_LOCK_SUFFIX}"));
     let _scope_lock = files::lock_file(&lock_path, "同一备份范围正在生成或恢复")?;
     if let Some(summary) =
         recover_scope_pair(&output_dir, archive, &archive_name, &recipient_sha256).await?
@@ -447,7 +450,12 @@ pub(crate) async fn verify(
 pub(crate) fn is_scope_artifact_name(name: &str) -> bool {
     name.ends_with(sidecar::SIDECAR_SUFFIX)
         || name.ends_with(sidecar::BUNDLE_SUFFIX)
-        || (name.starts_with('.') && name.ends_with(".scope.lock"))
+        || (name.starts_with('.') && name.ends_with(SCOPE_LOCK_SUFFIX))
+}
+
+/// 锁文件名对应的 archive 名；不是范围锁时返回 None。
+pub(crate) fn scope_lock_archive(name: &str) -> Option<&str> {
+    name.strip_prefix('.')?.strip_suffix(SCOPE_LOCK_SUFFIX).filter(|archive| !archive.is_empty())
 }
 
 #[cfg(test)]
