@@ -47,8 +47,9 @@ const LIST_PAGES: [(&str, &str); 4] = [
 /// `perf_return_seed` 给每个成交 lot 一个确定编号 n，`perf_return_dispatch` 按 n 的取模分布展开
 /// 每个义务的派发、履约状态与退件案件。货款每 10 个 lot 退回 1 个、退款（就绪的 3/50）与 COD 各按
 /// 固定比例退回；退回后的状态覆盖代管、补寄、待决定、Take 待执行/结果未知与留箱。另有 500 封无法
-/// 绑定的退件（隔离、待核验、已复核）、每 50 个 lot 一条已收回的恢复记录及其 `cod_returned` 处置，
-/// 以及与退件无关的 3 万条普通投递和 4.8 万封普通入站邮件。所有时刻都早于余额观察（稳态）。
+/// 绑定的退件（隔离、待核验、已复核）、每 50 个 lot 一条已收回的恢复记录（连同它消费的 COD 退件与
+/// `cod_returned` 处置），以及与退件无关的 3 万条普通投递和 4.8 万封普通入站邮件。所有时刻都早于
+/// 余额观察（稳态）。
 const RETURN_HISTORY_SQL: &str = r#"
 CREATE TABLE public.perf_return_seed AS
 SELECT row_number() OVER (ORDER BY a.sequence, l.lot_number)::int AS n,
@@ -111,7 +112,8 @@ SELECT r.*, r.base_at + interval '1 hour' AS sent_at,
        md5('dlv-' || r.kind || '-' || r.n)::uuid AS first_delivery_id,
        CASE WHEN r.return_case = 'resent' THEN md5('dlv2-' || r.kind || '-' || r.n)::uuid END AS second_delivery_id,
        CASE WHEN r.return_case IN ('held', 'resent') THEN md5('take-' || r.kind || '-' || r.n)::uuid END AS take_delivery_id,
-       CASE WHEN r.return_case IS NOT NULL THEN md5('mail-' || r.kind || '-' || r.n)::uuid END AS return_mail_id
+       CASE WHEN r.return_case IS NOT NULL THEN md5('mail-' || r.kind || '-' || r.n)::uuid END AS return_mail_id,
+       (700000 + row_number() OVER (ORDER BY r.return_case IS NULL, r.kind, r.n))::text AS return_external_mail_id
 FROM rows r;
 
 INSERT INTO public.settlement_funding_accounts (uid, status, accounting_mode)
@@ -143,7 +145,8 @@ WHERE o.kind <> 'handoff' OR s.world_id = 'isekai';
 INSERT INTO public.deliveries
   (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status,
    fencing_version, attempt_count, claimed_at, sending_at, completed_at, external_reference,
-   failure_code, result_metadata, created_at, updated_at)
+   failure_code, result_metadata, created_at, updated_at, activation_command_id,
+   activation_request_digest, activated_at)
 SELECT x.delivery_id, md5('cmd-' || x.delivery_id)::uuid,
        decode(md5('dg-' || x.delivery_id) || md5('dh-' || x.delivery_id), 'hex'),
        x.origin_kind, x.origin_id, x.recipient, x.payload, x.status, 1, 1, x.at, x.at,
@@ -151,7 +154,11 @@ SELECT x.delivery_id, md5('cmd-' || x.delivery_id)::uuid,
        CASE WHEN x.status = 'succeeded' THEN 'mooglemail:' || x.world || ':' || x.operation || ':'
             || (1000000 + row_number() OVER (ORDER BY x.delivery_id)) END,
        CASE WHEN x.status = 'manual_reconcile' THEN 'send_outcome_unknown' END,
-       '{}'::jsonb, x.at, x.at + interval '1 minute'
+       '{}'::jsonb, x.at, x.at + interval '1 minute',
+       CASE WHEN x.operation = 'take' THEN md5('activate-' || x.delivery_id)::uuid END,
+       CASE WHEN x.operation = 'take' THEN
+            decode(md5('ag-' || x.delivery_id) || md5('ah-' || x.delivery_id), 'hex') END,
+       CASE WHEN x.operation = 'take' THEN x.at END
 FROM (
   SELECT d.first_delivery_id AS delivery_id, 'settlement' AS origin_kind,
          d.obligation_id::text AS origin_id, 'perf-recipient-' || (d.n % 500) AS recipient,
@@ -177,7 +184,7 @@ FROM (
          'settlement_return:' || d.return_mail_id, 'MoogleMail', d.dispatch_world, 'take',
          'succeeded', d.sent_at + interval '3 days',
          jsonb_build_object('schema_version', 1, 'operation', 'take', 'world', d.dispatch_world,
-             'template', 'settlement_return_take')
+             'template', 'settlement_return_take', 'external_mail_id', d.return_external_mail_id)
   FROM public.perf_return_dispatch d WHERE d.take_delivery_id IS NOT NULL
   UNION ALL
   SELECT md5('dlv-misc-' || g)::uuid,
@@ -220,17 +227,61 @@ SELECT md5('alloc-tax-' || s.n)::uuid, '1001', 'tax', s.lot_id, NULL, s.price / 
        NULL, 1, s.base_at
 FROM public.perf_return_seed s;
 
+INSERT INTO public.inbound_mail
+  (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest, received_at, status,
+   decision_code, decision_metadata, processed_at, created_at, sender, subject)
+SELECT x.id, x.world || ':bot', x.external_mail_id, x.world, x.mail_kind,
+       decode(md5('in-' || x.id) || md5('in2-' || x.id), 'hex'), x.received_at, 'accepted',
+       x.decision_code, x.metadata, x.received_at + interval '5 seconds',
+       x.received_at + interval '5 seconds', x.sender, x.subject
+FROM (
+  SELECT md5('inbound-' || g)::uuid AS id, (100000 + g)::text AS external_mail_id,
+         CASE WHEN g % 4 = 0 THEN 'isekai' ELSE 'main' END AS world,
+         (ARRAY['bid', 'delivery', 'equipment', 'registration', 'delivery', 'bid'])[1 + g % 6] AS mail_kind,
+         now() - ((g * 900) || ' seconds')::interval AS received_at,
+         (ARRAY['bid_accepted', 'cod_paid', 'equipment_registered', 'user_registered', 'cod_paid',
+                'bid_rejected'])[1 + g % 6] AS decision_code,
+         '{}'::jsonb AS metadata, NULL::text AS sender, NULL::text AS subject
+  FROM generate_series(1, 48000) AS g
+  UNION ALL
+  SELECT d.return_mail_id, d.return_external_mail_id, d.dispatch_world, 'delivery', d.sent_at + interval '2 days', 'settlement_recovery_returned',
+         jsonb_build_object('obligation_id', d.obligation_id::text,
+             'credits', CASE WHEN d.kind IN ('payout', 'refund') THEN d.amount ELSE 0 END, 'cod', 0,
+             'attachment_ids', CASE WHEN d.kind = 'cod' THEN jsonb_build_array((900000 + d.n)::text)
+                                    ELSE '[]'::jsonb END), NULL, NULL
+  FROM public.perf_return_dispatch d WHERE d.return_mail_id IS NOT NULL
+  UNION ALL
+  SELECT md5('mail-recovery-' || s.n)::uuid, (600000 + s.n)::text, s.world_id, 'delivery',
+         s.base_at + interval '8 days', 'settlement_recovery_returned',
+         jsonb_build_object('obligation_id', md5('cod-' || s.n)::uuid::text, 'credits', 0, 'cod', 0,
+             'attachment_ids', '[]'::jsonb),
+         'MoogleMail', '[RTS] Auction Equipment Delivery [' || md5('cod-' || s.n)::uuid || ']'
+  FROM public.perf_return_seed s WHERE s.n % 50 = 24
+  UNION ALL
+  SELECT md5('mail-unbound-' || g)::uuid, (800000 + g)::text, 'main', 'delivery',
+         now() - ((g * 21600) || ' seconds')::interval, 'settlement_recovery_returned',
+         jsonb_build_object('obligation_id', md5('payout-' || (g * 7 % 10000 + 1))::text,
+             'credits', 1000, 'cod', 0, 'attachment_ids', '[]'::jsonb), NULL, NULL
+  FROM generate_series(1, 500) AS g
+) AS x;
+
 INSERT INTO public.settlement_recoveries
   (id, auction_id, lot_id, world_id, equipment_id, winner_user_id, payment_obligation_id,
    equipment_obligation_id, seller_payout_obligation_id, buyer_refund_obligation_id,
-   policy_version, payment_deadline_at, stage, resolution, state_version, created_at, updated_at,
-   completed_at)
+   policy_version, payment_deadline_at, stage, resolution, state_version, return_mail_id,
+   return_external_mail_id, created_at, updated_at, completed_at)
 SELECT md5('recovery-' || s.n)::uuid, s.auction_id, s.lot_id, s.world_id, s.equipment_id,
        s.buyer_id, md5('cod-' || s.n)::uuid,
        CASE WHEN s.world_id = 'isekai' THEN md5('handoff-' || s.n)::uuid END,
        md5('payout-' || s.n)::uuid, md5('refund-' || s.n)::uuid, 1,
-       s.base_at + interval '7 days', 'completed', 'reclaimed', 4, s.base_at,
+       s.base_at + interval '7 days', 'completed', 'reclaimed', 4,
+       md5('mail-recovery-' || s.n)::uuid, (600000 + s.n)::text, s.base_at,
        s.base_at + interval '9 days', s.base_at + interval '9 days'
+FROM public.perf_return_seed s WHERE s.n % 50 = 24;
+
+INSERT INTO public.settlement_recovery_return_consumptions (return_mail_id, recovery_id, recorded_at)
+SELECT md5('mail-recovery-' || s.n)::uuid, md5('recovery-' || s.n)::uuid,
+       s.base_at + interval '8 days 5 seconds'
 FROM public.perf_return_seed s WHERE s.n % 50 = 24;
 
 INSERT INTO public.delivery_dispositions
@@ -239,38 +290,6 @@ INSERT INTO public.delivery_dispositions
 SELECT md5('dlv-cod-' || s.n)::uuid, 1, 'cod_returned', md5('recovery-' || s.n)::uuid, 'worker',
        'recovery', 'recovery_reclaimed', true, s.base_at + interval '9 days'
 FROM public.perf_return_seed s WHERE s.n % 50 = 24;
-
-INSERT INTO public.inbound_mail
-  (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest, received_at, status,
-   decision_code, decision_metadata, processed_at, created_at)
-SELECT x.id, x.world || ':bot', x.external_mail_id, x.world, x.mail_kind,
-       decode(md5('in-' || x.id) || md5('in2-' || x.id), 'hex'), x.received_at, 'accepted',
-       x.decision_code, x.metadata, x.received_at + interval '5 seconds',
-       x.received_at + interval '5 seconds'
-FROM (
-  SELECT md5('inbound-' || g)::uuid AS id, (100000 + g)::text AS external_mail_id,
-         CASE WHEN g % 4 = 0 THEN 'isekai' ELSE 'main' END AS world,
-         (ARRAY['bid', 'delivery', 'equipment', 'registration', 'delivery', 'bid'])[1 + g % 6] AS mail_kind,
-         now() - ((g * 900) || ' seconds')::interval AS received_at,
-         (ARRAY['bid_accepted', 'cod_paid', 'equipment_registered', 'user_registered', 'cod_paid',
-                'bid_rejected'])[1 + g % 6] AS decision_code,
-         '{}'::jsonb AS metadata
-  FROM generate_series(1, 48000) AS g
-  UNION ALL
-  SELECT d.return_mail_id, (700000 + row_number() OVER (ORDER BY d.return_mail_id))::text,
-         d.dispatch_world, 'delivery', d.sent_at + interval '2 days', 'settlement_recovery_returned',
-         jsonb_build_object('obligation_id', d.obligation_id::text,
-             'credits', CASE WHEN d.kind IN ('payout', 'refund') THEN d.amount ELSE 0 END, 'cod', 0,
-             'attachment_ids', CASE WHEN d.kind = 'cod' THEN jsonb_build_array((900000 + d.n)::text)
-                                    ELSE '[]'::jsonb END)
-  FROM public.perf_return_dispatch d WHERE d.return_mail_id IS NOT NULL
-  UNION ALL
-  SELECT md5('mail-unbound-' || g)::uuid, (800000 + g)::text, 'main', 'delivery',
-         now() - ((g * 21600) || ' seconds')::interval, 'settlement_recovery_returned',
-         jsonb_build_object('obligation_id', md5('payout-' || (g * 7 % 10000 + 1))::text,
-             'credits', 1000, 'cod', 0, 'attachment_ids', '[]'::jsonb)
-  FROM generate_series(1, 500) AS g
-) AS x;
 
 INSERT INTO public.settlement_return_evidence
   (return_mail_id, match_state, reason_code, obligation_id, delivery_id, previous_execution_state,
@@ -309,6 +328,19 @@ SELECT md5('mail-unbound-' || g)::uuid, 'main',
        CASE WHEN g % 10 <> 0 AND g % 5 <> 1
             THEN now() - ((g * 21600) || ' seconds')::interval + interval '1 day' END
 FROM generate_series(1, 500) AS g;
+
+INSERT INTO public.settlement_return_actions
+  (return_mail_id, world_id, source_external_mail_id, expected_credits, expected_cod,
+   expected_attachment_ids, execution_state, delivery_id, prepare_command_id,
+   prepare_request_digest, activate_command_id, activate_request_digest, state_version,
+   created_at, updated_at, completed_at)
+SELECT d.return_mail_id, d.dispatch_world, d.return_external_mail_id,
+       CASE WHEN d.kind IN ('payout', 'refund') THEN d.amount ELSE 0 END, 0,
+       CASE WHEN d.kind = 'cod' THEN ARRAY[(900000 + d.n)::text] ELSE '{}'::text[] END,
+       'satisfied', t.id, t.command_id, t.request_digest, t.activation_command_id,
+       t.activation_request_digest, 3, t.created_at, t.updated_at, t.completed_at
+FROM public.perf_return_dispatch d
+JOIN public.deliveries t ON t.id = d.take_delivery_id;
 
 INSERT INTO public.settlement_return_takes
   (return_mail_id, take_delivery_id, original_delivery_id, obligation_id, world_id,
