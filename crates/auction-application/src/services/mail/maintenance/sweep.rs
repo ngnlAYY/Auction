@@ -10,7 +10,6 @@ use uuid::Uuid;
 use super::MailboxMaintenanceReport;
 use super::MailboxMaintenanceService;
 use super::diagnostics::{check_deadline, record_unpersisted_error, repository_error};
-use super::matching::notice_subject_matches;
 use crate::errors::ApplicationError;
 use crate::ports::mail::{
     MoogleMailboxFailedSend, MoogleMailboxSentEntries, MoogleMailboxSentEntry,
@@ -18,6 +17,7 @@ use crate::ports::mail::{
     mail_recipient_is_list_projection,
 };
 use crate::ports::operations::ExternalWriteActivity;
+use crate::ports::recovery::subject_is_list_projection;
 
 /// 单轮最多核对的投递数。
 const RECOVERY_PER_SWEEP: usize = 20;
@@ -320,7 +320,7 @@ fn unique_failed_entry<'a>(
         coverage.covers(entry.sent_at)
             && (target.not_before..=target.not_after).contains(&entry.sent_at)
             && mail_recipient_is_list_projection(&entry.recipient, &target.expectation.recipient)
-            && notice_subject_matches(&target.expectation.subject, &entry.subject)
+            && subject_is_list_projection(&entry.subject, &target.expectation.subject)
     });
     let entry = hits.next()?;
     (hits.next().is_none() && auction_domain::valid_positive_decimal(&entry.external_mail_id, 64))

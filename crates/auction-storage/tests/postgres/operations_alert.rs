@@ -1232,17 +1232,17 @@ async fn postgres_operations_alert_webhook_respects_silence_window() {
         .await
         .expect("首次投递成功");
 
-    let silence = auction_application::operations::OperationsAlertSilenceCommand::new(
+    let silence = auction_application::operations::OperationsAlertOperatorCommand::new(
         Uuid::new_v4(),
         fingerprint,
         1,
-        3_600,
+        Some(3_600),
         "operator",
         "planned maintenance",
     )
     .expect("构造静默命令");
     let silenced_until = store
-        .silence_alert(silence)
+        .record_operator_fact(silence)
         .await
         .expect("写入静默")
         .silenced_until
@@ -1331,17 +1331,17 @@ async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preser
     assert!(!claim.summary.contains("已恢复"), "活动告警批次不得渲染恢复提示：{}", claim.summary);
 
     // 领取之后、入队确认之前提交的静默，不能被入队冷却覆盖成更早的时间。
-    let silence = auction_application::operations::OperationsAlertSilenceCommand::new(
+    let silence = auction_application::operations::OperationsAlertOperatorCommand::new(
         Uuid::new_v4(),
         fingerprint,
         1,
-        7 * 24 * 3_600,
+        Some(7 * 24 * 3_600),
         "operator",
         "planned maintenance",
     )
     .expect("构造静默命令");
     let silenced_until = store
-        .silence_alert(silence)
+        .record_operator_fact(silence)
         .await
         .expect("写入静默")
         .silenced_until
@@ -1815,47 +1815,49 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
     .expect("读取重复通知时间");
 
     let command_id = Uuid::new_v4();
-    let acknowledge = auction_application::operations::OperationsAlertAcknowledgeCommand::new(
+    let acknowledge = auction_application::operations::OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
         1,
+        None,
         "operator",
         "investigating",
     )
     .expect("构造确认命令");
-    let first = store.acknowledge_alert(acknowledge.clone()).await.expect("确认告警");
+    let first = store.record_operator_fact(acknowledge.clone()).await.expect("确认告警");
     assert_eq!(
         (first.action.as_str(), first.silenced_until, first.replayed),
         ("acknowledge", None, false)
     );
-    let replay = store.acknowledge_alert(acknowledge).await.expect("同参重放");
+    let replay = store.record_operator_fact(acknowledge).await.expect("同参重放");
     assert_eq!((replay.action.as_str(), replay.replayed), ("acknowledge", true));
 
-    let changed = auction_application::operations::OperationsAlertAcknowledgeCommand::new(
+    let changed = auction_application::operations::OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
         1,
+        None,
         "operator",
         "another reason",
     )
     .expect("构造换参确认命令");
     assert_matches!(
-        store.acknowledge_alert(changed).await,
+        store.record_operator_fact(changed).await,
         Err(auction_application::core::ApplicationError::OperationsAlert(
             auction_application::operations::OperationsAlertError::IdentityConflict
         ))
     );
-    let silence = auction_application::operations::OperationsAlertSilenceCommand::new(
+    let silence = auction_application::operations::OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
         1,
-        3_600,
+        Some(3_600),
         "operator",
         "investigating",
     )
     .expect("构造同 ID 静默命令");
     assert_matches!(
-        store.silence_alert(silence).await,
+        store.record_operator_fact(silence).await,
         Err(auction_application::core::ApplicationError::OperationsAlert(
             auction_application::operations::OperationsAlertError::IdentityConflict
         ))
@@ -1890,9 +1892,9 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
 async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     use auction_application::core::ApplicationError;
     use auction_application::operations::{
-        OperationsAlertAcknowledgeCommand, OperationsAlertConsoleQuery, OperationsAlertError,
-        OperationsAlertFilter, OperationsAlertObserveCommand, OperationsAlertRuntimeStatus,
-        OperationsAlertSignal, OperationsAlertSilenceCommand, OperationsAlertSourceObservation,
+        OperationsAlertConsoleQuery, OperationsAlertError, OperationsAlertFilter,
+        OperationsAlertObserveCommand, OperationsAlertOperatorCommand,
+        OperationsAlertRuntimeStatus, OperationsAlertSignal, OperationsAlertSourceObservation,
     };
 
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -1954,21 +1956,22 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
         .expect("读取操作者事实数")
     };
     let acknowledge = |command_id, generation| {
-        OperationsAlertAcknowledgeCommand::new(
+        OperationsAlertOperatorCommand::new(
             command_id,
             fingerprint,
             generation,
+            None,
             "operator",
             "核对中",
         )
         .expect("构造确认命令")
     };
     let silence = |command_id, generation| {
-        OperationsAlertSilenceCommand::new(
+        OperationsAlertOperatorCommand::new(
             command_id,
             fingerprint,
             generation,
-            3_600,
+            Some(3_600),
             "operator",
             "核对中",
         )
@@ -1985,8 +1988,8 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     let old_acknowledge = acknowledge(Uuid::new_v4(), generation);
     let old_silence = silence(Uuid::new_v4(), generation);
     let first_acknowledge =
-        store.acknowledge_alert(old_acknowledge.clone()).await.expect("确认首轮");
-    let first_silence = store.silence_alert(old_silence.clone()).await.expect("静默首轮");
+        store.record_operator_fact(old_acknowledge.clone()).await.expect("确认首轮");
+    let first_silence = store.record_operator_fact(old_silence.clone()).await.expect("静默首轮");
 
     observe(false, 2).await.expect("观察到恢复");
     let resolved = read_alert().await;
@@ -2003,8 +2006,8 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     assert_eq!(current.silenced_until, None);
 
     for result in [
-        store.acknowledge_alert(acknowledge(Uuid::new_v4(), generation)).await,
-        store.silence_alert(silence(Uuid::new_v4(), generation)).await,
+        store.record_operator_fact(acknowledge(Uuid::new_v4(), generation)).await,
+        store.record_operator_fact(silence(Uuid::new_v4(), generation)).await,
     ] {
         assert_matches!(
             result,
@@ -2012,12 +2015,12 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
             "旧页面不能处置复发告警：{result:?}"
         );
     }
-    let ack_replay = store.acknowledge_alert(old_acknowledge).await.expect("重放首轮确认");
+    let ack_replay = store.record_operator_fact(old_acknowledge).await.expect("重放首轮确认");
     assert!(ack_replay.replayed);
     assert_eq!(ack_replay.command_id, first_acknowledge.command_id);
     assert_eq!(ack_replay.action, first_acknowledge.action);
     assert_eq!(ack_replay.silenced_until, first_acknowledge.silenced_until);
-    let silence_replay = store.silence_alert(old_silence).await.expect("重放首轮静默");
+    let silence_replay = store.record_operator_fact(old_silence).await.expect("重放首轮静默");
     assert!(silence_replay.replayed);
     assert_eq!(silence_replay.command_id, first_silence.command_id);
     assert_eq!(silence_replay.action, first_silence.action);
@@ -2028,9 +2031,9 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     );
     for result in [
         store
-            .acknowledge_alert(acknowledge(first_acknowledge.command_id, current_generation))
+            .record_operator_fact(acknowledge(first_acknowledge.command_id, current_generation))
             .await,
-        store.silence_alert(silence(first_silence.command_id, current_generation)).await,
+        store.record_operator_fact(silence(first_silence.command_id, current_generation)).await,
     ] {
         assert_matches!(
             result,
@@ -2042,11 +2045,11 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     assert_eq!(count_facts().await, 2, "旧请求均不得追加事实");
 
     let fresh_acknowledge = store
-        .acknowledge_alert(acknowledge(Uuid::new_v4(), current_generation))
+        .record_operator_fact(acknowledge(Uuid::new_v4(), current_generation))
         .await
         .expect("确认当前故障");
     let fresh_silence = store
-        .silence_alert(silence(Uuid::new_v4(), current_generation))
+        .record_operator_fact(silence(Uuid::new_v4(), current_generation))
         .await
         .expect("静默当前故障");
     assert!(!fresh_acknowledge.replayed && !fresh_silence.replayed);

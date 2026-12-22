@@ -8,8 +8,8 @@ use serde_json::json;
 use super::MailboxMaintenanceService;
 use super::diagnostics::{check_deadline, record_unpersisted_error, repository_error};
 use super::matching::{
-    frozen_entry_matches, frozen_state_matches, notice_subject_matches, recovered_state_matches,
-    return_take_assets_match, same_send_content, sent_matches, take_assets_match,
+    frozen_entry_matches, frozen_state_matches, recovered_state_matches, return_take_assets_match,
+    same_send_content, sent_matches, take_assets_match,
 };
 use super::sweep::sent_metadata;
 use crate::errors::ApplicationError;
@@ -20,6 +20,7 @@ use crate::ports::mail::{
     MoogleMailboxReturnTake, MoogleMailboxSentEntry, MoogleMailboxSentState,
     MoogleMailboxSweepCandidate, MoogleMailboxUnprovenSend, mail_recipient_is_list_projection,
 };
+use crate::ports::recovery::subject_is_list_projection;
 
 /// 相同列表投影过多时保留未知，不读取无界详情或只选择前几个结果冒充唯一性。
 const EXACT_MATCH_CANDIDATES: usize = 32;
@@ -167,7 +168,7 @@ impl MailboxMaintenanceService {
             .iter()
             .filter(|entry| {
                 mail_recipient_is_list_projection(&entry.recipient, &candidate.recipient)
-                    && notice_subject_matches(&expectation.subject, &entry.subject)
+                    && subject_is_list_projection(&entry.subject, &expectation.subject)
                     && entry.sent_at <= now
             })
             .take(SIGHTING_CANDIDATES + 1)
@@ -279,7 +280,7 @@ impl MailboxMaintenanceService {
         };
         let mut hits = entries.iter().filter(|entry| {
             mail_recipient_is_list_projection(&entry.recipient, &candidate.recipient)
-                && notice_subject_matches(&expectation.subject, &entry.subject)
+                && subject_is_list_projection(&entry.subject, &expectation.subject)
                 // 页面时间仅精确到分钟；不向下取整 fence，不把更早同分钟邮件当作本次发送。
                 // 模板原入站关联由 expectation owner 保证，时间窗本身不是发送身份。
                 && entry.sent_at >= candidate.sending_at

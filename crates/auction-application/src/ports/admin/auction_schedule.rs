@@ -7,6 +7,8 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::admin::AdminAuctionSummary;
+use crate::ports::admin::time_bounds::valid_nonzero_time;
+use crate::ports::admin::time_bounds::valid_optional_nonzero_time;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{CompetitionTransactionError, RequestHash};
 
@@ -32,9 +34,9 @@ impl AdminUpdateAuctionScheduleCommand {
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.auction_id.is_nil()
-            && valid_time(self.preview_scheduled_at)
-            && valid_time(self.scheduled_open_at)
-            && valid_time(self.scheduled_end_at)
+            && valid_nonzero_time(self.preview_scheduled_at)
+            && valid_nonzero_time(self.scheduled_open_at)
+            && valid_nonzero_time(self.scheduled_end_at)
             && self.preview_scheduled_at < self.scheduled_open_at
             && self.scheduled_open_at < self.scheduled_end_at
             && self.expected_state_version > 0
@@ -42,10 +44,6 @@ impl AdminUpdateAuctionScheduleCommand {
             && self.request_id.as_deref().is_none_or(|value| valid_text(value, 128))
             && self.request_hash.as_bytes() != [0; 32]
     }
-}
-
-fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 /// 锁内读取的计划时间与持久调度租约快照。
@@ -81,12 +79,12 @@ impl AdminAuctionScheduleSnapshot {
             && auction.scheduled_open_at == self.round_open_due_at
             && self.policy_scheduled_end_at == self.round_scheduled_end_at
             && self.schedule_source.as_ref().is_none_or(|source| source.resolve().is_ok())
-            && valid_optional_time(self.preview_completed_at)
-            && valid_optional_time(self.open_completed_at)
-            && valid_optional_time(self.final_completed_at)
+            && valid_optional_nonzero_time(self.preview_completed_at)
+            && valid_optional_nonzero_time(self.open_completed_at)
+            && valid_optional_nonzero_time(self.final_completed_at)
             && self.lease_owner.as_deref().is_none_or(|owner| valid_text(owner, 256))
             && (self.lease_owner.is_none() || self.lease_until.is_some())
-            && valid_optional_time(self.lease_until)
+            && valid_optional_nonzero_time(self.lease_until)
     }
 
     /// 只有同时存在 owner 且尚未到期的 lease 才代表 Worker 正在执行；owner 为空的未来
@@ -128,10 +126,6 @@ pub trait AdminAuctionScheduleTransaction: Send {
         result: AdminAuctionSummary,
         changed: bool,
     ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send;
-}
-
-fn valid_optional_time(value: Option<Timestamp>) -> bool {
-    value.is_none_or(valid_time)
 }
 
 #[cfg(test)]

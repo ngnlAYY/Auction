@@ -554,7 +554,6 @@ mod tests {
             }
             for fields in invalid {
                 assert!(!binding.admits(fields), "{template:?} 必须拒绝 {fields:?}");
-                assert!(!binding.admits(fields), "{template:?} 必须拒绝 {fields:?}");
             }
         }
     }

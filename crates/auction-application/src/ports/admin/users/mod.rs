@@ -3,7 +3,6 @@
 mod commands;
 mod model;
 mod ports;
-mod validation;
 
 pub use commands::*;
 pub use model::*;

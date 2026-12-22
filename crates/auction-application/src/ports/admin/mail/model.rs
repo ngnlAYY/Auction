@@ -32,12 +32,12 @@ impl AdminMailPollState {
     pub fn validate(&self) -> bool {
         valid_text(&self.mailbox_key, MAX_ADMIN_MAILBOX_KEY_BYTES)
             && valid_optional_text(self.cursor_value.as_deref(), 1024, true)
-            && !self.last_poll_at.timestamp_nanos_opt().is_none()
-            && !self.next_poll_at.timestamp_nanos_opt().is_none()
+            && self.last_poll_at.timestamp_nanos_opt().is_some()
+            && self.next_poll_at.timestamp_nanos_opt().is_some()
             && self.next_poll_at >= self.last_poll_at
             && self.consecutive_failures >= 0
             && self.state_version > 0
-            && !self.updated_at.timestamp_nanos_opt().is_none()
+            && self.updated_at.timestamp_nanos_opt().is_some()
     }
 }
 
@@ -189,8 +189,8 @@ impl AdminMailIntakeSummary {
             && valid_text(&self.world_id, 256)
             && valid_kind(Some(&self.kind))
             && valid_text(&self.decision_code, MAX_ADMIN_MAIL_DECISION_BYTES)
-            && !self.received_at.timestamp_nanos_opt().is_none()
-            && !self.processed_at.timestamp_nanos_opt().is_none()
+            && self.received_at.timestamp_nanos_opt().is_some()
+            && self.processed_at.timestamp_nanos_opt().is_some()
             && self.processed_at >= self.received_at
             && self.sender.is_some() == self.subject.is_some()
             && (!self.has_message_display || self.sender.is_some())

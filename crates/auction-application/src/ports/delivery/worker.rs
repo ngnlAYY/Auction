@@ -130,15 +130,6 @@ pub type DeliveryPreparedSend<'a> = std::pin::Pin<
     >,
 >;
 
-/// 只读准备结果；Err 一律表示尚未外部写入，应释放 claim 而非记 outcome_unknown。
-pub type DeliveryPreparation<'a> = std::pin::Pin<
-    Box<
-        dyn std::future::Future<Output = Result<DeliveryPreparedSend<'a>, DeliveryTransportError>>
-            + Send
-            + 'a,
-    >,
->;
-
 /// 授权准备保留同一独占会话；证据只借用，发送 future 在 fence 前不能 poll。
 ///
 /// `cancellation` 必须先于 `send` 声明：未知提交时 drop 按声明顺序先撤销租约，再释放发送
@@ -282,11 +273,9 @@ pub trait DeliveryTransport: Send + Sync {
     /// 巡检观察能收口，配置 Cookie 没有持久身份，执行后永远无法巡检。
     fn frozen_take_identity_available(&self, world: &str) -> bool;
 
-    /// 在 sending fence 前执行只读前置，成功句柄必须保留与后续写入相同的互斥上下文。
-    /// 无远端可变 compose 状态的适配器可直接返回发送句柄；非法负载在句柄执行时确定失败。
-    fn prepare(&self, claim: DeliveryWorkClaim) -> DeliveryPreparation<'_>;
-
-    /// Worker 的发送前准备入口。`deadline` 是 Worker 准备请求的原绝对截止，覆盖独占 guard 排队
+    /// Worker 的发送前准备入口：在 sending fence 前执行只读前置，成功句柄必须保留与后续写入相同
+    /// 的互斥上下文；无远端可变 compose 状态的适配器可直接返回发送句柄，非法负载在句柄执行时
+    /// 确定失败。`deadline` 是 Worker 准备请求的原绝对截止，覆盖独占 guard 排队
     /// 与全部只读请求，不逐步重置；它不是租约截止——租约由调用方在准备期间持续续租守住，续租
     /// 失败时调用方直接丢弃本 future。整体越过 `deadline` 必须返回
     /// [`DeliveryTransportError::preflight_timeout`]；只有资金证据确实未能证明时才可报现金授权失败，
@@ -296,17 +285,6 @@ pub trait DeliveryTransport: Send + Sync {
         claim: DeliveryWorkClaim,
         deadline: std::time::Instant,
     ) -> AuthorizedDeliveryPreparation<'_>;
-
-    fn send(
-        &self,
-        claim: DeliveryWorkClaim,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = Result<DeliverySendResult, DeliveryTransportError>>
-                + Send
-                + '_,
-        >,
-    >;
 }
 
 /// delivery outbox 的窄存储端口。

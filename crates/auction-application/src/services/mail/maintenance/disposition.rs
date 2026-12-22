@@ -17,7 +17,9 @@ use super::write_transport::{
     ConsignmentDispositionExecution, ConsignmentDispositionTransport, PreparedDisposition,
     SignedConsignmentProof,
 };
-use crate::ports::consignment::deposit::{MailProofKind, ReceiptDisposition, WriteStart};
+use crate::ports::consignment::deposit::{
+    MailProofKind, ReceiptDisposition, StartReceipt, WriteStart,
+};
 use crate::ports::consignment::{ConsignmentError, ConsignmentFuture, DispositionAction};
 use crate::services::consignment::{
     ApplyMailProofInput, DepositCommandService, StartDispositionWriteInput,
@@ -141,15 +143,10 @@ impl DispositionMaintenanceService {
                     return self.handle_prepare_failure(&claim, not_sent, request.now).await;
                 }
             };
-        if prepared.observed_manifest_digest() != claim.manifest.manifest_digest {
-            self.work
-                .reconcile(
-                    &claim,
-                    DispositionReconcileReason::ManifestChanged,
-                    Some(evidence_from_prepared(prepared.as_ref())),
-                )
-                .await?;
-            return Ok(DispositionRound::Reconciled);
+        let observed = evidence_from_prepared(prepared.as_ref());
+        if observed.manifest_digest != claim.manifest.manifest_digest {
+            let reason = DispositionReconcileReason::ManifestChanged;
+            return self.reconciled(&claim, reason, Some(observed)).await;
         }
         match self.work.check_current(&claim).await {
             Ok(()) => {}
@@ -159,7 +156,7 @@ impl DispositionMaintenanceService {
             // 写前再核对一次租约；只有明确的 LeaseLost 才结束本轮。
             Err(error) => return Err(error),
         }
-        let session_binding_digest = prepared.session_binding_digest();
+        let session_binding_digest = observed.session_binding_digest;
         let start = self
             .commands
             .start_disposition_write(StartDispositionWriteInput {
@@ -174,82 +171,39 @@ impl DispositionMaintenanceService {
                 expected_manifest_digest: claim.manifest.manifest_digest,
             })
             .await;
-        let permit = match start {
-            Ok(WriteStart::FirstCommitted { receipt, permit }) => {
-                if receipt.decision_id != claim.final_decision_id
-                    || receipt.work_id != claim.work_id
-                    || receipt.attempt_id != claim.attempt_id
-                    || receipt.fence != claim.fence
-                {
-                    self.work
-                        .reconcile(
-                            &claim,
-                            DispositionReconcileReason::StartRejected,
-                            Some(evidence_from_prepared(prepared.as_ref())),
-                        )
-                        .await?;
-                    return Ok(DispositionRound::Reconciled);
-                }
-                permit
+        // 起写结果归一为“取得许可”或核对原因；租约丢失直接结束本轮。
+        let gate = match start {
+            Ok(WriteStart::FirstCommitted { receipt, permit })
+                if receipt_matches(&receipt, &claim) =>
+            {
+                Ok(permit)
             }
+            Ok(WriteStart::FirstCommitted { .. }) => Err(DispositionReconcileReason::StartRejected),
+            // 同 K 已有首决定：本轮不写第二份终局；下一轮由已有决定恢复。
             Ok(WriteStart::AlreadyCommitted(_)) => {
-                // 同 K 已有首决定：本轮不写第二份终局；下一轮由已有决定恢复。
-                self.work
-                    .reconcile(
-                        &claim,
-                        DispositionReconcileReason::AlreadyCommitted,
-                        Some(evidence_from_prepared(prepared.as_ref())),
-                    )
-                    .await?;
-                return Ok(DispositionRound::Reconciled);
-            }
-            Err(ConsignmentError::OutcomeUnknown) => {
-                self.work
-                    .reconcile(
-                        &claim,
-                        DispositionReconcileReason::StartOutcomeUnknown,
-                        Some(evidence_from_prepared(prepared.as_ref())),
-                    )
-                    .await?;
-                return Ok(DispositionRound::Reconciled);
+                Err(DispositionReconcileReason::AlreadyCommitted)
             }
             Err(ConsignmentError::LeaseLost) => return Ok(DispositionRound::LeaseLost),
-            Err(ConsignmentError::Unavailable) => {
-                self.work
-                    .reconcile(
-                        &claim,
-                        DispositionReconcileReason::StartOutcomeUnknown,
-                        Some(evidence_from_prepared(prepared.as_ref())),
-                    )
-                    .await?;
-                return Ok(DispositionRound::Reconciled);
+            Err(ConsignmentError::OutcomeUnknown | ConsignmentError::Unavailable) => {
+                Err(DispositionReconcileReason::StartOutcomeUnknown)
             }
             Err(error) => {
-                tracing::debug!(
-                    code = error.api_error().map_or("consignment_unavailable", |(_, code)| code),
-                    "寄售处置起写被确定拒绝"
-                );
-                self.work
-                    .reconcile(
-                        &claim,
-                        DispositionReconcileReason::StartRejected,
-                        Some(evidence_from_prepared(prepared.as_ref())),
-                    )
-                    .await?;
-                return Ok(DispositionRound::Reconciled);
+                tracing::debug!(code = api_code(&error), "寄售处置起写被确定拒绝");
+                Err(DispositionReconcileReason::StartRejected)
             }
+        };
+        let permit = match gate {
+            Ok(permit) => permit,
+            Err(reason) => return self.reconciled(&claim, reason, Some(observed)).await,
         };
         // 许可已提交给适配器后，执行错误等同于“已起写但结果未知”：不得重发，
         // 必须留下核对证据而不是把 work 停在无记录的租约态。
         let execution = match self.transport.execute(prepared, permit, request.deadline).await {
             Ok(execution) => execution,
             Err(error) => {
-                tracing::debug!(
-                    code = error.api_error().map_or("consignment_unavailable", |(_, code)| code),
-                    "寄售处置执行结果未知，转为人工核对"
-                );
-                self.work.reconcile(&claim, DispositionReconcileReason::WriteUnknown, None).await?;
-                return Ok(DispositionRound::Reconciled);
+                tracing::debug!(code = api_code(&error), "寄售处置执行结果未知，转为人工核对");
+                let reason = DispositionReconcileReason::WriteUnknown;
+                return self.reconciled(&claim, reason, None).await;
             }
         };
         match execution {
@@ -262,12 +216,10 @@ impl DispositionMaintenanceService {
                         session_binding_digest,
                     }
                 });
-                self.work.reconcile(&claim, reason.reconcile_reason(), evidence).await?;
-                Ok(DispositionRound::Reconciled)
+                self.reconciled(&claim, reason.reconcile_reason(), evidence).await
             }
             ConsignmentDispositionExecution::SentUnproven { reason } => {
-                self.work.reconcile(&claim, reason.reconcile_reason(), None).await?;
-                Ok(DispositionRound::Reconciled)
+                self.reconciled(&claim, reason.reconcile_reason(), None).await
             }
             ConsignmentDispositionExecution::Proven(proof) => {
                 let evidence = DispositionObservationEvidence {
@@ -278,30 +230,22 @@ impl DispositionMaintenanceService {
                 let Some(signed) = proof.into_signed() else {
                     if let Err(error) = self.work.record_observation(&claim, evidence).await {
                         tracing::warn!(
-                            code = error
-                                .api_error()
-                                .map_or("consignment_unavailable", |(_, code)| code),
+                            code = api_code(&error),
                             "记录未签收处置观察失败，继续转人工核对"
                         );
                     }
-                    self.work
-                        .reconcile(&claim, DispositionReconcileReason::ProofUnsigned, None)
-                        .await?;
-                    return Ok(DispositionRound::Reconciled);
+                    let reason = DispositionReconcileReason::ProofUnsigned;
+                    return self.reconciled(&claim, reason, None).await;
                 };
                 if signed.action() != claim.action {
                     if let Err(error) = self.work.record_observation(&claim, evidence).await {
                         tracing::warn!(
-                            code = error
-                                .api_error()
-                                .map_or("consignment_unavailable", |(_, code)| code),
+                            code = api_code(&error),
                             "记录动作不符处置观察失败，继续转人工核对"
                         );
                     }
-                    self.work
-                        .reconcile(&claim, DispositionReconcileReason::ProofUnproven, None)
-                        .await?;
-                    return Ok(DispositionRound::Reconciled);
+                    let reason = DispositionReconcileReason::ProofUnproven;
+                    return self.reconciled(&claim, reason, None).await;
                 }
                 let receipt = self
                     .commands
@@ -324,35 +268,27 @@ impl DispositionMaintenanceService {
                         self.work.complete(&claim, &signed).await?;
                         Ok(DispositionRound::Applied)
                     }
-                    Ok(_) => {
-                        self.work
-                            .reconcile(
-                                &claim,
-                                DispositionReconcileReason::EvidenceConflict,
-                                Some(evidence),
-                            )
-                            .await?;
-                        Ok(DispositionRound::Reconciled)
-                    }
-                    Err(error) => {
-                        tracing::debug!(
-                            code = error
-                                .api_error()
-                                .map_or("consignment_unavailable", |(_, code)| code),
-                            "寄售处置证明未被确认"
-                        );
-                        self.work
-                            .reconcile(
-                                &claim,
-                                DispositionReconcileReason::EvidenceConflict,
-                                Some(evidence),
-                            )
-                            .await?;
-                        Ok(DispositionRound::Reconciled)
+                    other => {
+                        if let Err(error) = other {
+                            tracing::debug!(code = api_code(&error), "寄售处置证明未被确认");
+                        }
+                        let reason = DispositionReconcileReason::EvidenceConflict;
+                        self.reconciled(&claim, reason, Some(evidence)).await
                     }
                 }
             }
         }
+    }
+
+    /// 把工作留在核对态并以 `Reconciled` 结束本轮。
+    async fn reconciled(
+        &self,
+        claim: &DispositionWorkClaim,
+        reason: DispositionReconcileReason,
+        evidence: Option<DispositionObservationEvidence>,
+    ) -> Result<DispositionRound, ConsignmentError> {
+        self.work.reconcile(claim, reason, evidence).await?;
+        Ok(DispositionRound::Reconciled)
     }
 
     async fn handle_prepare_failure(
@@ -380,9 +316,19 @@ impl DispositionMaintenanceService {
                 session_binding_digest: [0; 32],
             }
         });
-        self.work.reconcile(claim, not_sent.reason.reconcile_reason(), evidence).await?;
-        Ok(DispositionRound::Reconciled)
+        self.reconciled(claim, not_sent.reason.reconcile_reason(), evidence).await
     }
+}
+
+fn api_code(error: &ConsignmentError) -> &'static str {
+    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
+}
+
+fn receipt_matches(receipt: &StartReceipt, claim: &DispositionWorkClaim) -> bool {
+    receipt.decision_id == claim.final_decision_id
+        && receipt.work_id == claim.work_id
+        && receipt.attempt_id == claim.attempt_id
+        && receipt.fence == claim.fence
 }
 
 fn disposition_request(claim: &DispositionWorkClaim) -> ConsignmentDispositionRequest {
@@ -430,9 +376,7 @@ mod tests {
 
     use auction_domain::World;
     use auction_domain::consignment::deposit::ReleaseKind;
-    use auction_domain::consignment::deposit::{
-        EnvelopeItemObservation, EnvelopeObservation, QuarantineReason, SenderIdentity,
-    };
+    use auction_domain::consignment::deposit::{EnvelopeObservation, QuarantineReason};
     use auction_domain::consignment::{LegacyAuctionOwner, OriginalMailKey};
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -1207,23 +1151,9 @@ mod tests {
     fn observation() -> EnvelopeObservation {
         EnvelopeObservation {
             observation_id: Uuid::from_u128(70),
-            session_binding_digest: [1; 32],
             manifest_digest: [3; 32],
             parser_version: "test-parser".to_owned(),
-            subject_is_consign: true,
-            sender_identity: SenderIdentity::Verified,
-            list_detail_consistent: true,
-            asset_count: Some(0),
-            duplicate_raw_eid: false,
-            canonical_alias_ambiguous: false,
-            unknown_attachment: false,
-            credits: Some(0),
-            cod: Some(0),
-            returnable: true,
-            takeable: Some(true),
-            system_rts: false,
-            legacy_auction_owner: None,
-            items: Vec::<EnvelopeItemObservation>::new(),
+            ..crate::services::mail::observation_fixture::observation()
         }
     }
 

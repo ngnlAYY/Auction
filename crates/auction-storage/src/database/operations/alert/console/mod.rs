@@ -7,10 +7,9 @@
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
 use auction_application::operations::{
-    AdminPendingCounts, MAX_OPERATIONS_ALERT_WEBHOOK_VIEW, OperationsAlertAcknowledgeCommand,
-    OperationsAlertCommandResult, OperationsAlertConsole, OperationsAlertConsolePage,
-    OperationsAlertConsoleQuery, OperationsAlertError, OperationsAlertSilenceCommand,
-    OperationsAlertWebhookEntry,
+    AdminPendingCounts, MAX_OPERATIONS_ALERT_WEBHOOK_VIEW, OperationsAlertCommandResult,
+    OperationsAlertConsole, OperationsAlertConsolePage, OperationsAlertConsoleQuery,
+    OperationsAlertError, OperationsAlertOperatorCommand, OperationsAlertWebhookEntry,
 };
 use auction_time::Timestamp;
 
@@ -20,7 +19,7 @@ mod reads;
 mod writes;
 
 use reads::{list_postgres, list_webhooks_postgres, pending_counts_postgres};
-use writes::{OperatorCommand, write_operator_fact_postgres};
+use writes::write_operator_fact_postgres;
 
 impl OperationsAlertConsole for DatabaseStore {
     fn list_alerts(
@@ -37,23 +36,13 @@ impl OperationsAlertConsole for DatabaseStore {
         })
     }
 
-    fn acknowledge_alert(
+    fn record_operator_fact(
         &self,
-        command: OperationsAlertAcknowledgeCommand,
+        command: OperationsAlertOperatorCommand,
     ) -> ApplicationFuture<'_, OperationsAlertCommandResult> {
         Box::pin(async move {
             command.validate().map_err(ApplicationError::from)?;
-            write_operator_fact_postgres(self.pool(), OperatorCommand::acknowledge(&command)).await
-        })
-    }
-
-    fn silence_alert(
-        &self,
-        command: OperationsAlertSilenceCommand,
-    ) -> ApplicationFuture<'_, OperationsAlertCommandResult> {
-        Box::pin(async move {
-            command.validate().map_err(ApplicationError::from)?;
-            write_operator_fact_postgres(self.pool(), OperatorCommand::silence(&command)).await
+            write_operator_fact_postgres(self.pool(), &command).await
         })
     }
 

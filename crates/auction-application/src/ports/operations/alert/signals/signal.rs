@@ -5,25 +5,55 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::super::digest::{signal_fingerprint, valid_signal_identity};
+use super::super::model::OperationsAlertSourceObservation;
 use super::errors::OperationsAlertError;
 use super::kind::OperationsAlertKind;
 use super::severity::OperationsAlertSeverity;
 use super::source::OperationsAlertSource;
 
-/// 条件成立时追加一条 signal；条件为假不构造，校验失败照常向上返回。
-pub(in crate::ports::operations::alert) fn raise(
-    signals: &mut Vec<OperationsAlertSignal>,
-    when: bool,
-    kind: OperationsAlertKind,
-    scope: impl Into<String>,
+/// 单一来源本轮累积的 signal；来源在构造时固定，逐条追加不再重复给出。
+pub(in crate::ports::operations::alert) struct SignalSet {
     source: OperationsAlertSource,
-    count: i64,
-    age_seconds: i64,
-) -> Result<(), OperationsAlertError> {
-    if when {
-        signals.push(OperationsAlertSignal::new(kind, scope, source, count, age_seconds)?);
+    signals: Vec<OperationsAlertSignal>,
+}
+
+impl SignalSet {
+    pub(in crate::ports::operations::alert) const fn new(source: OperationsAlertSource) -> Self {
+        Self { source, signals: Vec::new() }
     }
-    Ok(())
+
+    /// 条件成立时追加一条 signal；条件为假不构造，校验失败照常向上返回。
+    pub(in crate::ports::operations::alert) fn raise(
+        &mut self,
+        when: bool,
+        kind: OperationsAlertKind,
+        scope: impl Into<String>,
+        count: i64,
+        age_seconds: i64,
+    ) -> Result<(), OperationsAlertError> {
+        if when {
+            self.signals.push(OperationsAlertSignal::new(
+                kind,
+                scope,
+                self.source,
+                count,
+                age_seconds,
+            )?);
+        }
+        Ok(())
+    }
+
+    /// 以本来源的可用观察收口。
+    pub(in crate::ports::operations::alert) fn available(
+        self,
+    ) -> Result<OperationsAlertSourceObservation, OperationsAlertError> {
+        OperationsAlertSourceObservation::available(self.source, self.signals)
+    }
+
+    /// 只取出已累积的 signal，供部分事实缺失的来源并入不可用观察。
+    pub(in crate::ports::operations::alert) fn into_signals(self) -> Vec<OperationsAlertSignal> {
+        self.signals
+    }
 }
 
 /// 一条稳定、无敏感内容的告警 signal。
