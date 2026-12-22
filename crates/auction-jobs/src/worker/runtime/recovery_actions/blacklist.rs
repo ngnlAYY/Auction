@@ -11,7 +11,7 @@ use auction_application::core::diagnostics::{
     DiagnosticContext, DiagnosticDisposition, DiagnosticError,
 };
 use auction_application::core::{Clock, RequestHash};
-use auction_application::recovery::RecoveryWorkStore;
+use auction_application::recovery::{RecoveryActionClaim, RecoveryWorkStore};
 use auction_domain::{CommandId, FulfillmentExecutionState, deterministic_uuid};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
@@ -25,11 +25,14 @@ pub(in crate::worker::runtime) async fn process_recovery_buyer_blacklist<C>(
     blacklister: Arc<dyn RecoveryBuyerBlacklister>,
     clock: Arc<C>,
     retry_delay: TimeDelta,
-    claim: auction_application::recovery::RecoveryActionClaim,
+    claim: RecoveryActionClaim,
 ) -> WorkerResult
 where
     C: Clock + 'static,
 {
+    let manual = |claim: RecoveryActionClaim, code: &'static str, phase: &'static str| {
+        mark_manual_reconcile(store.as_ref(), claim, code, "recovery_blacklist", phase)
+    };
     if claim.execution_state != FulfillmentExecutionState::Pending {
         tracing::error!(
             state = claim.execution_state.as_str(),
@@ -48,14 +51,7 @@ where
         claim.reason.clone().unwrap_or_else(|| RECOVERY_BUYER_BLACKLIST_PUBLIC_REASON.to_owned());
     if !is_recovery_buyer_blacklist_reason(&public_reason) {
         tracing::error!(action_id = %action_id, "recovery buyer blacklist reason is invalid");
-        return mark_manual_reconcile(
-            store.as_ref(),
-            claim,
-            "recovery_request_hash_failed",
-            "recovery_blacklist",
-            "persist_invalid_reason",
-        )
-        .await;
+        return manual(claim, "recovery_request_hash_failed", "persist_invalid_reason").await;
     }
     let request = RecoveryBuyerBlacklistRequest {
         recovery_id: claim.recovery_id.as_uuid(),
@@ -70,14 +66,7 @@ where
             Ok(hash) => hash,
             Err(error) => {
                 diagnostics::error("recovery_blacklist", "hash_command", error.diagnostic_kind());
-                return mark_manual_reconcile(
-                    store.as_ref(),
-                    claim,
-                    "recovery_request_hash_failed",
-                    "recovery_blacklist",
-                    "persist_hash_failure",
-                )
-                .await;
+                return manual(claim, "recovery_request_hash_failed", "persist_hash_failure").await;
             }
         };
     let command = RecoveryBuyerBlacklistCommand {
@@ -109,11 +98,9 @@ where
                         "build_result_proof",
                         error.diagnostic_kind(),
                     );
-                    return mark_manual_reconcile(
-                        store.as_ref(),
+                    return manual(
                         claim,
                         "recovery_buyer_blacklist_result_invalid",
-                        "recovery_blacklist",
                         "persist_invalid_proof",
                     )
                     .await;
@@ -145,14 +132,7 @@ where
             }
         }
         Ok(_) => {
-            mark_manual_reconcile(
-                store.as_ref(),
-                claim,
-                "recovery_buyer_blacklist_result_invalid",
-                "recovery_blacklist",
-                "persist_invalid_result",
-            )
-            .await
+            manual(claim, "recovery_buyer_blacklist_result_invalid", "persist_invalid_result").await
         }
         Err(error) => {
             diagnostics::warn("recovery_blacklist", "execute_blacklist", error.diagnostic_kind());

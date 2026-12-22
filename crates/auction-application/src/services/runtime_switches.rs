@@ -5,8 +5,8 @@ use std::{sync::Arc, time::Instant};
 use uuid::Uuid;
 
 use crate::ports::runtime_switches::{
-    RuntimeSwitchCommand, RuntimeSwitchError, RuntimeSwitchOperation, RuntimeSwitchStore,
-    RuntimeSwitches,
+    RuntimeSwitchCommand, RuntimeSwitchError, RuntimeSwitchOperation, RuntimeSwitchRead,
+    RuntimeSwitchStore, RuntimeSwitches,
 };
 
 /// 共享刷新用例；到期回落由快照期限决定，追加收口失败不延长覆盖。
@@ -21,15 +21,22 @@ impl RuntimeSwitchRefreshService {
         Self { store, switches }
     }
 
-    /// 一个读取周期；数据库返回每名称最新事实，不过滤已到期 set。
-    pub async fn refresh(&self) -> Result<(), RuntimeSwitchError> {
+    /// 一个读取周期；数据库返回每名称最新事实，不过滤已到期 set。成功时交出本次读取，
+    /// 供 Worker 到期收口复用，免去第二次读库。
+    pub async fn refresh(&self) -> Result<RuntimeSwitchRead, RuntimeSwitchError> {
         let started = Instant::now();
-        self.switches.install(self.store.read().await?, started)
+        let read = self.store.read().await?;
+        self.switches.install(read.clone(), started)?;
+        Ok(read)
     }
 
     /// Worker 周期追加到期事实；原设置命令稳定派生身份，可安全重试未知提交。
     pub async fn expire(&self) -> Result<(), RuntimeSwitchError> {
-        let read = self.store.read().await?;
+        self.expire_read(self.store.read().await?).await
+    }
+
+    /// 按一次已完成的读取追加到期事实；期间被改写的开关由版本冲突忽略。
+    pub async fn expire_read(&self, read: RuntimeSwitchRead) -> Result<(), RuntimeSwitchError> {
         for event in read.events {
             event.validate()?;
             if event.operation != RuntimeSwitchOperation::Set

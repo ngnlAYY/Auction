@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use auction_application::core::Clock;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, diagnostic_id};
-use auction_application::delivery::{DeliveryWorkClaim, DeliveryWorkStore};
+use auction_application::core::{ApplicationError, Clock};
+use auction_application::delivery::{DeliveryAdminError, DeliveryWorkClaim, DeliveryWorkStore};
 use auction_time::TimeDelta;
 use tokio::time::Instant;
 
@@ -43,6 +43,19 @@ impl DeliveryLease {
         clock: &C,
         config: DeliveryWorkerRuntimeConfig,
     ) -> Result<(), &'static str> {
+        self.renew_binding(store, claim, clock, config, false).await.map(|_| ())
+    }
+
+    /// 续租并回报收件绑定是否仍然有效。仅当 `tolerate_rename` 时，确定的换绑拒绝返回
+    /// `Ok(false)`（续租回执与截止检查照常适用）；否则按续租失败处理。
+    pub(super) async fn renew_binding<C: Clock>(
+        &mut self,
+        store: &dyn DeliveryWorkStore,
+        claim: &DeliveryWorkClaim,
+        clock: &C,
+        config: DeliveryWorkerRuntimeConfig,
+        tolerate_rename: bool,
+    ) -> Result<bool, &'static str> {
         let started = Instant::now();
         if started >= self.deadline {
             return Err("lease_expired");
@@ -54,13 +67,18 @@ impl DeliveryLease {
             started.checked_add(config.lease_duration).ok_or("lease_deadline_overflow")?;
         let renewal_deadline = self.operation_deadline(config.finalize_timeout);
         // 等待数据库不能跨越已知旧租约；超时即停，不凭可能提交的续租结果继续执行。
-        match tokio::time::timeout_at(
+        let binding_current = match tokio::time::timeout_at(
             renewal_deadline,
             store.renew(claim.clone(), renewed_at, lease_until),
         )
         .await
         {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => true,
+            Ok(Err(ApplicationError::DeliveryAdmin(DeliveryAdminError::RecipientRenamed)))
+                if tolerate_rename =>
+            {
+                false
+            }
             Ok(Err(error)) => {
                 diagnostics::error_with(
                     "delivery",
@@ -81,7 +99,7 @@ impl DeliveryLease {
                 );
                 return Err("lease_renewal_timeout");
             }
-        }
+        };
         // timeout_at 先 poll 内层 future；单次 poll 或调度延迟可能让成功回执晚于旧截止。
         // 迟到回执不能重建本地 owner 的有效期，也不能授权继续 poll 外部发送。
         if Instant::now() >= renewal_deadline {
@@ -93,6 +111,6 @@ impl DeliveryLease {
         }
         self.deadline = deadline;
         self.renew_at = started + config.renew_interval;
-        Ok(())
+        Ok(binding_current)
     }
 }

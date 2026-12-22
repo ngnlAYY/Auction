@@ -1,19 +1,18 @@
 //! Delivery 只读准备、sending fence 交接与未开始释放。租约不确定时保留隔离，
 //! 确定的收件人身份拒绝交给 Worker 的投递结果路径。
 
+use auction_application::core::Clock;
 use auction_application::core::diagnostics::{
     DiagnosticContext, DiagnosticError, SafeErrorKind, diagnostic_id,
 };
-use auction_application::core::{ApplicationError, Clock};
 use auction_application::delivery::{
-    AuthorizedDeliverySend, DeliveryAdminError, DeliveryPreparedSend, DeliveryTransport,
-    DeliveryTransportError, DeliveryWorkClaim, DeliveryWorkStore,
+    AuthorizedDeliverySend, DeliveryPreparedSend, DeliveryTransport, DeliveryTransportError,
+    DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::operations::ExternalWriteActivity;
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_domain::World;
 use auction_observability::WorkerResult;
-use auction_time::TimeDelta;
 
 use super::lease::DeliveryLease;
 use super::report::DeliveryTaskResult;
@@ -95,52 +94,9 @@ async fn renew_before_write<C: Clock>(
     clock: &C,
     config: DeliveryWorkerRuntimeConfig,
 ) -> Result<bool, &'static str> {
-    if claim.payload.get("user_key_user_id").and_then(serde_json::Value::as_str).is_none() {
-        return lease.renew(store, claim, clock, config).await.map(|()| true);
-    }
-    let started = tokio::time::Instant::now();
-    if started >= lease.deadline {
-        return Err("lease_expired");
-    }
-    let span = TimeDelta::from_std(config.lease_duration).ok().ok_or("lease_span_invalid")?;
-    let renewed_at = clock.now();
-    let lease_until = renewed_at.checked_add_signed(span).ok_or("lease_deadline_overflow")?;
-    let deadline = started.checked_add(config.lease_duration).ok_or("lease_deadline_overflow")?;
-    let renewal_deadline = lease.operation_deadline(config.finalize_timeout);
-    let binding_current = match tokio::time::timeout_at(
-        renewal_deadline,
-        store.renew(claim.clone(), renewed_at, lease_until),
-    )
-    .await
-    {
-        Ok(Ok(())) => true,
-        Ok(Err(ApplicationError::DeliveryAdmin(DeliveryAdminError::RecipientRenamed))) => false,
-        Ok(Err(error)) => {
-            diagnostics::error_with(
-                "delivery",
-                "lease_renew",
-                error.diagnostic_kind(),
-                DiagnosticContext {
-                    delivery_id: diagnostic_id(&claim.delivery_id),
-                    ..Default::default()
-                },
-            );
-            return Err("lease_renewal");
-        }
-        Err(error) => {
-            diagnostics::warn("delivery", "lease_renew_timeout", diagnostics::timeout_kind(&error));
-            return Err("lease_renewal_timeout");
-        }
-    };
-    if tokio::time::Instant::now() >= renewal_deadline {
-        return Err("lease_renewal_timeout");
-    }
-    if tokio::time::Instant::now() >= deadline || clock.now() >= lease_until {
-        return Err("lease_expired");
-    }
-    lease.deadline = deadline;
-    lease.renew_at = started + config.renew_interval;
-    Ok(binding_current)
+    let user_key =
+        claim.payload.get("user_key_user_id").and_then(serde_json::Value::as_str).is_some();
+    lease.renew_binding(store, claim, clock, config, user_key).await
 }
 
 /// 准备期没有外部写入；租约或预算失败只能延期，不产生未知发送结果。

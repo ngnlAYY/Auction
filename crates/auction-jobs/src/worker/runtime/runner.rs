@@ -5,7 +5,7 @@ use std::sync::Arc;
 use auction_application::core::Clock;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::RateLimitedLog;
-use auction_observability::{WorkerLoop, WorkerRecorder};
+use auction_observability::WorkerLoop;
 use tokio::task::JoinSet;
 
 use super::delivery;
@@ -18,6 +18,7 @@ use super::operations::{
 use super::scheduling::{
     bind_worker_metric_modes, drain_delivery_tasks, drain_worker_tasks, poll_delay,
 };
+use super::supervision::{Group, Supervisor, observe_task_join};
 use crate::worker::consignment::{ConsignmentWorker, observe_worker_iteration};
 use crate::worker::diagnostics;
 use crate::worker::mail::poll as mail_poll;
@@ -122,7 +123,8 @@ async fn run_persistent<C: Clock + 'static>(
     );
     worker.control.mark_serving();
     let (drain_sender, _) = tokio::sync::watch::channel(false);
-    let mut consignment_tasks = JoinSet::new();
+    // 除投递轮次与唤醒器外的常驻任务统一登记监管；指标归属不参与调度或恢复。
+    let mut supervised = Supervisor::default();
     if let Some(consignment) = consignment {
         let metrics = Arc::clone(&worker.metrics);
         let consignment = if consignment.has_write_lifecycle() {
@@ -131,12 +133,11 @@ async fn run_persistent<C: Clock + 'static>(
             consignment.with_write_lifecycle(worker.write_lifecycle.clone())
         };
         // 不变量 5、6：保留任务所有权，排空时等解析完成提交或按原围栏让出；关键外写走 `write_lifecycle`。
-        consignment_tasks.spawn(consignment.run(
-            drain_sender.subscribe(),
-            move |kind, result, duration, failed| {
+        let task =
+            consignment.run(drain_sender.subscribe(), move |kind, result, duration, failed| {
                 observe_worker_iteration(metrics.as_ref(), kind, result, duration, failed);
-            },
-        ));
+            });
+        supervised.spawn(Group::Consignment, None, task);
     }
     let poll_wakeup = worker.control.poll_wakeup();
     let mut poll_wakeup_wait = Box::pin(poll_wakeup.notified());
@@ -165,9 +166,6 @@ async fn run_persistent<C: Clock + 'static>(
     }
     let mut delivery_scheduled_wake = tokio::time::Instant::now();
     let mut delivery_sleep = Box::pin(tokio::time::sleep(std::time::Duration::ZERO));
-    // 仅给启动时有限个常驻任务保留指标 owner；不参与调度或恢复。
-    let mut diagnostic_task_loops = std::collections::HashMap::new();
-    let mut operations_alert_tasks = JoinSet::new();
     if let Some(runtime) = &worker.operations_alert {
         // 扫描与终态对账始终运行；只有主动通知启用时才需要 dispatch 新批次。
         let actions = if runtime.notification_enabled() {
@@ -195,56 +193,71 @@ async fn run_persistent<C: Clock + 'static>(
             );
             // `Dispatch` 含外部 webhook 发送，不能被 `run_background` 0ms 强杀；
             // 扫描与对账只写数据库，继续由 `run_background` 快速取消。
-            let diagnostic_task = match action {
-                OperationsAlertLoopAction::Dispatch => operations_alert_tasks.spawn(loop_future),
-                OperationsAlertLoopAction::Scan | OperationsAlertLoopAction::Reconcile => {
-                    operations_alert_tasks
-                        .spawn(run_background(worker.write_lifecycle.clone(), loop_future))
+            let group = Group::OperationsAlert;
+            match action {
+                OperationsAlertLoopAction::Dispatch => {
+                    supervised.spawn(group, Some(diagnostic_loop), loop_future);
                 }
-            };
-            diagnostic_task_loops.insert(diagnostic_task.id(), diagnostic_loop);
+                OperationsAlertLoopAction::Scan | OperationsAlertLoopAction::Reconcile => {
+                    let task = run_background(worker.write_lifecycle.clone(), loop_future);
+                    supervised.spawn(group, Some(diagnostic_loop), task);
+                }
+            }
         }
     }
-    let mut auction_tasks = JoinSet::new();
-    auction_tasks.spawn(run_background(
-        worker.write_lifecycle.clone(),
-        auction::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
-    ));
+    supervised.spawn(
+        Group::Auction,
+        Some(WorkerLoop::Auction),
+        run_background(
+            worker.write_lifecycle.clone(),
+            auction::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
+        ),
+    );
     // 结算独立成任务，结算单项的耗时不再推迟生命周期与慢速代理的推进。
-    let mut settlement_tasks = JoinSet::new();
     if worker.settlement_store.is_some() && worker.settlement_commands.is_some() {
-        settlement_tasks.spawn(run_background(
-            worker.write_lifecycle.clone(),
-            auction::run_settlement_loop(Arc::clone(&worker), drain_sender.subscribe()),
-        ));
+        supervised.spawn(
+            Group::Settlement,
+            Some(WorkerLoop::Settlement),
+            run_background(
+                worker.write_lifecycle.clone(),
+                auction::run_settlement_loop(Arc::clone(&worker), drain_sender.subscribe()),
+            ),
+        );
     }
-    let mut fulfillment_tasks = JoinSet::new();
     if worker.fulfillment_store.is_some() && worker.fulfillment_commands.is_some() {
-        fulfillment_tasks.spawn(run_background(
-            worker.write_lifecycle.clone(),
-            fulfillment::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
-        ));
+        supervised.spawn(
+            Group::Fulfillment,
+            Some(WorkerLoop::AuctionFulfillment),
+            run_background(
+                worker.write_lifecycle.clone(),
+                fulfillment::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
+            ),
+        );
     }
-    let mut recovery_tasks = JoinSet::new();
     if worker.recovery_health.is_some()
         || worker.asset_reconciliation.is_some()
         || worker.recovery_store.is_some()
         || worker.recovery_resolution.is_some()
     {
-        recovery_tasks.spawn(run_background(
-            worker.write_lifecycle.clone(),
-            recovery::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
-        ));
+        supervised.spawn(
+            Group::Recovery,
+            Some(WorkerLoop::AuctionRecovery),
+            run_background(
+                worker.write_lifecycle.clone(),
+                recovery::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
+            ),
+        );
     }
-    let mut player_notification_tasks = JoinSet::new();
     if worker.player_notifications.is_some() {
-        player_notification_tasks.spawn(run_background(
-            worker.write_lifecycle.clone(),
-            player_notifications::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
-        ));
+        supervised.spawn(
+            Group::PlayerNotifications,
+            Some(WorkerLoop::PlayerNotifications),
+            run_background(
+                worker.write_lifecycle.clone(),
+                player_notifications::run_loop(Arc::clone(&worker), drain_sender.subscribe()),
+            ),
+        );
     }
-    let mut mail_poll_tasks = JoinSet::new();
-    let mut mail_maintenance_tasks = JoinSet::new();
     for runtime in worker.mail_polls.iter().cloned() {
         if runtime.has_independent_maintenance() {
             let diagnostic_loop = if runtime.world_id == "isekai" {
@@ -252,24 +265,20 @@ async fn run_persistent<C: Clock + 'static>(
             } else {
                 WorkerLoop::MailMaintenanceMain
             };
-            let diagnostic_task = mail_maintenance_tasks.spawn(mail_poll::run_maintenance_loop(
+            let task = mail_poll::run_maintenance_loop(
                 Arc::clone(&worker),
                 runtime.clone(),
                 drain_sender.subscribe(),
-            ));
-            diagnostic_task_loops.insert(diagnostic_task.id(), diagnostic_loop);
+            );
+            supervised.spawn(Group::MailMaintenance, Some(diagnostic_loop), task);
         }
         let diagnostic_loop = runtime.loop_kind();
-        let diagnostic_task = mail_poll_tasks.spawn(mail_poll::run_loop(
-            Arc::clone(&worker),
-            runtime,
-            drain_sender.subscribe(),
-        ));
-        diagnostic_task_loops.insert(diagnostic_task.id(), diagnostic_loop);
+        let task = mail_poll::run_loop(Arc::clone(&worker), runtime, drain_sender.subscribe());
+        supervised.spawn(Group::MailPoll, Some(diagnostic_loop), task);
     }
-    let mut forum_tasks = JoinSet::new();
     if worker.forum_enabled() {
-        forum_tasks.spawn(forum::run_loop(Arc::clone(&worker), drain_sender.subscribe()));
+        let task = forum::run_loop(Arc::clone(&worker), drain_sender.subscribe());
+        supervised.spawn(Group::Forum, Some(WorkerLoop::Forum), task);
     }
 
     let mut delivery_failure_log = RateLimitedLog::new(module_path!(), "delivery_cycle_failed");
@@ -341,133 +350,13 @@ async fn run_persistent<C: Clock + 'static>(
                     delivery_wake_pending = true;
                 }
             }
-            result = operations_alert_tasks.join_next(), if !operations_alert_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            diagnostic_task_loops.get(&error.id()).copied(),
-                            &error,
-                        );
-                        break Some(WorkerError::OperationsAlertTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::OperationsAlertTaskExited),
-                }
-            }
-            result = auction_tasks.join_next(), if !auction_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            Some(WorkerLoop::Auction),
-                            &error,
-                        );
-                        break Some(WorkerError::AuctionTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::AuctionTaskExited),
-                }
-            }
-            result = settlement_tasks.join_next(), if !settlement_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            Some(WorkerLoop::Settlement),
-                            &error,
-                        );
-                        break Some(WorkerError::SettlementTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::SettlementTaskExited),
-                }
-            }
-            result = fulfillment_tasks.join_next(), if !fulfillment_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            Some(WorkerLoop::AuctionFulfillment),
-                            &error,
-                        );
-                        break Some(WorkerError::FulfillmentTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::FulfillmentTaskExited),
-                }
-            }
-            result = recovery_tasks.join_next(), if !recovery_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            Some(WorkerLoop::AuctionRecovery),
-                            &error,
-                        );
-                        break Some(WorkerError::RecoveryTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::RecoveryTaskExited),
-                }
-            }
-            result = player_notification_tasks.join_next(), if !player_notification_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            Some(WorkerLoop::PlayerNotifications),
-                            &error,
-                        );
-                        break Some(WorkerError::PlayerNotificationTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::PlayerNotificationTaskExited),
-                }
-            }
-            result = mail_poll_tasks.join_next(), if !mail_poll_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            diagnostic_task_loops.get(&error.id()).copied(),
-                            &error,
-                        );
-                        break Some(WorkerError::MailPollTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::MailPollTaskExited),
-                }
-            }
-            result = mail_maintenance_tasks.join_next(), if !mail_maintenance_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(
-                            worker.metrics.as_ref(),
-                            diagnostic_task_loops.get(&error.id()).copied(),
-                            &error,
-                        );
-                        break Some(WorkerError::MailMaintenanceTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::MailMaintenanceTaskExited),
-                }
-            }
-            result = forum_tasks.join_next(), if !forum_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => {
-                        observe_task_join(worker.metrics.as_ref(), Some(WorkerLoop::Forum), &error);
-                        break Some(WorkerError::ForumTaskJoin(error));
-                    }
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::ForumTaskExited),
-                }
-            }
-            result = consignment_tasks.join_next(), if !consignment_tasks.is_empty() => {
-                match result {
-                    Some(Err(error)) => break Some(WorkerError::ConsignmentTaskJoin(error)),
-                    Some(Ok(())) if worker.control.is_draining() => {}
-                    Some(Ok(())) | None => break Some(WorkerError::ConsignmentTaskExited),
+            result = supervised.join_next(), if !supervised.is_empty() => {
+                if let Some(error) = supervised.fatal_error(
+                    result,
+                    worker.control.is_draining(),
+                    worker.metrics.as_ref(),
+                ) {
+                    break Some(error);
                 }
             }
             _ = &mut poll_wakeup_wait => {
@@ -495,16 +384,7 @@ async fn run_persistent<C: Clock + 'static>(
         let results = [
             drain_delivery_tasks(&mut delivery_cycles).await,
             drain_worker_tasks(&mut delivery_wakeup_tasks, "delivery wakeup").await,
-            drain_worker_tasks(&mut operations_alert_tasks, "operations alert").await,
-            drain_worker_tasks(&mut auction_tasks, "auction").await,
-            drain_worker_tasks(&mut settlement_tasks, "settlement").await,
-            drain_worker_tasks(&mut fulfillment_tasks, "fulfillment").await,
-            drain_worker_tasks(&mut recovery_tasks, "recovery").await,
-            drain_worker_tasks(&mut player_notification_tasks, "player notifications").await,
-            drain_worker_tasks(&mut mail_poll_tasks, "MoogleMail").await,
-            drain_worker_tasks(&mut mail_maintenance_tasks, "MoogleMail maintenance").await,
-            drain_worker_tasks(&mut forum_tasks, "forum").await,
-            drain_worker_tasks(&mut consignment_tasks, "一口价挂单").await,
+            supervised.drain().await,
         ];
         results.into_iter().find_map(Result::err).map_or(Ok(()), Err)
     };
@@ -541,23 +421,4 @@ async fn run_background<F: std::future::Future>(
     future: F,
 ) {
     let _completed = lifecycle.background(future).await;
-}
-
-/// 常驻任务的 panic/join 不经过业务失败持久化；正常取消不增加计数。
-fn observe_task_join(
-    metrics: &dyn WorkerRecorder,
-    loop_kind: Option<WorkerLoop>,
-    error: &tokio::task::JoinError,
-) {
-    if let Some(loop_kind) = loop_kind
-        && !error.is_cancelled()
-    {
-        if error.is_panic() {
-            metrics.observe_task_panic(
-                loop_kind,
-                auction_observability::WorkerPanicOwner::CriticalLoop,
-            );
-        }
-        metrics.observe_unpersisted_error(loop_kind, diagnostics::join_kind(error));
-    }
 }

@@ -37,6 +37,7 @@ mod quota;
 mod runner;
 mod scheduling;
 mod settlement;
+mod supervision;
 
 pub use config::*;
 pub use error::WorkerError;
