@@ -1,10 +1,5 @@
 //! 订单与购买 wire 契约的共用夹具、命令与版本绑定、金额守恒与公开字段白名单。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-#[macro_use]
-mod support;
-
 use auction_contracts::AdminOrderV2;
 use auction_contracts::ApiResponse;
 use auction_contracts::ListingPage;
@@ -18,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-use support::assert_rejects;
-use support::data_of;
-use support::decode;
-use support::round_trip;
+use crate::support::assert_rejects;
+use crate::support::data_of;
+use crate::support::decode;
+use crate::support::round_trip;
 
 fn accepts<T: DeserializeOwned>(wire: Value, scenario: &str) {
     if let Err(error) = serde_json::from_value::<T>(wire) {

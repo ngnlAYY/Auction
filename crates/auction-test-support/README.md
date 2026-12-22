@@ -22,7 +22,7 @@
 - 未采集的页面、分页、详情与写入成功页返回 `501 Not Implemented`，不复制或编造内容；页码或偏移量无法解析、论坛查询参数重复时返回 400。
 - Item Shop 余额页与装备页 GET 计入 `read_requests()`，只对 `AccountBusy`、`SlowAccountBusy(d)`、`StateLockLimited`、`StateLockLimitedTooManyRequests`、`CookieInvalid` 返回与邮件路由相同的注入响应；`Timeout(d)` 延迟后仍返回 501，其余情况一律 501（不编造余额页或装备页）。
 - 只有 MoogleMail 有真实发送成功页。论坛回帖与 PM 的写入成功页没有语料，除注入的未知结果外，论坛 POST 一律返回 501。
-- 登记的待领取邮件只回放调用方提供的两份页面，不属于替身自带的回放类别：页面由调用测试从已脱敏的真实语料派生并在测试里写明派生方式（例如 `crates/auction-integrations/tests/returned_take_timing.rs`：领取后页取自 `crates/auction-integrations/tests/fixtures/mooglemail/taken-3125358.html`，领取前页另按 `crates/auction-integrations/tests/fixtures/mooglemail/sentdetail-3125364.html` 的附件列表结构写入现金附件与领取按钮），替身只按远端状态切换页面并保证附件至多被取走一次。
+- 登记的待领取邮件只回放调用方提供的两份页面，不属于替身自带的回放类别：页面由调用测试从已脱敏的真实语料派生并在测试里写明派生方式（例如 `crates/auction-integrations/tests/delivery_transport/returned_take_timing.rs`：领取后页取自 `crates/auction-integrations/tests/fixtures/mooglemail/taken-3125358.html`，领取前页另按 `crates/auction-integrations/tests/fixtures/mooglemail/sentdetail-3125364.html` 的附件列表结构写入现金附件与领取按钮），替身只按远端状态切换页面并保证附件至多被取走一次。
 - 替身 drop 时中止监听任务，测试不会遗留后台服务。内部状态锁中毒或常量 selector 解析失败时直接 panic：本 crate 只进测试进程，`crates/auction-test-support/src/lib.rs` 因此放宽了 `clippy::expect_used`。
 
 ## 语料
@@ -36,11 +36,13 @@
 
 ## 使用方
 
-- `crates/auction-integrations/tests/mooglemail_double.rs`
-- `crates/auction-integrations/tests/forum_double.rs`
+- `crates/auction-integrations/tests/suite/mooglemail_double.rs`
+- `crates/auction-integrations/tests/suite/forum_double.rs`
 - `crates/auction-integrations/tests/mooglemail_maintenance_contention.rs`
-- `crates/auction-integrations/tests/returned_take_timing.rs`
-- `crates/auction-integrations/tests/consignment_envelope.rs`
+- `crates/auction-integrations/tests/delivery_transport/returned_take_timing.rs`
+- `crates/auction-integrations/tests/delivery_transport/sent_recall.rs`
+- `crates/auction-integrations/tests/delivery_transport/support.rs`
+- `crates/auction-integrations/tests/suite/consignment_envelope.rs`
 - `crates/auction-integrations/src/clients/mooglemail/sender/baseline/tests.rs`
 - `crates/auction-integrations/src/clients/mooglemail/client/reads/lists/sent.rs`
 - `crates/auction-integrations/src/clients/mooglemail/client/request/tests.rs`

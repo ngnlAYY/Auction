@@ -15,7 +15,7 @@ use auction_application::mail::{
 use auction_time::Timestamp;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
 };
 use url::Url;
 use uuid::Uuid;
@@ -133,6 +133,60 @@ fn key(
         stream,
         endpoint_scope: endpoint.to_owned(),
     }
+}
+
+fn sent_anchor_store(endpoint: &str, mail_id: &str, observed_at: Timestamp) -> Arc<FakeStore> {
+    Arc::new(FakeStore::with_checkpoint(
+        key(9, 2, MailScanStream::Sent, endpoint),
+        MailScanCheckpoint {
+            watermark: Some(MailScanWatermark { mail_id: mail_id.to_owned(), observed_at }),
+            last_full_scan_at: Some(Timestamp::now()),
+        },
+    ))
+}
+
+/// 接受一条连接并读到请求头结束；对端提前关闭按读取失败处理。
+async fn accept_request(listener: &TcpListener) -> std::io::Result<(TcpStream, Vec<u8>)> {
+    let (mut stream, _) = listener.accept().await?;
+    let mut request = Vec::new();
+    loop {
+        let mut buffer = [0; 1024];
+        let length = stream.read(&mut buffer).await?;
+        if length == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        request.extend_from_slice(&buffer[..length]);
+        if request.windows(4).any(|value| value == b"\r\n\r\n") {
+            return Ok((stream, request));
+        }
+    }
+}
+
+/// 以 200 HTML 回应并声明关闭连接。
+async fn respond(stream: &mut TcpStream, body: &str) -> std::io::Result<()> {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await
+}
+
+/// 取列表页里含 `marker` 的那一行。
+fn row_containing<'a>(page: &'a str, marker: &str) -> Result<&'a str, &'static str> {
+    let marker_offset = page.find(marker).ok_or("找不到锚点行")?;
+    let row_start = page[..marker_offset].rfind("<tr").ok_or("找不到行起点")?;
+    let row_end = marker_offset + page[marker_offset..].find("</tr>").ok_or("找不到行终点")? + 5;
+    Ok(&page[row_start..row_end])
+}
+
+/// 用原页面的表头包住 `rows`，拼成没有下一页的末页。
+fn last_page(fixture: &str, rows: &str) -> Result<String, &'static str> {
+    let table_start = fixture.find("<table id=\"mmail_list\">").ok_or("找不到表格")?;
+    let header_end = table_start + fixture[table_start..].find("</tr>").ok_or("找不到表头")? + 5;
+    let table_prefix = &fixture[table_start..header_end];
+    Ok(format!(
+        "{table_prefix}{rows}</table><div id=\"mmail_pager\"><div></div><div><span>Next ></span></div></div>"
+    ))
 }
 
 #[tokio::test]
@@ -344,28 +398,12 @@ async fn sent_incremental_prefix_stops_at_watermark_anchor_without_full_list()
     let page = include_str!("../../../../tests/fixtures/mooglemail/sent-main.html").to_owned();
     let served_page = page.clone();
     let server = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await?;
-        let mut request = Vec::new();
-        loop {
-            let mut buffer = [0; 1024];
-            let length = stream.read(&mut buffer).await?;
-            if length == 0 {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
-            }
-            request.extend_from_slice(&buffer[..length]);
-            if request.windows(4).any(|value| value == b"\r\n\r\n") {
-                break;
-            }
-        }
+        let (mut stream, request) = accept_request(&listener).await?;
         let expected = "GET /?s=Bazaar&ss=mm&filter=sent HTTP/1.1\r\n";
         if !request.starts_with(expected.as_bytes()) {
             return Err(std::io::Error::other("Sent 前缀读取出现非预期请求"));
         }
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{served_page}",
-            served_page.len()
-        );
-        stream.write_all(response.as_bytes()).await?;
+        respond(&mut stream, &served_page).await?;
         Ok::<_, std::io::Error>(())
     });
 
@@ -378,16 +416,7 @@ async fn sent_incremental_prefix_stops_at_watermark_anchor_without_full_list()
     // 不选最后一页最后一行：锚点之后仍需有更旧行，前缀才能在本页确认边界并停止。
     let anchor = parsed.summaries.get(5).ok_or("fixture Sent 页摘要不足")?;
     let endpoint = format!("http://{address}");
-    let store = Arc::new(FakeStore::with_checkpoint(
-        key(9, 2, MailScanStream::Sent, &endpoint),
-        MailScanCheckpoint {
-            watermark: Some(MailScanWatermark {
-                mail_id: anchor.external_mail_id.clone(),
-                observed_at: anchor.sent_at,
-            }),
-            last_full_scan_at: Some(Timestamp::now()),
-        },
-    ));
+    let store = sent_anchor_store(&endpoint, &anchor.external_mail_id, anchor.sent_at);
     let sender = make_sender(store, &endpoint);
     let scan = sender.scan_sent_summaries(&cookie(9, 2), MoogleMailWorld::Main).await?;
     server.await??;
@@ -415,43 +444,26 @@ fn sent_prefix_with_changed_anchor_time_falls_back_to_full_scan()
         let served = Arc::clone(&requests);
         let server = tokio::spawn(async move {
             for _ in 0..3 {
-                let (mut stream, _) = listener.accept().await?;
-                let mut request = Vec::new();
-                loop {
-                    let mut buffer = [0; 1024];
-                    let length = stream.read(&mut buffer).await?;
-                    if length == 0 {
-                        return Err(std::io::ErrorKind::UnexpectedEof.into());
-                    }
-                    request.extend_from_slice(&buffer[..length]);
-                    if request.windows(4).any(|value| value == b"\r\n\r\n") {
-                        break;
-                    }
-                }
+                let (mut stream, _) = accept_request(&listener).await?;
                 served.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{served_page}",
-                    served_page.len()
-                );
-                stream.write_all(response.as_bytes()).await?;
+                respond(&mut stream, &served_page).await?;
             }
             Ok::<_, std::io::Error>(())
         });
 
-        let parsed = MoogleMailParser
-            .scan_sent_page(page.as_bytes(), MoogleMailWorld::Main, 0, &mut std::collections::HashSet::new())?;
+        let parsed = MoogleMailParser.scan_sent_page(
+            page.as_bytes(),
+            MoogleMailWorld::Main,
+            0,
+            &mut std::collections::HashSet::new(),
+        )?;
         let anchor = parsed.summaries.get(5).ok_or("fixture Sent 页摘要不足")?;
         let endpoint = format!("http://{address}");
-        let store = Arc::new(FakeStore::with_checkpoint(
-            key(9, 2, MailScanStream::Sent, &endpoint),
-            MailScanCheckpoint {
-                watermark: Some(MailScanWatermark {
-                    mail_id: anchor.external_mail_id.clone(),
-                    observed_at: anchor.sent_at + auction_time::Duration::minutes(1),
-                }),
-                last_full_scan_at: Some(Timestamp::now()),
-            },
-        ));
+        let store = sent_anchor_store(
+            &endpoint,
+            &anchor.external_mail_id,
+            anchor.sent_at + auction_time::Duration::minutes(1),
+        );
         let sender = make_sender(store, &endpoint);
         let result = sender.scan_sent_summaries(&cookie(9, 2), MoogleMailWorld::Main).await;
         server.abort();
@@ -471,65 +483,39 @@ fn sent_prefix_carries_same_minute_rows_across_page_boundary()
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let fixture = include_str!("../../../../tests/fixtures/mooglemail/sent-main.html");
-        let parsed = MoogleMailParser
-            .scan_sent_page(fixture.as_bytes(), MoogleMailWorld::Main, 0, &mut std::collections::HashSet::new())?;
+        let parsed = MoogleMailParser.scan_sent_page(
+            fixture.as_bytes(),
+            MoogleMailWorld::Main,
+            0,
+            &mut std::collections::HashSet::new(),
+        )?;
         let anchor = parsed.summaries.last().ok_or("fixture Sent 页没有摘要")?;
         let marker = format!("mid={}", anchor.external_mail_id);
-        let marker_offset = fixture.find(&marker).ok_or("找不到锚点行")?;
-        let row_start = fixture[..marker_offset].rfind("<tr").ok_or("找不到行起点")?;
-        let row_end = marker_offset + fixture[marker_offset..].find("</tr>").ok_or("找不到行终点")? + 5;
-        let row = fixture[row_start..row_end].replace(&marker, "mid=3125400");
-        let table_start = fixture.find("<table id=\"mmail_list\">").ok_or("找不到表格")?;
-        let table_header_end = table_start + fixture[table_start..].find("</tr>").ok_or("找不到表头")? + 5;
-        let table_prefix = &fixture[table_start..table_header_end];
-        let page_one = format!(
-            "{table_prefix}{row}</table><div id=\"mmail_pager\"><div></div><div><span>Next ></span></div></div>"
-        );
+        let row = row_containing(fixture, &marker)?.replace(&marker, "mid=3125400");
+        let page_one = last_page(fixture, &row)?;
 
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?;
         let responses = [fixture.to_owned(), page_one];
         let server = tokio::spawn(async move {
             for body in responses {
-                let (mut stream, _) = listener.accept().await?;
-                let mut request = Vec::new();
-                loop {
-                    let mut buffer = [0; 1024];
-                    let length = stream.read(&mut buffer).await?;
-                    if length == 0 {
-                        return Err(std::io::ErrorKind::UnexpectedEof.into());
-                    }
-                    request.extend_from_slice(&buffer[..length]);
-                    if request.windows(4).any(|value| value == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).await?;
+                let (mut stream, _) = accept_request(&listener).await?;
+                respond(&mut stream, &body).await?;
             }
             Ok::<_, std::io::Error>(())
         });
 
         let endpoint = format!("http://{address}");
-        let store = Arc::new(FakeStore::with_checkpoint(
-            key(9, 2, MailScanStream::Sent, &endpoint),
-            MailScanCheckpoint {
-                watermark: Some(MailScanWatermark {
-                    mail_id: anchor.external_mail_id.clone(),
-                    observed_at: anchor.sent_at,
-                }),
-                last_full_scan_at: Some(Timestamp::now()),
-            },
-        ));
+        let store = sent_anchor_store(&endpoint, &anchor.external_mail_id, anchor.sent_at);
         let sender = make_sender(store, &endpoint);
         let scan = sender.scan_sent_summaries(&cookie(9, 2), MoogleMailWorld::Main).await?;
         server.await??;
         assert_eq!(scan.covered_from, Some(anchor.sent_at));
         assert_eq!(scan.summaries.len(), parsed.summaries.len() + 1);
-        assert_eq!(scan.summaries.last().map(|entry| entry.external_mail_id.as_str()), Some("3125400"));
+        assert_eq!(
+            scan.summaries.last().map(|entry| entry.external_mail_id.as_str()),
+            Some("3125400")
+        );
         Ok(())
     })
 }
@@ -541,61 +527,32 @@ fn sent_prefix_accepts_lower_mid_before_anchor_in_same_minute()
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let fixture = include_str!("../../../../tests/fixtures/mooglemail/sent-main.html");
-        let parsed = MoogleMailParser
-            .scan_sent_page(fixture.as_bytes(), MoogleMailWorld::Main, 0, &mut std::collections::HashSet::new())?;
+        let parsed = MoogleMailParser.scan_sent_page(
+            fixture.as_bytes(),
+            MoogleMailWorld::Main,
+            0,
+            &mut std::collections::HashSet::new(),
+        )?;
         let anchor = parsed.summaries.get(5).ok_or("fixture Sent 页摘要不足")?;
         let marker = format!("mid={}", anchor.external_mail_id);
-        let marker_offset = fixture.find(&marker).ok_or("找不到锚点行")?;
-        let row_start = fixture[..marker_offset].rfind("<tr").ok_or("找不到行起点")?;
-        let row_end = marker_offset + fixture[marker_offset..].find("</tr>").ok_or("找不到行终点")? + 5;
-        let anchor_row = &fixture[row_start..row_end];
+        let anchor_row = row_containing(fixture, &marker)?;
         let anchor_mid: u128 = anchor.external_mail_id.parse()?;
         let lower_mid = anchor_mid.checked_sub(1).ok_or("锚点 MID 无法减一")?;
         let lower_text = lower_mid.to_string();
         let lower_row = anchor_row.replace(&marker, &format!("mid={lower_text}"));
-        let table_start = fixture.find("<table id=\"mmail_list\">").ok_or("找不到表格")?;
-        let table_header_end = table_start + fixture[table_start..].find("</tr>").ok_or("找不到表头")? + 5;
-        let table_prefix = &fixture[table_start..table_header_end];
         // 两行同一分钟，较小 MID 在锚点之前；页末没有下一页。
-        let page_body = format!(
-            "{table_prefix}{lower_row}{anchor_row}</table><div id=\"mmail_pager\"><div></div><div><span>Next ></span></div></div>"
-        );
+        let page_body = last_page(fixture, &format!("{lower_row}{anchor_row}"))?;
 
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?;
         let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await?;
-            let mut request = Vec::new();
-            loop {
-                let mut buffer = [0; 1024];
-                let length = stream.read(&mut buffer).await?;
-                if length == 0 {
-                    return Err(std::io::ErrorKind::UnexpectedEof.into());
-                }
-                request.extend_from_slice(&buffer[..length]);
-                if request.windows(4).any(|value| value == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page_body}",
-                page_body.len()
-            );
-            stream.write_all(response.as_bytes()).await?;
+            let (mut stream, _) = accept_request(&listener).await?;
+            respond(&mut stream, &page_body).await?;
             Ok::<_, std::io::Error>(())
         });
 
         let endpoint = format!("http://{address}");
-        let store = Arc::new(FakeStore::with_checkpoint(
-            key(9, 2, MailScanStream::Sent, &endpoint),
-            MailScanCheckpoint {
-                watermark: Some(MailScanWatermark {
-                    mail_id: anchor.external_mail_id.clone(),
-                    observed_at: anchor.sent_at,
-                }),
-                last_full_scan_at: Some(Timestamp::now()),
-            },
-        ));
+        let store = sent_anchor_store(&endpoint, &anchor.external_mail_id, anchor.sent_at);
         let sender = make_sender(store, &endpoint);
         let scan = sender.scan_sent_summaries(&cookie(9, 2), MoogleMailWorld::Main).await?;
         server.await??;

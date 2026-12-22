@@ -1,10 +1,5 @@
 //! v2 wire 契约的共用夹具往返、严格性与脱敏回归。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-#[macro_use]
-mod support;
-
 use auction_contracts::ApiResponse;
 use auction_contracts::ConsignmentDelistReceiptV2;
 use auction_contracts::ConsignmentDispositionV2;
@@ -40,13 +35,13 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-use support::assert_rejects;
-use support::data_of;
-use support::decode;
-use support::reject_field;
-use support::round_trip;
-use support::with_field;
-use support::without_field;
+use crate::support::assert_rejects;
+use crate::support::data_of;
+use crate::support::decode;
+use crate::support::reject_field;
+use crate::support::round_trip;
+use crate::support::with_field;
+use crate::support::without_field;
 
 fn public_status() -> Value {
     decode(public_fixture!("status-v2"))
@@ -1073,7 +1068,7 @@ fn v2_enum_values_match_shared_fixture() {
 #[test]
 fn v1_status_remains_closed_and_unchanged() {
     let v1: ApiResponse<ConsignmentStatus> =
-        decode(include_str!("fixtures/public/consignment-status.json"));
+        decode(include_str!("../fixtures/public/consignment-status.json"));
     assert!(!v1.data.accepts_mail);
     assert!(!v1.data.purchasable);
     let wire = serde_json::to_value(v1.data).unwrap();

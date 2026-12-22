@@ -2,8 +2,6 @@
 //!
 //! 页面取自脱敏采集件并派生为两世界寄售形状；派生件未签收，只用于分支测试，不冒充真实样本。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -775,7 +773,7 @@ async fn permit_with_only_another_work_id_is_rejected_without_post() {
     assert_eq!(server.write_requests(), 0);
 }
 
-const DETAIL_SINGLE: &str = include_str!("fixtures/mooglemail/consign-detail-main-single.html");
+const DETAIL_SINGLE: &str = include_str!("../fixtures/mooglemail/consign-detail-main-single.html");
 /// 寄售派生页由 `auction-test-support` 在测试期从基页生成；以同名小写函数取用。
 macro_rules! derived_pages {
     ($($function:ident => $name:literal),* $(,)?) => {
@@ -802,9 +800,9 @@ derived_pages! {
     detail_return_receipt => "consign-return-receipt-main",
 }
 
-const DETAIL_MISSING: &str = include_str!("fixtures/mooglemail/inboxdetail-missing.html");
-const READ_MAIN: &str = include_str!("fixtures/mooglemail/read-main.html");
-const READ_RTS: &str = include_str!("fixtures/mooglemail/readdetail-read-3125357.html");
+const DETAIL_MISSING: &str = include_str!("../fixtures/mooglemail/inboxdetail-missing.html");
+const READ_MAIN: &str = include_str!("../fixtures/mooglemail/read-main.html");
+const READ_RTS: &str = include_str!("../fixtures/mooglemail/readdetail-read-3125357.html");
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
 const BOT_NAME: &str = "FixtureBot";
