@@ -15,15 +15,12 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::repository::DepositRepository;
-use super::transaction::deposit_command;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::custody::apply_take_custody_in_tx;
 use crate::database::consignment::deposit::primitives::database_now;
-use crate::database::consignment::deposit::reservations::{
-    expire_children, expire_stage, issue_children, issue_stage, pre_read_reservation,
-};
+use crate::database::consignment::listings::projection::pre_read_listing_identity;
 
 fn invalid_deposit_request<T>(_error: T) -> ConsignmentError {
     ConsignmentError::InvalidDepositRequest
@@ -206,7 +203,7 @@ impl DepositRepository {
         attempt_id: Uuid,
         listing_id: Uuid,
     ) -> Result<Vec<CustodyListingChange>, ConsignmentError> {
-        let Some(identity) = super::primitives::pre_read_identity(self.store(), listing_id)
+        let Some(identity) = pre_read_listing_identity(self.store(), listing_id)
             .await
             .map_err(WriteError::into_application)?
         else {
@@ -345,51 +342,15 @@ impl DepositRepository {
         command: IssueReservationCommand,
         at: Timestamp,
     ) -> Result<ReservationReceipt, ConsignmentError> {
-        let identity = super::primitives::pre_read_identity(self.store(), command.listing_id)
-            .await
-            .map_err(WriteError::into_application)?;
-        let mut sellers = BTreeSet::from([command.seller_user_id.as_uuid()]);
-        if let Some(identity) = &identity {
-            sellers.insert(identity.seller_user_id);
-        }
-        let sellers: Vec<_> = sellers.into_iter().collect();
-        let equipment: Vec<_> =
-            identity.iter().map(|identity| identity.equipment.clone()).collect();
-        deposit_command!(
-            self, command, sellers, equipment, extra at = at,
-            actor: DepositActor::PublicUser(command.seller_user_id),
-            op: DepositOperation::IssueReservation,
-            target: DepositTarget::Listing(command.listing_id),
-            request_id: command.request_id.as_deref(),
-            stage: |repository, writer| issue_stage(repository, command, writer, *at),
-            children: issue_children,
-        )
+        self.run_issue(command, Some(at)).await
     }
-}
 
-#[cfg(feature = "test-db")]
-impl DepositRepository {
     /// 在测试事务内用固定锁后时刻退休预约，用于预约截止等号边界。
     pub async fn test_expire_reservation_at(
         &self,
         command: ExpireReservationCommand,
         at: Timestamp,
     ) -> Result<ReservationRetired, ConsignmentError> {
-        let identity = pre_read_reservation(self.store(), command.reservation_id)
-            .await
-            .map_err(WriteError::into_application)?;
-        let sellers: Vec<_> =
-            identity.iter().map(|(_, identity)| identity.seller_user_id).collect();
-        let equipment: Vec<_> =
-            identity.iter().map(|(_, identity)| identity.equipment.clone()).collect();
-        deposit_command!(
-            self, command, sellers, equipment, extra at = at,
-            actor: DepositActor::Worker,
-            op: DepositOperation::ExpireReservation,
-            target: DepositTarget::Reservation(command.reservation_id),
-            request_id: None,
-            stage: |repository, writer| expire_stage(repository, command, writer, *at),
-            children: expire_children,
-        )
+        self.run_expire(command, Some(at)).await
     }
 }

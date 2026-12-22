@@ -84,7 +84,10 @@ impl ListingCommandStore for DatabaseStore {
     }
 }
 
+pub(in crate::database::consignment) use credentials::retire_secret;
 pub(crate) use equipment_lease::EquipmentLease;
-pub(crate) use receipts_v2::{DepositReceipt, corrupt, corrupt_from, receipt_meta};
+pub(crate) use receipts_v2::{
+    DepositReceipt, corrupt, corrupt_from, receipt_meta, split_rejection,
+};
 pub(crate) use session::{LockKeys, with_deposit_transaction};
 pub(crate) use writer_v2::DepositWriter;

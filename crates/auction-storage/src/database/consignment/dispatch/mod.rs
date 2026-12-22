@@ -55,7 +55,7 @@ use self::handoff::prove_handoff_in_tx;
 use self::lock_order::{pre_read_by_contract, pre_read_by_delivery};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::commands::with_deposit_transaction;
 
 impl DispatchStore for DatabaseStore {
     fn authorize_dispatch(
@@ -66,11 +66,7 @@ impl DispatchStore for DatabaseStore {
             let identity = pre_read_by_contract(self, command.key.contract_id)
                 .await
                 .map_err(WriteError::into_application)?;
-            let keys = LockKeys {
-                command_id: command.command_id.as_uuid(),
-                sellers: &identity.sellers,
-                equipment: &identity.equipment,
-            };
+            let keys = identity.keys(command.command_id.as_uuid());
             with_deposit_transaction(self, keys, &[], &command, |command, tx| {
                 Box::pin(authorize_in_tx(command, tx))
             })
@@ -125,11 +121,7 @@ impl DispatchStore for DatabaseStore {
             let identity = pre_read_by_contract(self, command.key.contract_id)
                 .await
                 .map_err(WriteError::into_application)?;
-            let keys = LockKeys {
-                command_id: command.command_id.as_uuid(),
-                sellers: &identity.sellers,
-                equipment: &identity.equipment,
-            };
+            let keys = identity.keys(command.command_id.as_uuid());
             with_deposit_transaction(self, keys, &[], &command, |command, tx| {
                 Box::pin(prove_handoff_in_tx(command, tx))
             })
@@ -148,11 +140,7 @@ async fn write_start(
     let identity = pre_read_by_delivery(store, input.command.attempt.delivery_id)
         .await
         .map_err(WriteError::into_application)?;
-    let keys = LockKeys {
-        command_id: input.command.command_id.as_uuid(),
-        sellers: &identity.sellers,
-        equipment: &identity.equipment,
-    };
+    let keys = identity.keys(input.command.command_id.as_uuid());
     with_deposit_transaction(store, keys, &[], &input, |input, tx| {
         Box::pin(mark_write_started_in_tx(input, tx))
     })

@@ -14,7 +14,7 @@ use sqlx::Postgres;
 use tokio::time::error::Elapsed;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
-use super::session::equipment_lock_key;
+use super::session::{equipment_lock_key, unlock_all};
 use crate::database::TrackedConnection;
 use crate::database::pool::TrackedPool;
 
@@ -50,21 +50,7 @@ impl EquipmentLockSession {
         let Some(connection) = self.connection.as_mut() else {
             return;
         };
-        let result = timeout(STATEMENT_BUDGET, async {
-            for &(namespace, key) in self.keys.iter().rev() {
-                let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
-                    .bind(namespace)
-                    .bind(key)
-                    .fetch_one(&mut **connection)
-                    .await
-                    .map_err(Some)?;
-                if !unlocked {
-                    return Err(None);
-                }
-            }
-            Ok(())
-        })
-        .await;
+        let result = timeout(STATEMENT_BUDGET, unlock_all(connection, &self.keys)).await;
         match result {
             Ok(Ok(())) => {
                 // 全部确认释放后连接才可回池。

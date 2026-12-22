@@ -4,7 +4,6 @@ use auction_application::consignment::{
     ConsignmentError, ListingCommandOutcome, ListingCommandRejection, UnrecordedListingRejection,
 };
 use auction_domain::CommandId;
-use auction_time::Timestamp;
 use futures_util::future::BoxFuture;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -97,9 +96,4 @@ pub(super) async fn lock_target(
     listing_id: Uuid,
 ) -> Result<Option<LockedListing>, WriteError> {
     Ok(lock_listings(conn, &[listing_id]).await?.pop())
-}
-
-/// 当前数据库墙钟，供锁内迁移与固定快照谓词使用。
-pub(super) async fn now(conn: &mut PgConnection) -> Result<Timestamp, WriteError> {
-    Ok(sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(conn).await?)
 }

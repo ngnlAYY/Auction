@@ -9,7 +9,6 @@ use auction_domain::consignment::{
     transition_listing,
 };
 
-use super::admission::db_now;
 use super::control::lock_control;
 use super::reclaim::{
     ReclaimMode, TerminalEvidence, WorkCompletion, finish_work, lock_reclaimable, read_resolution,
@@ -20,9 +19,11 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
 use crate::database::consignment::commands::facts::{ChangedOperation, Decision};
 use crate::database::consignment::commands::ledger::{Actor, Arbitration, RequestProof, Target};
+use crate::database::consignment::commands::retire_secret;
 use crate::database::consignment::commands::session::{
     CommandTransaction, LockKeys, with_command_transaction,
 };
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::accounts::lock_listing_seller;
 use crate::database::consignment::listings::projection::{
     ListingLockIdentity, lock_listings, pre_read_listing_identity,
@@ -125,7 +126,7 @@ async fn write(tx: &mut CommandTransaction<'_>, input: &Terminal) -> Result<Outc
     let Some(work) = lock_reclaimable(conn, input.fence, input.mode).await? else {
         return Ok(Outcome::Lost);
     };
-    let at = db_now(conn).await?;
+    let at = database_now(conn).await?;
     let (forced, expires_at) = read_resolution(conn, input.fence, at).await?;
     match terminal_evidence(work.attempt, at, forced.as_deref(), expires_at) {
         Some(evidence) if evidence == input.evidence => {}
@@ -145,15 +146,7 @@ async fn write(tx: &mut CommandTransaction<'_>, input: &Terminal) -> Result<Outc
     };
     // 不变量 1、2、3、5、7、8：工作、信封退休、挂单事实、回执和审计同提交。
     finish_work(conn, &control, input.fence, input.mode, work, at, WorkCompletion::Done).await?;
-    sqlx::query(
-        "UPDATE public.consignment_registration_secrets
-         SET ciphertext = NULL, nonce = NULL, encryption_key_id = NULL, fingerprint = NULL,
-             updated_at = $2, retired_at = $2 WHERE listing_id = $1 AND retired_at IS NULL",
-    )
-    .bind(listing_id)
-    .bind(at)
-    .execute(conn)
-    .await?;
+    retire_secret(conn, listing_id, at).await?;
     match change {
         ListingChange::Expired => {
             writer.stage_system_closure(&current, listing, change, at).await?;

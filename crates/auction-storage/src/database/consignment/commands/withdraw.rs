@@ -13,6 +13,7 @@ use super::management::{Management, execute};
 use super::receipts::closed;
 use super::target::existing;
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 
 /// 取消以当前活动版为前置，保留第一次已提交的关闭原因。不变量 1、2、3、5、8。
@@ -41,7 +42,7 @@ pub(super) async fn withdraw(
             )
             .await?;
             if matches!(outcome, ListingCommandOutcome::Accepted(_)) {
-                let now = super::target::now(tx.connection()).await?;
+                let now = database_now(tx.connection()).await?;
                 cancel_active_reservations(
                     tx.connection(),
                     ConsignmentListingId::from_uuid(cmd.target.listing_id),

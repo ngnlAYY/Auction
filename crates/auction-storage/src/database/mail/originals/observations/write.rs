@@ -5,10 +5,10 @@ use auction_domain::consignment::deposit::{EnvelopeItemKind, MAX_OBSERVED_ITEMS}
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::super::{conflict, invariant};
 use super::facts::{derived_facts_json, manifest_json};
 use super::{ObservationWrite, RawObservation, load_observation};
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::mail::originals::identity::MailKeyColumns;
 
 /// 写入一条观察行；不更新任何既有行。
@@ -23,15 +23,17 @@ pub(crate) async fn write_observation_in_tx(
                 if item.kind == EnvelopeItemKind::Equipment
                     && !item.display_name.as_deref().is_some_and(|name| !name.is_empty())
                 {
-                    return Err(invariant("consignment_observation_display_name"));
+                    return Err(WriteError::invariant("consignment_observation_display_name"));
                 }
                 // 纵深防御：解析层已把不可存名称降级，此处只会被绕过解析层的调用方触发。
                 if item.display_name.as_deref().is_some_and(|name| name.len() > 256) {
-                    return Err(invariant("consignment_observation_display_name_length"));
+                    return Err(WriteError::invariant(
+                        "consignment_observation_display_name_length",
+                    ));
                 }
             }
             if raw.received_minute_raw.len() > 64 {
-                return Err(invariant("consignment_observation_received_minute"));
+                return Err(WriteError::invariant("consignment_observation_received_minute"));
             }
             // c4_observation_amount_ck 只收 1..=200（与清单项数上限同值）；超出的上报数不可存，
             // 写 NULL（上报数仍在清单摘要里，解析层已置 unknown_attachment，不变量 6）。
@@ -173,7 +175,7 @@ pub(crate) async fn record_observation_in_tx(
     write_observation_in_tx(connection, ObservationWrite::Fresh { raw }).await?;
     let stored = load_observation(connection, key, raw.observation.observation_id)
         .await?
-        .ok_or_else(|| invariant("consignment_observation_missing_after_insert"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_observation_missing_after_insert"))?;
     if stored.manifest_digest != raw.observation.manifest_digest
         || stored.session_binding_digest != raw.observation.session_binding_digest
         || stored.parser_version != raw.parser_version
@@ -198,7 +200,7 @@ pub(crate) async fn record_observation_in_tx(
             .bind(window_id)
             .fetch_optional(&mut *connection)
             .await?
-            .ok_or_else(|| invariant("consignment_observation_season_window"))?,
+            .ok_or_else(|| WriteError::invariant("consignment_observation_season_window"))?,
         ),
     };
     for item in &raw.observation.items {

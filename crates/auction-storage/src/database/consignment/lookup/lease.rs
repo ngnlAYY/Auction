@@ -6,11 +6,12 @@ use auction_application::consignment::{
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 
-use super::admission::{db_now, lock_pause, paused_at};
+use super::admission::{lock_pause, paused_at};
 use super::control::lock_control;
 use super::protocol::LEASE_GRACE;
 use super::work::{LookupFenceCheck, check_lookup_fence};
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::predicates::listing_sql;
 
 pub(super) async fn confirm_dispatch(
@@ -28,7 +29,7 @@ pub(super) async fn confirm_dispatch(
         return Ok(LookupDispatch::Lost);
     }
     // 不变量 2、5、6：和领取一样只读资格；硬截止以持久事实和原领取的较早者为准。
-    let at = db_now(conn).await?;
+    let at = database_now(conn).await?;
     let deadline: Option<Timestamp> = sqlx::query_scalar(concat!(
         "SELECT LEAST(w.network_deadline, $3::timestamptz, l.expires_at, w.lease_until, c.permit_until)
          FROM public.consignment_lookup_work w JOIN public.consignment_listings l ON l.id = w.listing_id",
@@ -45,7 +46,7 @@ pub(super) async fn confirm_dispatch(
         return Ok(LookupDispatch::Lost);
     };
     let paused = worker_paused || paused_at(conn, at).await?;
-    Ok(if db_now(conn).await? >= deadline {
+    Ok(if database_now(conn).await? >= deadline {
         LookupDispatch::Lost
     } else if paused {
         LookupDispatch::Paused

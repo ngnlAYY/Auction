@@ -347,7 +347,9 @@ pub(in crate::database::consignment) async fn load_purchase(
     };
     let context = match position {
         Some(position) => Some(WriteContext {
-            item_name: item_name(connection, listing).await?,
+            item_name: latest_snapshot_name(connection, listing.listing.listing_id)
+                .await?
+                .ok_or_else(|| WriteError::invariant("consignment_purchase_snapshot_missing"))?,
             position,
             buyer_identity: buyer.username,
             seller_identity: seller.username,
@@ -372,17 +374,16 @@ fn strict_cash_boundary_required(funding: PurchaseFunding) -> PurchaseFunding {
     }
 }
 
-/// 邮件主题冻结用的装备名；来自登记时的安全快照。
-async fn item_name(
+/// 邮件主题冻结用的装备名：登记时最新一代安全快照；缺失返回 `None`，错误码由调用方给。
+pub(in crate::database::consignment) async fn latest_snapshot_name(
     connection: &mut PgConnection,
-    listing: &ListingRow,
-) -> Result<String, WriteError> {
-    let name: Option<String> = sqlx::query_scalar(
+    listing_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT name FROM public.consignment_snapshots WHERE listing_id = $1
          ORDER BY generation DESC LIMIT 1",
     )
-    .bind(listing.listing.listing_id)
+    .bind(listing_id)
     .fetch_optional(connection)
-    .await?;
-    name.ok_or_else(|| WriteError::invariant("consignment_purchase_snapshot_missing"))
+    .await
 }

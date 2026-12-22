@@ -17,9 +17,10 @@ use super::facts::{ChangedOperation, Decision};
 use super::ledger::{Actor, Arbitration, RequestProof, Target};
 use super::receipts;
 use super::session::CommandTransaction;
-use super::target::{existing, lock_seller, lock_target, now};
+use super::target::{existing, lock_seller, lock_target};
 use super::termination::{forced_facts, stage_closure};
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 use crate::database::consignment::eligibility::lots::{
     INSERT_OBSERVED_COLLISION_SQL, observed_collision_is_unassociated,
@@ -70,7 +71,7 @@ async fn execute(
     };
     let control = lock_control(writer.connection()).await?;
     let facts = forced_facts(writer.connection(), &current, seller.as_ref(), &control).await?;
-    let now = now(writer.connection()).await?;
+    let now = database_now(writer.connection()).await?;
     let evidence = cmd.candidate.evidence;
     let observed =
         observe(writer.connection(), &current, evidence, &control, facts.seller_ineligible, now)

@@ -13,15 +13,14 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::DepositReceipt;
-use super::common;
 use super::common_body;
 use super::corrupt;
 use super::corrupt_from;
 use super::decode_listing_changes;
-use super::finish_body;
 use super::listing_changes;
 use super::receipt_meta;
 use super::require_status;
+use super::versioned_body;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
@@ -29,12 +28,17 @@ impl DepositReceipt for StartReceipt {
     receipt_meta!(DepositOperation::StartDispositionWrite, 200, ReceiptDisposition::WriteStarted);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("decision_id".into(), json!(self.decision_id.to_string()));
-        body.insert("work_id".into(), json!(self.work_id.to_string()));
-        body.insert("attempt_id".into(), json!(self.attempt_id.to_string()));
-        body.insert("fence".into(), json!(self.fence));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "decision_id": self.decision_id.to_string(),
+                "work_id": self.work_id.to_string(),
+                "attempt_id": self.attempt_id.to_string(),
+                "fence": self.fence,
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -76,15 +80,18 @@ impl DepositReceipt for ProofReceipt {
     receipt_meta!(DepositOperation::ApplyMailProof, 200, .disposition);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition, self.command_id);
-        body.insert("decision_id".into(), json!(self.decision_id.to_string()));
-        body.insert("proof_id".into(), json!(self.proof_id.to_string()));
-        body.insert("listing_changes".into(), listing_changes(&self.listing_changes));
-        body.insert(
-            "custody_changes".into(),
-            Value::Array(self.custody_changes.iter().map(custody_change).collect()),
-        );
-        finish_body(body)
+        let custody_changes = self.custody_changes.iter().map(custody_change).collect();
+        versioned_body(
+            self.operation(),
+            self.disposition,
+            self.command_id,
+            json!({
+                "decision_id": self.decision_id.to_string(),
+                "proof_id": self.proof_id.to_string(),
+                "listing_changes": listing_changes(&self.listing_changes),
+                "custody_changes": Value::Array(custody_changes),
+            }),
+        )
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {
@@ -191,20 +198,26 @@ impl DepositReceipt for WithdrawDepositReceipt {
     }
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition, self.command_id);
-        body.insert("listing_id".into(), json!(self.listing_id.to_string()));
-        body.insert("listing_version".into(), json!(self.listing_version.value()));
-        body.insert("state".into(), json!(self.state.as_str()));
+        let mut body = versioned_body(
+            self.operation(),
+            self.disposition,
+            self.command_id,
+            json!({
+                "listing_id": self.listing_id.to_string(),
+                "listing_version": self.listing_version.value(),
+                "state": self.state.as_str(),
+            }),
+        );
         if let Some(intent_id) = self.intent_id {
-            body.insert("intent_id".into(), json!(intent_id.to_string()));
+            body["intent_id"] = json!(intent_id.to_string());
         }
         if let Some(contract_id) = self.contract_id {
-            body.insert("contract_id".into(), json!(contract_id.to_string()));
+            body["contract_id"] = json!(contract_id.to_string());
         }
         if let Some(equipment_id) = self.equipment_id {
-            body.insert("equipment_id".into(), json!(equipment_id.to_string()));
+            body["equipment_id"] = json!(equipment_id.to_string());
         }
-        finish_body(body)
+        body
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {
@@ -275,21 +288,24 @@ impl DepositReceipt for OperationsHoldReceipt {
     }
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation, self.disposition, self.command_id);
-        body.insert("listing_id".into(), json!(self.listing_id.to_string()));
-        body.insert("listing_version".into(), json!(self.listing_version.value()));
-        body.insert("state".into(), json!(self.state.as_str()));
+        let mut body = versioned_body(
+            self.operation,
+            self.disposition,
+            self.command_id,
+            json!({
+                "listing_id": self.listing_id.to_string(),
+                "listing_version": self.listing_version.value(),
+                "state": self.state.as_str(),
+            }),
+        );
         // 不变量 1、6：`closed` 不带 hold；另两支的 hold 已由应用层构造函数保证存在。
         if self.disposition != ReceiptDisposition::Closed
             && let Some(hold_id) = self.hold_id
         {
-            body.insert("hold_id".into(), json!(hold_id.to_string()));
+            body["hold_id"] = json!(hold_id.to_string());
         }
-        body.insert(
-            "held_reason".into(),
-            self.held_reason.map_or(Value::Null, |reason| json!(reason.as_str())),
-        );
-        finish_body(body)
+        body["held_reason"] = self.held_reason.map_or(Value::Null, |reason| json!(reason.as_str()));
+        body
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {

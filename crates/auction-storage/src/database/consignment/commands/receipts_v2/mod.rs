@@ -12,18 +12,19 @@ mod meta;
 pub(crate) use meta::receipt_meta;
 
 use auction_application::consignment::{
-    DEPOSIT_SCHEMA_VERSION, DepositOperation, ListingStateChange, ReceiptDisposition,
-    ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonCloseTarget,
-    SeasonNoticeReceipt,
+    DEPOSIT_SCHEMA_VERSION, DepositBusinessRejection, DepositOperation, ListingStateChange,
+    ReceiptDisposition, ReservationReceipt, ReservationRetired, SeasonCloseReceipt,
+    SeasonCloseTarget, SeasonNoticeReceipt,
 };
 use auction_application::core::lower_hex;
 use auction_domain::{CommandId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::errors::WriteError;
+use super::journal::receipt_body;
 use super::ledger::StoredReceipt;
 
 /// 一种 v2 成功回执的账本映射。
@@ -54,21 +55,28 @@ pub(crate) fn corrupt_from<T>(_: T) -> WriteError {
     corrupt()
 }
 
-fn common(
+/// 公共回执头加该操作的字段。
+fn versioned_body(
     operation: DepositOperation,
     disposition: ReceiptDisposition,
     command_id: CommandId,
-) -> Map<String, Value> {
-    let mut body = Map::new();
-    body.insert("schema_version".into(), json!(DEPOSIT_SCHEMA_VERSION));
-    body.insert("operation".into(), json!(operation.as_str()));
-    body.insert("disposition".into(), json!(disposition.as_str()));
-    body.insert("command_id".into(), json!(command_id.as_uuid().to_string()));
-    body
+    fields: Value,
+) -> Value {
+    receipt_body(operation.as_str(), command_id.as_uuid(), disposition.as_str(), fields)
 }
 
-fn finish_body(mut fields: Map<String, Value>) -> Value {
-    Value::Object(std::mem::take(&mut fields))
+/// 账本行是确定拒绝时解出闭集拒绝码；成功回执返回 `None`。
+///
+/// 拒绝码不在闭集内按 `reason` 失败关闭。
+pub(crate) fn split_rejection(
+    stored: &StoredReceipt,
+    reason: &'static str,
+) -> Result<Option<DepositBusinessRejection>, WriteError> {
+    if stored.body.get("disposition").and_then(Value::as_str) != Some("rejected") {
+        return Ok(None);
+    }
+    let code = stored.body.get("code").and_then(Value::as_str).unwrap_or_default();
+    DepositBusinessRejection::from_code(code).map(Some).ok_or_else(|| WriteError::invariant(reason))
 }
 
 fn listing_change(change: &ListingStateChange) -> Value {
@@ -167,13 +175,18 @@ impl DepositReceipt for ReservationReceipt {
     receipt_meta!(DepositOperation::IssueReservation, 201, ReceiptDisposition::ReservationIssued);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("listing_id".into(), json!(self.listing_id.to_string()));
-        body.insert("listing_version".into(), json!(self.listing_version.value()));
-        body.insert("state".into(), json!(self.state.as_str()));
-        body.insert("reservation_id".into(), json!(self.reservation_id.to_string()));
-        body.insert("expires_at".into(), json!(self.expires_at));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "listing_id": self.listing_id.to_string(),
+                "listing_version": self.listing_version.value(),
+                "state": self.state.as_str(),
+                "reservation_id": self.reservation_id.to_string(),
+                "expires_at": self.expires_at,
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -212,9 +225,14 @@ impl DepositReceipt for ReservationRetired {
     receipt_meta!(DepositOperation::ExpireReservation, 200, ReceiptDisposition::ReservationRetired);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("reservation_id".into(), json!(self.reservation_id.to_string()));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "reservation_id": self.reservation_id.to_string(),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -236,12 +254,17 @@ impl DepositReceipt for SeasonNoticeReceipt {
     receipt_meta!(DepositOperation::SeasonNotice, 202, ReceiptDisposition::NoticeQueued);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("season_id".into(), json!(self.season_id));
-        body.insert("position_id".into(), json!(self.position_id.to_string()));
-        body.insert("seller_user_id".into(), json!(self.seller_user_id.to_string()));
-        body.insert("work_id".into(), json!(self.work_id.to_string()));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "season_id": self.season_id,
+                "position_id": self.position_id.to_string(),
+                "seller_user_id": self.seller_user_id.to_string(),
+                "work_id": self.work_id.to_string(),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -311,14 +334,18 @@ impl DepositReceipt for SeasonCloseReceipt {
     receipt_meta!(DepositOperation::SeasonClose, 200, ReceiptDisposition::SeasonClosed);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("season_id".into(), json!(self.season_id));
-        body.insert("target".into(), season_target(self.target));
-        body.insert(
-            "closed_listing_ids".into(),
-            Value::Array(self.closed_listing_ids.iter().map(|id| json!(id.to_string())).collect()),
-        );
-        finish_body(body)
+        let closed_listing_ids =
+            self.closed_listing_ids.iter().map(|id| json!(id.to_string())).collect();
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "season_id": self.season_id,
+                "target": season_target(self.target),
+                "closed_listing_ids": Value::Array(closed_listing_ids),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {

@@ -34,18 +34,20 @@ use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta,
+    DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta, split_rejection,
     with_deposit_transaction,
 };
-use crate::database::consignment::deposit::decode_rejection;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, database_now, frozen_season_window, lock_listing, pre_read_identity,
-    quota_available, season_state, seller_eligibility, service_control, transition,
+    active_hold, database_now, frozen_season_window, lock_listing, quota_available, season_state,
+    service_control, transition,
 };
 use crate::database::consignment::deposit::replay::replay_relist;
 use crate::database::consignment::deposit::repository::DepositRepository;
-use crate::database::consignment::eligibility::accounts::SellerEligibility;
+use crate::database::consignment::eligibility::accounts::{
+    SellerEligibility, lock_seller_eligibility,
+};
 use crate::database::consignment::eligibility::predicates::listing_sql;
+use crate::database::consignment::listings::projection::pre_read_listing_identity;
 
 /// 重列新代的用途码；与 000137 的 `c7_generation_purpose_ck` 一致。
 const RELIST_PURPOSE: &str = "relist";
@@ -148,7 +150,7 @@ impl CustodyRelistStore for DepositRepository {
             if command.command_id.as_uuid().is_nil() {
                 return Err(ConsignmentError::InvalidCommandId);
             }
-            let identity = pre_read_identity(self.store(), command.listing_id)
+            let identity = pre_read_listing_identity(self.store(), command.listing_id)
                 .await
                 .map_err(WriteError::into_application)?;
             let sellers: Vec<_> = identity.iter().map(|id| id.seller_user_id).collect();
@@ -194,10 +196,7 @@ impl CustodyRelistStore for DepositRepository {
 
 /// 解码已有账本行：拒绝只恢复安全码，成功还原回执。
 fn replay(stored: &StoredReceipt) -> Result<RelistOutcome, WriteError> {
-    if stored.body.get("disposition").and_then(Value::as_str) == Some("rejected") {
-        let code = stored.body.get("code").and_then(Value::as_str).unwrap_or_default();
-        let rejection = decode_rejection(code)
-            .ok_or_else(|| WriteError::invariant("consignment_deposit_rejection_code"))?;
+    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
         return Ok(RelistOutcome::Rejected(rejection));
     }
     Ok(RelistOutcome::Accepted(RelistReceipt::decode(stored)?))
@@ -425,7 +424,8 @@ async fn relist_stage(
         return reject(writer, DepositBusinessRejection::CustodyUnproven, now).await;
     }
     let seller =
-        seller_eligibility(writer.connection(), UserId::from_uuid(position.seller_user_id)).await?;
+        lock_seller_eligibility(writer.connection(), UserId::from_uuid(position.seller_user_id))
+            .await?;
     let subject = RelistSubject {
         listing_id: current.listing_id,
         listing_state: current.snapshot.state,

@@ -13,6 +13,7 @@ use super::management::{Management, execute};
 use super::receipts::closed;
 use super::target::existing;
 use crate::database::DatabaseStore;
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 
 /// 只允许已仲裁的当前活动版下架。关闭、取消解析及私有审计同提交。不变量 1、3、5、7、8。
@@ -39,7 +40,7 @@ pub(super) async fn admin_delist(
             )
             .await?;
             if matches!(outcome, ListingCommandOutcome::Accepted(_)) {
-                let now = super::target::now(tx.connection()).await?;
+                let now = database_now(tx.connection()).await?;
                 cancel_active_reservations(
                     tx.connection(),
                     ConsignmentListingId::from_uuid(cmd.listing_id),

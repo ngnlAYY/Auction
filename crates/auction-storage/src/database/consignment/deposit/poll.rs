@@ -29,14 +29,15 @@ use crate::database::consignment::commands::ledger::{
 };
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::Outcome;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations;
 use crate::database::mail::originals::quarantine::{
     decide_envelope_in_tx, reservation_binding, seller_by_name,
 };
+use crate::database::mail::originals::replay_receipt;
 use crate::database::mail::originals::rts_intake::{envelope_lock_set, locate_consignment_rts};
-use crate::database::mail::originals::{Outcome, replay_receipt};
 use crate::database::mail::poll::complete_prefix;
 
 /// 当前轮询租约与前缀的冻结身份。
@@ -417,12 +418,8 @@ impl PollEnvelopeStore for DatabaseStore {
                                 {
                                     DepositArbitration::Replay(stored) => {
                                         match replay_receipt::<EnvelopeReceipt>(&stored)? {
-                                            crate::database::mail::originals::Outcome::Accepted(
-                                                receipt,
-                                            ) => receipt,
-                                            crate::database::mail::originals::Outcome::Rejected(
-                                                _,
-                                            ) => {
+                                            Outcome::Accepted(receipt) => receipt,
+                                            Outcome::Rejected(_) => {
                                                 return Err(WriteError::from(
                                                     ConsignmentError::Unavailable,
                                                 ));
@@ -528,9 +525,7 @@ pub(crate) async fn read_existing_decision(
     };
     match replay_receipt::<EnvelopeReceipt>(&stored)? {
         Outcome::Accepted(receipt) => Ok(Some(receipt)),
-        Outcome::Rejected(_) => Err(crate::database::mail::originals::invariant(
-            "consignment_initial_decision_rejected",
-        )),
+        Outcome::Rejected(_) => Err(WriteError::invariant("consignment_initial_decision_rejected")),
     }
 }
 

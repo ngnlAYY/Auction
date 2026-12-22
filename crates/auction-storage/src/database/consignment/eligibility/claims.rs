@@ -56,7 +56,7 @@ pub(crate) async fn hold_reservation(
 }
 
 /// 预约退休后释放强占用。
-pub(crate) async fn release_reservation(
+async fn release_reservation(
     connection: &mut PgConnection,
     identity: &ListingEquipmentIdentity,
     reservation_id: Uuid,
@@ -75,6 +75,76 @@ pub(crate) async fn release_reservation(
     .execute(connection)
     .await?;
     Ok(())
+}
+
+/// 按 position 释放实物占用；`fact_id` 是本事务里解释这次释放的事实，投影触发器按它复核。
+///
+/// 未恰好释放一行按 `invariant` 失败关闭。
+pub(crate) async fn release_position_claim(
+    connection: &mut PgConnection,
+    position_id: Uuid,
+    fact_id: Uuid,
+    now: Timestamp,
+    invariant: &'static str,
+) -> Result<(), WriteError> {
+    let released = sqlx::query(
+        "UPDATE public.consignment_equipment_claims
+         SET reservation_id = NULL, position_id = NULL, revision = revision + 1,
+             changed_at = $2, last_fact_id = $3
+         WHERE position_id = $1",
+    )
+    .bind(position_id)
+    .bind(now)
+    .bind(fact_id)
+    .execute(connection)
+    .await?;
+    if released.rows_affected() != 1 {
+        return Err(WriteError::invariant(invariant));
+    }
+    Ok(())
+}
+
+/// 擦除预约令牌密文。不变量 7：退休或消费后的预约码不能再被读取或外写使用。
+pub(crate) async fn wipe_reservation_secret(
+    connection: &mut PgConnection,
+    reservation_id: Uuid,
+    now: Timestamp,
+) -> Result<(), WriteError> {
+    sqlx::query(
+        "UPDATE public.consignment_reservation_secrets
+         SET ciphertext = NULL, nonce = NULL, encryption_key_id = NULL, fingerprint = NULL,
+             retired_at = $2, updated_at = $2
+         WHERE reservation_id = $1 AND retired_at IS NULL",
+    )
+    .bind(reservation_id)
+    .bind(now)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// 退休一条仍有效的预约：状态、令牌密文与实物强占用按此顺序在同一事务内处理。
+pub(crate) async fn retire_reservation(
+    connection: &mut PgConnection,
+    identity: &ListingEquipmentIdentity,
+    reservation_id: Uuid,
+    reason: &str,
+    command_id: CommandId,
+    now: Timestamp,
+) -> Result<(), WriteError> {
+    sqlx::query(
+        "UPDATE public.consignment_deposit_reservations
+         SET state = 'retired', retired_at = $2, reason = $3, last_command_id = $4
+         WHERE id = $1 AND state = 'active'",
+    )
+    .bind(reservation_id)
+    .bind(now)
+    .bind(reason)
+    .bind(command_id.as_uuid())
+    .execute(&mut *connection)
+    .await?;
+    wipe_reservation_secret(&mut *connection, reservation_id, now).await?;
+    release_reservation(connection, identity, reservation_id, now).await
 }
 
 /// 整封接受时把预约持有无空档转为 position 持有。
@@ -138,29 +208,8 @@ pub(crate) async fn cancel_active_reservations(
     }
     let identity = ListingEquipmentIdentity::new(&identity.0, &identity.1)?;
     for reservation_id in reservation_ids {
-        sqlx::query(
-            "UPDATE public.consignment_deposit_reservations
-             SET state = 'retired', retired_at = $2, reason = 'cancelled',
-                 last_command_id = $3
-             WHERE id = $1 AND state = 'active'",
-        )
-        .bind(reservation_id)
-        .bind(now)
-        .bind(command_id.as_uuid())
-        .execute(&mut *conn)
-        .await?;
-        // 不变量 7：取消后的预约码不能继续被读取或重放为寄件指引。
-        sqlx::query(
-            "UPDATE public.consignment_reservation_secrets
-             SET ciphertext = NULL, nonce = NULL, encryption_key_id = NULL,
-                 fingerprint = NULL, retired_at = $2, updated_at = $2
-             WHERE reservation_id = $1 AND retired_at IS NULL",
-        )
-        .bind(reservation_id)
-        .bind(now)
-        .execute(&mut *conn)
-        .await?;
-        release_reservation(&mut *conn, &identity, reservation_id, now).await?;
+        retire_reservation(&mut *conn, &identity, reservation_id, "cancelled", command_id, now)
+            .await?;
     }
     Ok(())
 }

@@ -293,7 +293,7 @@ impl CommandWriter<'_, '_> {
             self.tx.connection,
             Audit {
                 actor: self.actor,
-                action: operation_action(self.operation),
+                action: &format!("consignment.{}", self.operation.as_str()),
                 request_id: self.request_id,
                 listing_id,
                 accepted: result.status < 400,
@@ -428,17 +428,6 @@ impl ReceiptExtra {
     }
 }
 
-fn operation_action(operation: ListingOperation) -> &'static str {
-    match operation {
-        ListingOperation::Register => "consignment.register",
-        ListingOperation::Reprice => "consignment.reprice",
-        ListingOperation::Withdraw => "consignment.withdraw",
-        ListingOperation::ApplyLookup => "consignment.apply_lookup",
-        ListingOperation::AutoClose => "consignment.auto_close",
-        ListingOperation::AdminDelist => "consignment.admin_delist",
-    }
-}
-
 async fn append_event(
     connection: &mut PgConnection,
     command_id: Uuid,
@@ -467,7 +456,7 @@ async fn append_event(
 pub(super) struct Audit<'a> {
     pub(super) actor: Actor<'a>,
     pub(super) request_id: Option<&'a str>,
-    pub(super) action: &'static str,
+    pub(super) action: &'a str,
     pub(super) listing_id: Option<Uuid>,
     pub(super) accepted: bool,
     pub(super) now: Timestamp,

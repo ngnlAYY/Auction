@@ -29,7 +29,9 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::eligibility::{sale_redispatch_eligible, sale_redispatch_eligible_sql};
-use super::first_dispatch::{insert_prepared, payload_matches, round_delivery_ids};
+use super::first_dispatch::{
+    insert_prepared, payload_equipment_ids, payload_matches, round_delivery_ids,
+};
 use super::round::{latest_round, load_by_key};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
@@ -277,12 +279,7 @@ pub(super) fn frozen_from_payload(payload: &Value) -> Option<FrozenDispatchIdent
         d0: serde_json::from_value::<Timestamp>(extra.get("d0")?.clone()).ok()?,
         credits: payload.get("credits")?.as_i64()?,
         cod: payload.get("cod")?.as_i64()?,
-        equipment_ids: payload
-            .get("equipment_ids")?
-            .as_array()?
-            .iter()
-            .map(|value| value.as_str().map(str::to_owned))
-            .collect::<Option<Vec<_>>>()?,
+        equipment_ids: payload_equipment_ids(payload)?,
     };
     payload_matches(payload, &frozen).then_some(frozen)
 }

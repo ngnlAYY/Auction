@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::eligibility::claims::release_position_claim;
 
 /// 把该季窗内 `in_custody`、`committed`、`in_transit` 与 `reconcile` 的 position 终结为 `season_ended`。
 ///
@@ -40,51 +41,72 @@ pub(super) async fn end_season_positions(
     .bind(position_scope)
     .fetch_all(writer.connection())
     .await?;
-    let command_id = writer.command_id();
     for (position_id, listing_id, version, state, listing_version) in rows {
-        let updated = sqlx::query(
-            "UPDATE public.consignment_custody_positions
-             SET state = 'season_ended', version = version + 1, updated_at = $3
-             WHERE id = $1 AND version = $2",
-        )
-        .bind(position_id)
-        .bind(version)
-        .bind(now)
-        .execute(writer.connection())
-        .await?
-        .rows_affected();
-        if updated != 1 {
-            return Err(WriteError::invariant("consignment_season_end_position"));
-        }
-        sqlx::query(
-            "INSERT INTO public.consignment_custody_events
-                (position_id, version, command_id, event_kind, from_state, to_state, proof_id,
-                 listing_id, listing_version, occurred_at)
-             VALUES ($1, $2, $3, 'season_ended', $4, 'season_ended', NULL, $5, $6, $7)",
-        )
-        .bind(position_id)
-        .bind(version + 1)
-        .bind(command_id)
-        .bind(state)
-        .bind(listing_id)
-        .bind(listing_version)
-        .bind(now)
-        .execute(writer.connection())
-        .await?;
-        let released = sqlx::query(
-            "UPDATE public.consignment_equipment_claims
-             SET reservation_id = NULL, position_id = NULL, revision = revision + 1,
-                 changed_at = $2, last_fact_id = $1
-             WHERE position_id = $1",
-        )
-        .bind(position_id)
-        .bind(now)
-        .execute(writer.connection())
-        .await?
-        .rows_affected();
-        if released != 1 {
-            return Err(WriteError::invariant("consignment_season_end_claim"));
-        }
+        let row = EndingPosition { position_id, listing_id, version, listing_version };
+        end_position(writer, row, &state, now, SEASON_END_CODES).await?;
     }
     Ok(())
+}
+
+/// 待终结的一个 position 及其事件需要冻结的挂单版本。
+pub(super) struct EndingPosition {
+    pub(super) position_id: Uuid,
+    pub(super) listing_id: Uuid,
+    pub(super) version: i64,
+    pub(super) listing_version: i64,
+}
+
+/// 终结失败时的不变量代码：position CAS 与占用释放各一个。
+#[derive(Clone, Copy)]
+pub(super) struct EndingCodes {
+    pub(super) position: &'static str,
+    pub(super) claim: &'static str,
+}
+
+const SEASON_END_CODES: EndingCodes = EndingCodes {
+    position: "consignment_season_end_position",
+    claim: "consignment_season_end_claim",
+};
+
+/// 单个 position 的季末终结。000135/000136 触发器按同事务事实复核，顺序固定为
+/// position CAS、代管事件、占用释放。
+pub(super) async fn end_position(
+    writer: &mut DepositWriter<'_, '_, '_>,
+    row: EndingPosition,
+    from_state: &str,
+    now: auction_time::Timestamp,
+    codes: EndingCodes,
+) -> Result<(), WriteError> {
+    let command_id = writer.command_id();
+    let updated = sqlx::query(
+        "UPDATE public.consignment_custody_positions
+         SET state = 'season_ended', version = version + 1, updated_at = $3
+         WHERE id = $1 AND version = $2",
+    )
+    .bind(row.position_id)
+    .bind(row.version)
+    .bind(now)
+    .execute(writer.connection())
+    .await?
+    .rows_affected();
+    if updated != 1 {
+        return Err(WriteError::invariant(codes.position));
+    }
+    sqlx::query(
+        "INSERT INTO public.consignment_custody_events
+            (position_id, version, command_id, event_kind, from_state, to_state, proof_id,
+             listing_id, listing_version, occurred_at)
+         VALUES ($1, $2, $3, 'season_ended', $4, 'season_ended', NULL, $5, $6, $7)",
+    )
+    .bind(row.position_id)
+    .bind(row.version + 1)
+    .bind(command_id)
+    .bind(from_state)
+    .bind(row.listing_id)
+    .bind(row.listing_version)
+    .bind(now)
+    .execute(writer.connection())
+    .await?;
+    release_position_claim(writer.connection(), row.position_id, row.position_id, now, codes.claim)
+        .await
 }

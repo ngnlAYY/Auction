@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::first_dispatch::{FirstRound, insert_first_round};
 use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::purchase::facts::latest_snapshot_name;
 use crate::database::consignment::purchase::{
     FirstDispatchContentSource, WithdrawalDispatchRequest,
 };
@@ -52,7 +53,10 @@ pub(crate) async fn create_withdrawal_round_in_tx(
         round: 1,
     };
     let round_ref = dispatch_ref(&key);
-    let item_name = item_name(tx, core.listing_id).await?;
+    // 装备名取登记时的安全快照（与购买首轮同源）。
+    let item_name = latest_snapshot_name(&mut **tx, core.listing_id)
+        .await?
+        .ok_or_else(|| WriteError::invariant("consignment_withdrawal_snapshot_missing"))?;
     let bot_uid = custody_bot_uid(tx, core.position_id).await?;
     let rendered = content.withdrawal_content(&WithdrawalDispatchRequest {
         world: core.world,
@@ -82,21 +86,6 @@ pub(crate) async fn create_withdrawal_round_in_tx(
         return Err(WriteError::invariant("consignment_withdrawal_round_identity"));
     }
     insert_first_round(tx, key, &frozen, &core.frozen_seller_identity).await
-}
-
-/// 邮件主题冻结用的装备名：登记时的安全快照（与购买首轮同源）。
-async fn item_name(
-    tx: &mut TrackedTransaction<'_, Postgres>,
-    listing_id: Uuid,
-) -> Result<String, WriteError> {
-    let name: Option<String> = sqlx::query_scalar(
-        "SELECT name FROM public.consignment_snapshots WHERE listing_id = $1
-         ORDER BY generation DESC LIMIT 1",
-    )
-    .bind(listing_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    name.ok_or_else(|| WriteError::invariant("consignment_withdrawal_snapshot_missing"))
 }
 
 /// 代管原件的认证 Bot UID：取得该件的整封所在 Bot（position → 收件项）。缺失即失败关闭。

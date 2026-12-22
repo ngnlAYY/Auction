@@ -9,8 +9,9 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::{conflict, invariant, invariant_decoding};
+use super::invariant_decoding;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 
 /// 资产工作行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,7 +43,7 @@ pub(crate) async fn load_work(
             decision_id: row.try_get("decision_id")?,
             delivery_id: row.try_get("delivery_id")?,
             action: DispositionAction::parse(row.try_get("action")?)
-                .ok_or_else(|| invariant("consignment_work_action"))?,
+                .ok_or_else(|| WriteError::invariant("consignment_work_action"))?,
             expected_observation_id: row.try_get("expected_observation_id")?,
             manifest_digest: <[u8; 32]>::try_from(digest)
                 .map_err(invariant_decoding("consignment_work_manifest_digest"))?,
@@ -183,7 +184,7 @@ pub(crate) async fn upsert_proof(
         let stored: String = row.try_get("conclusion")?;
         let id: Uuid = row.try_get("id")?;
         let stored = ProofDisposition::parse(&stored)
-            .ok_or_else(|| invariant("consignment_proof_conclusion"))?;
+            .ok_or_else(|| WriteError::invariant("consignment_proof_conclusion"))?;
         if stored != ProofDisposition::EvidenceQuarantined {
             if stored != conclusion {
                 return Err(conflict(DepositBusinessRejection::EvidenceConflict));
@@ -250,7 +251,7 @@ pub(crate) async fn existing_proof_receipt(
     let Some(row) = row else { return Ok(None) };
     let conclusion: String = row.try_get("conclusion")?;
     let disposition = ProofDisposition::parse(&conclusion)
-        .ok_or_else(|| invariant("consignment_proof_conclusion"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_proof_conclusion"))?;
     Ok(Some(ProofReceipt::new(command_id, disposition, decision_id, row.try_get("id")?)))
 }
 

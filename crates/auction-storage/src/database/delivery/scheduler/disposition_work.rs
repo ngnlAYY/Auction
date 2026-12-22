@@ -16,7 +16,6 @@ use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::delivery::audit::{
     DeliveryAudit, OUTCOME_UNKNOWN, SUCCEED, append as append_delivery_audit, worker_state_metadata,
 };
-use crate::database::mail::originals::invariant;
 use crate::database::mail::originals::work_claim::{
     claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
     disposition_world_ready,
@@ -208,7 +207,7 @@ async fn record_observation(
     .fetch_one(repository.store().pool())
     .await?;
     if !exists {
-        return Err(invariant("consignment_work_observation_missing"));
+        return Err(WriteError::invariant("consignment_work_observation_missing"));
     }
     Ok(())
 }
@@ -358,7 +357,7 @@ async fn complete(
     .fetch_one(&mut *tx)
     .await?;
     if !valid {
-        return Err(invariant("consignment_work_proof_missing"));
+        return Err(WriteError::invariant("consignment_work_proof_missing"));
     }
     let completed_at = sqlx::query_scalar::<_, Timestamp>(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
