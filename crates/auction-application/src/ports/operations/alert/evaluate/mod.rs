@@ -13,6 +13,11 @@ use self::accounts::{evaluate_credential, evaluate_forum, evaluate_mail, evaluat
 use self::operations::{evaluate_lifecycle, evaluate_process, evaluate_reconciliation};
 use self::settlement::{evaluate_delivery, evaluate_fulfillment, evaluate_recovery};
 
+/// 水位不自洽：计数或最久年龄为负，或计数为 0 却带着年龄。
+fn inconsistent_watermark(count: i64, oldest_age_seconds: i64) -> bool {
+    count < 0 || oldest_age_seconds < 0 || (count == 0 && oldest_age_seconds != 0)
+}
+
 /// 从全部来源快照生成完整 signal 集合；来源闭集见 `OperationsAlertSource::WORKER`。
 pub fn evaluate_snapshot(
     snapshot: &OperationsAlertSnapshot,

@@ -1,35 +1,10 @@
 //! 外部客户端与指标枚举之间的闭集映射。
 use auction_application::external_metrics::{
-    ForumOperation, ForumRequestCategory, ForumWorld, MailOperation, MailRequestCategory,
+    ForumOperation, ForumRequestCategory, ForumWorld, MailRequestCategory,
 };
 
 use super::super::ehentai::{EhentaiError, EhentaiErrorCategory, EhentaiOperation};
-use super::super::mooglemail::{MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation};
-
-pub(crate) fn mail_operation(operation: MoogleMailOperation) -> MailOperation {
-    match operation {
-        MoogleMailOperation::Inbox => MailOperation::Inbox,
-        MoogleMailOperation::ReadMail => MailOperation::ReadMail,
-        MoogleMailOperation::Detail => MailOperation::Detail,
-        MoogleMailOperation::Sent => MailOperation::Sent,
-        MoogleMailOperation::SentDetail => MailOperation::SentDetail,
-        MoogleMailOperation::Balance => MailOperation::Balance,
-        MoogleMailOperation::Equipment => MailOperation::Equipment,
-        MoogleMailOperation::Identity => MailOperation::Identity,
-        MoogleMailOperation::Inventory => MailOperation::Inventory,
-        MoogleMailOperation::InventoryOrganize => MailOperation::InventoryOrganize,
-        MoogleMailOperation::EquipmentUnstore => MailOperation::EquipmentUnstore,
-        MoogleMailOperation::EquipmentUnlock => MailOperation::EquipmentUnlock,
-        MoogleMailOperation::Compose => MailOperation::Compose,
-        MoogleMailOperation::AttachAdd => MailOperation::AttachAdd,
-        MoogleMailOperation::AttachCod => MailOperation::AttachCod,
-        MoogleMailOperation::Send => MailOperation::Send,
-        MoogleMailOperation::ReturnMessage => MailOperation::ReturnMessage,
-        MoogleMailOperation::Take => MailOperation::AttachRemove,
-        MoogleMailOperation::Discard => MailOperation::Discard,
-        MoogleMailOperation::CredentialCheck => MailOperation::CredentialCheck,
-    }
-}
+use super::super::mooglemail::{MoogleMailError, MoogleMailErrorCategory};
 
 pub(crate) fn mail_category(error: MoogleMailErrorCategory) -> MailRequestCategory {
     match error {

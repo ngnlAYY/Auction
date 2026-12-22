@@ -42,6 +42,30 @@ struct QueuedRead {
     busy_generation: u64,
 }
 
+/// 纯只读观测：收件箱/已读列表、Sent 列表与详情、余额、装备、身份与库存页。
+/// 写入流程中的 compose/detail 页面不在此列，仍占前台令牌。
+const fn is_background_read(operation: MoogleMailOperation) -> bool {
+    matches!(
+        operation,
+        MoogleMailOperation::Inbox
+            | MoogleMailOperation::ReadMail
+            | MoogleMailOperation::Sent
+            | MoogleMailOperation::SentDetail
+            | MoogleMailOperation::Balance
+            | MoogleMailOperation::Equipment
+            | MoogleMailOperation::Identity
+            | MoogleMailOperation::Inventory
+            | MoogleMailOperation::CredentialCheck
+    )
+}
+
+/// 读取能否作为当前账号的忙碌证据：窗口内可占用唯一探测，成功即结束忙碌期。装备页与
+/// 候选凭据检查不能——前者未证实是否会被战斗页替换，后者未证明属于当前账号——它们在
+/// 窗口内一律不发网络，成功也不清除忙碌。
+const fn can_probe_account(operation: MoogleMailOperation) -> bool {
+    !matches!(operation, MoogleMailOperation::Equipment | MoogleMailOperation::CredentialCheck)
+}
+
 impl MoogleMailClient {
     /// 对 typed target 执行一次受限 GET。
     /// 正文不进入错误对象或普通日志；异常响应只允许交给独立加密证据记录器。
@@ -134,7 +158,7 @@ impl MoogleMailClient {
         }
         // 不能充当账号探测的读取（候选凭据检查）与装备页同口径：窗口内一律不发网络，也不
         // 占用窗口唯一的探测额度；常规读取照旧可作探测。
-        let probes_account = target.operation.probes_account();
+        let probes_account = can_probe_account(target.operation);
         // 已知的熔断拒绝先于占用限速令牌；预检不占用探测额度，额度在取得在途锁后才占用。
         let may_queue = if probes_account {
             self.account_busy.may_queue_read(target.world, std::time::Instant::now())
@@ -150,7 +174,7 @@ impl MoogleMailClient {
             target.operation,
         );
         // 纯只读观测使用后台档；compose/detail 等写入流程页面仍有前台份额。
-        let class = if target.operation.is_background_read() {
+        let class = if is_background_read(target.operation) {
             GateClass::Background
         } else {
             GateClass::Foreground

@@ -88,9 +88,7 @@ impl ConsignmentInteractionService {
         request_id: Option<String>,
     ) -> Result<UpdateListingDetailsOutcome, ConsignmentError> {
         validate_listing_command(input.command_id, request_id.as_deref())?;
-        if input.seller_user_id.is_nil() || input.listing_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(input.seller_user_id, input.listing_id)?;
         let expected_version = ListingVersion::new(input.expected_version)?;
         let seller_note = input.note.map(ListingNote::new).transpose()?;
         let request_hash = update_details_request_hash(
@@ -169,9 +167,7 @@ impl ConsignmentInteractionService {
         listing_id: Uuid,
         viewer_user_id: UserId,
     ) -> Result<Option<Vec<ListingOffer>>, ConsignmentError> {
-        if listing_id.is_nil() || viewer_user_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(viewer_user_id, listing_id)?;
         self.offers.list_offers_on_listing(listing_id, viewer_user_id).await
     }
 
@@ -197,9 +193,7 @@ impl ConsignmentInteractionService {
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<CreateOfferReceipt>, ConsignmentError> {
         validate_listing_command(command_id, request_id.as_deref())?;
-        if buyer_user_id.is_nil() || listing_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(buyer_user_id, listing_id)?;
         let offered_price = ListingPrice::new(offered_price)?;
         let note = note.map(CommentBody::new).transpose()?;
         let request_hash =
@@ -226,9 +220,7 @@ impl ConsignmentInteractionService {
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<OfferTransitionReceipt>, ConsignmentError> {
         validate_listing_command(command_id, request_id.as_deref())?;
-        if buyer_user_id.is_nil() || offer_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(buyer_user_id, offer_id)?;
         let request_hash = withdraw_offer_request_hash(buyer_user_id, offer_id);
         self.offers
             .withdraw_offer(WithdrawOfferCommand {
@@ -251,9 +243,7 @@ impl ConsignmentInteractionService {
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<OfferTransitionReceipt>, ConsignmentError> {
         validate_listing_command(command_id, request_id.as_deref())?;
-        if seller_user_id.is_nil() || offer_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(seller_user_id, offer_id)?;
         let decision_note = decision_note.map(OfferDecisionNote::new).transpose()?;
         let request_hash =
             reject_offer_request_hash(seller_user_id, offer_id, decision_note.as_ref());
@@ -278,9 +268,7 @@ impl ConsignmentInteractionService {
         request_id: Option<String>,
     ) -> Result<OfferDecisionOutcome<AcceptOfferReceipt>, ConsignmentError> {
         validate_listing_command(command_id, request_id.as_deref())?;
-        if seller_user_id.is_nil() || offer_id.is_nil() {
-            return Err(ConsignmentError::InvalidListingRequest);
-        }
+        require_ids(seller_user_id, offer_id)?;
         let request_hash = accept_offer_request_hash(seller_user_id, offer_id);
         self.offers
             .accept_offer(AcceptOfferCommand {
@@ -339,4 +327,12 @@ impl ConsignmentInteractionService {
             }
         }
     }
+}
+
+/// 账户与目标标识都不得为空 UUID。
+fn require_ids(user_id: UserId, target_id: Uuid) -> Result<(), ConsignmentError> {
+    if user_id.is_nil() || target_id.is_nil() {
+        return Err(ConsignmentError::InvalidListingRequest);
+    }
+    Ok(())
 }

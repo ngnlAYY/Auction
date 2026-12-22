@@ -15,6 +15,9 @@ use super::super::{MoogleMailError, MoogleMailErrorCategory};
 use super::validation::valid_secret;
 use super::{MAX_COOKIE_BYTES, MAX_TOKEN_BYTES};
 
+/// MoogleMail 协议操作就是指标与应用层共用的邮件请求操作闭集。
+pub use auction_application::external_metrics::MailOperation as MoogleMailOperation;
+
 auction_domain::closed_enum! {
     [parse = parse]
     /// MoogleMail 的游戏世界闭集。
@@ -56,73 +59,6 @@ impl From<MoogleMailWorld> for auction_domain::World {
 }
 
 impl fmt::Display for MoogleMailWorld {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
-auction_domain::closed_enum! {
-    /// MoogleMail 读取和写入协议的操作闭集。
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub enum MoogleMailOperation {
-        Inbox => "inbox",
-        /// 已读历史列表；不得当作新入站业务来源。
-        ReadMail => "read_mail",
-        Detail => "detail",
-        Sent => "sent",
-        SentDetail => "sent_detail",
-        Balance => "balance",
-        Equipment => "equipment",
-        Identity => "identity",
-        /// Armory organize 正向库存页面，只读不提交表单。
-        Inventory => "inventory",
-        /// Armory organize 固定写入目标；不能接收任意分类或动作参数。
-        InventoryOrganize => "inventory_organize",
-        /// 将明确选中的装备移出仓库。
-        EquipmentUnstore => "equipment_unstore",
-        /// 解除明确选中装备的保护和锁定；不卸下已穿戴装备。
-        EquipmentUnlock => "equipment_unlock",
-        Compose => "compose",
-        AttachAdd => "attach_add",
-        AttachCod => "attach_cod",
-        Send => "send",
-        ReturnMessage => "return_message",
-        Take => "attach_remove",
-        /// 丢弃 compose 页当前草稿；只允许由受控维护流程在精确匹配已知投递时使用。
-        Discard => "discard",
-        /// Admin 在线检查候选 Cookie 时读取的 Item Shop 余额页；与 `Balance` 同页，但 Cookie
-        /// 未证明属于当前运行账号。
-        CredentialCheck => "credential_check",
-    }
-}
-
-impl MoogleMailOperation {
-    /// 纯只读观测：收件箱/已读列表、Sent 列表与详情、余额、装备、身份与库存页。
-    /// 写入流程中的 compose/detail 页面不在此列，仍占前台令牌。
-    pub const fn is_background_read(self) -> bool {
-        matches!(
-            self,
-            Self::Inbox
-                | Self::ReadMail
-                | Self::Sent
-                | Self::SentDetail
-                | Self::Balance
-                | Self::Equipment
-                | Self::Identity
-                | Self::Inventory
-                | Self::CredentialCheck
-        )
-    }
-
-    /// 读取能否作为当前账号的忙碌证据：窗口内可占用唯一探测，成功即结束忙碌期。装备页与
-    /// 候选凭据检查不能——前者未证实是否会被战斗页替换，后者未证明属于当前账号——它们在
-    /// 窗口内一律不发网络，成功也不清除忙碌。
-    pub(crate) const fn probes_account(self) -> bool {
-        !matches!(self, Self::Equipment | Self::CredentialCheck)
-    }
-}
-
-impl fmt::Display for MoogleMailOperation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
