@@ -148,7 +148,8 @@ export interface DeliverySearchFilters {
   readonly createdTo: string;
 }
 
-const DELIVERY_CATEGORIES: readonly string[] = [
+/** 投递分类闭集；接口层校验与筛选下拉共用。 */
+export const DELIVERY_CATEGORIES: readonly string[] = [
   "outbid",
   "account",
   "intake",

@@ -69,7 +69,7 @@ export interface ReleaseReceiptField {
 
 /** 观察记录的可空布尔字段显示文案。 */
 export function boolLabel(value: boolean | null): string {
-  if (value === null) return "—";
+  if (value === null) return t("value-empty");
   return value ? t("delivery-detail-yes") : t("delivery-detail-no");
 }
 
@@ -106,7 +106,7 @@ export function releaseReceiptFields(
         },
         {
           labelKey: "consignment-quarantine-obligation",
-          value: receipt.obligation_id ?? "—",
+          value: receipt.obligation_id ?? t("value-empty"),
           code: true,
         },
         {

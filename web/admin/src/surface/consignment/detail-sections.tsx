@@ -4,6 +4,7 @@ import type { AdminListingDetailV2 } from "@auction/contracts/dto/admin/consignm
 import type { EquipmentLevel, EquipmentView } from "@auction/contracts/dto/public/consignment";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -41,82 +42,42 @@ export function ListingDetailSections(props: {
     <>
       <div class="ui-panel admin-consignment-detail__record">
         <dl class="ui-kv">
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-seller")}</dt>
-            <dd class="ui-kv__value">{record().seller_name}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-seller-id")}</dt>
-            {/* 免登录非寄售挂单没有站内账户，卖家名是登记人自填的游戏角色名。 */}
-            <dd class="ui-kv__value">
-              {record().seller_user_id ?? t("consignment-seller-unverified")}
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-world")}</dt>
-            <dd class="ui-kv__value">{adminWorldLabel(listing().world_id)}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-eid")}</dt>
-            <dd class="ui-kv__value">{listing().external_equipment_id}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-mode")}</dt>
-            <dd class="ui-kv__value">{t(listingModeKey(listing().mode))}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-price")}</dt>
-            <dd class="ui-kv__value">{formatCreditAmountFull(listing().price)}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-stored-state")}</dt>
-            <dd class="ui-kv__value">{t(listingStateKey(listing().stored_state))}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-effective-state")}</dt>
-            <dd class="ui-kv__value">
-              {t(listingStateKey(listing().effective_state))}
-              <Show when={listing().effective_state === "rejected"}>
-                <div>{t(listingViewKey(view().kind))}</div>
-              </Show>
-              <Show when={listing().effective_reason}>
-                {(reason) => <div>{t(listingReasonKey(reason()))}</div>}
-              </Show>
-              <Show when={lookupFailure()}>
-                {(reason) => <div>{t(listingLookupReasonKey(reason()))}</div>}
-              </Show>
-              <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
-            <dd class="ui-kv__value">
-              <Time value={listing().updated_at} />
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-expires")}</dt>
-            <dd class="ui-kv__value">
-              <Time value={listing().expires_at} />
-            </dd>
-          </div>
+          <KvRow term={t("consignment-seller")}>{record().seller_name}</KvRow>
+          {/* 免登录非寄售挂单没有站内账户，卖家名是登记人自填的游戏角色名。 */}
+          <KvRow term={t("consignment-seller-id")}>
+            {record().seller_user_id ?? t("consignment-seller-unverified")}
+          </KvRow>
+          <KvRow term={t("consignment-world")}>{adminWorldLabel(listing().world_id)}</KvRow>
+          <KvRow term={t("consignment-eid")}>{listing().external_equipment_id}</KvRow>
+          <KvRow term={t("consignment-mode")}>{t(listingModeKey(listing().mode))}</KvRow>
+          <KvRow term={t("consignment-price")}>{formatCreditAmountFull(listing().price)}</KvRow>
+          <KvRow term={t("consignment-stored-state")}>
+            {t(listingStateKey(listing().stored_state))}
+          </KvRow>
+          <KvRow term={t("consignment-effective-state")}>
+            {t(listingStateKey(listing().effective_state))}
+            <Show when={listing().effective_state === "rejected"}>
+              <div>{t(listingViewKey(view().kind))}</div>
+            </Show>
+            <Show when={listing().effective_reason}>
+              {(reason) => <div>{t(listingReasonKey(reason()))}</div>}
+            </Show>
+            <Show when={lookupFailure()}>
+              {(reason) => <div>{t(listingLookupReasonKey(reason()))}</div>}
+            </Show>
+            <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
+          </KvRow>
+          <KvRow term={t("delivery-detail-updated")}><Time value={listing().updated_at} /></KvRow>
+          <KvRow term={t("consignment-expires")}><Time value={listing().expires_at} /></KvRow>
           <Show when={record().hold}>
             {(hold) => (
               <>
                 <div
                   class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
                 >
-                  <div class="ui-kv__row">
-                    <dt class="ui-kv__term">{t("consignment-hold-id")}</dt>
-                    <dd class="ui-kv__value">{hold().hold_id}</dd>
-                  </div>
+                  <KvRow term={t("consignment-hold-id")}>{hold().hold_id}</KvRow>
                 </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("consignment-hold-since")}</dt>
-                  <dd class="ui-kv__value">
-                    <Time value={hold().set_at} />
-                  </dd>
-                </div>
+                <KvRow term={t("consignment-hold-since")}><Time value={hold().set_at} /></KvRow>
               </>
             )}
           </Show>
@@ -126,10 +87,7 @@ export function ListingDetailSections(props: {
                 <div
                   class={"admin-consignment-detail__field admin-consignment-detail__field--wide"}
                 >
-                  <div class="ui-kv__row">
-                    <dt class="ui-kv__term">{t("consignment-delist-reason")}</dt>
-                    <dd class="ui-kv__value">{reason()}</dd>
-                  </div>
+                  <KvRow term={t("consignment-delist-reason")}>{reason()}</KvRow>
                 </div>
               </>
             )}
@@ -222,18 +180,15 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
                   <dl class="ui-kv ui-kv--stat">
                     <For each={group().stats} keyed={false}>
                       {(stat) => (
-                        <div class="ui-kv__row">
-                          <dt class="ui-kv__term">{stat().name}</dt>
-                          <dd class="ui-kv__value">
-                            {stat().value}
-                            <Show when={stat().base !== null}>
-                              {" "}
-                              <span class="admin-consignment-equipment__stat-base">
-                                ({stat().base})
-                              </span>
-                            </Show>
-                          </dd>
-                        </div>
+                        <KvRow term={stat().name}>
+                          {stat().value}
+                          <Show when={stat().base !== null}>
+                            {" "}
+                            <span class="admin-consignment-equipment__stat-base">
+                              ({stat().base})
+                            </span>
+                          </Show>
+                        </KvRow>
                       )}
                     </For>
                   </dl>

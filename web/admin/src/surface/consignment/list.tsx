@@ -17,25 +17,27 @@ import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, Match, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
 import { is } from "valibot";
 
 import { LISTING_MAX_OFFSET } from "../../api/consignment/list";
 import { fetchAdminListingsV2 } from "../../api/consignment/read-v2";
 import { useAdminSessionHost } from "../auth/shell";
+import { type Column, DataTable } from "../data-table";
+import { FieldMessage, SelectFilter } from "../fields";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
+import { useSectionReads } from "../section-reads";
 import { useFocusField } from "../validation";
 import { listingModeKey, listingStateBadgeClass, listingStateKey, listingViewKey } from "./labels";
 import {
   ConsignmentListHeader,
-  ConsignmentSelectFilter,
   consignmentErrorMessage,
   ListingProgress,
   listingEquipment,
@@ -64,14 +66,7 @@ export function page(): JSX.Element {
         ? Promise.resolve(err("invalid_query"))
         : fetchAdminListingsV2(host, request, request.page, size, signal),
   );
-  const loadedPage = createValueMemo(() => {
-    const result = listings();
-    return result?.ok ? result.value : null;
-  });
-  const loadError = createValueMemo(() => {
-    const result = listings();
-    return result !== null && !result.ok ? result.error : null;
-  });
+  const { page: loadedPage, error: loadError } = useSectionReads(listings, createValueMemo);
   const sellerDraft = createCell(query.state.peek().sellerUserId);
   const invalidSeller = createCell(false);
   const focusField = useFocusField();
@@ -125,21 +120,24 @@ export function page(): JSX.Element {
     <section class="ui-page" aria-labelledby="consignment-list-title">
       <ConsignmentListHeader active="listings" titleId="consignment-list-title" />
       <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
-        <ConsignmentSelectFilter
+        <SelectFilter
+          allLabel={t("admin-audit-all")}
           label={t("consignment-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
-        <ConsignmentSelectFilter
+        <SelectFilter
+          allLabel={t("admin-audit-all")}
           label={t("consignment-mode")}
           value={query.state().mode}
           options={ListingModeSchema.options}
           optionLabel={(mode) => t(listingModeKey(mode))}
           onChange={(mode) => applyFilter({ mode })}
         />
-        <ConsignmentSelectFilter
+        <SelectFilter
+          allLabel={t("admin-audit-all")}
           label={t("consignment-effective-state")}
           value={query.state().state}
           options={ListingStateV2Schema.options}
@@ -165,15 +163,10 @@ export function page(): JSX.Element {
           <button class="ui-button" type="submit">
             {t("admin-pagination-apply")}
           </button>
-          <Show when={invalidSeller()}>
-            <p
-              id="consignment-seller-error"
-              class="ui-field-message ui-field-message--error"
-              role="alert"
-            >
-              {consignmentErrorMessage("invalid_query")}
-            </p>
-          </Show>
+          <FieldMessage
+            id="consignment-seller-error"
+            message={invalidSeller() ? consignmentErrorMessage("invalid_query") : null}
+          />
         </form>
         <Show when={hasActiveFilters()}>
           <button
@@ -190,7 +183,7 @@ export function page(): JSX.Element {
           {(error) => (
             <AsyncState
               kind="error"
-              title={consignmentErrorMessage(error())}
+              title={consignmentErrorMessage(error().code)}
               retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
             />
           )}
@@ -231,88 +224,98 @@ function ListingTable(props: {
     <Show
       when={props.listingPage.items.length > 0}
       fallback={
-        <Show
-          when={props.onClearFilters}
-          fallback={<AsyncState kind="empty" title={t("consignment-empty-unfiltered")} />}
-        >
-          {(clear) => (
-            <AsyncState
-              kind="empty"
-              title={t("consignment-empty")}
-              action={{ label: t("admin-audit-clear"), onClick: clear() }}
-            />
-          )}
-        </Show>
+        <FilterEmptyState
+          filtered={props.onClearFilters !== null}
+          title={t("consignment-empty-unfiltered")}
+          filteredTitle={t("consignment-empty")}
+          onClear={() => props.onClearFilters?.()}
+        />
       }
     >
-      <div class="ui-table-wrap">
-        <table
-          class="ui-table ui-card-table admin-card-compact admin-consignment-table"
-          aria-label={t("consignment-admin-title")}
-        >
-          <TableColumns layout="admin-consignment-listings" widths={[13, 20, 10, 14, 10, 15, 18]} />
-          <thead>
-            <tr>
-              <th scope="col">{t("consignment-seller")}</th>
-              <th scope="col">{t("consignment-eid")}</th>
-              <th scope="col">{t("consignment-world")}</th>
-              <th scope="col">{t("consignment-mode")}</th>
-              <th scope="col" class="ui-table__num">
-                {t("consignment-price")}
-              </th>
-              <th scope="col">{t("consignment-effective-state")}</th>
-              <th scope="col">{t("delivery-detail-updated")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={props.listingPage.items} keyed={(row) => row.listing.listing_id}>
-              {(row) => <ListingRow row={row()} />}
-            </For>
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        class="admin-card-compact admin-consignment-table"
+        label={t("consignment-admin-title")}
+        layout="admin-consignment-listings"
+        widths={[13, 20, 10, 14, 10, 15, 18]}
+        columns={LISTING_COLUMNS}
+        rows={props.listingPage.items}
+        rowKey={(row) => row.listing.listing_id}
+      />
     </Show>
   );
 }
 
-function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
+const LISTING_COLUMNS: readonly Column<AdminListingV2>[] = [
+  {
+    label: () => t("consignment-seller"),
+    cellClass: "ui-table__wrap",
+    title: (row) => row.seller_name,
+    cell: (row) => (
+      <>
+        {row().seller_name}
+        <Show when={row().seller_user_id === null}>
+          <div>{t("consignment-seller-unverified")}</div>
+        </Show>
+      </>
+    ),
+  },
+  {
+    label: () => t("consignment-eid"),
+    cellClass: "ui-table__wrap ui-card-table__title",
+    cell: (row) => <EquipmentCell row={row()} />,
+  },
+  {
+    label: () => t("consignment-world"),
+    cell: (row) => <>{adminWorldLabel(row().listing.world_id)}</>,
+  },
+  {
+    label: () => t("consignment-mode"),
+    cell: (row) => <>{t(listingModeKey(row().listing.mode))}</>,
+  },
+  {
+    label: () => t("consignment-price"),
+    class: "ui-table__num",
+    cell: (row) => <>{formatCreditAmountFull(row().listing.price)}</>,
+  },
+  {
+    label: () => t("consignment-effective-state"),
+    cellClass: "ui-table__wrap",
+    cell: (row) => <StateCell row={row()} />,
+  },
+  {
+    label: () => t("delivery-detail-updated"),
+    cell: (row) => <Time value={row().listing.updated_at} />,
+  },
+];
+
+function EquipmentCell(props: { readonly row: AdminListingV2 }): JSX.Element {
   const listing = () => props.row.listing;
   const equipment = createValueMemo(() => listingEquipment(listing().view));
+  return (
+    <>
+      <Link href={`/consignment/listings/${listing().listing_id}`}>
+        {listing().external_equipment_id}
+      </Link>
+      <Show when={equipment()}>{(snapshot) => <div>{snapshot().name}</div>}</Show>
+    </>
+  );
+}
+
+function StateCell(props: { readonly row: AdminListingV2 }): JSX.Element {
+  const listing = () => props.row.listing;
   const progress = createValueMemo(() => {
     const view = listing().view;
     return view.kind === "resolving" ? view.progress : null;
   });
   return (
-    <tr>
-      <td class="ui-table__wrap" data-label={t("consignment-seller")} title={props.row.seller_name}>
-        {props.row.seller_name}
-        <Show when={props.row.seller_user_id === null}>
-          <div>{t("consignment-seller-unverified")}</div>
-        </Show>
-      </td>
-      <td class="ui-table__wrap ui-card-table__title" data-label={t("consignment-eid")}>
-        <Link href={`/consignment/listings/${listing().listing_id}`}>
-          {listing().external_equipment_id}
-        </Link>
-        <Show when={equipment()}>{(snapshot) => <div>{snapshot().name}</div>}</Show>
-      </td>
-      <td data-label={t("consignment-world")}>{adminWorldLabel(listing().world_id)}</td>
-      <td data-label={t("consignment-mode")}>{t(listingModeKey(listing().mode))}</td>
-      <td class="ui-table__num" data-label={t("consignment-price")}>
-        {formatCreditAmountFull(listing().price)}
-      </td>
-      <td class="ui-table__wrap" data-label={t("consignment-effective-state")}>
-        <span class={listingStateBadgeClass(listing().effective_state)}>
-          {t(listingStateKey(listing().effective_state))}
-        </span>
-        <Show when={listing().effective_state === "rejected"}>
-          <div>{t(listingViewKey(listing().view.kind))}</div>
-        </Show>
-        <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
-      </td>
-      <td data-label={t("delivery-detail-updated")}>
-        <Time value={listing().updated_at} />
-      </td>
-    </tr>
+    <>
+      <span class={listingStateBadgeClass(listing().effective_state)}>
+        {t(listingStateKey(listing().effective_state))}
+      </span>
+      <Show when={listing().effective_state === "rejected"}>
+        <div>{t(listingViewKey(listing().view.kind))}</div>
+      </Show>
+      <Show when={progress()}>{(ready) => <ListingProgress progress={ready()} />}</Show>
+    </>
   );
 }

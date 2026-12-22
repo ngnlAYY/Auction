@@ -37,6 +37,8 @@ import {
   deliveryStatusLabel,
 } from "../deliveries/labels";
 import { closeDeliveryModal, DeliveryModal } from "../deliveries/modal";
+import { isStaleDeliveryCode } from "../deliveries/model";
+import { FieldMessage } from "../fields";
 import { AdminPager, useAdminPagination } from "../pagination";
 import { commandDeliveryReported, requirePendingCommands } from "../pending";
 import type { AdminActionFeedback } from "../presentation";
@@ -137,11 +139,7 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
         }));
       },
       (code) => {
-        if (
-          code === "stale_delivery_state" ||
-          code === "stale_state_version" ||
-          code === "delivery_recipient_renamed"
-        ) {
+        if (isStaleDeliveryCode(code) || code === "delivery_recipient_renamed") {
           refresh.set(refresh() + 1);
         }
         if (pageAlive()) {
@@ -293,9 +291,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
       <DeliveryEvidenceStatus message={evidenceStatus()} />
       <div>
         <Show when={loadError() !== null}>
-          <p class="ui-field-message ui-field-message--error" role="alert">
-            {t("delivery-reconcile-sightings-error")}
-          </p>
+          <FieldMessage message={t("delivery-reconcile-sightings-error")} />
           <button
             class="ui-button"
             type="button"
@@ -309,11 +305,7 @@ function MailRetryDialog(props: MailRetryDialogProps): JSX.Element {
           {(current) => (
             <Show
               when={sameFence()}
-              fallback={
-                <p class="ui-field-message ui-field-message--error" role="alert">
-                  {t("delivery-action-blocked-stale")}
-                </p>
-              }
+              fallback={<FieldMessage message={t("delivery-action-blocked-stale")} />}
             >
               <Show
                 when={retrySuccess()}

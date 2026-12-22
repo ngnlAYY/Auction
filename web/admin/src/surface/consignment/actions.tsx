@@ -3,7 +3,7 @@
 import type { AdminListingV2 } from "@auction/contracts/dto/admin/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -12,6 +12,7 @@ import { delistReasonError } from "../../api/consignment/delist";
 import { prepareAdminHold } from "../../api/consignment/quarantine";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import type { PendingCommands } from "../pending";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -148,32 +149,23 @@ export function DelistAction(props: {
                   error.set(null);
                 }}
               />
-              <Show when={error()}>
-                {(problem) => (
-                  <p
-                    id="consignment-reason-error"
-                    class="ui-field-message ui-field-message--error"
-                    role="alert"
-                  >
-                    {problem() === "required"
+              <FieldMessage
+                id="consignment-reason-error"
+                message={
+                  error() === null
+                    ? null
+                    : error() === "required"
                       ? t("consignment-reason-required")
-                      : consignmentErrorMessage("invalid_reason")}
-                  </p>
-                )}
-              </Show>
-              <div class="ui-dialog__actions">
-                <button
-                  class="ui-button"
-                  type="button"
-                  disabled={props.commands.anyBusy() || preparing()}
-                  onClick={cancel}
-                >
-                  {t("settlement-return-cancel")}
-                </button>
-                <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
-                  {t("settlement-return-confirm")}
-                </button>
-              </div>
+                      : consignmentErrorMessage("invalid_reason")
+                }
+              />
+              <ConfirmActions
+                cancelLabel={t("settlement-return-cancel")}
+                confirmLabel={t("settlement-return-confirm")}
+                cancelDisabled={props.commands.anyBusy() || preparing()}
+                confirmDisabled={!canSubmit()}
+                onCancel={cancel}
+              />
             </form>
           </Dialog>
         </Show>

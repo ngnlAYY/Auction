@@ -11,7 +11,8 @@ import type {
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, onCleanup, Show } from "solid-js";
@@ -218,38 +219,19 @@ function ConfirmDialog(props: {
     >
       <p>{effect()}</p>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("settlement-return-column-recipient")}</dt>
-          <dd class="ui-kv__value">{recipient()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("settlement-return-column-assets")}</dt>
-          <dd class="ui-kv__value">{assets()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("settlement-return-field-version")}</dt>
-          <dd class="ui-kv__value">{expectedVersion()}</dd>
-        </div>
+        <KvRow term={t("settlement-return-column-recipient")}>{recipient()}</KvRow>
+        <KvRow term={t("settlement-return-column-assets")}>{assets()}</KvRow>
+        <KvRow term={t("settlement-return-field-version")}>{expectedVersion()}</KvRow>
       </dl>
-      <div class="ui-dialog__actions">
-        <button
-          class="ui-button"
-          type="button"
-          disabled={commands.anyBusy()}
-          autofocus
-          onClick={() => props.confirming.set(null)}
-        >
-          {t("settlement-return-cancel")}
-        </button>
-        <button
-          class="ui-button ui-button--primary"
-          type="button"
-          disabled={blocked()}
-          onClick={submit}
-        >
-          {t("settlement-return-confirm")}
-        </button>
-      </div>
+      <ConfirmActions
+        cancelLabel={t("settlement-return-cancel")}
+        confirmLabel={t("settlement-return-confirm")}
+        cancelDisabled={commands.anyBusy()}
+        confirmDisabled={blocked()}
+        autofocusCancel={true}
+        onCancel={() => props.confirming.set(null)}
+        onConfirm={submit}
+      />
     </Dialog>
   );
 }

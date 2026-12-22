@@ -10,11 +10,8 @@ import type {
 } from "@auction/contracts/dto/admin/consignment/loss";
 import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -27,9 +24,10 @@ import { delistReasonError } from "../../api/consignment/delist";
 import { fetchAdminLossCase, prepareAdminLossOutcome } from "../../api/consignment/loss";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { RecordLoadFailure } from "../record-load-failure";
+import { byRouteParam, RecordBody, useRecordRead } from "../record";
 import { useFocusField } from "../validation";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -45,10 +43,9 @@ type Feedback =
 
 /** 路由页内切换 position 时卸载旧案件、草稿和回执。 */
 export function lossCasePage(props: RoutePageProps): JSX.Element {
-  return (
-    <For each={[props.params.position_id ?? ""]} keyed={(id) => id}>
-      {(id) => <LossCase untrackedId={untrack(id)} />}
-    </For>
+  return byRouteParam(
+    () => props.params.position_id ?? "",
+    (id) => <LossCase untrackedId={id} />,
   );
 }
 
@@ -65,28 +62,10 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
   const note = createCell("");
   const problem = createCell<"basis" | "required" | "invalid" | null>(null);
   const focusField = useFocusField();
-  const read = createTaskResource(
-    () => refresh(),
-    async (generation, context) => ({
-      generation,
-      result: await fetchAdminLossCase(host, positionId, context.signal),
-    }),
-  );
-  const loaded = createValueMemo(() => {
-    const current = read();
-    return current?.generation === refresh() ? current.result : null;
-  });
-  const projection = createValueMemo(() => {
-    const result = loaded();
-    return result?.ok ? result.value : null;
-  });
-  const loadError = createValueMemo(() => {
-    const result = loaded();
-    return result !== null && !result.ok ? result.error : null;
-  });
+  const record = useRecordRead(refresh, (signal) => fetchAdminLossCase(host, positionId, signal));
   const canSubmit = (): boolean =>
-    projection() !== null &&
-    projection()?.state !== "closed" &&
+    record.value() !== null &&
+    record.value()?.state !== "closed" &&
     adminSessionWritesAllowed(host) &&
     !commands.contains(entity) &&
     !commands.anyBusy() &&
@@ -94,7 +73,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
 
   const submit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
-    const current = projection();
+    const current = record.value();
     if (current === null || !canSubmit()) return;
     // 不变量 1、6、7：先校验依据与说明；提交后正文只保留在会话宿主固定的命令里。
     const basis = rustTrim(basisId.peek());
@@ -151,7 +130,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
         focusable={true}
         back={{ label: t("consignment-admin-title"), href: "/consignment" }}
         actions={
-          <Show when={projection()}>
+          <Show when={record.value()}>
             <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
               {t("admin-record-refresh")}
             </button>
@@ -161,101 +140,81 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
       <p>{t("consignment-loss-no-money")}</p>
       <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
-      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
-        <Match when={loadError()}>
-          {(error) => (
-            <RecordLoadFailure
-              code={error()}
-              message={consignmentErrorMessage(error())}
-              back={{ label: t("consignment-admin-title"), href: "/consignment" }}
-              onRetry={() => advanceCommandReload(refresh)}
-            />
-          )}
-        </Match>
-        <Match when={projection()}>
-          {(current) => (
-            <>
-              <CaseSummary current={current()} />
-              <OutcomeList current={current()} />
-              <Show
-                when={current().state !== "closed"}
-                fallback={<p role="status">{t("consignment-loss-closed-note")}</p>}
-              >
-                <form class="admin-consignment-actions__form" novalidate onSubmit={submit}>
-                  <h2>{t("consignment-loss-record")}</h2>
-                  <label for="loss-outcome">{t("consignment-loss-outcome-field")}</label>
-                  <select
-                    class="ui-input ui-input--select"
-                    id="loss-outcome"
-                    value={outcome()}
-                    onChange={(event) =>
-                      outcome.set(event.currentTarget.value === "closed" ? "closed" : "reviewing")
-                    }
-                  >
-                    <option value="reviewing">{t(STATE_KEYS.reviewing)}</option>
-                    <option value="closed">{t(STATE_KEYS.closed)}</option>
-                  </select>
-                  <label for="loss-basis">{t("consignment-loss-basis-field")}</label>
-                  <input
-                    class="ui-input"
-                    id="loss-basis"
-                    type="text"
-                    autocomplete="off"
-                    spellcheck={false}
-                    value={basisId()}
-                    aria-invalid={problem() === "basis" ? "true" : "false"}
-                    aria-describedby={problem() === "basis" ? "loss-form-error" : undefined}
-                    onInput={(event) => {
-                      basisId.set(event.currentTarget.value);
-                      problem.set(null);
-                    }}
-                  />
-                  <label for="loss-note">{t("consignment-loss-note-field")}</label>
-                  <textarea
-                    class="ui-input"
-                    id="loss-note"
-                    required
-                    autocomplete="off"
-                    spellcheck={false}
-                    rows={2}
-                    value={note()}
-                    aria-invalid={
-                      problem() === "required" || problem() === "invalid" ? "true" : "false"
-                    }
-                    aria-describedby={
-                      problem() === "required" || problem() === "invalid"
-                        ? "loss-form-error"
-                        : undefined
-                    }
-                    onInput={(event) => {
-                      note.set(event.currentTarget.value);
-                      problem.set(null);
-                    }}
-                  />
-                  <Show when={problem()}>
-                    {(reason) => (
-                      <p
-                        id="loss-form-error"
-                        class="ui-field-message ui-field-message--error"
-                        role="alert"
-                      >
-                        {problemMessage(reason())}
-                      </p>
-                    )}
-                  </Show>
-                  <button
-                    class="ui-button ui-button--primary"
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {t("consignment-loss-submit")}
-                  </button>
-                </form>
-              </Show>
-            </>
-          )}
-        </Match>
-      </Switch>
+      <RecordBody
+        read={record}
+        loading={t("consignment-loading")}
+        message={consignmentErrorMessage}
+        back={{ label: t("consignment-admin-title"), href: "/consignment" }}
+        onRetry={() => advanceCommandReload(refresh)}
+      >
+        {(current) => (
+          <>
+            <CaseSummary current={current()} />
+            <OutcomeList current={current()} />
+            <Show
+              when={current().state !== "closed"}
+              fallback={<p role="status">{t("consignment-loss-closed-note")}</p>}
+            >
+              <form class="admin-consignment-actions__form" novalidate onSubmit={submit}>
+                <h2>{t("consignment-loss-record")}</h2>
+                <label for="loss-outcome">{t("consignment-loss-outcome-field")}</label>
+                <select
+                  class="ui-input ui-input--select"
+                  id="loss-outcome"
+                  value={outcome()}
+                  onChange={(event) =>
+                    outcome.set(event.currentTarget.value === "closed" ? "closed" : "reviewing")
+                  }
+                >
+                  <option value="reviewing">{t(STATE_KEYS.reviewing)}</option>
+                  <option value="closed">{t(STATE_KEYS.closed)}</option>
+                </select>
+                <label for="loss-basis">{t("consignment-loss-basis-field")}</label>
+                <input
+                  class="ui-input"
+                  id="loss-basis"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck={false}
+                  value={basisId()}
+                  aria-invalid={problem() === "basis" ? "true" : "false"}
+                  aria-describedby={problem() === "basis" ? "loss-form-error" : undefined}
+                  onInput={(event) => {
+                    basisId.set(event.currentTarget.value);
+                    problem.set(null);
+                  }}
+                />
+                <label for="loss-note">{t("consignment-loss-note-field")}</label>
+                <textarea
+                  class="ui-input"
+                  id="loss-note"
+                  required
+                  autocomplete="off"
+                  spellcheck={false}
+                  rows={2}
+                  value={note()}
+                  aria-invalid={
+                    problem() === "required" || problem() === "invalid" ? "true" : "false"
+                  }
+                  aria-describedby={
+                    problem() === "required" || problem() === "invalid"
+                      ? "loss-form-error"
+                      : undefined
+                  }
+                  onInput={(event) => {
+                    note.set(event.currentTarget.value);
+                    problem.set(null);
+                  }}
+                />
+                <FieldMessage id="loss-form-error" message={problemMessage(problem())} />
+                <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
+                  {t("consignment-loss-submit")}
+                </button>
+              </form>
+            </Show>
+          </>
+        )}
+      </RecordBody>
     </section>
   );
 }
@@ -264,7 +223,8 @@ function lossErrorMessage(code: string): string {
   return code === "stale_version" ? t("consignment-loss-stale") : consignmentErrorMessage(code);
 }
 
-function problemMessage(reason: "basis" | "required" | "invalid"): string {
+function problemMessage(reason: "basis" | "required" | "invalid" | null): string | null {
+  if (reason === null) return null;
   if (reason === "basis") return t("consignment-loss-basis-invalid");
   return reason === "required"
     ? t("consignment-reason-required")
@@ -314,7 +274,8 @@ function OutcomeList(props: { readonly current: AdminLossCase }): JSX.Element {
 function OutcomeRow(props: { readonly item: AdminLossOutcome }): JSX.Element {
   return (
     <li>
-      <span>{String(props.item.case_version)}</span> <span>{t(STATE_KEYS[props.item.state])}</span>{" "}
+      <span>{String(props.item.case_version)}</span>{" "}
+      <span>{t(STATE_KEYS[props.item.state])}</span>{" "}
       <Time value={props.item.occurred_at} />
       <Show when={props.item.basis_id}>
         {(basis) => (
@@ -333,9 +294,7 @@ function FeedbackPanel(props: { readonly feedback: Feedback }): JSX.Element {
     <Switch>
       <Match when={props.feedback.kind === "error" && props.feedback}>
         {(failure) => (
-          <p class="ui-field-message ui-field-message--error" role="alert">
-            {lossErrorMessage((failure() as { readonly code: string }).code)}
-          </p>
+          <FieldMessage message={lossErrorMessage((failure() as { readonly code: string }).code)} />
         )}
       </Match>
       <Match when={props.feedback.kind === "recorded" && props.feedback}>

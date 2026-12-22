@@ -5,17 +5,17 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { compareText } from "@auction/web-shared/text";
-import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import type { Delivery, DeliveryPage } from "../../api/delivery/decode";
+import { type Column, DataRow, DataTable, sortByColumn } from "../data-table";
 import { FilterEmptyState } from "../filter-empty";
 import { requirePendingCommands } from "../pending";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import { MobileSortControl, type SortDirection } from "../sort";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog } from "./dialog";
 import {
@@ -55,102 +55,52 @@ export interface DeliveryTableProps {
 
 /** 展示后端返回的 delivery 安全投影。 */
 export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
-  const columns = createValueMemo<readonly (readonly [string, string])[]>(() => [
-    ["id", t("delivery-id")],
-    ["template", t("delivery-template")],
-    ["category", t("delivery-category")],
-    ["cod", t("delivery-cod")],
-    ["status", t("delivery-status")],
-    ["attempts", t("delivery-attempts")],
-  ]);
+  const columns = deliveryColumns((value) => props.onOpen(value));
+  const sortColumns = createValueMemo<readonly (readonly [string, string])[]>(() =>
+    columns.flatMap(
+      (column): (readonly [string, string])[] =>
+        column.sort === undefined ? [] : [[column.sort.key, column.label()]],
+    ),
+  );
   const isEmpty = createValueMemo(() => props.page.deliveries.length === 0);
   // 排序结果与弹窗状态解耦：开合单行对话框不触发整页重新排序与全行通知。
   const sortedDeliveries = createRefMemo<readonly Delivery[]>(() => {
     const deliveries = [...props.page.deliveries];
-    sortDeliveries(deliveries, props.sort, props.direction);
+    sortByColumn(deliveries, columns, props.sort, props.direction);
     return deliveries;
   });
   const isDialogTarget = createKeySelector(() => props.pendingDialog?.delivery.id ?? null);
   return (
     <>
       <MobileSortControl
-        columns={columns()}
+        columns={sortColumns()}
         sort={props.sort}
         direction={props.direction}
         defaultOrderLabel={t("admin-sort-default-order")}
         onSortChange={props.onSortChange}
       />
-      <div class="ui-table-wrap">
-        <table class="ui-table ui-card-table" aria-label={t("page-deliveries-title")}>
-          <TableColumns layout="admin-deliveries" widths={[7, 9, 11, 10, 10, 7, 10, 9, 17, 10]} />
-          <thead>
-            <tr>
-              <SortableTh
-                column="id"
-                label={t("delivery-id")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <th scope="col">{t("delivery-type")}</th>
-              <th scope="col">{t("delivery-to")}</th>
-              <SortableTh
-                column="template"
-                label={t("delivery-template")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="category"
-                label={t("delivery-category")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="cod"
-                label={t("delivery-cod")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="status"
-                label={t("delivery-status")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="attempts"
-                label={t("delivery-attempts")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <th scope="col">{t("delivery-outcome")}</th>
-              <th scope="col">{t("catalog-actions")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={sortedDeliveries()} keyed={(delivery) => delivery.id}>
-              {(delivery) => (
-                // 按业务 ID 固定 key，避免刷新/重排后行内本地状态错位绑定到另一行。
-                <DeliveryRow
-                  delivery={delivery()}
-                  onOpen={props.onOpen}
-                  pendingDialog={isDialogTarget(delivery().id) ? props.pendingDialog : null}
-                  draft={props.draft}
-                  onDraftChange={props.onDraftChange}
-                  onConfirm={props.onConfirm}
-                  onCancel={props.onCancel}
-                />
-              )}
-            </For>
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={t("page-deliveries-title")}
+        layout="admin-deliveries"
+        widths={[7, 9, 11, 10, 10, 7, 10, 9, 17, 10]}
+        columns={columns}
+        rows={sortedDeliveries()}
+        rowKey={(delivery) => delivery.id}
+        sort={{ column: props.sort, direction: props.direction, onChange: props.onSortChange }}
+      >
+        {(delivery) => (
+          // 按业务 ID 固定 key，避免刷新/重排后行内本地状态错位绑定到另一行。
+          <DeliveryRow
+            columns={columns}
+            delivery={delivery()}
+            pendingDialog={isDialogTarget(delivery().id) ? props.pendingDialog : null}
+            draft={props.draft}
+            onDraftChange={props.onDraftChange}
+            onConfirm={props.onConfirm}
+            onCancel={props.onCancel}
+          />
+        )}
+      </DataTable>
       <Show when={isEmpty()}>
         <FilterEmptyState
           filtered={props.filtered}
@@ -164,10 +114,10 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
   );
 }
 
-/** 列表打开处置预览，实际操作需读取当前 fence 的判定。 */
+/** 一行投递，行内对话框打开时在其后附加一行。 */
 function DeliveryRow(props: {
+  readonly columns: readonly Column<Delivery>[];
   readonly delivery: Delivery;
-  readonly onOpen: (value: readonly [Delivery, DeliveryDialogKind]) => void;
   readonly pendingDialog: DeliveryDialogState | null;
   readonly draft: Cell<DeliveryReconcileDraft | null>;
   readonly onDraftChange: (draft: DeliveryReconcileDraft) => void;
@@ -175,98 +125,10 @@ function DeliveryRow(props: {
   readonly onCancel: () => void;
 }): JSX.Element {
   const commands = requirePendingCommands();
-  const kind = createValueMemo<DeliveryDialogKind | null>(() => {
-    switch (props.delivery.status) {
-      case "claimed":
-        return "release";
-      case "failed":
-        return "retry";
-      case "manual_reconcile":
-        return "reconcile";
-      default:
-        return null;
-    }
-  });
-  const status = createValueMemo(() => deliveryStatusLabel(props.delivery.status));
-  const cod = createValueMemo(() =>
-    props.delivery.cod === null ? t("value-empty") : formatCreditAmount(props.delivery.cod),
-  );
-  const template = createValueMemo(() => props.delivery.template ?? t("value-empty"));
-  const category = createValueMemo(() =>
-    props.delivery.category === null
-      ? t("value-empty")
-      : deliveryCategoryLabel(props.delivery.category),
-  );
-  const outcome = createValueMemo(() => deliveryOutcomeLabel(props.delivery));
-  const recipient = createValueMemo(() => props.delivery.recipient);
-  const fullIdentifier = createValueMemo(() =>
-    props.delivery.origin_id === "" ? props.delivery.id : props.delivery.origin_id,
-  );
-  const displayIdentifier = createValueMemo(() => deliveryDisplayId(props.delivery));
-  const displayType = createValueMemo(() => deliveryDisplayType(props.delivery.origin_kind));
-  const entity = createValueMemo(() => deliveryCommandEntity(props.delivery.id));
   const busy = createValueMemo(() => commands.anyBusy());
-  const disabled = createValueMemo(() => commands.anyBusy() || commands.contains(entity()));
-
   return (
     <>
-      <tr>
-        <td data-label={t("delivery-id")}>
-          <TruncatedText
-            value={fullIdentifier()}
-            display={displayIdentifier()}
-            size="compact"
-            portal={true}
-          />
-        </td>
-        <td data-label={t("delivery-type")}>
-          <TruncatedText value={displayType()} portal={true} />
-        </td>
-        <td data-label={t("delivery-to")}>
-          <TruncatedText value={recipient()} portal={true} />
-        </td>
-        <td data-label={t("delivery-template")}>
-          <TruncatedText value={template()} portal={true} />
-        </td>
-        <td data-label={t("delivery-category")}>
-          <TruncatedText value={category()} portal={true} />
-        </td>
-        <td class="ui-table__num" data-label={t("delivery-cod")}>
-          {cod()}
-        </td>
-        <td data-label={t("delivery-status")}>
-          <span class={deliveryStatusBadgeClass(props.delivery.status)}>{status()}</span>
-        </td>
-        <td class="ui-table__num" data-label={t("delivery-attempts")}>
-          {props.delivery.attempt_count}
-        </td>
-        <td
-          class="ui-card-table__full"
-          data-label={t("delivery-outcome")}
-          data-empty={outcome() === "" ? "true" : undefined}
-        >
-          <TruncatedText value={outcome()} portal={true} />
-        </td>
-        <td class="ui-table__actions ui-card-table__actions" data-label={t("catalog-actions")}>
-          <div class="admin-delivery-actions">
-            <Link class="ui-button ui-button--sm" href={`/deliveries/${props.delivery.id}`}>
-              {t("delivery-detail-open")}
-            </Link>
-            <Show when={kind()}>
-              {(dialogKind) => (
-                <button
-                  type="button"
-                  class="ui-button ui-button--primary ui-button--sm"
-                  disabled={disabled()}
-                  onClick={() => props.onOpen([props.delivery, dialogKind()])}
-                >
-                  {t("delivery-review-actions")}
-                </button>
-              )}
-            </Show>
-          </div>
-        </td>
-      </tr>
+      <DataRow columns={props.columns} row={props.delivery} />
       <Show when={props.pendingDialog}>
         {(dialog) => (
           <tr class="ui-card-table__dialog-row">
@@ -289,29 +151,146 @@ function DeliveryRow(props: {
   );
 }
 
-/**
- * 对当前页 delivery 行排序；`column` 为空或不在允许集合时保持服务端原始顺序。
- * 到付金额缺省（None）在升序时排在最前。
- */
-function sortDeliveries(deliveries: Delivery[], column: string, direction: SortDirection): void {
-  sortRows(deliveries, column, direction, (left, right, sortColumn) => {
-    switch (sortColumn) {
-      case "id":
-        return compareText(left.id, right.id);
-      case "template":
-        return compareOptionalText(left.template, right.template);
-      case "category":
-        return compareOptionalText(left.category, right.category);
-      case "cod":
-        return compareOptionalInteger(left.cod, right.cod);
-      case "status":
-        return compareText(left.status, right.status);
-      case "attempts":
-        return compareInteger(left.attempt_count, right.attempt_count);
+/** 投递表的列定义；可排序列同时驱动表头、窄屏排序控件与当前页排序。 */
+function deliveryColumns(
+  onOpen: (value: readonly [Delivery, DeliveryDialogKind]) => void,
+): readonly Column<Delivery>[] {
+  return [
+    {
+      label: () => t("delivery-id"),
+      sort: { key: "id", compare: (left, right) => compareText(left.id, right.id) },
+      cell: (delivery) => (
+        <TruncatedText
+          value={delivery().origin_id === "" ? delivery().id : delivery().origin_id}
+          display={deliveryDisplayId(delivery())}
+          size="compact"
+          portal={true}
+        />
+      ),
+    },
+    {
+      label: () => t("delivery-type"),
+      cell: (delivery) => (
+        <TruncatedText value={deliveryDisplayType(delivery().origin_kind)} portal={true} />
+      ),
+    },
+    {
+      label: () => t("delivery-to"),
+      cell: (delivery) => <TruncatedText value={delivery().recipient} portal={true} />,
+    },
+    {
+      label: () => t("delivery-template"),
+      sort: {
+        key: "template",
+        compare: (left, right) => compareOptionalText(left.template, right.template),
+      },
+      cell: (delivery) => (
+        <TruncatedText value={delivery().template ?? t("value-empty")} portal={true} />
+      ),
+    },
+    {
+      label: () => t("delivery-category"),
+      sort: {
+        key: "category",
+        compare: (left, right) => compareOptionalText(left.category, right.category),
+      },
+      cell: (delivery) => <CategoryText category={delivery().category} />,
+    },
+    {
+      label: () => t("delivery-cod"),
+      cellClass: "ui-table__num",
+      sort: { key: "cod", compare: (left, right) => compareOptionalInteger(left.cod, right.cod) },
+      cell: (delivery) => <CodText cod={delivery().cod} />,
+    },
+    {
+      label: () => t("delivery-status"),
+      sort: { key: "status", compare: (left, right) => compareText(left.status, right.status) },
+      cell: (delivery) => (
+        <span class={deliveryStatusBadgeClass(delivery().status)}>
+          {deliveryStatusLabel(delivery().status)}
+        </span>
+      ),
+    },
+    {
+      label: () => t("delivery-attempts"),
+      cellClass: "ui-table__num",
+      sort: {
+        key: "attempts",
+        compare: (left, right) => compareInteger(left.attempt_count, right.attempt_count),
+      },
+      cell: (delivery) => <>{delivery().attempt_count}</>,
+    },
+    {
+      label: () => t("delivery-outcome"),
+      cellClass: "ui-card-table__full",
+      empty: (delivery) => deliveryOutcomeLabel(delivery) === "",
+      cell: (delivery) => (
+        <TruncatedText value={deliveryOutcomeLabel(delivery())} portal={true} />
+      ),
+    },
+    {
+      label: () => t("catalog-actions"),
+      cellClass: "ui-table__actions ui-card-table__actions",
+      cell: (delivery) => <DeliveryActions delivery={delivery()} onOpen={onOpen} />,
+    },
+  ];
+}
+
+function CategoryText(props: { readonly category: string | null }): JSX.Element {
+  return (
+    <TruncatedText
+      value={
+        props.category === null ? t("value-empty") : deliveryCategoryLabel(props.category)
+      }
+      portal={true}
+    />
+  );
+}
+
+function CodText(props: { readonly cod: Delivery["cod"] }): JSX.Element {
+  return <>{props.cod === null ? t("value-empty") : formatCreditAmount(props.cod)}</>;
+}
+
+/** 列表打开处置预览，实际操作需读取当前 fence 的判定。 */
+function DeliveryActions(props: {
+  readonly delivery: Delivery;
+  readonly onOpen: (value: readonly [Delivery, DeliveryDialogKind]) => void;
+}): JSX.Element {
+  const commands = requirePendingCommands();
+  const kind = createValueMemo<DeliveryDialogKind | null>(() => {
+    switch (props.delivery.status) {
+      case "claimed":
+        return "release";
+      case "failed":
+        return "retry";
+      case "manual_reconcile":
+        return "reconcile";
       default:
-        return 0;
+        return null;
     }
   });
+  const disabled = createValueMemo(
+    () => commands.anyBusy() || commands.contains(deliveryCommandEntity(props.delivery.id)),
+  );
+  return (
+    <div class="admin-delivery-actions">
+      <Link class="ui-button ui-button--sm" href={`/deliveries/${props.delivery.id}`}>
+        {t("delivery-detail-open")}
+      </Link>
+      <Show when={kind()}>
+        {(dialogKind) => (
+          <button
+            type="button"
+            class="ui-button ui-button--primary ui-button--sm"
+            disabled={disabled()}
+            onClick={() => props.onOpen([props.delivery, dialogKind()])}
+          >
+            {t("delivery-review-actions")}
+          </button>
+        )}
+      </Show>
+    </div>
+  );
 }
 
 /** `Option<T>` 的排序与 Rust 一致：None 小于任何 Some。 */

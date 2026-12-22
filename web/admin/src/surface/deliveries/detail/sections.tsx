@@ -10,6 +10,7 @@ import type {
   AdminDeliveryRecoveryResponse as DeliveryRecovery,
 } from "@auction/contracts/dto/admin/delivery";
 import { Link } from "@auction/web-shared/router";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -44,103 +45,58 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
         {t("delivery-detail-summary")}
       </h2>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-id")}</dt>
-          <dd class="ui-kv__value admin-delivery-detail__id">{delivery().id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-type")}</dt>
-          <dd class="ui-kv__value">{deliveryDisplayType(delivery().origin_kind)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-origin-id")}</dt>
-          <dd class="ui-kv__value">
-            <TruncatedText value={delivery().origin_id} portal />
-          </dd>
-        </div>
+        <KvRow term={t("delivery-id")} valueClass="admin-delivery-detail__id">
+          {delivery().id}
+        </KvRow>
+        <KvRow term={t("delivery-type")}>{deliveryDisplayType(delivery().origin_kind)}</KvRow>
+        <KvRow term={t("delivery-origin-id")}>
+          <TruncatedText value={delivery().origin_id} portal />
+        </KvRow>
         {/* 结算退件 Take 由退件案件推进；投递台不提供人工动作，处理入口在案件页。 */}
         <Show when={settlementReturnCase(delivery().origin_kind, delivery().origin_id)}>
           {(caseId) => (
             <>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-settlement-return")}</dt>
-                <dd class="ui-kv__value">
-                  <Link href={`/settlement-returns/${caseId()}`}>
-                    {t("delivery-detail-settlement-return-open")}
-                  </Link>
-                </dd>
-              </div>
+              <KvRow term={t("delivery-detail-settlement-return")}>
+                <Link href={`/settlement-returns/${caseId()}`}>
+                  {t("delivery-detail-settlement-return-open")}
+                </Link>
+              </KvRow>
             </>
           )}
         </Show>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-to")}</dt>
-          <dd class="ui-kv__value">{delivery().recipient}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-cod")}</dt>
-          <dd class="ui-kv__value">{optionalInteger(delivery().cod)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-status")}</dt>
-          <dd class="ui-kv__value">
-            <span class={deliveryStatusBadgeClass(delivery().status)}>
-              {deliveryStatusLabel(delivery().status)}
-            </span>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-fencing")}</dt>
-          <dd class="ui-kv__value">{delivery().fencing_version}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-attempts")}</dt>
-          <dd class="ui-kv__value">{delivery().attempt_count}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-created")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(delivery().created_at)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(delivery().updated_at)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-claimed")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().claimed_at))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-sending")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().sending_at))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-completed")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(optionalText(delivery().completed_at))}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-external-reference")}</dt>
-          <dd class="ui-kv__value">
-            <TruncatedText value={optionalText(delivery().external_reference)} portal />
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-failure-code")}</dt>
-          <dd class="ui-kv__value">{optionalText(delivery().failure_code)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-reason-code")}</dt>
-          <dd class="ui-kv__value">{optionalText(delivery().reason_code)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-returned-mid")}</dt>
-          <dd class="ui-kv__value">{optionalText(delivery().returned_mail_id)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-take-required")}</dt>
-          <dd class="ui-kv__value">
-            {delivery().take_required ? t("delivery-detail-yes") : t("delivery-detail-no")}
-          </dd>
-        </div>
+        <KvRow term={t("delivery-to")}>{delivery().recipient}</KvRow>
+        <KvRow term={t("delivery-cod")}>{optionalInteger(delivery().cod)}</KvRow>
+        <KvRow term={t("delivery-status")}>
+          <span class={deliveryStatusBadgeClass(delivery().status)}>
+            {deliveryStatusLabel(delivery().status)}
+          </span>
+        </KvRow>
+        <KvRow term={t("delivery-detail-fencing")}>{delivery().fencing_version}</KvRow>
+        <KvRow term={t("delivery-attempts")}>{delivery().attempt_count}</KvRow>
+        <KvRow term={t("delivery-detail-created")}>{formatAdminTime(delivery().created_at)}</KvRow>
+        <KvRow term={t("delivery-detail-updated")}>{formatAdminTime(delivery().updated_at)}</KvRow>
+        <KvRow term={t("delivery-detail-claimed")}>
+          {formatAdminTime(optionalText(delivery().claimed_at))}
+        </KvRow>
+        <KvRow term={t("delivery-detail-sending")}>
+          {formatAdminTime(optionalText(delivery().sending_at))}
+        </KvRow>
+        <KvRow term={t("delivery-detail-completed")}>
+          {formatAdminTime(optionalText(delivery().completed_at))}
+        </KvRow>
+        <KvRow term={t("delivery-external-reference")}>
+          <TruncatedText value={optionalText(delivery().external_reference)} portal />
+        </KvRow>
+        <KvRow term={t("delivery-failure-code")}>{optionalText(delivery().failure_code)}</KvRow>
+        <KvRow term={t("delivery-detail-reason-code")}>
+          {optionalText(delivery().reason_code)}
+        </KvRow>
+        <KvRow term={t("delivery-detail-returned-mid")}>
+          {optionalText(delivery().returned_mail_id)}
+        </KvRow>
+        <KvRow term={t("delivery-detail-take-required")}>
+          {delivery().take_required ? t("delivery-detail-yes") : t("delivery-detail-no")}
+        </KvRow>
       </dl>
     </section>
   );
@@ -330,38 +286,24 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
         {t("delivery-detail-custody")}
       </h2>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-collected")}</dt>
-          <dd class="ui-kv__value">{collected()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-cod-pending")}</dt>
-          <dd class="ui-kv__value">{optionalInteger(custody().cod_pending)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-remaining-credits")}</dt>
-          <dd class="ui-kv__value">{optionalInteger(custody().remaining_credits)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-observed")}</dt>
-          <dd class="ui-kv__value">{observed()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-confirmed")}</dt>
-          <dd class="ui-kv__value">
-            {custody().operator_confirmed_collected
-              ? t("delivery-detail-yes")
-              : t("delivery-detail-no")}
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-detail-custody-receipt")}</dt>
-          <dd class="ui-kv__value">
-            <Show when={custody().receipt !== null} fallback={t("value-empty")}>
-              <pre class="admin-delivery-detail__receipt">{custody().receipt}</pre>
-            </Show>
-          </dd>
-        </div>
+        <KvRow term={t("delivery-detail-custody-collected")}>{collected()}</KvRow>
+        <KvRow term={t("delivery-detail-custody-cod-pending")}>
+          {optionalInteger(custody().cod_pending)}
+        </KvRow>
+        <KvRow term={t("delivery-detail-custody-remaining-credits")}>
+          {optionalInteger(custody().remaining_credits)}
+        </KvRow>
+        <KvRow term={t("delivery-detail-custody-observed")}>{observed()}</KvRow>
+        <KvRow term={t("delivery-detail-custody-confirmed")}>
+          {custody().operator_confirmed_collected
+            ? t("delivery-detail-yes")
+            : t("delivery-detail-no")}
+        </KvRow>
+        <KvRow term={t("delivery-detail-custody-receipt")}>
+          <Show when={custody().receipt !== null} fallback={t("value-empty")}>
+            <pre class="admin-delivery-detail__receipt">{custody().receipt}</pre>
+          </Show>
+        </KvRow>
       </dl>
     </section>
   );
@@ -457,48 +399,31 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
         >
           {(obligation) => (
             <dl class="ui-kv">
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-id")}</dt>
-                <dd class="ui-kv__value">
-                  <TruncatedText value={obligation().obligation_id} portal />
-                </dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-auction")}</dt>
-                <dd class="ui-kv__value">
-                  <TruncatedText value={obligation().auction_id} portal />
-                </dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-lot")}</dt>
-                <dd class="ui-kv__value">
-                  <TruncatedText value={obligation().lot_id} portal />
-                </dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-world")}</dt>
-                <dd class="ui-kv__value">{adminWorldLabel(obligation().world_id)}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-kind")}</dt>
-                <dd class="ui-kv__value">{obligation().obligation_kind}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-state")}</dt>
-                <dd class="ui-kv__value">{obligation().business_state}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-amount")}</dt>
-                <dd class="ui-kv__value">{obligation().amount}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-fulfillment")}</dt>
-                <dd class="ui-kv__value">{optionalText(obligation().fulfillment_state)}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-obligation-fulfillment-error")}</dt>
-                <dd class="ui-kv__value">{optionalText(obligation().fulfillment_error_code)}</dd>
-              </div>
+              <KvRow term={t("delivery-detail-obligation-id")}>
+                <TruncatedText value={obligation().obligation_id} portal />
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-auction")}>
+                <TruncatedText value={obligation().auction_id} portal />
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-lot")}>
+                <TruncatedText value={obligation().lot_id} portal />
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-world")}>
+                {adminWorldLabel(obligation().world_id)}
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-kind")}>
+                {obligation().obligation_kind}
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-state")}>
+                {obligation().business_state}
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-amount")}>{obligation().amount}</KvRow>
+              <KvRow term={t("delivery-detail-obligation-fulfillment")}>
+                {optionalText(obligation().fulfillment_state)}
+              </KvRow>
+              <KvRow term={t("delivery-detail-obligation-fulfillment-error")}>
+                {optionalText(obligation().fulfillment_error_code)}
+              </KvRow>
             </dl>
           )}
         </Show>
@@ -513,40 +438,25 @@ export function ObligationSection(props: ObligationSectionProps): JSX.Element {
         >
           {(recovery) => (
             <dl class="ui-kv">
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-id")}</dt>
-                <dd class="ui-kv__value">
-                  <TruncatedText value={recovery().recovery_id} portal />
-                </dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-stage")}</dt>
-                <dd class="ui-kv__value">{recovery().stage}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-resolution")}</dt>
-                <dd class="ui-kv__value">{optionalText(recovery().resolution)}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-deadline")}</dt>
-                <dd class="ui-kv__value">{formatAdminTime(recovery().payment_deadline_at)}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-payment-obligation")}</dt>
-                <dd class="ui-kv__value">
-                  <TruncatedText value={recovery().payment_obligation_id} portal />
-                </dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-blocking")}</dt>
-                <dd class="ui-kv__value">{optionalText(recovery().blocking_code)}</dd>
-              </div>
-              <div class="ui-kv__row">
-                <dt class="ui-kv__term">{t("delivery-detail-recovery-manual-delivery")}</dt>
-                <dd class="ui-kv__value">
-                  {optionalText(recovery().manual_reconcile_delivery_id)}
-                </dd>
-              </div>
+              <KvRow term={t("delivery-detail-recovery-id")}>
+                <TruncatedText value={recovery().recovery_id} portal />
+              </KvRow>
+              <KvRow term={t("delivery-detail-recovery-stage")}>{recovery().stage}</KvRow>
+              <KvRow term={t("delivery-detail-recovery-resolution")}>
+                {optionalText(recovery().resolution)}
+              </KvRow>
+              <KvRow term={t("delivery-detail-recovery-deadline")}>
+                {formatAdminTime(recovery().payment_deadline_at)}
+              </KvRow>
+              <KvRow term={t("delivery-detail-recovery-payment-obligation")}>
+                <TruncatedText value={recovery().payment_obligation_id} portal />
+              </KvRow>
+              <KvRow term={t("delivery-detail-recovery-blocking")}>
+                {optionalText(recovery().blocking_code)}
+              </KvRow>
+              <KvRow term={t("delivery-detail-recovery-manual-delivery")}>
+                {optionalText(recovery().manual_reconcile_delivery_id)}
+              </KvRow>
             </dl>
           )}
         </Show>

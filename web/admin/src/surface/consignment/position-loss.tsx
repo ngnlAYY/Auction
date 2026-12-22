@@ -12,6 +12,7 @@ import {
 } from "@auction/contracts/dto/admin/consignment/loss";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { Link } from "@auction/web-shared/router";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -21,6 +22,7 @@ import { delistReasonError } from "../../api/consignment/delist";
 import { prepareAdminConfirmLoss, prepareAdminLossProof } from "../../api/consignment/loss";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import { commandDeliveryReported, type PendingCommands } from "../pending";
 import { useFocusField } from "../validation";
 import type { DelistFeedback } from "./actions";
@@ -65,22 +67,15 @@ export function PositionLossEntry(props: {
     <section class="admin-consignment-position" aria-labelledby="consignment-position-title">
       <h2 id="consignment-position-title">{t("consignment-position-title")}</h2>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-position-id")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.position.position_id}</code>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-position-state")}</dt>
-          <dd class="ui-kv__value">{t(POSITION_STATE_KEYS[props.position.state])}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-loss-generation")}</dt>
-          <dd class="ui-kv__value">
-            {props.position.generation === null ? "—" : String(props.position.generation)}
-          </dd>
-        </div>
+        <KvRow term={t("consignment-position-id")}><code>{props.position.position_id}</code></KvRow>
+        <KvRow term={t("consignment-position-state")}>
+          {t(POSITION_STATE_KEYS[props.position.state])}
+        </KvRow>
+        <KvRow term={t("consignment-loss-generation")}>
+          {props.position.generation === null
+            ? t("value-empty")
+            : String(props.position.generation)}
+        </KvRow>
       </dl>
       <Link href={lossCasePath(props.position.position_id)}>
         {t("consignment-position-loss-case-link")}
@@ -394,13 +389,5 @@ function Problem(props: {
         return null;
     }
   };
-  return (
-    <Show when={message()}>
-      {(text) => (
-        <p id={props.id} class="ui-field-message ui-field-message--error" role="alert">
-          {text()}
-        </p>
-      )}
-    </Show>
-  );
+  return <FieldMessage id={props.id} message={message()} />;
 }

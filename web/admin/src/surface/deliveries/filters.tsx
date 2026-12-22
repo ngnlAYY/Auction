@@ -8,11 +8,13 @@ import { type Result, unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, Show, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 
+import { DELIVERY_CATEGORIES } from "../../api/delivery/queue";
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { datetimeLocalValue, type LocalTimeError, parseLocalDatetime } from "../../api/validation";
-import { adminWorldLabel } from "../presentation";
+import { SelectFilter } from "../fields";
+import { ADMIN_WORLDS, adminWorldLabel } from "../presentation";
 import { DELIVERY_STATUS_VALUES, deliveryCategoryLabel, deliveryStatusLabel } from "./labels";
 
 /** 提交前的筛选草稿；只在「应用筛选」时写入地址栏，输入过程不触发网络请求。 */
@@ -26,15 +28,6 @@ export interface DeliveryFiltersDraft {
   readonly createdTo: string;
 }
 
-const DELIVERY_CATEGORY_VALUES: readonly string[] = [
-  "outbid",
-  "account",
-  "intake",
-  "settlement",
-  "equipment",
-  "operations",
-  "manual",
-];
 const CREATED_FROM_FIELD = "delivery-created-from";
 const CREATED_TO_FIELD = "delivery-created-to";
 
@@ -199,20 +192,15 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
   };
   return (
     <form class="ui-toolbar ui-toolbar--card admin-delivery-search" onSubmit={submit}>
-      <label class="ui-field" for="delivery-status">
-        <span class="ui-field__label">{t("delivery-filter")}</span>
-        <select
-          class="ui-input ui-input--select"
-          id="delivery-status"
-          value={props.status}
-          onChange={(event) => props.onStatusChange(event.currentTarget.value)}
-        >
-          <option value="">{t("delivery-all")}</option>
-          <For each={DELIVERY_STATUS_VALUES} keyed={false}>
-            {(status) => <option value={status()}>{deliveryStatusLabel(status())}</option>}
-          </For>
-        </select>
-      </label>
+      <SelectFilter
+        id="delivery-status"
+        label={t("delivery-filter")}
+        value={props.status}
+        options={DELIVERY_STATUS_VALUES}
+        optionLabel={deliveryStatusLabel}
+        allLabel={t("delivery-all")}
+        onChange={(value) => props.onStatusChange(value)}
+      />
       <label class="ui-field" for="delivery-recipient">
         <span class="ui-field__label">{t("delivery-search-recipient")}</span>
         <input
@@ -258,37 +246,24 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
               }
             />
           </label>
-          <label class="ui-field" for="delivery-category">
-            <span class="ui-field__label">{t("delivery-category")}</span>
-            <select
-              class="ui-input ui-input--select"
-              id="delivery-category"
-              value={draft().category}
-              onChange={(event) =>
-                draft.update((current) => ({ ...current, category: event.currentTarget.value }))
-              }
-            >
-              <option value="">{t("delivery-category-all")}</option>
-              <For each={DELIVERY_CATEGORY_VALUES} keyed={false}>
-                {(value) => <option value={value()}>{deliveryCategoryLabel(value())}</option>}
-              </For>
-            </select>
-          </label>
-          <label class="ui-field" for="delivery-world">
-            <span class="ui-field__label">{t("delivery-world")}</span>
-            <select
-              class="ui-input ui-input--select"
-              id="delivery-world"
-              value={draft().world}
-              onChange={(event) =>
-                draft.update((current) => ({ ...current, world: event.currentTarget.value }))
-              }
-            >
-              <option value="">{t("delivery-world-all")}</option>
-              <option value="main">{adminWorldLabel("main")}</option>
-              <option value="isekai">{adminWorldLabel("isekai")}</option>
-            </select>
-          </label>
+          <SelectFilter
+            id="delivery-category"
+            label={t("delivery-category")}
+            value={draft().category}
+            options={DELIVERY_CATEGORIES}
+            optionLabel={deliveryCategoryLabel}
+            allLabel={t("delivery-category-all")}
+            onChange={(value) => draft.update((current) => ({ ...current, category: value }))}
+          />
+          <SelectFilter
+            id="delivery-world"
+            label={t("delivery-world")}
+            value={draft().world}
+            options={ADMIN_WORLDS}
+            optionLabel={adminWorldLabel}
+            allLabel={t("delivery-world-all")}
+            onChange={(value) => draft.update((current) => ({ ...current, world: value }))}
+          />
           <label class="ui-field" for={CREATED_FROM_FIELD}>
             <span class="ui-field__label">{t("delivery-created-from")}</span>
             <input

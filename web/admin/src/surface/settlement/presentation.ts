@@ -6,10 +6,6 @@ import type { AdminRecoveryAction } from "../../api/recovery";
 import type { AdminSettlementLot } from "../../api/settlement";
 import { tableValue } from "../label-table";
 
-const I64_MIN = -9_223_372_036_854_775_808n;
-const I64_MAX = 9_223_372_036_854_775_807n;
-const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
-
 const RECOVERY_STAGE_LABELS: Readonly<Record<string, () => string>> = {
   awaiting_payment: () => t("admin-recovery-stage-awaiting-payment"),
   payment_overdue: () => t("admin-recovery-stage-payment-overdue"),
@@ -109,49 +105,14 @@ export function recoveryCommandLabel(action: string): string {
   return tableValue(RECOVERY_COMMAND_LABELS, action)?.() ?? action;
 }
 
-/** 只对完整权威报告切片；先做有界整数转换，不按用户数量分配内存。 */
+/** 只对完整权威报告分页：总页数至少为 1。 */
 export function pageCount(length: number, size: number): number {
-  const boundedLength = clampI64(length);
-  const exactLength = boundedLength < 0n ? 0n : boundedLength;
-  const boundedSize = clampI64(size);
-  const divisor = boundedSize < 1n ? 1n : boundedSize;
-  const pages = exactLength === 0n ? 1n : 1n + (exactLength - 1n) / divisor;
-  return pages > MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : Number(pages);
+  return Math.max(Math.ceil(length / Math.max(size, 1)), 1);
 }
 
-/** 按页号与页大小切出报告条目；把页码与大小钳制到 `i64`/`usize` 范围。 */
+/** 按页号与页大小切出报告条目；页号与页大小小于 1 时按 1 处理，越界页为空。 */
 export function pageSlice<T>(items: readonly T[], page: number, size: number): T[] {
-  const boundedPage = clampI64(page);
-  const boundedSize = clampI64(size);
-  const firstPage = boundedPage < 1n ? 1n : boundedPage;
-  const pageSize = boundedSize < 1n ? 1n : boundedSize;
-  const rawOffset = (firstPage - 1n) * pageSize;
-  const offset = rawOffset > I64_MAX ? I64_MAX : rawOffset;
-  if (offset > MAX_SAFE_INTEGER) {
-    return [];
-  }
-  const start = Number(offset);
-  const take = pageSize > MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : Number(pageSize);
-  return items.slice(start, start + take);
-}
-
-function clampI64(value: number): bigint {
-  if (Number.isNaN(value)) {
-    return 0n;
-  }
-  const truncated = Math.trunc(value);
-  if (truncated === Number.POSITIVE_INFINITY) {
-    return I64_MAX;
-  }
-  if (truncated === Number.NEGATIVE_INFINITY) {
-    return I64_MIN;
-  }
-  const exact = BigInt(truncated);
-  if (exact > I64_MAX) {
-    return I64_MAX;
-  }
-  if (exact < I64_MIN) {
-    return I64_MIN;
-  }
-  return exact;
+  const pageSize = Math.max(size, 1);
+  const start = (Math.max(page, 1) - 1) * pageSize;
+  return items.slice(start, start + pageSize);
 }
