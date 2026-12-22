@@ -6,7 +6,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, Show, useContext } from "solid-js";
 
-import type { FieldAnnouncer } from "../field-announcement";
+import type { FieldAnnouncer } from "../../field-announcement";
 import { isHot } from "../hot-fields";
 import {
   FormIssuesContext,

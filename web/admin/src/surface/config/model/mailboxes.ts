@@ -1,6 +1,6 @@
 // 仪表盘邮箱编辑行的不可变更新。
 
-import type { RuntimeConfigForm } from "./index";
+import type { RuntimeConfigForm } from "./state";
 
 export const MAX_DASHBOARD_MAILBOXES = 2;
 

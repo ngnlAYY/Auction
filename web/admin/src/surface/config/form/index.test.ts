@@ -127,6 +127,18 @@ test("conflicting_color_selections_and_extra_mailboxes_open_with_repair_controls
   expect(editor.root.querySelectorAll("input").map((element) => element.value)).toContain("mail-3");
 });
 
+test("frozen_form_disables_the_weekly_time_controls", async () => {
+  const editor = renderEditor(await readEditorForm(defaultProjection()), true);
+  for (const path of [
+    "operations.schedule.preview_time",
+    "operations.schedule.open_time",
+    "operations.schedule.nominal_end_time",
+    "operations.schedule.early_bird.open_time",
+  ]) {
+    expect(editor.field(path).hasAttribute("disabled")).toBe(true);
+  }
+});
+
 test("clearing_an_edited_level_waits_for_blur_or_submit_and_valid_input_clears_the_error", async () => {
   for (const trigger of ["blur", "submit"]) {
     const projection = defaultProjection();

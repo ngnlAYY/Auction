@@ -10,7 +10,6 @@ import type {
 } from "@auction/contracts/dto/admin/users";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 
-import { parseRustUuid } from "../credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -26,6 +25,7 @@ import {
   prepareJsonCommandOnce,
   sendPreparedJsonWrite,
 } from "../transport";
+import { parseRustUuid } from "../uuid";
 import { decodeUserList, decodeUserMutation, matchesUserMutationTarget } from "./decode";
 import type {
   AdminUser,

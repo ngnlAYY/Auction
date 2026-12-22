@@ -3,14 +3,10 @@
 import type { JsonObject } from "@auction/web-shared/net/wire";
 
 import { type AdminApiFailure, adminApiFailureClient } from "../failure";
-import { MAX_JSON_SAFE_INTEGER, validSafeText } from "../validation";
+import { isJsonObject, safeI64, safeU64, validSafeText } from "../validation";
 
-/** JSON 对象；解析产物只来自 `parseJson`，不会是数组或带自定义原型的对象。 */
 function asJsonObject(value: unknown): JsonObject | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value as JsonObject;
+  return isJsonObject(value) ? value : null;
 }
 
 /** `bot_players` 等兼容字段可以缺省，但出现时仍必须是闭集内已知键。 */
@@ -37,26 +33,6 @@ export function stringField(object: JsonObject, key: string): string | null {
 /** 读取非负安全整数字段；缺键、越界或类型不符返回 `null`。 */
 function u64Field(object: JsonObject, key: string): number | null {
   return safeU64(object[key]);
-}
-
-/** JSON u64 投影：只接受 0 到安全整数上限的整数。 */
-export function safeU64(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= MAX_JSON_SAFE_INTEGER
-    ? value
-    : null;
-}
-
-/** JSON i64 投影：只接受安全范围内的整数。 */
-export function safeI64(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= -MAX_JSON_SAFE_INTEGER &&
-    value <= MAX_JSON_SAFE_INTEGER
-    ? value
-    : null;
 }
 
 /** 业务世界闭集；运行配置文档、世界对象键与邮件世界列表共用同一来源。 */

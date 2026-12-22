@@ -17,49 +17,6 @@ import { MAX_JSON_SAFE_INTEGER, validAdminTime, validSafeText } from "../validat
 /** 凭据安全投影的 wire 类型别名，与 Rust 的 `AdminCredential` 对应。 */
 export type AdminCredential = AdminCredentialResponse;
 
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-const HEX_UUID = /^[0-9a-fA-F]{32}$/;
-const HYPHENATED_UUID =
-  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-
-/**
- * Rust `Uuid::parse_str` 接受的形式（32 位十六进制、36 位连字符、花括号、`urn:uuid:`），
- * 大小写不敏感，不限制版本与 variant；返回规范的小写连字符形式。
- */
-export function parseRustUuid(value: string): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  let raw: string;
-  if (HEX_UUID.test(value)) {
-    raw = value;
-  } else if (HYPHENATED_UUID.test(value)) {
-    raw = value.replaceAll("-", "");
-  } else if (
-    value.length === 38 &&
-    value.startsWith("{") &&
-    value.endsWith("}") &&
-    HYPHENATED_UUID.test(value.slice(1, -1))
-  ) {
-    raw = value.slice(1, -1).replaceAll("-", "");
-  } else if (
-    value.length === 45 &&
-    value.slice(0, 9).toLowerCase() === "urn:uuid:" &&
-    HYPHENATED_UUID.test(value.slice(9))
-  ) {
-    raw = value.slice(9).replaceAll("-", "");
-  } else {
-    return null;
-  }
-  const lower = raw.toLowerCase();
-  return `${lower.slice(0, 8)}-${lower.slice(8, 12)}-${lower.slice(12, 16)}-${lower.slice(16, 20)}-${lower.slice(20)}`;
-}
-
-/** Rust `Uuid::is_nil`：与规范 nil UUID 比较。 */
-export function rustUuidIsNil(value: string): boolean {
-  return value === NIL_UUID;
-}
-
 /** 检查回执的世界、状态与时间闭集；响应版本必须回显被检查凭据。 */
 export function decodeCredentialCheck(
   result: AdminCredentialCheckResponse,
@@ -96,12 +53,9 @@ export function decodeCredentialCheck(
   return ok(result);
 }
 
-/** 列表回执的 restart、分页回显、逐项投影与筛选回显校验。 */
+/** 列表回执的 restart、分页回显、逐项投影与顺序校验。 */
 export function decodeCredentialList(
   data: AdminCredentialListResponse,
-  kindFilter: string,
-  worldFilter: string,
-  statusFilter: string,
   requestedPage: number,
   requestedSize: number,
 ): Result<AdminCredentialListResponse, string> {
@@ -128,16 +82,6 @@ export function decodeCredentialList(
       return err(decoded.error);
     }
     credentials.push(decoded.value);
-  }
-  if (
-    credentials.some(
-      (credential) =>
-        (kindFilter !== "" && credential.kind !== kindFilter) ||
-        (worldFilter !== "" && credential.world !== worldFilter) ||
-        (statusFilter !== "" && credential.status !== statusFilter),
-    )
-  ) {
-    return err("credential_filter");
   }
   // Rust `AdminCredentialPage::validate`：`created_at` 降序，同一时刻按 `id` 降序；
   // 乱序或翻页拼接错位的响应会让表格出现重复/缺失行，必须失败关闭。

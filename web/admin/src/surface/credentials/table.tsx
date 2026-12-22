@@ -6,7 +6,7 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -22,7 +22,7 @@ import {
 import { copyCredential } from "../../api/credentials/prepare";
 import type { AdminSessionHost } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
-import { FieldLiveRegion, useFieldAnnouncer } from "../config/field-announcement";
+import { FieldLiveRegion, useFieldAnnouncer } from "../field-announcement";
 import {
   type CommandDelivery,
   type PendingCommands,
@@ -33,8 +33,6 @@ import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../
 import { CredentialCheckAction } from "./check";
 import {
   CredentialFieldError,
-  credentialFieldErrorsDefault,
-  credentialFieldErrorsSet,
   credentialFieldId,
   credentialFieldIssue,
   credentialFieldIssueMessage,
@@ -74,6 +72,7 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
     ["world", t("admin-credentials-world")],
     ["kind", t("admin-credentials-kind")],
     ["status", t("admin-credentials-status")],
+    // 保留旧 URL 排序键 checked，但 rotated_at 不能冒充真实检查时间。
     ["checked", t("admin-credentials-rotated-at")],
   ]);
 
@@ -95,42 +94,17 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
           <TableColumns layout="admin-credentials" widths={[13, 7, 10, 7, 14, 14, 6, 29]} />
           <thead>
             <tr>
-              <SortableTh
-                column="label"
-                label={t("admin-credentials-label")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="world"
-                label={t("admin-credentials-world")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="kind"
-                label={t("admin-credentials-kind")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="status"
-                label={t("admin-credentials-status")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="checked"
-                // 保留旧 URL 排序键 checked，但 rotated_at 不能冒充真实检查时间。
-                label={t("admin-credentials-rotated-at")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
+              <For each={sortColumns()} keyed={(column) => column[0]}>
+                {(column) => (
+                  <SortableTh
+                    column={column()[0]}
+                    label={column()[1]}
+                    active={props.sort}
+                    direction={props.direction}
+                    onSort={props.onSortChange}
+                  />
+                )}
+              </For>
               <th scope="col">{t("admin-credentials-last-used")}</th>
               <th scope="col">{t("admin-credentials-imported-by")}</th>
               <th scope="col">{t("admin-credentials-actions")}</th>
@@ -179,6 +153,13 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
   const blocked = createValueMemo(() => !readIsCurrent() || owner.contains(entity()));
   const feedbackId = createValueMemo(() => `admin-credential-feedback-${props.credential.id}`);
   const renameInputId = createValueMemo(() => `label-${props.credential.id}`);
+  const submit = (command: CredentialCommand): boolean =>
+    submitCredential(owner, host, props.credential, command, feedback, feedbackAlive);
+  const setStatus = (status: "active" | "disabled"): void => {
+    if (!busy() && readIsCurrent()) {
+      submit({ action: "set_status", label: null, status });
+    }
+  };
 
   return (
     <>
@@ -228,21 +209,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
               type="button"
               class="ui-button ui-button--sm"
               disabled={busy() || blocked() || props.credential.status === "active"}
-              onClick={() => {
-                if (busy() || !readIsCurrent()) {
-                  return;
-                }
-                submitCredential(
-                  owner,
-                  host,
-                  props.credential,
-                  "set_status",
-                  null,
-                  "active",
-                  feedback,
-                  feedbackAlive,
-                );
-              }}
+              onClick={() => setStatus("active")}
             >
               {t("admin-credentials-action-enable")}
             </button>
@@ -250,21 +217,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
               type="button"
               class="ui-button ui-button--sm"
               disabled={busy() || blocked() || props.credential.status === "disabled"}
-              onClick={() => {
-                if (busy() || !readIsCurrent()) {
-                  return;
-                }
-                submitCredential(
-                  owner,
-                  host,
-                  props.credential,
-                  "set_status",
-                  null,
-                  "disabled",
-                  feedback,
-                  feedbackAlive,
-                );
-              }}
+              onClick={() => setStatus("disabled")}
             >
               {t("admin-credentials-action-disable")}
             </button>
@@ -323,18 +276,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
                 if (!readIsCurrent()) {
                   return;
                 }
-                if (
-                  submitCredential(
-                    owner,
-                    host,
-                    props.credential,
-                    "rename",
-                    label,
-                    null,
-                    feedback,
-                    feedbackAlive,
-                  )
-                ) {
+                if (submit({ action: "rename", label, status: null })) {
                   renameDialog.set(false);
                 }
               }}
@@ -381,9 +323,7 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
           }
           const label = renameValue();
           const labelIssue = credentialFieldIssue("label", label);
-          let errors = credentialFieldErrorsDefault();
-          errors = credentialFieldErrorsSet(errors, "label", labelIssue);
-          fields.show(errors);
+          fields.show({ label: labelIssue });
           if (labelIssue !== null) {
             focusElementById(focusId());
             announcer.announceOnBlur(
@@ -418,27 +358,24 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
           />
           <CredentialFieldError id={errorId()} issue={issue()} />
         </div>
-        <DialogActions>
-          <button
-            type="button"
-            class="ui-button"
-            disabled={props.busy}
-            onClick={() => props.onClose()}
-          >
-            {t("admin-credentials-cancel")}
-          </button>
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            disabled={props.busy || props.blocked === true}
-          >
-            {props.busy ? t("admin-action-working") : t("admin-credentials-rename-save")}
-          </button>
-        </DialogActions>
+        <ConfirmActions
+          cancelLabel={t("admin-credentials-cancel")}
+          confirmLabel={props.busy ? t("admin-action-working") : t("admin-credentials-rename-save")}
+          onCancel={() => props.onClose()}
+          cancelDisabled={props.busy}
+          confirmDisabled={props.busy || props.blocked === true}
+        />
       </form>
       <FieldLiveRegion announcer={announcer} />
     </Dialog>
   );
+}
+
+/** 行内写命令的动作与候选值。 */
+interface CredentialCommand {
+  readonly action: string;
+  readonly label: string | null;
+  readonly status: string | null;
 }
 
 /** 只把当前已提交的安全凭据投影与候选值交给页宿主，不持有 Cookie 或结果。 */
@@ -446,12 +383,11 @@ function submitCredential(
   owner: PendingCommands,
   host: AdminSessionHost,
   credential: AdminCredential,
-  action: string,
-  label: string | null,
-  status: string | null,
+  command: CredentialCommand,
   feedback: Cell<CredentialFeedback | null>,
   feedbackAlive: () => boolean,
 ): boolean {
+  const { action, label, status } = command;
   const actionLabel =
     action === "rename"
       ? t("admin-credentials-action-rename-open")

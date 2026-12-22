@@ -2,13 +2,13 @@
 
 import { type JsonObject, jsonExactObject } from "@auction/web-shared/net/wire";
 
+import { safeI64 } from "../validation";
 import {
   boolField,
   fieldValue,
   isRuntimeWorldId,
   optionalKeysObject,
   RUNTIME_WORLD_IDS,
-  safeI64,
   stringField,
   validScalars,
   validStringArray,

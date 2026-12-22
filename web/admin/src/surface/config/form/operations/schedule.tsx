@@ -5,13 +5,17 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show, useContext } from "solid-js";
 
-import {
-  runtimeConfigFormEditedInput,
-  runtimeConfigFormInput,
-  runtimeConfigFormSetInput,
-} from "../../model";
+import { runtimeConfigFormEditedInput, runtimeConfigFormSetInput } from "../../model";
 import { FormIssuesContext, fieldId, timeIssue, timeIssueMessage } from "../../validation";
-import { ListField, NumberField, RuntimeGroup, SelectField, SwitchField, TextField } from "..";
+import {
+  ListField,
+  NumberField,
+  NumberFields,
+  RuntimeGroup,
+  SelectField,
+  SwitchField,
+  TextField,
+} from "..";
 import { useRuntimeConfigFieldReaders } from "../fields";
 import { ManagedSection } from ".";
 
@@ -97,17 +101,12 @@ function EarlyBirdFields(): JSX.Element {
           path="operations.schedule.early_bird.open_time"
           label={t("admin-runtime-op-open-time")}
         />
-        <NumberField
-          path="operations.schedule.early_bird.preview_lead_minutes"
-          label={t("admin-runtime-op-early-bird-preview-lead")}
-          minimum="120"
-          maximum="10080"
-        />
-        <NumberField
-          path="operations.schedule.early_bird.live_minutes"
-          label={t("admin-runtime-op-early-bird-live-minutes")}
-          minimum="1"
-          maximum="10080"
+        <NumberFields
+          prefix="operations.schedule.early_bird"
+          rows={[
+            ["preview_lead_minutes", "admin-runtime-op-early-bird-preview-lead", "120", "10080"],
+            ["live_minutes", "admin-runtime-op-early-bird-live-minutes", "1", "10080"],
+          ]}
         />
         <SwitchField
           path="operations.schedule.early_bird.pre_season_session"
@@ -146,7 +145,7 @@ function weekdayOptions(): readonly (readonly [value: string, label: string])[] 
 
 function TimeField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
-  const value = createValueMemo(() => runtimeConfigFormInput(readers.form(), props.path));
+  const value = createValueMemo(() => readers.readInput(props.path));
   const issues = useContext(FormIssuesContext);
   const error = createValueMemo(() => {
     if (runtimeConfigFormEditedInput(readers.form(), props.path) === null) {
@@ -167,6 +166,7 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
         id={fieldId(props.path)}
         type="time"
         step="60"
+        disabled={readers.disabled()}
         value={value()}
         name={props.path}
         autocomplete="off"

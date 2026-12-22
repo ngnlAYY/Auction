@@ -104,6 +104,60 @@ TS
 reset_fixture
 run_gate '基线：两个 surface 与共享层' 0 'Fluent 平铺子集检查通过'
 
+# 首次设置的 `{id}-help` 键从字段元数据表派生：表条目、帮助渲染点与字段组三处齐备才放行。
+write_setup_fixture() {
+	mkdir -p "$fixture/web/admin/src/surface/setup"
+	cat >"$fixture/web/admin/src/surface/setup/draft.ts" <<'TS'
+export const SETUP_FIELD_DATABASE: readonly SetupField[] = ["database_host"];
+export const SETUP_FIELD_ADMIN: readonly SetupField[] = [];
+export const SETUP_FIELD_BASIC: readonly SetupField[] = [];
+export const SETUP_FIELD_LISTENER: readonly SetupField[] = [];
+export const SETUP_FIELD_SCHEDULE: readonly SetupField[] = [];
+export const SETUP_FIELD_ADVANCED: readonly SetupField[] = [];
+const SETUP_FIELD_SPEC = {
+  database_host: {
+    id: "setup-database-host",
+  },
+};
+TS
+	cat >"$fixture/web/admin/src/surface/setup/fields.tsx" <<'TS'
+const help = () => <p>{t(`${id()}-help`)}</p>;
+const first = <div>{help()}</div>;
+const second = <div>{help()}</div>;
+TS
+	cat >"$fixture/web/admin/src/surface/setup/form.tsx" <<'TS'
+const SETUP_FORM_GROUPS = [
+  { legend: "setup-database", fields: SETUP_FIELD_DATABASE },
+  { legend: "setup-admin", fields: SETUP_FIELD_ADMIN },
+  { legend: "setup-basic", fields: SETUP_FIELD_BASIC },
+  { legend: "setup-listener", fields: SETUP_FIELD_LISTENER },
+];
+const view = (
+  <For each={SETUP_FORM_GROUPS}>
+    {(group) => <For each={group().fields}>{(field) => <SetupInput field={field()} />}</For>}
+  </For>
+);
+const zone = <SetupInput field="schedule_timezone" />;
+const schedule = <For each={SETUP_FIELD_SCHEDULE.slice(1)}>{() => <SetupInput />}</For>;
+const advanced = <For each={SETUP_FIELD_ADVANCED}>{() => <SetupInput />}</For>;
+TS
+}
+
+reset_fixture
+write_setup_fixture
+for locale in en ja ko zh-CN zh-TW; do
+	printf '%s\n' 'setup-database-host = Host' 'setup-database-host-help = Help' \
+		>>"$fixture/web/admin/i18n/$locale.ftl"
+done
+run_gate '首次设置帮助键从字段元数据表派生' 0 'Fluent 平铺子集检查通过'
+
+reset_fixture
+write_setup_fixture
+for locale in en ja ko zh-CN zh-TW; do
+	printf '%s\n' 'setup-database-host = Host' >>"$fixture/web/admin/i18n/$locale.ftl"
+done
+run_gate '首次设置缺少帮助键' 1 'setup-database-host-help'
+
 reset_fixture
 cat >"$fixture/web/shared/src/shared.ts" <<'TS'
 const keep = t("shared-only");

@@ -2,8 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createKeyedMapReader } from "@auction/web-shared/reactive/selector";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { err, unreachable } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -28,7 +27,7 @@ import {
   setupDraftResetAdvanced,
   setupFieldId,
 } from "./draft";
-import { registerSetupIssueReader, SetupErrors, SetupInput } from "./fields";
+import { SetupErrors, SetupInput } from "./fields";
 import { errorKey } from "./index";
 import { databaseTarget, type SetupIssue, validate } from "./validation";
 
@@ -171,18 +170,6 @@ export function ConfigurationForm(props: {
           name: target.name,
         });
   });
-
-  const issuesMap = createRefMemo((): ReadonlyMap<SetupField, string> => {
-    const map = new Map<SetupField, string>();
-    for (const item of issues()) {
-      if (!map.has(item.field)) {
-        map.set(item.field, item.key);
-      }
-    }
-    return map;
-  });
-  const readIssue = createKeyedMapReader(issuesMap);
-  registerSetupIssueReader(issues, readIssue);
 
   return (
     <form

@@ -5,6 +5,8 @@ import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { asciiEqualsIgnoreCase, rustLines, rustTrim } from "@auction/web-shared/text";
 
+import { isJsonObject } from "../../../api/validation";
+
 type JsonObject = Readonly<Record<string, AdminJsonValue>>;
 
 /** 按点分路径读取嵌套值，并区分“找到叶子”和“路径不存在”。
@@ -169,7 +171,7 @@ export function colorSelectionWrite(
   }
   let next: Record<string, AdminJsonValue> = { ...object, [singular]: "" };
   if (!sameValues) {
-    const selected = lines(selection.text);
+    const selected = trimmedLines(selection.text);
     next = selected.length === 0 ? withoutKey(next, plural) : { ...next, [plural]: selected };
   }
   return ok(next);
@@ -189,8 +191,8 @@ export function legacyMaterialSelection(
     : null;
 }
 
-/** 把按行文本转成提交值：逐行 `str::lines`、去首尾空白并丢弃空行。 */
-export function lines(value: string): AdminJsonValue[] {
+/** 按行拆分（`str::lines`，`\n` 或 `\r\n`）、去首尾空白并丢弃空行；逗号不是分隔符。 */
+export function trimmedLines(value: string): string[] {
   return rustLines(value)
     .map(rustTrim)
     .filter((line) => line !== "");
@@ -208,10 +210,6 @@ function withoutKey(object: JsonObject, key: string): Record<string, AdminJsonVa
   const next: Record<string, AdminJsonValue> = { ...object };
   delete next[key];
   return next;
-}
-
-export function isJsonObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** 传输层已按 JSON 解析；这里只把 `unknown` 收窄成可递归编辑的文档类型。 */

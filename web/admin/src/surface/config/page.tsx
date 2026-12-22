@@ -9,8 +9,6 @@ import { MailTemplateCard } from "./mail-templates";
 import { RuntimeSwitchCard } from "./runtime-switches";
 import { AdminBusinessWorlds } from "./worlds";
 
-export type { ConfigCommand, ConfigNotice } from "./notice";
-
 /** 加载并展示 Admin runtime 非敏感配置。 */
 export function page(): JSX.Element {
   return (

@@ -43,6 +43,7 @@ import {
   sendJsonPreview,
   sendPreparedJsonWrite,
 } from "../transport";
+import { isJsonObject } from "../validation";
 import { validRuntimeDocument } from "./document";
 import { invalidRuntimeResponse, validFingerprint } from "./fields";
 import { validEquipmentTaxonomy } from "./taxonomy";
@@ -487,11 +488,6 @@ function configFromResponse(
     equipment_taxonomy: data.equipment_taxonomy ?? null,
     worker_restart_state: workerRestartState,
   };
-}
-
-/** JSON 对象：非 null、非数组的 `typeof "object"`；解析产物只来自 JSON。 */
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** AG1 在 `await` 恢复后复查取消与宿主存活；取消结果沿用传输层的 `network_error`。 */

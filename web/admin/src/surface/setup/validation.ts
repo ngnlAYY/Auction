@@ -2,7 +2,7 @@
 
 import type { SetupRequest } from "@auction/contracts/setup";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { validSafeText } from "../../api/validation";
 import {
@@ -39,38 +39,28 @@ export function validate(draft: SetupDraft): Result<SetupRequest, readonly Setup
   if (issues.length > 0) {
     return err(issues);
   }
-  const databasePort = number(draft, "database_port");
-  if (!databasePort.ok) {
-    return err(databasePort.error);
-  }
-  const publicListenerPort = number(draft, "public_listener_port");
-  if (!publicListenerPort.ok) {
-    return err(publicListenerPort.error);
-  }
-  const adminListenerPort = number(draft, "admin_listener_port");
-  if (!adminListenerPort.ok) {
-    return err(adminListenerPort.error);
-  }
-  const startPrice = number(draft, "start_price");
-  if (!startPrice.ok) {
-    return err(startPrice.error);
-  }
-  const workerConcurrency = number(draft, "worker_concurrency");
-  if (!workerConcurrency.ok) {
-    return err(workerConcurrency.error);
-  }
-  const workerPoll = number(draft, "worker_poll");
-  if (!workerPoll.ok) {
-    return err(workerPoll.error);
-  }
-  const realtimePoll = number(draft, "realtime_poll");
-  if (!realtimePoll.ok) {
-    return err(realtimePoll.error);
+  // 数字字段按此顺序解析，首个失败即返回；键集合就是下面请求里的全部数字项。
+  const numbers = {
+    database_port: 0,
+    public_listener_port: 0,
+    admin_listener_port: 0,
+    start_price: 0,
+    worker_concurrency: 0,
+    worker_poll: 0,
+    realtime_poll: 0,
+  } satisfies Partial<Record<SetupField, number>>;
+  // `Object.keys` 只返回上面字面量的自有键。
+  for (const field of Object.keys(numbers) as (keyof typeof numbers)[]) {
+    const parsed = number(draft, field);
+    if (!parsed.ok) {
+      return err(parsed.error);
+    }
+    numbers[field] = parsed.value;
   }
   return ok({
     database: {
       host: setupDraftValue(draft, "database_host"),
-      port: databasePort.value,
+      port: numbers.database_port,
       username: setupDraftValue(draft, "database_username"),
       password: setupDraftValue(draft, "database_password"),
       name: setupDraftValue(draft, "database_name"),
@@ -79,8 +69,8 @@ export function validate(draft: SetupDraft): Result<SetupRequest, readonly Setup
     admin_secret: setupDraftValue(draft, "admin_secret"),
     public_origin: setupDraftValue(draft, "public_origin"),
     admin_origin: setupDraftValue(draft, "admin_origin"),
-    public_listener_port: publicListenerPort.value,
-    admin_listener_port: adminListenerPort.value,
+    public_listener_port: numbers.public_listener_port,
+    admin_listener_port: numbers.admin_listener_port,
     metrics_enabled: draft.metricsEnabled,
     schedule_enabled: draft.scheduleEnabled,
     schedule: {
@@ -92,11 +82,11 @@ export function validate(draft: SetupDraft): Result<SetupRequest, readonly Setup
       nominal_end_day: setupDraftValue(draft, "schedule_end_day"),
       nominal_end_time: setupDraftValue(draft, "schedule_end_time"),
     },
-    start_price: startPrice.value,
+    start_price: numbers.start_price,
     log_filter: setupDraftValue(draft, "log_filter"),
-    worker_concurrency: workerConcurrency.value,
-    worker_poll_interval_seconds: workerPoll.value,
-    realtime_poll_interval_millis: realtimePoll.value,
+    worker_concurrency: numbers.worker_concurrency,
+    worker_poll_interval_seconds: numbers.worker_poll,
+    realtime_poll_interval_millis: numbers.realtime_poll,
     confirm_initialize: false,
   });
 }
@@ -257,7 +247,7 @@ function digitPair(tens: number, ones: number): number | null {
 }
 
 function databaseText(value: string): boolean {
-  return rustTrim(value).length > 0 && !/\p{Cc}/u.test(value);
+  return rustTrim(value).length > 0 && !hasControlCharacter(value);
 }
 
 /** 孤立代理项在编码为 UTF-8 时会变成 U+FFFD；校验与 DTO 使用同一份标量文本。 */

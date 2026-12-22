@@ -11,7 +11,6 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
-import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -24,6 +23,7 @@ import {
 } from "./failure";
 import type { AdminSessionHost } from "./session";
 import { type PreparedJsonCommand, prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
+import { parseRustUuid, rustUuidIsNil } from "./uuid";
 
 /** 单个模板正文的字节上限，与服务端一致。 */
 const MAX_TEMPLATE_BODY_BYTES = 64 * 1024;

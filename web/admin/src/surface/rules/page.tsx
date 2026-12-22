@@ -52,8 +52,8 @@ export function page(kind: AdminDocumentKind): JSX.Element {
   if (drafts === null) {
     throw new Error("站点文档草稿上下文缺失");
   }
-  const { target, draft, baseline, checkedCandidate, notice, busy, reloadGeneration, dirty } =
-    documentDraftsGet(drafts, kind);
+  const session = documentDraftsGet(drafts, kind);
+  const { target, draft, baseline, checkedCandidate, notice, reloadGeneration } = session;
   const host = useAdminSessionHost();
   const pending = usePendingCommands(
     reloadGeneration,
@@ -166,6 +166,10 @@ export function page(kind: AdminDocumentKind): JSX.Element {
     return currentView.kind === "ready" ? currentView.document : null;
   });
 
+  const workspace = (document: () => AdminRules): JSX.Element => (
+    <AdminRulesWorkspace kind={kind} document={document()} drafts={session} pending={pending} />
+  );
+
   return (
     <PendingCommandsContext value={pending}>
       <section class="ui-page admin-rules-page" aria-labelledby="rules-title">
@@ -186,20 +190,7 @@ export function page(kind: AdminDocumentKind): JSX.Element {
             {(missing) => (
               <>
                 <Notice tone="info">{t("admin-rules-missing")}</Notice>
-                <AdminRulesWorkspace
-                  kind={kind}
-                  document={missing().document}
-                  target={target()}
-                  targetSignal={target}
-                  draft={draft}
-                  checkedCandidate={checkedCandidate}
-                  baseline={baseline}
-                  notice={notice}
-                  busy={busy}
-                  reloadGeneration={reloadGeneration}
-                  pending={pending}
-                  dirty={dirty}
-                />
+                {workspace(() => missing().document)}
               </>
             )}
           </Match>
@@ -211,24 +202,7 @@ export function page(kind: AdminDocumentKind): JSX.Element {
               />
             )}
           </Match>
-          <Match when={readyDocument()}>
-            {(document) => (
-              <AdminRulesWorkspace
-                kind={kind}
-                document={document()}
-                target={target()}
-                targetSignal={target}
-                draft={draft}
-                checkedCandidate={checkedCandidate}
-                baseline={baseline}
-                notice={notice}
-                busy={busy}
-                reloadGeneration={reloadGeneration}
-                pending={pending}
-                dirty={dirty}
-              />
-            )}
-          </Match>
+          <Match when={readyDocument()}>{(document) => workspace(document)}</Match>
         </Switch>
       </section>
     </PendingCommandsContext>

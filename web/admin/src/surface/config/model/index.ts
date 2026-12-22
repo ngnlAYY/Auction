@@ -9,7 +9,7 @@ import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText, rustLines } from "@auction/web-shared/text";
 
-import { MAX_JSON_SAFE_INTEGER } from "../../../api/validation";
+import { isJsonObject, MAX_JSON_SAFE_INTEGER } from "../../../api/validation";
 import { inputs as earlyBirdInputs } from "../early-bird";
 import {
   LIST_FIELDS as OPERATIONAL_LIST_FIELDS,
@@ -23,13 +23,13 @@ import type { RuntimeMailboxForm } from "./mailboxes";
 import {
   cloneJsonValue,
   colorSelectionFromSource,
-  isJsonObject,
   isJsonValue,
   legacyMaterialSelection,
   listText,
   nestedValueFound,
   objectString,
 } from "./nested";
+import { LIST_FIELDS, SIGNED_NUMBER_FIELDS, TEXT_FIELDS, UNSIGNED_NUMBER_FIELDS } from "./paths";
 import type { RuntimeConfigEquipmentTaxonomy, RuntimeConfigForm } from "./state";
 
 export {
@@ -70,55 +70,6 @@ export {
   runtimeConfigFormSameEditsAs,
   runtimeConfigFormSourceDocument,
 } from "./state";
-
-export const TEXT_FIELDS: readonly string[] = [
-  "listener.address",
-  "listener.group",
-  "listener.mode",
-  "listener.runtime_directory",
-  "listener.socket_path",
-  "tracing.endpoint",
-  "worker_control.socket_path",
-];
-
-export const LIST_FIELDS: readonly string[] = [
-  "bot_players",
-  "worlds.main.sender_allowlist",
-  "worlds.isekai.sender_allowlist",
-  "equipment_filter.qualities",
-  "equipment_filter.prefixes",
-  "equipment_filter.suffixes",
-  "equipment_filter.categories",
-  "equipment_filter.equipment_types",
-  "equipment_source.allowed_hosts",
-  "equipment_source.allowed_path_prefixes",
-  "security.allowed_origins",
-  "security.trusted_proxy_cidrs",
-];
-
-export const UNSIGNED_NUMBER_FIELDS: readonly string[] = [
-  "equipment_source.maximum_response_bytes",
-  "equipment_source.minimum_request_interval_millis",
-  "equipment_source.request_timeout_seconds",
-  "security.login_rate_limit",
-  "security.mutation_rate_limit",
-  "security.rate_limit_window_seconds",
-  "security.request_timeout_seconds",
-  "session.idle_ttl_seconds",
-  "session.absolute_ttl_seconds",
-  "session.max_public_sessions",
-  "tracing.batch_timeout_seconds",
-  "tracing.export_timeout_seconds",
-  "tracing.max_export_batch_size",
-  "tracing.queue_capacity",
-  "tracing.sample_ratio_ppm",
-  "tracing.shutdown_timeout_seconds",
-];
-
-export const SIGNED_NUMBER_FIELDS: readonly string[] = [
-  "equipment_filter.level.min",
-  "equipment_filter.level.max",
-];
 
 /** 词典由同次响应单独下发，既不并入业务文档，也不参与其 fingerprint。 */
 export function runtimeConfigFormFromResponse(
@@ -357,13 +308,7 @@ function sourceLevel(object: Readonly<Record<string, AdminJsonValue>>, bound: st
 }
 
 function safeU64(value: AdminJsonValue | null): number | null {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    !Object.is(value, -0) &&
-    value >= 0 &&
-    value <= MAX_JSON_SAFE_INTEGER
-    ? value
-    : null;
+  return typeof value === "number" && isSafeI64(value) && value >= 0 ? value : null;
 }
 
 function safeI64(value: AdminJsonValue | null): number | null {

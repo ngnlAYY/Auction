@@ -1,14 +1,16 @@
 // 只从服务端统一装备词典投影计算展示候选；历史已选值由复选框组保留。
 
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
-import { asciiEqualsIgnoreCase, rustLines, rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
+
+import { trimmedLines } from "../../model/nested";
 
 /** 列出当前分类可选的装备种类与材质族。 */
 export function equipmentKindsFor(
   taxonomy: EquipmentTaxonomyDto,
   category: string,
 ): readonly string[] {
-  const categories = selections(category);
+  const categories = trimmedLines(category);
   const result: string[] = [];
   for (const option of taxonomy.kinds) {
     // 护甲种类由单独的族投影提供；具体部位完整名只保留为已有规则的精确选中值。
@@ -53,8 +55,8 @@ function affixesFor(
   kind: string,
   prefixes: boolean,
 ): readonly string[] {
-  const categories = selections(category);
-  const kinds = selections(kind);
+  const categories = trimmedLines(category);
+  const kinds = trimmedLines(kind);
   const result: string[] = [];
   const candidates = [...taxonomy.kinds, ...taxonomy.resolved_kinds, ...taxonomy.materials];
   for (const option of candidates) {
@@ -83,11 +85,4 @@ function selectedCategory(categories: readonly string[], category: string): bool
     categories.length === 0 ||
     categories.some((selected) => asciiEqualsIgnoreCase(selected, category))
   );
-}
-
-/** 多选值按行拆分（`\n` 或 `\r\n`），去掉首尾空白并丢弃空行；逗号不是分隔符。 */
-function selections(value: string): string[] {
-  return rustLines(value)
-    .map(rustTrim)
-    .filter((line) => line !== "");
 }

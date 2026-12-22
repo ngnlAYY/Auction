@@ -31,7 +31,8 @@ for my $file (@files) {
     open my $src, '<', $file or die "$file: $!\n";
     my $code = do { local $/; <$src> };
     if ($file =~ m{(?:^|/)web/admin/src/surface/setup/draft\.ts$}) {
-        while ($code =~ /case\s+"([A-Za-z0-9_]+)"\s*:\s*return\s+"(setup-[A-Za-z0-9_-]+)"/g) {
+        # 字段元数据表的条目形如 `字段: { id: "setup-…", … }`。
+        while ($code =~ /\b([A-Za-z0-9_]+):\s*\{\s*id:\s*"(setup-[A-Za-z0-9_-]+)"/g) {
             die "$file: 重复首次设置字段 ID：$2\n" if $ts_field_ids{$1} || grep { $_ eq $2 } values %ts_field_ids;
             $ts_field_ids{$1} = $2;
         }

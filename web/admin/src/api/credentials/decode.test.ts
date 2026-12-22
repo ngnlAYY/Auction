@@ -91,21 +91,21 @@ test("shared_mail_check_preserves_per_world_inconclusive_results", () => {
 });
 
 test("credentials_decode_backend_contract_fixtures", async () => {
-  for (const [name, kind, world, status] of [
-    ["credentials", "mail_cookie", "main", "active"],
-    ["credentials-forum", "forum_cookie", "shared", "disabled"],
+  for (const [name, kind] of [
+    ["credentials", "mail_cookie"],
+    ["credentials-forum", "forum_cookie"],
   ] as const) {
     const harness = createAdminRequestHarness();
     harness.installBrowserRequest();
     const requests = harness.installFetch([{ body: adminFixtureText(name) }]);
     const { host } = harness.registerHost();
     const page = mustSucceed(
-      await fetchAdminCredentials(host, kind, world, status, 1, 50, new AbortController().signal),
+      await fetchAdminCredentials(host, 1, 50, new AbortController().signal),
     );
     expect(requests).toEqual([
       {
         method: "GET",
-        url: `/api/v1/admin/credentials?page=1&page_size=50&kind=${kind}&world=${world}&status=${status}`,
+        url: "/api/v1/admin/credentials?page=1&page_size=50",
         body: "",
       },
     ]);

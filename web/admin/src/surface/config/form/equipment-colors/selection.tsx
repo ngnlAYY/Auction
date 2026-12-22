@@ -2,7 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { asciiEqualsIgnoreCase, rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -14,6 +14,7 @@ import {
   runtimeConfigFormResolveEquipmentColorSelection,
   runtimeConfigFormSetEquipmentColorField,
 } from "../../model";
+import { trimmedLines } from "../../model/nested";
 
 /** 复选框均有原生名称和可见标签；空过滤集合表示任意，词缀集合仍保留原有空值语义。 */
 export function ColorMultiSelect(props: {
@@ -30,7 +31,7 @@ export function ColorMultiSelect(props: {
   readonly legacyExactType?: string | null;
   readonly materialNames?: readonly string[];
 }): JSX.Element {
-  const selected = createValueMemo(() => selectedValues(props.value));
+  const selected = createValueMemo(() => trimmedLines(props.value));
   const choices = createValueMemo(() => {
     const result = [...props.options];
     for (const value of selected()) {
@@ -192,7 +193,7 @@ function updateSelection(
     default:
       return;
   }
-  const selected = selectedValues(current);
+  const selected = trimmedLines(current);
   // 词表只是候选，不是历史规则白名单。改分类不得删除另一维选择，尤其不能把精确种类
   // 清空成“任意”；未知、历史及暂不相容的选择都继续可见，直到用户手动取消。
   if (option === null) {
@@ -208,23 +209,4 @@ function updateSelection(
   form.update((latest) =>
     runtimeConfigFormSetEquipmentColorField(latest, index, field, selected.join("\n")),
   );
-}
-
-/** 多选值按行读取（`\n` 或 `\r\n`），去掉首尾空白并丢弃空行；更新时再用 `\n` 拼回，逗号不是分隔符。 */
-function selectedValues(value: string): string[] {
-  const result: string[] = [];
-  let start = 0;
-  while (start < value.length) {
-    const end = value.indexOf("\n", start);
-    const raw = end < 0 ? value.slice(start) : value.slice(start, end);
-    const line = rustTrim(raw.endsWith("\r") ? raw.slice(0, -1) : raw);
-    if (line !== "") {
-      result.push(line);
-    }
-    if (end < 0) {
-      break;
-    }
-    start = end + 1;
-  }
-  return result;
 }
