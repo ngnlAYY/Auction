@@ -8,6 +8,7 @@ use std::{
     },
 };
 
+use auction_application::mail::zeroize_bytes;
 use url::Url;
 
 use super::super::{MoogleMailError, MoogleMailErrorCategory};
@@ -153,7 +154,7 @@ impl MoogleMailCookie {
         let mut value = value.into();
         if !valid_secret(value.trim(), MAX_COOKIE_BYTES) {
             let mut bytes = value.into_bytes();
-            crate::clients::mooglemail::wipe_bytes(&mut bytes);
+            zeroize_bytes(&mut bytes);
             return Err(MoogleMailError::terminal(
                 MoogleMailOperation::Inbox,
                 MoogleMailWorld::Main,
@@ -164,7 +165,7 @@ impl MoogleMailCookie {
         if value.trim().len() != value.len() {
             let trimmed = value.trim().to_owned();
             let mut bytes = std::mem::replace(&mut value, trimmed).into_bytes();
-            crate::clients::mooglemail::wipe_bytes(&mut bytes);
+            zeroize_bytes(&mut bytes);
         }
         Ok(Self(Arc::new(MoogleMailCookieValue {
             value: value.into_boxed_str(),
@@ -216,7 +217,7 @@ impl Eq for MoogleMailCookie {}
 impl Drop for MoogleMailCookieValue {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.value).into_boxed_bytes();
-        crate::clients::mooglemail::wipe_bytes(&mut bytes);
+        zeroize_bytes(&mut bytes);
     }
 }
 
@@ -245,7 +246,7 @@ impl MoogleMailToken {
 impl Drop for MoogleMailToken {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.0).into_boxed_bytes();
-        crate::clients::mooglemail::wipe_bytes(&mut bytes);
+        zeroize_bytes(&mut bytes);
     }
 }
 
@@ -281,7 +282,7 @@ impl MoogleMailEquipmentKey {
     }
 
     pub fn clear(&mut self) {
-        crate::clients::mooglemail::wipe_bytes(&mut self.0);
+        zeroize_bytes(&mut self.0);
     }
 }
 

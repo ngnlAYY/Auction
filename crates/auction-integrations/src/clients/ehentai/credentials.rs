@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use auction_application::admin::AdminCredentialWorld;
 use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
+use auction_application::mail::zeroize_bytes;
 use auction_domain::World;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -75,7 +76,7 @@ impl Drop for EhentaiCookieValue {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.value).into_bytes();
         // 普通 fill(0) 在释放前可被优化成死存储；复用 volatile 清零封装。
-        crate::clients::mooglemail::wipe_bytes(&mut bytes);
+        zeroize_bytes(&mut bytes);
     }
 }
 

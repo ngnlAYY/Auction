@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
 use crate::clients::gate::GateClass;
+use crate::clients::gate::enqueue_by_class;
 
 /// 共享的单账号优先锁；克隆出的会话与客户端持有同一个实例。
 pub(crate) struct OperationLock {
@@ -103,17 +104,7 @@ impl OperationLockState {
     fn register(&mut self, class: GateClass) -> u64 {
         let ticket = self.next_ticket;
         self.next_ticket = self.next_ticket.wrapping_add(1);
-        match class {
-            GateClass::Foreground => {
-                let index = self
-                    .queue
-                    .iter()
-                    .position(|(_, queued)| *queued == GateClass::Background)
-                    .unwrap_or(self.queue.len());
-                self.queue.insert(index, (ticket, class));
-            }
-            GateClass::Background => self.queue.push_back((ticket, class)),
-        }
+        enqueue_by_class(&mut self.queue, ticket, class);
         ticket
     }
 

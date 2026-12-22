@@ -4,8 +4,6 @@
 
 use crate::safe_diagnostics;
 
-pub(crate) use auction_application::mail::zeroize_bytes as wipe_bytes;
-
 mod client;
 mod diagnostics;
 mod error;

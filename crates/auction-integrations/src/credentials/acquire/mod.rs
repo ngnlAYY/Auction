@@ -11,7 +11,6 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use auction_application::mail::zeroize_bytes;
 use reqwest::{Client, header, redirect::Policy};
 use ring::hmac;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -226,15 +225,6 @@ impl Drop for LoginPermit {
         if let Ok(mut next) = NEXT_LOGIN.lock() {
             *next = Some(Instant::now() + LOGIN_COOLDOWN);
         }
-    }
-}
-
-/// 自有正文、隐藏字段及 Cookie 缓冲在正常退出、错误和取消时尽力清零。
-struct SecretBuffer(Vec<u8>);
-
-impl Drop for SecretBuffer {
-    fn drop(&mut self) {
-        zeroize_bytes(&mut self.0);
     }
 }
 

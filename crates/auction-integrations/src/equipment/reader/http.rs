@@ -20,9 +20,10 @@ use tokio::time::{Instant, sleep_until};
 use url::Url;
 
 use super::super::config::DEFAULT_USER_AGENT;
-use super::{EquipmentFetchError, EquipmentSourceAdapter};
+use super::EquipmentSourceAdapter;
 use crate::clients::owner_probe::probe_owner;
 use crate::clients::sent_request::SentRequest;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::{
     mooglemail::{
         EquipmentReadPermit, MoogleMailCookie, MoogleMailWorld, equipment_read_hold,
@@ -71,14 +72,6 @@ impl Drop for EquipmentFetchSuccess {
     }
 }
 
-pub(super) struct SensitiveResponseBody(pub(super) Vec<u8>);
-
-impl Drop for SensitiveResponseBody {
-    fn drop(&mut self) {
-        zeroize_bytes(&mut self.0);
-    }
-}
-
 pub(super) fn elapsed_millis(started: StdInstant) -> Option<u64> {
     Some(started.elapsed().as_millis().min(300_000) as u64)
 }
@@ -95,13 +88,8 @@ pub(super) fn observed_failure(
     status: Option<u16>,
     started: StdInstant,
     body: Option<Vec<u8>>,
-) -> EquipmentFetchError {
-    EquipmentFetchError::Observed(EquipmentFetchFailure {
-        category,
-        status,
-        elapsed_millis: elapsed_millis(started),
-        body,
-    })
+) -> EquipmentFetchFailure {
+    EquipmentFetchFailure { category, status, elapsed_millis: elapsed_millis(started), body }
 }
 
 /// 执行一次不重定向的来源请求；完整正文才会从此模块交给解析层。
@@ -111,7 +99,7 @@ pub(super) async fn document_once(
     target: Url,
     cookie: Option<&MoogleMailCookie>,
     status_slot: Option<Arc<AtomicU16>>,
-) -> Result<EquipmentFetchSuccess, EquipmentFetchError> {
+) -> Result<EquipmentFetchSuccess, EquipmentFetchFailure> {
     let started = StdInstant::now();
     // 与调用方的外层预算同为本次读取的 request_timeout、同样从排队开始计时；只约束被放弃后分离的
     // 发出阶段，调用方等待期间仍由外层预算裁决。溢出时退回立即丢弃。
@@ -215,17 +203,15 @@ async fn exchange(
     permit: Option<&mut EquipmentReadPermit>,
     status_slot: Option<Arc<AtomicU16>>,
     started: StdInstant,
-) -> Result<EquipmentFetchSuccess, EquipmentFetchError> {
+) -> Result<EquipmentFetchSuccess, EquipmentFetchFailure> {
     let mut response = request.send().await.map_err(safe_diagnostics::warn_map(
         "equipment_fetch",
         "send_request",
-        || {
-            EquipmentFetchError::Observed(EquipmentFetchFailure {
-                category: MailEquipmentDiagnosticCategory::Network,
-                status: None,
-                elapsed_millis: elapsed_millis(started),
-                body: None,
-            })
+        || EquipmentFetchFailure {
+            category: MailEquipmentDiagnosticCategory::Network,
+            status: None,
+            elapsed_millis: elapsed_millis(started),
+            body: None,
         },
     ))?;
     if let Some(slot) = status_slot.as_ref() {
@@ -277,7 +263,7 @@ async fn exchange(
         .and_then(|length| usize::try_from(length).ok())
         .unwrap_or_default()
         .min(maximum_response_bytes);
-    let mut body = SensitiveResponseBody(Vec::with_capacity(capacity));
+    let mut body = SensitiveBytes(Vec::with_capacity(capacity));
     while let Some(chunk) = response.chunk().await.map_err(safe_diagnostics::warn_map(
         "equipment_fetch",
         "read_response_chunk",
@@ -309,12 +295,12 @@ async fn exchange(
         body.0.extend_from_slice(&chunk);
     }
     if is_hentaiverse_login_response(status, location.as_ref(), &body.0) {
-        return Err(EquipmentFetchError::Observed(EquipmentFetchFailure {
+        return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::SessionExpired,
             status: Some(status.as_u16()),
             elapsed_millis: elapsed_millis(started),
             body: Some(std::mem::take(&mut body.0)),
-        }));
+        });
     }
     // 战斗页、429 与状态锁限流正文都只说明账号暂时不可用，与邮件读取同口径；交给解析器会被
     // 判成来源无效而退件，把临时状态变成不可逆的外部写入。
@@ -322,36 +308,36 @@ async fn exchange(
         if let Some(permit) = permit {
             permit.record_hold(hold);
         }
-        return Err(EquipmentFetchError::Observed(EquipmentFetchFailure {
+        return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::RateLimited,
             status: Some(status.as_u16()),
             elapsed_millis: elapsed_millis(started),
             body: Some(std::mem::take(&mut body.0)),
-        }));
+        });
     }
     if status.is_server_error() {
-        return Err(EquipmentFetchError::Observed(EquipmentFetchFailure {
+        return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::ServerError,
             status: Some(status.as_u16()),
             elapsed_millis: elapsed_millis(started),
             body: Some(std::mem::take(&mut body.0)),
-        }));
+        });
     }
     if !status.is_success() {
-        return Err(EquipmentFetchError::Observed(EquipmentFetchFailure {
+        return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::HttpStatus,
             status: Some(status.as_u16()),
             elapsed_millis: elapsed_millis(started),
             body: Some(std::mem::take(&mut body.0)),
-        }));
+        });
     }
     if !is_html {
-        return Err(EquipmentFetchError::Observed(EquipmentFetchFailure {
+        return Err(EquipmentFetchFailure {
             category: MailEquipmentDiagnosticCategory::ContentType,
             status: Some(status.as_u16()),
             elapsed_millis: elapsed_millis(started),
             body: Some(std::mem::take(&mut body.0)),
-        }));
+        });
     }
     Ok(EquipmentFetchSuccess {
         body: std::mem::take(&mut body.0),
@@ -362,13 +348,11 @@ async fn exchange(
 
 /// 外部账号请求指标的结果分类；与邮件请求同一闭集，不新增标签。
 fn request_category(
-    result: &Result<EquipmentFetchSuccess, EquipmentFetchError>,
+    result: &Result<EquipmentFetchSuccess, EquipmentFetchFailure>,
 ) -> MailRequestCategory {
     let category = match result {
         Ok(_) => return MailRequestCategory::Ok,
-        Err(EquipmentFetchError::SessionExpired) => return MailRequestCategory::SessionExpired,
-        Err(EquipmentFetchError::Intake(_)) => return MailRequestCategory::RemoteTemporary,
-        Err(EquipmentFetchError::Observed(failure)) => failure.category,
+        Err(failure) => failure.category,
     };
     match category {
         MailEquipmentDiagnosticCategory::Configuration => MailRequestCategory::Configuration,

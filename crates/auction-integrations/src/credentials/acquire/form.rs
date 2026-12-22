@@ -6,7 +6,8 @@ use reqwest::StatusCode;
 use scraper::Html;
 use url::Url;
 
-use super::{SecretBuffer, unavailable};
+use super::unavailable;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::html::static_selector;
 use crate::safe_diagnostics;
 
@@ -21,7 +22,7 @@ const HIDDEN_NAMES: [&str; 3] = ["referer", "b", "bt"];
 const MAXIMUM_FIELD_BYTES: usize = 4096;
 
 pub(super) struct LoginForm {
-    hidden: [SecretBuffer; 3],
+    hidden: [SensitiveBytes; 3],
     submit_url: Url,
 }
 
@@ -89,7 +90,7 @@ pub(super) fn parse(
     {
         return Err(unavailable());
     }
-    let mut hidden: [Option<SecretBuffer>; 3] = [None, None, None];
+    let mut hidden: [Option<SensitiveBytes>; 3] = [None, None, None];
     let mut username = false;
     let mut password = false;
     let mut cookie_date = false;
@@ -121,7 +122,7 @@ pub(super) fn parse(
             {
                 return Err(unavailable());
             }
-            hidden[index] = Some(SecretBuffer(value.as_bytes().to_vec()));
+            hidden[index] = Some(SensitiveBytes(value.as_bytes().to_vec()));
             continue;
         }
         let (seen, expected_kind) = match name {

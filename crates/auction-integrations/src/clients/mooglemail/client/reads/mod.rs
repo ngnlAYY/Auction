@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore, watch};
 use uuid::Uuid;
@@ -142,7 +143,7 @@ impl Deref for MoogleMailReadDocument {
 impl Drop for MoogleMailReadDocument {
     fn drop(&mut self) {
         // 普通 fill 会在缓冲区随即释放时被当作死存储优化掉；用 volatile 写保证清零。
-        crate::clients::mooglemail::wipe_bytes(&mut self.body);
+        zeroize_bytes(&mut self.body);
     }
 }
 

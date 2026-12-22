@@ -97,8 +97,17 @@ pub(crate) fn script_text(
     Ok(source)
 }
 
-/// 把注释和字符串替换为空格，防止伪造的变量赋值或函数调用进入协议状态。
+/// 可执行代码视图：注释和字符串替换为空格，防止伪造的变量赋值或函数调用进入协议状态。
+/// 脚本语法不完整时返回 `None`，失败关闭。
 pub(crate) fn executable_javascript(source: &str) -> Option<String> {
+    let (masked, well_formed) = mask_javascript(source);
+    well_formed.then_some(masked)
+}
+
+/// 把注释和字符串字面量（含引号）逐字节替换为空格，只保留代码 token；不匹配正则字面量。
+/// 第二个返回值表示语法完整：单双引号字符串内换行，或结束时仍停在字符串、块注释中则为
+/// `false`。换行不提前结束字符串，其后的文本仍按字符串遮罩。
+pub(crate) fn mask_javascript(source: &str) -> (String, bool) {
     #[derive(Clone, Copy)]
     enum State {
         Code,
@@ -110,6 +119,7 @@ pub(crate) fn executable_javascript(source: &str) -> Option<String> {
     }
     let mut state = State::Code;
     let mut escaped = false;
+    let mut well_formed = true;
     let mut output = source.as_bytes().to_vec();
     let mut index = 0;
     while index < output.len() {
@@ -170,7 +180,7 @@ pub(crate) fn executable_javascript(source: &str) -> Option<String> {
                 ) {
                     state = State::Code;
                 } else if (byte == b'\n' || byte == b'\r') && !matches!(state, State::Template) {
-                    return None;
+                    well_formed = false;
                 }
                 if !matches!(byte, b'\n' | b'\r') {
                     output[index] = b' ';
@@ -179,9 +189,12 @@ pub(crate) fn executable_javascript(source: &str) -> Option<String> {
         }
         index += 1;
     }
-    matches!(state, State::Code | State::LineComment)
-        .then(|| String::from_utf8(output).ok())
-        .flatten()
+    well_formed &= matches!(state, State::Code | State::LineComment);
+    // 只把完整字符内的 ASCII 或整段非换行字节换成空格，结果仍是合法 UTF-8。
+    String::from_utf8(output).map_or_else(
+        |error| (String::from_utf8_lossy(error.as_bytes()).into_owned(), false),
+        |masked| (masked, well_formed),
+    )
 }
 
 pub(crate) fn extract_equipment_id(value: &str) -> Option<String> {

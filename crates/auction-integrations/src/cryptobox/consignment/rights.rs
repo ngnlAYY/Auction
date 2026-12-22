@@ -8,23 +8,18 @@ use std::sync::Arc;
 use auction_application::consignment::{
     ChallengeAad, RightChallengeCrypto, RightCryptoError, SealedChallengeSecret,
 };
-use auction_application::core::lower_hex;
 use auction_application::mail::zeroize_bytes;
 use auction_domain::DataKeyDomain;
 use auction_domain::consignment::rights::{CHALLENGE_CODE_ENTROPY_BYTES, ChallengeCode};
-use ring::aead;
 use ring::hmac;
-use ring::rand::{SecureRandom, SystemRandom};
-use subtle::ConstantTimeEq;
+use ring::rand::SystemRandom;
 
-use crate::cryptobox::DataKey;
+use crate::cryptobox::envelope::{SecretPurpose, open_secret, seal_secret};
 use crate::keyring::Keyring;
 
-const NONCE_LENGTH: usize = 12;
 const TAG_LENGTH: usize = 16;
 const SEAL_AAD: &[u8] = b"auction/consignment/right-challenge-seal/v1\0";
 const MAC_DOMAIN: &[u8] = b"auction/consignment/right-challenge-mac/v1\0";
-const FINGERPRINT_DOMAIN: &[u8] = b"auction/cryptobox/secret/v1/consignment-right-challenge\0";
 
 /// 挑战码密码适配器；密钥环必须是凭据域，其他域一律失败关闭。
 pub struct ConsignmentRightChallengeCrypto {
@@ -54,31 +49,19 @@ impl RightChallengeCrypto for ConsignmentRightChallengeCrypto {
     ) -> Result<SealedChallengeSecret, RightCryptoError> {
         self.require_credential_domain()?;
         let data_key = self.keys.current();
-        let key = data_key.aead_key().map_err(unavailable)?;
-        let mut nonce = [0_u8; NONCE_LENGTH];
-        self.random.fill(&mut nonce).map_err(unavailable)?;
-        let mut ciphertext = Vec::with_capacity(CHALLENGE_CODE_ENTROPY_BYTES + TAG_LENGTH);
-        ciphertext.extend_from_slice(code.as_bytes());
-        let tag = key
-            .seal_in_place_separate_tag(
-                aead::Nonce::assume_unique_for_key(nonce),
-                aead::Aad::from(seal_aad(&aad)),
-                &mut ciphertext,
-            )
-            .map_err(unavailable);
-        let tag = match tag {
-            Ok(tag) => tag,
-            Err(error) => {
-                zeroize_bytes(&mut ciphertext);
-                return Err(error);
-            }
-        };
-        ciphertext.extend_from_slice(tag.as_ref());
+        let sealed = seal_secret(
+            data_key,
+            SecretPurpose::ConsignmentRightChallenge,
+            &seal_aad(&aad),
+            code.as_bytes(),
+            &self.random,
+        )
+        .map_err(unavailable)?;
         SealedChallengeSecret::new(
-            ciphertext,
-            nonce,
+            sealed.ciphertext,
+            sealed.nonce,
             data_key.id().to_owned(),
-            fingerprint(data_key, code.as_bytes()),
+            sealed.fingerprint,
         )
     }
 
@@ -89,30 +72,22 @@ impl RightChallengeCrypto for ConsignmentRightChallengeCrypto {
     ) -> Result<ChallengeCode, RightCryptoError> {
         self.require_credential_domain()?;
         let data_key = self.keys.resolve(sealed.encryption_key_id()).map_err(unavailable)?;
-        let key = data_key.aead_key().map_err(unavailable)?;
         if sealed.ciphertext().len() != CHALLENGE_CODE_ENTROPY_BYTES + TAG_LENGTH {
             return Err(RightCryptoError);
         }
-        let mut buffer = sealed.ciphertext().to_vec();
-        let opened = key
-            .open_in_place(
-                aead::Nonce::assume_unique_for_key(*sealed.nonce()),
-                aead::Aad::from(seal_aad(&aad)),
-                &mut buffer,
-            )
-            .map_err(unavailable)
-            .and_then(|plaintext| {
-                <[u8; CHALLENGE_CODE_ENTROPY_BYTES]>::try_from(&*plaintext).map_err(unavailable)
-            });
-        zeroize_bytes(&mut buffer);
-        let mut entropy = opened?;
-        let actual = fingerprint(data_key, &entropy);
-        let matches = bool::from(actual.as_bytes().ct_eq(sealed.fingerprint().as_bytes()));
+        let opened = open_secret(
+            data_key,
+            SecretPurpose::ConsignmentRightChallenge,
+            &seal_aad(&aad),
+            sealed.ciphertext(),
+            sealed.nonce(),
+            sealed.fingerprint(),
+        )
+        .map_err(unavailable)?;
+        let mut entropy = <[u8; CHALLENGE_CODE_ENTROPY_BYTES]>::try_from(opened.as_bytes())
+            .map_err(unavailable)?;
         let code = ChallengeCode::from_entropy(entropy);
         zeroize_bytes(&mut entropy);
-        if !matches {
-            return Err(RightCryptoError);
-        }
         Ok(code)
     }
 
@@ -174,14 +149,6 @@ fn seal_aad(aad: &ChallengeAad) -> Vec<u8> {
     let mut bytes = SEAL_AAD.to_vec();
     bytes.extend_from_slice(&aad_bytes(aad));
     bytes
-}
-
-fn fingerprint(data_key: &DataKey, plaintext: &[u8]) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, data_key.material());
-    let mut context = hmac::Context::with_key(&key);
-    context.update(FINGERPRINT_DOMAIN);
-    context.update(plaintext);
-    lower_hex(context.sign().as_ref())
 }
 
 fn unavailable<E>(_error: E) -> RightCryptoError {
@@ -314,6 +281,36 @@ mod tests {
         )
         .expect("形状合法");
         assert!(crypto.open(&foreign, aad()).is_err());
+    }
+
+    /// 封装字节按原文独立复算：封装 AAD 前缀与指纹域漂移都会失败。
+    #[test]
+    fn sealed_challenge_keeps_literal_byte_format() {
+        let code = ChallengeCode::from_entropy([0x42; 16]);
+        let sealed = crypto().seal(&code, aad()).expect("封装挑战码");
+        let key = aead::LessSafeKey::new(
+            aead::UnboundKey::new(&aead::AES_256_GCM, &[7; 32]).expect("固定测试密钥"),
+        );
+        let prefix = b"auction/consignment/right-challenge-seal/v1\0".as_slice();
+        let mut buffer = sealed.ciphertext().to_vec();
+        let opened = key
+            .open_in_place(
+                aead::Nonce::assume_unique_for_key(*sealed.nonce()),
+                aead::Aad::from([prefix, &aad_bytes(&aad())].concat()),
+                &mut buffer,
+            )
+            .expect("按原文 AAD 解封");
+        assert_eq!(&*opened, code.as_bytes().as_slice());
+        let mac = hmac::Key::new(hmac::HMAC_SHA256, &[7; 32]);
+        let signed = [
+            b"auction/cryptobox/secret/v1/consignment-right-challenge\0".as_slice(),
+            code.as_bytes().as_slice(),
+        ]
+        .concat();
+        assert_eq!(
+            sealed.fingerprint(),
+            auction_application::core::lower_hex(hmac::sign(&mac, &signed).as_ref())
+        );
     }
 
     /// 同一 AAD 与码下，MAC 用途的输出不同于以封装前缀计算的同构 HMAC。

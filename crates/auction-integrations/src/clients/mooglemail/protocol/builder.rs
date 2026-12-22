@@ -101,13 +101,7 @@ impl MoogleMailUrlBuilder {
         let mut url = self.endpoint.clone();
         url.set_path(world.path());
         url.query_pairs_mut().append_pair("s", "Bazaar").append_pair("ss", "is");
-        Ok(MoogleMailTarget {
-            operation: MoogleMailOperation::Balance,
-            world,
-            url,
-            origin: self.origin.clone(),
-            inventory_metadata: false,
-        })
+        Ok(self.target(MoogleMailOperation::Balance, world, url))
     }
 
     /// 候选凭据检查的余额页目标；URL 与 [`Self::balance`] 相同，只用独立的操作归类。
@@ -124,13 +118,7 @@ impl MoogleMailUrlBuilder {
         let mut url = self.endpoint.clone();
         url.set_path(world.path());
         url.query_pairs_mut().append_pair("s", "Character").append_pair("ss", "eq");
-        MoogleMailTarget {
-            operation: MoogleMailOperation::Identity,
-            world,
-            url,
-            origin: self.origin.clone(),
-            inventory_metadata: false,
-        }
+        self.target(MoogleMailOperation::Identity, world, url)
     }
 
     pub(crate) fn inventory(
@@ -145,13 +133,7 @@ impl MoogleMailUrlBuilder {
             .append_pair("ss", "am")
             .append_pair("screen", "organize")
             .append_pair("filter", category.as_str());
-        MoogleMailTarget {
-            operation: MoogleMailOperation::Inventory,
-            world,
-            url,
-            origin: self.origin.clone(),
-            inventory_metadata: false,
-        }
+        self.target(MoogleMailOperation::Inventory, world, url)
     }
 
     /// 原始 src 仅允许同源、同世界的装备名称资源；不跟随 URL 规范化修复路径。
@@ -211,13 +193,7 @@ impl MoogleMailUrlBuilder {
             .append_pair("s", "Bazaar")
             .append_pair("ss", "am")
             .append_pair("screen", "organize");
-        MoogleMailTarget {
-            operation: MoogleMailOperation::InventoryOrganize,
-            world,
-            url,
-            origin: self.origin.clone(),
-            inventory_metadata: false,
-        }
+        self.target(MoogleMailOperation::InventoryOrganize, world, url)
     }
 
     fn moogle_mail(
@@ -236,13 +212,23 @@ impl MoogleMailUrlBuilder {
                 query.append_pair("mid", external_id);
             }
         }
-        Ok(MoogleMailTarget {
+        Ok(self.target(operation, world, url))
+    }
+
+    /// 常规页面目标；只有装备名称资源另行标记 `inventory_metadata`。
+    fn target(
+        &self,
+        operation: MoogleMailOperation,
+        world: MoogleMailWorld,
+        url: Url,
+    ) -> MoogleMailTarget {
+        MoogleMailTarget {
             operation,
             world,
             url,
             origin: self.origin.clone(),
             inventory_metadata: false,
-        })
+        }
     }
 
     fn configuration(

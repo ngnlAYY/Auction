@@ -11,11 +11,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{
-    crypto, filesystem,
-    payload::{self, SensitiveBytes},
-};
+use super::{crypto, filesystem, payload};
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::keyring::Keyring;
 
 /// 本地加密证据的目录、清理预算和父密钥来源。

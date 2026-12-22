@@ -10,27 +10,21 @@ use auction_application::consignment::{
     ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
     SealedReservationSecret,
 };
-use auction_application::core::lower_hex;
-use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::{DepositError, TokenText, format_token, parse_token};
 use auction_domain::{DataKeyDomain, UserId, valid_text};
-use ring::aead;
-use ring::hmac;
-use ring::rand::{SecureRandom, SystemRandom};
-use subtle::ConstantTimeEq;
+use ring::rand::SystemRandom;
 use thiserror::Error;
 use uuid::Uuid;
 
 use crate::cryptobox::DataKey;
+use crate::cryptobox::envelope::{OpenError, SealError, SecretPurpose, open_secret, seal_secret};
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::keyring::{Keyring, KeyringError};
 
 const NONCE_LENGTH: usize = 12;
 const TAG_LENGTH: usize = 16;
 const RESERVATION_AAD: &[u8] = b"auction/consignment/reservation-secret/v1\0";
 const EVIDENCE_AAD: &[u8] = b"auction/consignment/mail-evidence/v1\0";
-const RESERVATION_FINGERPRINT: &[u8] =
-    b"auction/cryptobox/secret/v1/consignment-reservation-token\0";
-const EVIDENCE_FINGERPRINT: &[u8] = b"auction/cryptobox/secret/v1/consignment-mail-evidence\0";
 
 auction_domain::closed_enum! {
     /// 受保护证据的用途闭集；进入 AAD，不能跨用途移植。`as_str` 为稳定 wire 与数据库码。
@@ -163,7 +157,7 @@ impl ConsignmentSecretSealer {
             return Err(ConsignmentSecretError::InvalidInput);
         }
         let aad = reservation_aad(reservation_id, generation, seller_user_id);
-        self.seal(&aad, RESERVATION_FINGERPRINT, token.as_str().as_bytes())
+        self.seal(SecretPurpose::ConsignmentReservation, &aad, token.as_str().as_bytes())
     }
 
     /// 封装受保护证据引用；AAD 绑定证据 ID、用途和 owner。
@@ -179,41 +173,29 @@ impl ConsignmentSecretSealer {
         }
         let aad = evidence_aad(evidence_id, purpose, aad_owner)
             .ok_or(ConsignmentSecretError::InvalidInput)?;
-        self.seal(&aad, EVIDENCE_FINGERPRINT, plaintext)
+        self.seal(SecretPurpose::ConsignmentEvidence, &aad, plaintext)
     }
 
     fn seal(
         &self,
+        purpose: SecretPurpose,
         aad: &[u8],
-        fingerprint_domain: &[u8],
         plaintext: &[u8],
     ) -> Result<ConsignmentSecretEnvelope, ConsignmentSecretError> {
         if self.domain.is_some_and(|domain| domain != DataKeyDomain::Credential) {
             return Err(ConsignmentSecretError::WrongDomain);
         }
-        let key = self.data_key.aead_key().map_err(encryption_failure)?;
-        let mut nonce = [0_u8; NONCE_LENGTH];
-        self.random.fill(&mut nonce).map_err(random_source_failure)?;
-        let mut ciphertext = Vec::with_capacity(plaintext.len() + TAG_LENGTH);
-        ciphertext.extend_from_slice(plaintext);
-        let tag = match key.seal_in_place_separate_tag(
-            aead::Nonce::assume_unique_for_key(nonce),
-            aead::Aad::from(aad),
-            &mut ciphertext,
-        ) {
-            Ok(tag) => tag,
-            Err(error) => {
-                zeroize_bytes(&mut ciphertext);
-                return Err(encryption_failure(error));
-            }
-        };
-        ciphertext.extend_from_slice(tag.as_ref());
-        let fingerprint = fingerprint(&self.data_key, fingerprint_domain, plaintext);
+        let sealed = seal_secret(&self.data_key, purpose, aad, plaintext, &self.random).map_err(
+            |error| match error {
+                SealError::RandomSource => ConsignmentSecretError::RandomSource,
+                SealError::CipherKey | SealError::Encryption => ConsignmentSecretError::Encryption,
+            },
+        )?;
         Ok(ConsignmentSecretEnvelope {
-            ciphertext,
-            nonce,
+            ciphertext: sealed.ciphertext,
+            nonce: sealed.nonce,
             encryption_key_id: self.data_key.id().to_owned(),
-            fingerprint,
+            fingerprint: sealed.fingerprint,
         })
     }
 }
@@ -243,7 +225,7 @@ impl ConsignmentSecretOpener {
             return Err(ConsignmentSecretError::InvalidInput);
         }
         let aad = reservation_aad(reservation_id, generation, seller_user_id);
-        let opened = self.open(&aad, RESERVATION_FINGERPRINT, envelope)?;
+        let opened = self.open(SecretPurpose::ConsignmentReservation, &aad, envelope)?;
         let text = std::str::from_utf8(opened.as_bytes()).map_err(invalid_utf8)?;
         let token = parse_token(text).map_err(invalid_token)?;
         Ok(format_token(*token.as_bytes()))
@@ -262,13 +244,14 @@ impl ConsignmentSecretOpener {
         }
         let aad = evidence_aad(evidence_id, purpose, aad_owner)
             .ok_or(ConsignmentSecretError::InvalidInput)?;
-        self.open(&aad, EVIDENCE_FINGERPRINT, envelope).map(SensitiveBytes::into_bytes)
+        self.open(SecretPurpose::ConsignmentEvidence, &aad, envelope)
+            .map(SensitiveBytes::into_bytes)
     }
 
     fn open(
         &self,
+        purpose: SecretPurpose,
         aad: &[u8],
-        fingerprint_domain: &[u8],
         envelope: &ConsignmentSecretEnvelope,
     ) -> Result<SensitiveBytes, ConsignmentSecretError> {
         if self.keys.domain() != DataKeyDomain::Credential {
@@ -281,22 +264,19 @@ impl ConsignmentSecretOpener {
                 ConsignmentSecretError::InvalidEnvelope
             }
         })?;
-        let key = data_key.aead_key().map_err(decryption_failure)?;
-        let mut plaintext = SensitiveBytes(envelope.ciphertext().to_vec());
-        let length = key
-            .open_in_place(
-                aead::Nonce::assume_unique_for_key(*envelope.nonce()),
-                aead::Aad::from(aad),
-                &mut plaintext.0,
-            )
-            .map_err(decryption_failure)?
-            .len();
-        plaintext.0.truncate(length);
-        let actual = fingerprint(data_key, fingerprint_domain, plaintext.as_bytes());
-        if !bool::from(actual.as_bytes().ct_eq(envelope.fingerprint().as_bytes())) {
-            return Err(ConsignmentSecretError::FingerprintMismatch);
-        }
-        Ok(plaintext)
+        open_secret(
+            data_key,
+            purpose,
+            aad,
+            envelope.ciphertext(),
+            envelope.nonce(),
+            envelope.fingerprint(),
+        )
+        .map_err(|error| match error {
+            OpenError::InvalidNonce => ConsignmentSecretError::InvalidEnvelope,
+            OpenError::CipherKey | OpenError::Authentication => ConsignmentSecretError::Decryption,
+            OpenError::FingerprintMismatch => ConsignmentSecretError::FingerprintMismatch,
+        })
     }
 }
 
@@ -399,24 +379,6 @@ impl From<ConsignmentSecretError> for ReservationSecretCryptoError {
 
 auction_domain::redacted_debug!(ConsignmentReservationCrypto { .. });
 
-struct SensitiveBytes(Vec<u8>);
-
-impl SensitiveBytes {
-    fn as_bytes(&self) -> &[u8] {
-        &self.0
-    }
-
-    fn into_bytes(mut self) -> Vec<u8> {
-        std::mem::take(&mut self.0)
-    }
-}
-
-impl Drop for SensitiveBytes {
-    fn drop(&mut self) {
-        zeroize_bytes(&mut self.0);
-    }
-}
-
 fn reservation_aad(reservation_id: Uuid, generation: u64, seller_user_id: UserId) -> Vec<u8> {
     let mut aad = Vec::with_capacity(RESERVATION_AAD.len() + 32);
     aad.extend_from_slice(RESERVATION_AAD);
@@ -424,18 +386,6 @@ fn reservation_aad(reservation_id: Uuid, generation: u64, seller_user_id: UserId
     aad.extend_from_slice(&generation.to_be_bytes());
     aad.extend_from_slice(seller_user_id.as_uuid().as_bytes());
     aad
-}
-
-fn encryption_failure(_: ring::error::Unspecified) -> ConsignmentSecretError {
-    ConsignmentSecretError::Encryption
-}
-
-fn random_source_failure(_: ring::error::Unspecified) -> ConsignmentSecretError {
-    ConsignmentSecretError::RandomSource
-}
-
-fn decryption_failure(_: ring::error::Unspecified) -> ConsignmentSecretError {
-    ConsignmentSecretError::Decryption
 }
 
 fn invalid_utf8(_: std::str::Utf8Error) -> ConsignmentSecretError {
@@ -466,14 +416,6 @@ fn evidence_aad(
     Some(aad)
 }
 
-fn fingerprint(data_key: &DataKey, domain: &[u8], plaintext: &[u8]) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, data_key.material());
-    let mut context = hmac::Context::with_key(&key);
-    context.update(domain);
-    context.update(plaintext);
-    lower_hex(context.sign().as_ref())
-}
-
 fn valid_fingerprint(value: &str) -> bool {
     value.len() == 64
         && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
@@ -486,6 +428,7 @@ mod tests {
     use auction_application::consignment::{ReservationSecretAad, ReservationSecretCrypto};
     use auction_domain::{DataKeyDomain, UserId};
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    use ring::{aead, hmac};
     use uuid::Uuid;
 
     use super::ConsignmentReservationCrypto;
@@ -656,6 +599,79 @@ mod tests {
         let debug = format!("{evidence:?}");
         assert!(!debug.contains(evidence.fingerprint()));
         assert!(!debug.contains(evidence.encryption_key_id()));
+    }
+
+    /// 信封字节格式按原文独立复算：AAD 布局、指纹域与追加标签任一漂移都会失败。
+    #[test]
+    fn reservation_and_evidence_envelopes_keep_literal_byte_format() {
+        const MATERIAL: [u8; 32] = [6; 32];
+        let key = Arc::new(
+            DataKey::from_base64("fixture-format-key", &BASE64.encode(MATERIAL))
+                .expect("固定数据钥"),
+        );
+        let sealer = ConsignmentSecretSealer::new(key);
+        let token = auction_domain::consignment::format_token([7_u8; 32]);
+        let seller = Uuid::from_u128(12);
+        let reservation = sealer
+            .seal_reservation(Uuid::from_u128(11), 3, UserId::from_uuid(seller), &token)
+            .expect("封装备预约");
+        let reservation_aad = [
+            b"auction/consignment/reservation-secret/v1\0".as_slice(),
+            Uuid::from_u128(11).as_bytes(),
+            &3_u64.to_be_bytes(),
+            seller.as_bytes(),
+        ]
+        .concat();
+        let evidence = sealer
+            .seal_evidence(
+                Uuid::from_u128(21),
+                MailEvidencePurpose::Manifest,
+                "fixture-owner",
+                b"fixture evidence",
+            )
+            .expect("封装备证据");
+        let evidence_aad = [
+            b"auction/consignment/mail-evidence/v1\0".as_slice(),
+            Uuid::from_u128(21).as_bytes(),
+            &8_u32.to_be_bytes(),
+            b"manifest",
+            &13_u32.to_be_bytes(),
+            b"fixture-owner",
+        ]
+        .concat();
+        for (envelope, aad, domain, plaintext) in [
+            (
+                reservation,
+                reservation_aad,
+                b"auction/cryptobox/secret/v1/consignment-reservation-token\0".as_slice(),
+                token.as_str().as_bytes(),
+            ),
+            (
+                evidence,
+                evidence_aad,
+                b"auction/cryptobox/secret/v1/consignment-mail-evidence\0".as_slice(),
+                b"fixture evidence".as_slice(),
+            ),
+        ] {
+            let aead_key = aead::LessSafeKey::new(
+                aead::UnboundKey::new(&aead::AES_256_GCM, &MATERIAL).expect("固定测试密钥"),
+            );
+            let mut buffer = envelope.ciphertext().to_vec();
+            let opened = aead_key
+                .open_in_place(
+                    aead::Nonce::assume_unique_for_key(*envelope.nonce()),
+                    aead::Aad::from(aad),
+                    &mut buffer,
+                )
+                .expect("按原文 AAD 解封");
+            assert_eq!(&*opened, plaintext);
+            let mac = hmac::Key::new(hmac::HMAC_SHA256, &MATERIAL);
+            let signed = [domain, plaintext].concat();
+            assert_eq!(
+                envelope.fingerprint(),
+                auction_application::core::lower_hex(hmac::sign(&mac, &signed).as_ref())
+            );
+        }
     }
 
     #[test]

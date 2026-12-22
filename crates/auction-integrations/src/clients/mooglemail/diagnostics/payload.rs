@@ -2,6 +2,7 @@
 
 use std::io::{self, Write};
 
+use auction_application::mail::zeroize_bytes;
 use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticError, MailDiagnosticOutcome, MailDiagnosticStage,
     MailMessage,
@@ -10,6 +11,7 @@ use auction_domain::World;
 use serde::{Deserialize, Serialize};
 
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
+use crate::cryptobox::secret::SensitiveBytes;
 
 pub const MAX_PAYLOAD: usize = 8 * 1024 * 1024;
 pub const FORMAT_VERSION: u8 = 2;
@@ -32,19 +34,9 @@ impl Write for LimitedPayloadWriter<'_> {
     }
 }
 
-/// 临时明文不实现 Debug；正常和提前返回都会尽力清零当前分配。
-pub(super) struct SensitiveBytes(pub(super) Vec<u8>);
-
-impl Drop for SensitiveBytes {
-    fn drop(&mut self) {
-        // 普通 fill(0) 在释放前可能被优化成死存储；复用 volatile 清零。
-        crate::clients::mooglemail::wipe_bytes(&mut self.0);
-    }
-}
-
 pub(super) fn clear_string(value: &mut String) {
     let mut bytes = std::mem::take(value).into_bytes();
-    crate::clients::mooglemail::wipe_bytes(&mut bytes);
+    zeroize_bytes(&mut bytes);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
