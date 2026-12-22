@@ -66,7 +66,7 @@ fn stable_command(return_mail_id: Uuid, label: &str) -> CommandId {
 }
 
 /// 持久 Take 动作行。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(super) struct ActionRow {
     pub(super) return_mail_id: Uuid,
     pub(super) world_id: String,
@@ -105,25 +105,34 @@ pub(super) async fn load_action(
     } else {
         concat!(action_select!(), " WHERE return_mail_id = $1")
     };
-    let row = sqlx::query(query).bind(return_mail_id).fetch_optional(&mut **tx).await?;
-    row.map(|row| {
-        Ok(ActionRow {
-            return_mail_id: row.try_get("return_mail_id")?,
-            world_id: row.try_get("world_id")?,
-            source_external_mail_id: row.try_get("source_external_mail_id")?,
-            expected_credits: row.try_get("expected_credits")?,
-            expected_cod: row.try_get("expected_cod")?,
-            expected_attachment_ids: row.try_get("expected_attachment_ids")?,
-            execution_state: row.try_get("execution_state")?,
-            delivery_id: row.try_get("delivery_id")?,
-            prepare_command_id: row.try_get("prepare_command_id")?,
-            prepare_request_digest: row.try_get("prepare_request_digest")?,
-            activate_command_id: row.try_get("activate_command_id")?,
-            activate_request_digest: row.try_get("activate_request_digest")?,
-            state_version: row.try_get("state_version")?,
-        })
-    })
-    .transpose()
+    Ok(sqlx::query_as::<_, ActionRow>(query).bind(return_mail_id).fetch_optional(&mut **tx).await?)
+}
+
+/// 把停在人工核对的 Take 动作收回 enqueued；版本、投递或状态已变化时返回 `false`，由调用方按
+/// 各自的错误语义失败关闭。
+pub(super) async fn requeue_action(
+    tx: &mut Transaction<'_, Postgres>,
+    action: &ActionRow,
+    delivery_id: Uuid,
+    now: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        r#"UPDATE public.settlement_return_actions
+           SET execution_state = 'enqueued',
+               failure_code = NULL,
+               completed_at = NULL,
+               state_version = state_version + 1,
+               updated_at = $4
+           WHERE return_mail_id = $1 AND state_version = $2 AND delivery_id = $3
+             AND execution_state = 'manual_reconcile'"#,
+    )
+    .bind(action.return_mail_id)
+    .bind(action.state_version)
+    .bind(delivery_id)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(updated.rows_affected() == 1)
 }
 
 /// Admin 领回命令同事务建立 pending Take：预期资产取自已认证证据，等于原派发冻结资产。

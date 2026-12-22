@@ -205,7 +205,7 @@ pub(crate) async fn record_take_observation(
         return Ok(None);
     }
     let next = CaseTransition::from_case(&case, SettlementReturnCaseStatus::TakeUnknown);
-    let version = transition(
+    let progress = transition(
         tx,
         &case,
         &next,
@@ -217,12 +217,7 @@ pub(crate) async fn record_take_observation(
         now,
     )
     .await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id,
-        status: SettlementReturnCaseStatus::TakeUnknown,
-        case_version: version,
-        event_kind: TAKE_OBSERVED_EVENT,
-    }))
+    Ok(Some(progress))
 }
 
 fn observation_details(observation: &TakeObservation<'_>) -> Value {

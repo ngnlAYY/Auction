@@ -7,6 +7,7 @@ mod audit_record;
 mod consignment;
 mod delivery;
 mod feedback;
+mod fenced_transaction;
 mod like_patterns;
 mod mail;
 mod maintenance;

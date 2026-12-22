@@ -3,6 +3,7 @@
 mod closure;
 mod command;
 mod fence;
+mod lease;
 mod recovered;
 mod refund;
 mod relist;

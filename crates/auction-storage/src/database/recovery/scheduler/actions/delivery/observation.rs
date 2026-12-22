@@ -9,8 +9,8 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::super::resolution::{RecoveryTerminalState, complete_action_in_transaction};
-use crate::database::recovery::scheduler::actions::RecoveryActionTransactionError;
-use crate::database::recovery::scheduler::actions::delivery::run_serializable_action_transaction;
+use crate::database::fenced_transaction::FencedTxError;
+use crate::database::recovery::scheduler::actions::run_serializable_action_transaction;
 use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::mapping::valid_failure_code;
@@ -46,12 +46,12 @@ pub(crate) async fn observe_action_postgres(
 }
 
 async fn observe_action_in_transaction(
-    transaction: &mut sqlx::Transaction<'_, Postgres>,
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     claim: &RecoveryActionClaim,
     delivery_id: DeliveryId,
     observed_at: Timestamp,
     audit_id: Uuid,
-) -> Result<RecoveryActionOutcome, RecoveryActionTransactionError> {
+) -> Result<RecoveryActionOutcome, FencedTxError> {
     let row = sqlx::query(
         "SELECT status, external_reference, failure_code, result_metadata,
                 command_id, request_digest, origin_kind, origin_id, recipient, payload,
@@ -62,7 +62,7 @@ async fn observe_action_in_transaction(
     .bind(delivery_id.as_uuid())
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(RecoveryActionTransactionError::from)?
+    .map_err(FencedTxError::from)?
     .ok_or_else(|| repository_error("recovery action delivery 不存在"))?;
     let status: String = row.try_get("status").map_err(map_storage_error)?;
     let external_reference: Option<String> =
@@ -109,7 +109,7 @@ fn succeeded_outcome(
     external_reference: Option<String>,
     result_metadata: &serde_json::Value,
     frozen_sent_proven: bool,
-) -> Result<(RecoveryActionOutcome, RecoveryTerminalState), RecoveryActionTransactionError> {
+) -> Result<(RecoveryActionOutcome, RecoveryTerminalState), FencedTxError> {
     let (operation, world_id, proof_kind, expected_reference, proven) = match claim.kind.as_str() {
         "payment_reminder" => (
             "send",
@@ -237,7 +237,7 @@ fn mail_action_proven(
 fn valid_reminder_delivery(
     claim: &RecoveryActionClaim,
     row: &sqlx::postgres::PgRow,
-) -> Result<bool, RecoveryActionTransactionError> {
+) -> Result<bool, FencedTxError> {
     let command_id: Uuid = row.try_get("command_id").map_err(map_storage_error)?;
     let request_digest: Vec<u8> = row.try_get("request_digest").map_err(map_storage_error)?;
     let origin_kind: String = row.try_get("origin_kind").map_err(map_storage_error)?;
@@ -335,7 +335,7 @@ fn recovery_delivery_proof_digest(
     world_id: &str,
     operation: &str,
     external_reference: &str,
-) -> Result<[u8; 32], RecoveryActionTransactionError> {
+) -> Result<[u8; 32], FencedTxError> {
     let payload = RecoveryDeliveryProofPayload {
         schema_version: 1,
         kind: proof_kind,

@@ -278,10 +278,8 @@ async fn certify_facts(
     let Some(world) = parse_settlement_world(row.try_get::<&str, _>("world_id")?) else {
         return Ok(None);
     };
-    let mode = match row.try_get::<&str, _>("funding_mode")? {
-        "strict_cash" => FundingMode::StrictCash,
-        "record_only" => FundingMode::RecordOnly,
-        _ => return Ok(None),
+    let Some(mode) = FundingMode::from_name(row.try_get::<&str, _>("funding_mode")?) else {
+        return Ok(None);
     };
     let price = ListingPrice::new(row.try_get("price")?)
         .map_err(invariant_decoding("consignment_collection_price"))?;

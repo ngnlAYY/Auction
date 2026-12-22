@@ -239,6 +239,26 @@ pub(super) async fn relist_recovery(
     })
 }
 
+/// 到期重列的候选条件，预读、扫描与锁内领取共用：查询须以 `recovery` 为恢复记录别名，参数是
+/// 当前时刻的绑定占位符。
+macro_rules! due_relist_predicate {
+    ($now:literal) => {
+        concat!(
+            r#"recovery.stage = 'relist_pending'
+             AND recovery.resolution IS NOT NULL
+             AND recovery.blocking_code IS NULL
+             AND recovery.manual_reconcile_delivery_id IS NULL
+             AND recovery.custody_proof_kind IS NOT NULL
+             AND recovery.relisted_auction_id IS NULL
+             AND recovery.relisted_lot_id IS NULL
+             AND (recovery.next_attempt_at IS NULL OR recovery.next_attempt_at <= "#,
+            $now,
+            ")"
+        )
+    };
+}
+pub(super) use due_relist_predicate;
+
 /// 两种预读共用的实物身份投影；调用方追加 WHERE 与排序。
 macro_rules! preload_equipment_select {
     () => {
@@ -303,14 +323,9 @@ pub(super) async fn preload_due_relist_equipment(
     let row = sqlx::query(concat!(
         preload_equipment_select!(),
         r#"
-           WHERE recovery.stage = 'relist_pending'
-             AND recovery.resolution IS NOT NULL
-             AND recovery.blocking_code IS NULL
-             AND recovery.manual_reconcile_delivery_id IS NULL
-             AND recovery.custody_proof_kind IS NOT NULL
-             AND recovery.relisted_auction_id IS NULL
-             AND recovery.relisted_lot_id IS NULL
-             AND (recovery.next_attempt_at IS NULL OR recovery.next_attempt_at <= $1)
+           WHERE "#,
+        due_relist_predicate!("$1"),
+        r#"
            ORDER BY COALESCE(recovery.next_attempt_at, recovery.created_at),
                     recovery.created_at, recovery.id
            LIMIT 1"#

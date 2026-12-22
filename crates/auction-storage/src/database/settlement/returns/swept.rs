@@ -26,8 +26,8 @@ use super::admission::obligation_kind;
 use super::cases::{CaseEvent, CaseRow, CaseTransition, load_case, transition};
 use super::errors::ReturnTransactionError;
 use super::take::{
-    ActionRow, TAKE_SWEEP_PROOF, TakeOutcome, load_action, observe_take, take_command_id,
-    take_origin_id,
+    ActionRow, TAKE_SWEEP_PROOF, TakeOutcome, load_action, observe_take, requeue_action,
+    take_command_id, take_origin_id,
 };
 use super::work::{TakeProof, consume_take_proof};
 use crate::database::TrackedTransaction as Transaction;
@@ -188,28 +188,12 @@ pub(crate) async fn requeue_swept_take(
         return Ok(None);
     }
     let now = database_now(tx).await?;
-    let updated = sqlx::query(
-        r#"UPDATE public.settlement_return_actions
-           SET execution_state = 'enqueued',
-               failure_code = NULL,
-               completed_at = NULL,
-               state_version = state_version + 1,
-               updated_at = $4
-           WHERE return_mail_id = $1 AND state_version = $2 AND delivery_id = $3
-             AND execution_state = 'manual_reconcile'"#,
-    )
-    .bind(action.return_mail_id)
-    .bind(action.state_version)
-    .bind(swept.prefix.take_delivery_id)
-    .bind(now)
-    .execute(&mut **tx)
-    .await?;
-    if updated.rows_affected() != 1 {
+    if !requeue_action(tx, action, swept.prefix.take_delivery_id, now).await? {
         return Err(crate::database::repository_error("结算退件 Take 动作状态已变化").into());
     }
     let case: &CaseRow = &swept.case;
     let next = CaseTransition::from_case(case, SettlementReturnCaseStatus::TakePending);
-    let version = transition(
+    let progress = transition(
         tx,
         case,
         &next,
@@ -226,12 +210,7 @@ pub(crate) async fn requeue_swept_take(
         now,
     )
     .await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id: case.return_mail_id,
-        status: SettlementReturnCaseStatus::TakePending,
-        case_version: version,
-        event_kind: "take_activated",
-    }))
+    Ok(Some(progress))
 }
 
 /// 与投递改写同一时钟（`clock_timestamp()`），案件与事件时刻不早于投递终态。

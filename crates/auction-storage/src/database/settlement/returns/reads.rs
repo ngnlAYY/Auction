@@ -80,12 +80,6 @@ pub(super) const LIST_PAGE_SQL: &str = concat!(
     " ORDER BY i.received_at DESC, c.return_mail_id DESC LIMIT $9 OFFSET $10"
 );
 
-async fn begin_read(
-    pool: &crate::database::TrackedPool<Postgres>,
-) -> Result<Transaction<'static, Postgres>, ReturnTransactionError> {
-    Ok(pool.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await?)
-}
-
 /// 分页列表；总数与当前页读自同一快照。
 pub(super) async fn list_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -101,7 +95,7 @@ async fn list_once(
     if !request.validate() {
         return Err(SettlementReturnError::Invalid.into());
     }
-    let mut tx = begin_read(pool).await?;
+    let mut tx = pool.begin_read_snapshot().await?;
     let match_state = request.match_state.map(SettlementReturnMatch::as_str);
     let status = request.status.map(SettlementReturnCaseStatus::as_str);
     let kind = request.obligation_kind.map(SettlementObligationKind::as_str);
@@ -149,7 +143,7 @@ async fn detail_once(
     if return_mail_id.is_nil() {
         return Err(SettlementReturnError::Invalid.into());
     }
-    let mut tx = begin_read(pool).await?;
+    let mut tx = pool.begin_read_snapshot().await?;
     let row = sqlx::query(concat!(summary_select!(), " WHERE c.return_mail_id = $1"))
         .bind(return_mail_id)
         .fetch_optional(&mut *tx)

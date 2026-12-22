@@ -9,10 +9,10 @@ use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::{DeliveryTransactionError, run_serializable_delivery_transaction};
+use super::{lock_fulfillment_fence, run_serializable_delivery_transaction};
 use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
+use crate::database::fenced_transaction::FencedTxError;
 use crate::database::repository_error;
-use crate::database::settlement::fulfillment::mapping::validate_claim_identity;
 
 pub(in crate::database) async fn prepare_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -25,7 +25,7 @@ pub(in crate::database) async fn prepare_postgres(
         std::time::Instant,
     )>,
 ) -> Result<SettlementFulfillmentResult, auction_application::core::RepositoryError> {
-    validate_claim_identity(claim)?;
+    claim.validate_identity()?;
     if preparation.delivery_id.is_nil()
         || preparation.prepare_command_id.is_nil()
         || preparation.request_hash.as_bytes() == [0; 32]
@@ -59,7 +59,7 @@ pub(in crate::database) async fn prepare_postgres(
                     custody.map(|evidence| (evidence, preparation.prepare_command_id.as_uuid())),
                 )
                 .await
-                .map_err(DeliveryTransactionError::Funding)?;
+                .map_err(FencedTxError::Funding)?;
                 let inserted = sqlx::query(
                     r#"INSERT INTO public.deliveries (
                        id, command_id, request_digest, origin_kind, origin_id,
@@ -76,7 +76,7 @@ pub(in crate::database) async fn prepare_postgres(
                 .bind(prepared_at)
                 .execute(&mut **transaction)
                 .await
-                .map_err(DeliveryTransactionError::from)?;
+                .map_err(FencedTxError::from)?;
                 let inserted = inserted.rows_affected() == 1;
 
                 let delivery = sqlx::query(
@@ -88,26 +88,23 @@ pub(in crate::database) async fn prepare_postgres(
                 .bind(preparation.prepare_command_id.as_uuid())
                 .fetch_optional(&mut **transaction)
                 .await
-                .map_err(DeliveryTransactionError::from)?
+                .map_err(FencedTxError::from)?
                 .ok_or_else(|| {
-                    DeliveryTransactionError::from(repository_error(
-                        "prepared delivery 写入后无法读取",
-                    ))
+                    FencedTxError::from(repository_error("prepared delivery 写入后无法读取"))
                 })?;
-                let stored_id: Uuid =
-                    delivery.try_get("id").map_err(DeliveryTransactionError::from)?;
+                let stored_id: Uuid = delivery.try_get("id").map_err(FencedTxError::from)?;
                 let stored_digest: Vec<u8> =
-                    delivery.try_get("request_digest").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("request_digest").map_err(FencedTxError::from)?;
                 let stored_origin_kind: String =
-                    delivery.try_get("origin_kind").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("origin_kind").map_err(FencedTxError::from)?;
                 let stored_origin_id: String =
-                    delivery.try_get("origin_id").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("origin_id").map_err(FencedTxError::from)?;
                 let stored_recipient: String =
-                    delivery.try_get("recipient").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("recipient").map_err(FencedTxError::from)?;
                 let stored_payload: serde_json::Value =
-                    delivery.try_get("payload").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("payload").map_err(FencedTxError::from)?;
                 let stored_status: String =
-                    delivery.try_get("status").map_err(DeliveryTransactionError::from)?;
+                    delivery.try_get("status").map_err(FencedTxError::from)?;
                 if stored_id != preparation.delivery_id
                     || stored_digest != preparation.request_hash.as_bytes()
                     || stored_origin_kind != "settlement"
@@ -116,7 +113,7 @@ pub(in crate::database) async fn prepare_postgres(
                     || stored_payload != preparation.payload
                     || stored_status != "prepared"
                 {
-                    return Err(DeliveryTransactionError::from(repository_error(
+                    return Err(FencedTxError::from(repository_error(
                         "prepared delivery 命令账本冲突",
                     )));
                 }
@@ -150,7 +147,7 @@ pub(in crate::database) async fn prepare_postgres(
                 .bind(dispatch_no)
                 .execute(&mut **transaction)
                 .await
-                .map_err(DeliveryTransactionError::from)?;
+                .map_err(FencedTxError::from)?;
                 record_dispatch(
                     transaction,
                     &claim,
@@ -161,52 +158,29 @@ pub(in crate::database) async fn prepare_postgres(
                 .await?;
 
                 if updated.rows_affected() == 0 {
-                    let current = sqlx::query(
-                        r#"SELECT execution_state, state_version, claim_token, claim_fencing,
-                              delivery_id, prepare_command_id, prepare_request_digest
-                       FROM public.settlement_obligation_fulfillments
-                       WHERE obligation_id = $1
-                       FOR UPDATE"#,
-                    )
-                    .bind(claim.obligation_id.as_uuid())
-                    .fetch_optional(&mut **transaction)
-                    .await
-                    .map_err(DeliveryTransactionError::from)?
-                    .ok_or_else(|| {
-                        DeliveryTransactionError::from(repository_error("结算履约记录不存在"))
-                    })?;
-                    let state: String = current
-                        .try_get("execution_state")
-                        .map_err(DeliveryTransactionError::from)?;
-                    let current_state_version: i64 =
-                        current.try_get("state_version").map_err(DeliveryTransactionError::from)?;
-                    let current_claim_token: Option<Uuid> =
-                        current.try_get("claim_token").map_err(DeliveryTransactionError::from)?;
-                    let current_claim_fencing: i64 =
-                        current.try_get("claim_fencing").map_err(DeliveryTransactionError::from)?;
-                    let current_delivery_id: Option<Uuid> =
-                        current.try_get("delivery_id").map_err(DeliveryTransactionError::from)?;
-                    let current_command_id: Option<Uuid> = current
-                        .try_get("prepare_command_id")
-                        .map_err(DeliveryTransactionError::from)?;
-                    let current_digest: Option<Vec<u8>> = current
-                        .try_get("prepare_request_digest")
-                        .map_err(DeliveryTransactionError::from)?;
-                    if state != "prepared"
-                        || current_state_version
+                    let current =
+                        lock_fulfillment_fence(transaction, claim.obligation_id.as_uuid())
+                            .await
+                            .map_err(FencedTxError::from)?
+                            .ok_or_else(|| {
+                                FencedTxError::from(repository_error("结算履约记录不存在"))
+                            })?;
+                    if current.execution_state != "prepared"
+                        || current.state_version
                             != i64::try_from(next_state_version).map_err(|_| {
-                                DeliveryTransactionError::from(repository_error(
+                                FencedTxError::from(repository_error(
                                     "结算履约状态版本超出数据库范围",
                                 ))
                             })?
-                        || current_claim_token != Some(claim.claim_token)
-                        || current_claim_fencing != claim.claim_fencing
-                        || current_delivery_id != Some(preparation.delivery_id)
-                        || current_command_id != Some(preparation.prepare_command_id.as_uuid())
-                        || current_digest.as_deref()
+                        || current.claim_token != Some(claim.claim_token)
+                        || current.claim_fencing != claim.claim_fencing
+                        || current.delivery_id != Some(preparation.delivery_id)
+                        || current.prepare_command_id
+                            != Some(preparation.prepare_command_id.as_uuid())
+                        || current.prepare_request_digest.as_deref()
                             != Some(preparation.request_hash.as_bytes().as_slice())
                     {
-                        return Err(DeliveryTransactionError::from(repository_error(
+                        return Err(FencedTxError::from(repository_error(
                             "结算履约 claim 已失效或结果冲突",
                         )));
                     }
@@ -229,7 +203,7 @@ pub(in crate::database) async fn prepare_postgres(
                         },
                     )
                     .await
-                    .map_err(DeliveryTransactionError::from)?;
+                    .map_err(FencedTxError::from)?;
                 }
                 Ok(inserted)
             })
@@ -288,7 +262,7 @@ async fn record_dispatch(
     dispatch_no: i32,
     delivery_id: Uuid,
     prepared_at: Timestamp,
-) -> Result<(), DeliveryTransactionError> {
+) -> Result<(), FencedTxError> {
     if dispatch_no > 1 {
         let original: Option<String> = sqlx::query_scalar(
             r#"SELECT returned.recipient
@@ -300,11 +274,9 @@ async fn record_dispatch(
         .bind(dispatch_no)
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(DeliveryTransactionError::from)?;
+        .map_err(FencedTxError::from)?;
         if original.as_deref() != Some(claim.recipient.as_str()) {
-            return Err(DeliveryTransactionError::from(repository_error(
-                "补寄收件人与原冻结收件人不符",
-            )));
+            return Err(FencedTxError::from(repository_error("补寄收件人与原冻结收件人不符")));
         }
     }
     sqlx::query(
@@ -326,7 +298,7 @@ async fn record_dispatch(
     .bind(prepared_at)
     .execute(&mut **transaction)
     .await
-    .map_err(DeliveryTransactionError::from)?;
+    .map_err(FencedTxError::from)?;
     let recorded: Option<Uuid> = sqlx::query_scalar(
         r#"SELECT delivery_id FROM public.settlement_fulfillment_dispatches
            WHERE obligation_id = $1 AND dispatch_no = $2"#,
@@ -335,9 +307,9 @@ async fn record_dispatch(
     .bind(dispatch_no)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(DeliveryTransactionError::from)?;
+    .map_err(FencedTxError::from)?;
     if recorded != Some(delivery_id) {
-        return Err(DeliveryTransactionError::from(repository_error("结算履约派发历史冲突")));
+        return Err(FencedTxError::from(repository_error("结算履约派发历史冲突")));
     }
     Ok(())
 }

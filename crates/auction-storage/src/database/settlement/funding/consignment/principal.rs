@@ -10,7 +10,6 @@ use auction_domain::{ConsignmentContractId, SettlementObligationId};
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use super::contract_allocations::mode_code;
 use super::receipt::funding_sql_error;
 use super::world_leg::checked_payment_leg;
 use crate::database::TrackedTransaction as Transaction;
@@ -30,18 +29,8 @@ pub(crate) struct PrincipalFact {
     pub(crate) mode: FundingMode,
 }
 
-const fn conclusion_code(conclusion: PrincipalConclusion) -> &'static str {
-    match conclusion {
-        PrincipalConclusion::PaymentPrincipal => "payment_principal",
-        PrincipalConclusion::RtsPrincipal => "rts_principal",
-    }
-}
-
 fn parse_conclusion(value: &str) -> Result<PrincipalConclusion, FundingError> {
-    [PrincipalConclusion::PaymentPrincipal, PrincipalConclusion::RtsPrincipal]
-        .into_iter()
-        .find(|conclusion| conclusion_code(*conclusion) == value)
-        .ok_or(FundingError::Unproven)
+    PrincipalConclusion::from_name(value).ok_or(FundingError::Unproven)
 }
 
 /// 记录本金结论；新写入返回 `true`，同结论重放返回 `false`，相反结论为冲突。
@@ -91,8 +80,8 @@ pub(crate) async fn record_principal_fact_in_tx(
     .bind(fact.carrier_obligation_id)
     .bind(fact.original_delivery_id)
     .bind(fact.round)
-    .bind(conclusion_code(fact.conclusion))
-    .bind(mode_code(fact.mode))
+    .bind(fact.conclusion.as_str())
+    .bind(fact.mode.as_str())
     .bind(CARRIER_PRINCIPAL)
     .execute(&mut **tx)
     .await

@@ -34,6 +34,8 @@ pub(super) struct DueRecoveryRow {
 /// 付款邮件缺乏发送证明时的延后间隔；只影响重试节奏，不改冻结期限。
 const PAYMENT_MAIL_UNPROVEN_RETRY_MINUTES: i64 = 15;
 
+/// 到期推进、付款违约与退件记录事务的内部错误：保留 `sqlx::Error` 供外层 `retry_serializable`
+/// 重试序列化冲突与死锁。
 #[derive(Debug, thiserror::Error)]
 pub(super) enum AdvanceError {
     #[error(transparent)]

@@ -317,11 +317,8 @@ async fn cash_block(
     .bind(i32::try_from(intake.facts.original_round)?)
     .fetch_one(connection)
     .await?;
-    let mode = match mode.as_str() {
-        "strict_cash" => FundingMode::StrictCash,
-        "record_only" => FundingMode::RecordOnly,
-        _ => return Err(WriteError::invariant("consignment_funding_mode")),
-    };
+    let mode = FundingMode::from_name(&mode)
+        .ok_or_else(|| WriteError::invariant("consignment_funding_mode"))?;
     OpeningBlock::new(
         uid,
         intake.intake_id,

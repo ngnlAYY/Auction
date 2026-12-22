@@ -10,13 +10,11 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::RowField;
-use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::recovery::scheduler::advance::{AdvanceError, insert_advance_audit};
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::payment_default::{RecallClosure, close_payment_recall};
 use crate::database::recovery::scheduler::repository_error;
-use crate::database::recovery::scheduler::returns::action::{
-    RecoveryActionError, insert_recovery_action,
-};
+use crate::database::recovery::scheduler::returns::action::insert_recovery_action;
 use crate::database::recovery::scheduler::returns::model::{
     RecoveryActionInsert, RecoveryReturnRow,
 };
@@ -33,17 +31,17 @@ pub(crate) async fn record_return_postgres(
     crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
-        RecoveryActionError::retryable,
+        AdvanceError::retryable,
         || record_return_postgres_once(pool, now),
     )
     .await
-    .map_err(RecoveryActionError::into_repository)
+    .map_err(AdvanceError::into_repository)
 }
 
 async fn record_return_postgres_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
-) -> Result<Option<RecoveryReturnAdvance>, RecoveryActionError> {
+) -> Result<Option<RecoveryReturnAdvance>, AdvanceError> {
     let mut transaction = pool.begin_serializable().await?;
 
     // 只消费来源可证明为系统 `[RTS]` 的退件：义务 ID 可由公开 ID 推出，旧的无前缀兼容入口留下
@@ -253,27 +251,18 @@ async fn record_return_postgres_once(
         // 时间越界与内容不符，并带上退件身份与时间证据供人工核对。
         let reason =
             if received_in_window { "content_mismatch" } else { "received_outside_window" };
-        insert_audit(
-            &mut *transaction,
-            AuditRow {
-                id: Uuid::new_v4(),
-                occurred_at: AuditTime::At(now),
-                actor_type: "system",
-                actor_id: "auction-recovery",
-                action: "recovery.return_blocked",
-                entity_type: "settlement_recovery",
-                entity_id: &row.recovery_id.to_string(),
-                result: "success",
-                request_id: None,
-                source: "worker",
-                metadata: serde_json::json!({
-                    "blocking_code": blocking_code,
-                    "reason": reason,
-                    "return_mail_id": row.return_mail_id.to_string(),
-                    "return_received_at": row.return_received_at.to_rfc3339(),
-                    "earliest_received_at": earliest_received_at.to_rfc3339(),
-                }),
-            },
+        insert_advance_audit(
+            &mut transaction,
+            row.recovery_id,
+            now,
+            "recovery.return_blocked",
+            serde_json::json!({
+                "blocking_code": blocking_code,
+                "reason": reason,
+                "return_mail_id": row.return_mail_id.to_string(),
+                "return_received_at": row.return_received_at.to_rfc3339(),
+                "earliest_received_at": earliest_received_at.to_rfc3339(),
+            }),
         )
         .await?;
     }
@@ -281,7 +270,7 @@ async fn record_return_postgres_once(
     // 原付款邮件已退回 Bot：召回动作同事务收口，不再等待 Sent 侧观察；证据不符的退件同样让召回
     // 失去对象，后续由人工核对接管。
     if row.returned_obligation_id == row.payment_obligation_id {
-        close_payment_recall::<RecoveryActionError>(
+        close_payment_recall::<AdvanceError>(
             &mut transaction,
             row.recovery_id,
             RecallClosure::ReturnRecorded { return_external_mail_id: &row.return_external_mail_id },

@@ -13,7 +13,7 @@ use sqlx::Postgres;
 
 use super::cases::CaseRow;
 use super::errors::ReturnTransactionError;
-use super::take::{load_action, take_command_id};
+use super::take::{ActionRow, requeue_action, take_command_id};
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::delivery::audit::{
     DeliveryAudit, SETTLEMENT_RETURN_RETAKE, append as append_delivery_audit,
@@ -22,15 +22,14 @@ use crate::database::mail::delivery::disposition::settlement_return_take_conflic
 
 /// 重新排队本案的 Take 投递并把动作收回 enqueued，返回写进 `take_retry_requested` 事件的安全
 /// 细节。调用方已按锁序持有 world → 资金 → 恢复与义务 → 案件 → 动作 → Take 投递的锁，并已在锁内
-/// 判定准入（含机器观察证明）成立。
+/// 判定准入（含机器观察证明）成立。`action` 是本事务内 `FOR UPDATE` 读到的动作行。
 pub(super) async fn requeue_retried_take(
     tx: &mut Transaction<'_, Postgres>,
     case: &CaseRow,
+    action: Option<&ActionRow>,
     command: &SettlementReturnCommand,
 ) -> Result<Value, ReturnTransactionError> {
-    let action = load_action(tx, case.return_mail_id, true)
-        .await?
-        .ok_or(SettlementReturnError::ActionConflict)?;
+    let action = action.ok_or(SettlementReturnError::ActionConflict)?;
     let Some(take_delivery) = action.delivery_id else {
         return Err(SettlementReturnError::ActionConflict.into());
     };
@@ -101,23 +100,7 @@ pub(super) async fn requeue_retried_take(
         },
     )
     .await?;
-    let updated = sqlx::query(
-        r#"UPDATE public.settlement_return_actions
-           SET execution_state = 'enqueued',
-               failure_code = NULL,
-               completed_at = NULL,
-               state_version = state_version + 1,
-               updated_at = $4
-           WHERE return_mail_id = $1 AND state_version = $2 AND delivery_id = $3
-             AND execution_state = 'manual_reconcile'"#,
-    )
-    .bind(case.return_mail_id)
-    .bind(action.state_version)
-    .bind(take_delivery)
-    .bind(command.requested_at())
-    .execute(&mut **tx)
-    .await?;
-    if updated.rows_affected() != 1 {
+    if !requeue_action(tx, action, take_delivery, command.requested_at()).await? {
         return Err(SettlementReturnError::ActionConflict.into());
     }
     Ok(json!({

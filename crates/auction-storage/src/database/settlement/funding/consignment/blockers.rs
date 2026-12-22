@@ -12,25 +12,14 @@ use auction_domain::consignment::funding::{
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::contract_allocations::{mode_code, parse_mode};
+use super::contract_allocations::parse_mode;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::lock_funding_account;
+use crate::database::settlement::funding::ledger::bump_account_version;
 use crate::database::settlement::funding::{invalid, storage};
 
-/// 阻断腿的持久码。
-pub(super) const fn leg_code(leg: BlockedLeg) -> &'static str {
-    match leg {
-        BlockedLeg::Refund => "cash_refund",
-        BlockedLeg::Payout => "cash_payout",
-        BlockedLeg::CarrierPrincipal => "cash_principal",
-    }
-}
-
 fn parse_leg(value: &str) -> Result<BlockedLeg, FundingError> {
-    [BlockedLeg::Refund, BlockedLeg::Payout, BlockedLeg::CarrierPrincipal]
-        .into_iter()
-        .find(|leg| leg_code(*leg) == value)
-        .ok_or(FundingError::Unproven)
+    BlockedLeg::from_name(value).ok_or(FundingError::Unproven)
 }
 
 /// Take 起写的同一事务内建立阻断，返回阻断 ID；同 `(intake, leg)` 重放返回原 ID。
@@ -58,7 +47,7 @@ pub(crate) async fn open_cash_return_block_in_tx(
            WHERE id=$1 AND leg=$2 AND original_delivery_id=$3 AND take_work_id IS NOT NULL"#,
     )
     .bind(block.intake_id)
-    .bind(leg_code(block.leg))
+    .bind(block.leg.as_str())
     .bind(block.original_delivery_id)
     .fetch_optional(&mut **tx)
     .await
@@ -71,7 +60,7 @@ pub(crate) async fn open_cash_return_block_in_tx(
            FOR UPDATE"#,
     )
     .bind(block.intake_id)
-    .bind(leg_code(block.leg))
+    .bind(block.leg.as_str())
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?;
@@ -106,7 +95,7 @@ pub(crate) async fn open_cash_return_block_in_tx(
            )"#,
     )
     .bind(block.intake_id)
-    .bind(leg_code(block.leg))
+    .bind(block.leg.as_str())
     .bind(block.original_delivery_id)
     .bind(&block.uid)
     .fetch_one(&mut **tx)
@@ -125,23 +114,15 @@ pub(crate) async fn open_cash_return_block_in_tx(
     .bind(block_id)
     .bind(&block.uid)
     .bind(block.intake_id)
-    .bind(leg_code(block.leg))
+    .bind(block.leg.as_str())
     .bind(block.original_delivery_id)
     .bind(block.amount)
-    .bind(mode_code(block.original_mode))
+    .bind(block.original_mode.as_str())
     .bind(write_start_work_id)
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
-    sqlx::query(
-        r#"UPDATE public.settlement_funding_accounts
-           SET state_version=state_version+1, updated_at=clock_timestamp()
-           WHERE uid=$1"#,
-    )
-    .bind(account.uid())
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
+    bump_account_version(tx, account.uid()).await?;
     Ok(block_id)
 }
 

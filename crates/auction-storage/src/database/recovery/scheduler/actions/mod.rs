@@ -1,47 +1,12 @@
 //! Recovery action 的生命周期模块装配；领取、投递推进和终态收口位于子模块，统一经
 //! `RecoveryWorkStore` 暴露，避免把外部副作用带入存储层。
 
-use std::{future::Future, pin::Pin};
-
+use auction_observability::DatabaseTransactionOwner;
 use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::mapping::map_storage_error;
-use crate::database::recovery::scheduler::repository_error;
-
-type RecoveryActionTransactionFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, RecoveryActionTransactionError>> + Send + 'a>>;
-
-pub(super) enum RecoveryActionTransactionError {
-    Storage(sqlx::Error),
-    Repository(auction_application::core::RepositoryError),
-}
-
-impl From<sqlx::Error> for RecoveryActionTransactionError {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Storage(error)
-    }
-}
-
-impl From<auction_application::core::RepositoryError> for RecoveryActionTransactionError {
-    fn from(error: auction_application::core::RepositoryError) -> Self {
-        Self::Repository(error)
-    }
-}
-
-impl RecoveryActionTransactionError {
-    fn is_retryable(&self) -> bool {
-        matches!(self, Self::Storage(error)
-            if crate::database::observed_serialization_conflict(error))
-    }
-
-    fn into_repository_error(self) -> auction_application::core::RepositoryError {
-        match self {
-            Self::Storage(error) => map_storage_error(error),
-            Self::Repository(error) => error,
-        }
-    }
-}
+use crate::database::fenced_transaction::{FencedFuture, FencedPolicy, FencedTxError, run_fenced};
 
 /// 以最多三次 Serializable 整事务尝试执行 recovery action owner 事务。
 /// 仅重试 PostgreSQL 序列化冲突与死锁；claim fence、业务身份冲突和其他数据库错误立即失败。调用方
@@ -54,72 +19,62 @@ where
     T: Send,
     F: for<'a> FnMut(
             &'a mut crate::database::TrackedTransaction<'static, Postgres>,
-        ) -> RecoveryActionTransactionFuture<'a, T>
+        ) -> FencedFuture<'a, T>
         + Send,
 {
-    pool.observe_transaction(auction_observability::DatabaseTransactionOwner::Recovery, async {
-        for attempt in 0..3 {
-            let mut transaction = match pool.begin_serializable().await {
-                Ok(transaction) => transaction,
-                Err(error) => {
-                    let error = RecoveryActionTransactionError::from(error);
-                    if error.is_retryable() && attempt < 2 {
-                        crate::database::serializable_retry_backoff(attempt + 1).await;
-                        continue;
-                    }
-                    crate::database::observe_retry_exhaustion(attempt + 1, 3, error.is_retryable());
-                    return Err(error.into_repository_error());
-                }
-            };
-
-            match operation(&mut transaction).await {
-                Ok(value) => match transaction.commit().await {
-                    Ok(()) => return Ok(value),
-                    Err(error) => {
-                        let error = RecoveryActionTransactionError::from(error);
-                        if error.is_retryable() && attempt < 2 {
-                            crate::database::serializable_retry_backoff(attempt + 1).await;
-                            continue;
-                        }
-                        crate::database::observe_retry_exhaustion(
-                            attempt + 1,
-                            3,
-                            error.is_retryable(),
-                        );
-                        return Err(error.into_repository_error());
-                    }
-                },
-                Err(error) => {
-                    let retryable = error.is_retryable();
-                    let mapped = error.into_repository_error();
-                    let _ = transaction.rollback().await;
-                    if retryable && attempt < 2 {
-                        // 回滚后按数据库契约抖动退避，避免同批冲突事务同步重撞。
-                        crate::database::serializable_retry_backoff(attempt + 1).await;
-                        continue;
-                    }
-                    crate::database::observe_retry_exhaustion(attempt + 1, 3, retryable);
-                    return Err(mapped);
-                }
-            }
-        }
-
-        Err(repository_error("recovery action Serializable 重试状态异常"))
-    })
-    .await
+    let policy = FencedPolicy {
+        owner: DatabaseTransactionOwner::Recovery,
+        map_storage: map_storage_error,
+        funding_message: "recovery action 资金保护门不可用",
+        exhausted_message: "recovery action Serializable 重试状态异常",
+    };
+    run_fenced(pool, policy, None, None, move |transaction, _| operation(transaction)).await
 }
 
 /// 先锁 action，再由后续 UPDATE 检查实时租约；需要父 case 的调用方必须先锁 recovery。
 async fn lock_action(
     transaction: &mut sqlx::PgConnection,
     action_id: Uuid,
-) -> Result<(), RecoveryActionTransactionError> {
+) -> Result<(), FencedTxError> {
     sqlx::query("SELECT id FROM public.settlement_recovery_actions WHERE id = $1 FOR UPDATE")
         .bind(action_id)
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(RecoveryActionTransactionError::from)?;
+        .map_err(FencedTxError::from)?;
     Ok(())
+}
+
+/// 条件更新未命中后回读的 action fence，用于区分幂等重放、身份冲突与 claim 失效。
+#[derive(sqlx::FromRow)]
+struct ActionFenceRow {
+    recovery_id: Uuid,
+    execution_state: String,
+    state_version: i64,
+    claim_token: Option<Uuid>,
+    claim_fencing: i64,
+    delivery_id: Option<Uuid>,
+    prepare_command_id: Option<Uuid>,
+    prepare_request_digest: Option<Vec<u8>>,
+    activate_command_id: Option<Uuid>,
+    activate_request_digest: Option<Vec<u8>>,
+}
+
+/// 行锁下读取 action fence。
+async fn lock_action_fence(
+    transaction: &mut sqlx::PgConnection,
+    action_id: Uuid,
+) -> Result<Option<ActionFenceRow>, sqlx::Error> {
+    sqlx::query_as(
+        r#"SELECT recovery_id, execution_state, state_version, claim_token, claim_fencing,
+                  delivery_id, prepare_command_id, prepare_request_digest,
+                  activate_command_id, activate_request_digest
+           FROM public.settlement_recovery_actions
+           WHERE id = $1
+           FOR UPDATE"#,
+    )
+    .bind(action_id)
+    .fetch_optional(transaction)
+    .await
 }
 
 pub(in crate::database::recovery::scheduler) mod claim;
