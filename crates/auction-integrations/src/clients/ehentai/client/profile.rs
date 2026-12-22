@@ -16,36 +16,21 @@ use crate::clients::ehentai::error::EhentaiOperation;
 use crate::html::static_selector;
 use crate::safe_diagnostics;
 
-#[derive(Clone, Copy)]
-enum ProfileStage {
-    Client,
-    Get,
-    Owner,
-    NameLayout,
-    OptionsLayout,
-    ContainerLayout,
-    NameShape,
-    NameValue,
-    MidLayout,
-    MidQuery,
-    MidBinding,
-}
-
-impl ProfileStage {
-    const fn diagnostic_phase(self) -> &'static str {
-        match self {
-            Self::Client => "validate_client_configuration",
-            Self::Get => "fetch_profile",
-            Self::Owner => "validate_profile_owner",
-            Self::NameLayout => "parse_name_layout",
-            Self::OptionsLayout => "parse_options_layout",
-            Self::ContainerLayout => "parse_container_layout",
-            Self::NameShape => "validate_name_shape",
-            Self::NameValue => "validate_name_value",
-            Self::MidLayout => "parse_mid_layout",
-            Self::MidQuery => "parse_mid_query",
-            Self::MidBinding => "validate_mid_binding",
-        }
+auction_domain::closed_enum! {
+    [diagnostic_phase]
+    #[derive(Clone, Copy)]
+    enum ProfileStage {
+        Client => "validate_client_configuration",
+        Get => "fetch_profile",
+        Owner => "validate_profile_owner",
+        NameLayout => "parse_name_layout",
+        OptionsLayout => "parse_options_layout",
+        ContainerLayout => "parse_container_layout",
+        NameShape => "validate_name_shape",
+        NameValue => "validate_name_value",
+        MidLayout => "parse_mid_layout",
+        MidQuery => "parse_mid_query",
+        MidBinding => "validate_mid_binding",
     }
 }
 

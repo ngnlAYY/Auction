@@ -7,7 +7,7 @@ use auction_observability::{WorkerLoop, WorkerResult};
 
 use crate::worker::diagnostics;
 use crate::worker::diagnostics::{LoopOutcomeLog, LoopOutcomeTransition};
-use crate::worker::runtime::{PersistentWorker, poll_delay};
+use crate::worker::runtime::{PersistentWorker, admit_bulk_round, poll_delay, wait_for_next_round};
 
 mod actions;
 mod assets;
@@ -40,35 +40,11 @@ pub(super) async fn run_loop<C>(
     let body = async move {
         let mut outcome_log = LoopOutcomeLog::default();
         loop {
-            if worker.control.is_draining() {
-                return;
-            }
             // 恢复流程会重新投递与核对远端邮件；暂停期间不领取新批次。
-            if worker.external_access_paused() {
-                if crate::worker::runtime::wait_while_paused(&mut shutdown).await {
-                    return;
-                }
-                continue;
-            }
-            let started = std::time::Instant::now();
-            // 恢复推进属于批量轮次，受共享连接配额限制；许可只覆盖本轮，sleep 前必须释放。
-            // 等待许可期间也必须响应停机，否则配额被长期占用会拖住有界排空。
-            let bulk_permit = tokio::select! {
-                biased;
-                _ = shutdown.changed() => return,
-                bulk_permit = worker.bulk_permit() => bulk_permit,
-            };
-            // 等待许可期间可能进入排空或主动暂停：取得后复核，不开始新批次。
-            if worker.control.is_draining() {
+            let Some((started, bulk_permit)) = admit_bulk_round(&worker, &mut shutdown).await
+            else {
                 return;
-            }
-            if worker.external_access_paused() {
-                drop(bulk_permit);
-                if crate::worker::runtime::wait_while_paused(&mut shutdown).await {
-                    return;
-                }
-                continue;
-            }
+            };
             let result = run_batch(worker.as_ref()).await;
             // 原因已由各阶段诊断记录；汇总只在状态转换时记录，持续失败不逐轮重复。
             match outcome_log.observe(result) {
@@ -89,14 +65,16 @@ pub(super) async fn run_loop<C>(
             drop(bulk_permit);
 
             let wait = poll_delay(worker.recovery.poll_interval, worker.recovery.jitter);
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(
+                &mut shutdown,
+                worker.metrics.as_ref(),
+                WorkerLoop::AuctionRecovery,
+                wait,
+            )
+            .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::AuctionRecovery,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;

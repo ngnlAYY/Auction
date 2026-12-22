@@ -9,9 +9,10 @@ use std::{
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::external_metrics::{MailBudget, MailPhase};
 use auction_application::mail::{
-    MailScanCheckpoint, MailScanCheckpointKey, MailScanCheckpointStore, MailScanEvent,
-    MailScanObserver, MailScanOutcome, MailScanReason, MailScanShadow, MailScanStream,
-    MailScanWatermark, compare_mail_scan_mids, numeric_mail_scan_id,
+    MailScanAnchor, MailScanCheckpoint, MailScanCheckpointKey, MailScanCheckpointStore,
+    MailScanEvent, MailScanMode, MailScanObserver, MailScanOutcome, MailScanPlan, MailScanReason,
+    MailScanShadow, MailScanStream, MailScanWatermark, compare_mail_scan_mids,
+    numeric_mail_scan_id, plan_mail_scan,
 };
 use auction_time::Timestamp;
 
@@ -27,7 +28,56 @@ use crate::safe_diagnostics;
 /// 已证明 Sent 基线的复用窗口。过期只会退回完整扫描，不改变任何证明。
 const SENT_BASELINE_REUSE_WINDOW: Duration = Duration::from_secs(600);
 
+/// 一次维护扫描的起点：增量或完整的计划，以及影子比较用的持久锚点。
+pub(super) struct MaintenanceScanPlan {
+    pub(super) plan: MailScanPlan,
+    pub(super) shadow_anchor: Option<MailScanAnchor>,
+}
+
+impl MaintenanceScanPlan {
+    /// 计划外的完整枚举（前缀回退）以 requested_full 记录，不冒充每日校验。
+    pub(super) fn verification_reason(&self) -> MailScanReason {
+        if self.plan.mode == MailScanMode::Full {
+            self.plan.reason
+        } else {
+            MailScanReason::RequestedFull
+        }
+    }
+}
+
 impl MoogleMailSender {
+    /// 按持久检查点决定本轮维护扫描方式，并记录计划事件。
+    pub(super) async fn plan_maintenance_scan(
+        &self,
+        cookie: &MoogleMailCookie,
+        world: MoogleMailWorld,
+        stream: MailScanStream,
+    ) -> MaintenanceScanPlan {
+        // 重启后的首个维护轮恢复持久检查点；作用域不匹配或损坏时回退完整校验。
+        self.ensure_scan_checkpoint(cookie, world, stream).await;
+        let checkpoint = self.scan_checkpoint(cookie, world, stream);
+        let plan = plan_mail_scan(
+            checkpoint.as_ref(),
+            Timestamp::now(),
+            self.client.mail_scan_daily_full_interval(),
+        );
+        self.observe_scan(
+            world,
+            MailScanEvent::Plan { stream, mode: plan.mode, reason: plan.reason },
+        );
+        let shadow_anchor = checkpoint
+            .as_ref()
+            .and_then(|checkpoint| checkpoint.watermark.as_ref().map(MailScanWatermark::anchor));
+        MaintenanceScanPlan { plan, shadow_anchor }
+    }
+
+    /// 完整校验轮的影子前缀只用总预算的三分之一，且不超过本轮截止。
+    pub(super) fn shadow_deadline(&self, deadline: tokio::time::Instant) -> tokio::time::Instant {
+        tokio::time::Instant::now()
+            .checked_add(self.verification_budget / 3)
+            .map_or(deadline, |limit| limit.min(deadline))
+    }
+
     /// 记录扫描预算实际耗尽；只读同步指标，不改变截止点或重试。
     pub(super) fn observe_budget(
         &self,

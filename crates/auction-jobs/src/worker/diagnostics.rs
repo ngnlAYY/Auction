@@ -66,6 +66,31 @@ pub(crate) async fn catch_item_panic<F: Future>(
     .await
 }
 
+/// 原因未知的 panic 不按业务错误重试：工作项记为该终态失败码，等人工检查。
+pub(crate) const TERMINAL_PANIC_CODE: &str = "task_panic_terminal";
+pub(crate) const TERMINAL_PANIC_DETAIL: &str = "工作项 panic，停止自动执行，需人工检查后恢复";
+
+/// 隔离单个工作项的 panic：发生时在两秒内执行 `record_failure` 写入终态失败，超时只记
+/// 未持久化。`record_failure` 在未发生 panic 时不会被执行。
+pub(crate) async fn guard_terminal_panic(
+    kind: &'static str,
+    item: impl Future<Output = WorkerResult>,
+    record_failure: impl Future<Output = ()>,
+) -> WorkerResult {
+    match catch_item_panic(kind, item).await {
+        Ok(result) => result,
+        Err(()) => {
+            if tokio::time::timeout(std::time::Duration::from_secs(2), record_failure)
+                .await
+                .is_err()
+            {
+                unpersisted(SafeErrorKind::TASK_PANIC);
+            }
+            WorkerResult::Error
+        }
+    }
+}
+
 /// 依赖、超时和未确认结果的固定 WARN 入口；带 ID 等上下文的调用用 [`warn_with`]。
 pub(crate) fn warn(kind: &'static str, phase: &'static str, safe_kind: SafeErrorKind) {
     warn_with(kind, phase, safe_kind, DiagnosticContext::default());

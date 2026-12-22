@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use auction_application::core::Clock;
-use auction_application::core::diagnostics::{
-    DiagnosticContext, DiagnosticError, SafeErrorKind, diagnostic_id,
-};
+use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind, diagnostic_id};
 use auction_observability::{WorkerLoop, WorkerResult};
 use auction_time::TimeDelta;
 use tokio::task::JoinSet;
@@ -13,7 +11,8 @@ use tokio::task::JoinSet;
 use crate::worker::diagnostics;
 use crate::worker::diagnostics::{LoopOutcomeLog, LoopOutcomeTransition};
 use crate::worker::runtime::{
-    PersistentWorker, TaskPanicPolicy, merge_tasks, poll_delay, process_fulfillment_claim,
+    PersistentWorker, TaskPanicPolicy, claim_wave, merge_tasks, poll_delay,
+    process_fulfillment_claim, wait_for_next_round,
 };
 
 /// 立即处理一个批次，随后按旧版 polling+jitter cadence 重试。
@@ -60,14 +59,16 @@ pub(super) async fn run_loop<C>(
             );
 
             let wait = poll_delay(worker.fulfillment.poll_interval, worker.fulfillment.jitter);
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(
+                &mut shutdown,
+                worker.metrics.as_ref(),
+                WorkerLoop::AuctionFulfillment,
+                wait,
+            )
+            .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::AuctionFulfillment,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;
@@ -108,32 +109,15 @@ where
         };
         // 不把领取后剩余时长交给尚未运行的任务，否则首次 poll 会重置实际截止。
         let item_deadline = tokio::time::Instant::now() + worker.fulfillment.item_timeout;
-        let claims = match tokio::time::timeout_at(
+        let Some(claims) = claim_wave(
+            "settlement_fulfillment",
             item_deadline,
             store.claim_due(worker.worker_id.clone(), now, lease_until, wave_limit),
         )
         .await
-        {
-            Ok(Ok(claims)) => claims,
-            Ok(Err(error)) => {
-                diagnostics::unpersisted_error(
-                    "settlement_fulfillment",
-                    "claim_wave",
-                    error.diagnostic_kind(),
-                );
-                batch_result = WorkerResult::Error;
-                break;
-            }
-            Err(error) => {
-                diagnostics::unpersisted_error(
-                    "settlement_fulfillment",
-                    "claim_wave_timeout",
-                    diagnostics::timeout_kind(&error),
-                );
-
-                batch_result = WorkerResult::Error;
-                break;
-            }
+        else {
+            batch_result = WorkerResult::Error;
+            break;
         };
         // 领取回执跨过 drain 时尚未执行应用命令，保留原 claim 等待租约恢复。
         if claims.is_empty() || worker.control.is_draining() {

@@ -9,7 +9,7 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_observability::{WorkerLoop, WorkerResult};
 
 use crate::worker::diagnostics;
-use crate::worker::runtime::{PersistentWorker, poll_delay};
+use crate::worker::runtime::{PersistentWorker, admit_bulk_round, poll_delay, wait_for_next_round};
 
 pub(crate) mod reply;
 mod reply_delay;
@@ -43,31 +43,11 @@ pub(crate) async fn run_loop<C>(
         // Final 排期跨轮保留；只决定唤醒，持久 next_scan_at 仍是领取的唯一依据。
         let mut final_scans = reply::FinalScanSchedule::default();
         loop {
-            if worker.control.is_draining() {
+            // 论坛同步与回帖导入都是批量外部访问；暂停期间不开始新周期。
+            let Some((started, bulk_permit)) = admit_bulk_round(&worker, &mut shutdown).await
+            else {
                 return;
-            }
-            // 论坛同步与回帖导入都是外部访问；暂停期间不开始新周期。
-            if worker.external_access_paused() {
-                if crate::worker::runtime::wait_while_paused(&mut shutdown).await {
-                    return;
-                }
-                continue;
-            }
-            let started = std::time::Instant::now();
-            // 论坛同步与回帖导入属于批量轮次，受共享连接配额限制；等待许可期间也必须
-            // 响应停机，否则配额被其他 owner 长期占用时会拖住有界排空。
-            let bulk_permit = tokio::select! {
-                biased;
-                _ = shutdown.changed() => return,
-                bulk_permit = worker.bulk_permit() => bulk_permit,
             };
-            // 等待期间可能进入排空或主动暂停：取得许可后立即复核，不开始新周期。
-            if worker.control.is_draining() {
-                return;
-            }
-            if worker.external_access_paused() {
-                continue;
-            }
             // 每个循环边界读取一次完整热快照；租约仍来自启动配置。
             let forum = worker.forum_runtime();
             let hot_forum = worker.hot.snapshot().forum;
@@ -117,14 +97,11 @@ pub(crate) async fn run_loop<C>(
                 // Final 阶段按最早 lot 有效截止排定的导入早于常规轮询；下限 1 秒避免空转。
                 wait = wait.min(earliest.max(std::time::Duration::from_secs(1)));
             }
-            let scheduled_wake = tokio::time::Instant::now() + wait;
-            if crate::worker::runtime::wait_until_or_shutdown(&mut shutdown, scheduled_wake).await {
+            if wait_for_next_round(&mut shutdown, worker.metrics.as_ref(), WorkerLoop::Forum, wait)
+                .await
+            {
                 return;
             }
-            worker.metrics.observe_schedule_delay(
-                WorkerLoop::Forum,
-                tokio::time::Instant::now().saturating_duration_since(scheduled_wake),
-            );
         }
     };
     diagnostics::scope(diagnostic_metrics, diagnostic_loop, body).await;
