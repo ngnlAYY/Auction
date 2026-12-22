@@ -8,7 +8,6 @@
 //!   持久事实：取“有争议”，事实只待判、不凑数、不处罚，留给之后的补证以同一入口重裁（合同未写清，取最保守值）。
 
 use auction_domain::World;
-use auction_domain::consignment::parse_settlement_world;
 use auction_domain::consignment::refusal::{Deliverability, RefusalKind};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
@@ -55,7 +54,7 @@ pub(crate) async fn submit_acquired_return_fact(
     if contract_kind != "sale" {
         return Ok(None);
     }
-    let world = parse_settlement_world(&world)
+    let world = World::from_name(&world)
         .ok_or_else(|| WriteError::invariant("consignment_refusal_world"))?;
     let kind = match (world, leg.as_str()) {
         (World::Main, "original") => RefusalKind::MainCodReturn,

@@ -23,10 +23,10 @@ pub use auction_application::consignment::{
     DownstreamDispatchContentSource, DownstreamDispatchRequest,
 };
 use auction_domain::World;
+use auction_domain::consignment::ConsignmentObligation;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
-use auction_domain::consignment::{ConsignmentObligation, parse_settlement_world};
 use auction_domain::{ConsignmentContractId, SettlementObligationId, SettlementObligationKind};
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -275,7 +275,7 @@ async fn basis_of(
     ) else {
         return Ok(None);
     };
-    let Some(world) = parse_settlement_world(&row.try_get::<String, _>("dispatch_world")?) else {
+    let Some(world) = World::from_name(&row.try_get::<String, _>("dispatch_world")?) else {
         return Ok(None);
     };
     let (rights_holder_identity, bot_uid) = match obligation.kind {

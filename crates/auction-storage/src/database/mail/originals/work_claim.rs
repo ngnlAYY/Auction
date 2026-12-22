@@ -46,7 +46,7 @@ pub(crate) use disposition_claimable;
 /// `take_ready` / `return_ready`）。选行前置过滤，使未就绪世界的最老工作不占队头（不变量 6）。
 ///
 /// 只用于以 `w` 为处置工作别名、并在外层物化了 `sql_clock` 的领取语句；`w.world_id` 只可能是
-/// `main` 或 `isekai`，与 `settlement_world_code(parse_world(..))` 对合法值恒等。
+/// `main` 或 `isekai`，与 `parse_world(..).as_str()` 对合法值恒等。
 macro_rules! disposition_world_ready {
     () => {
         "EXISTS (
@@ -151,7 +151,7 @@ pub(crate) async fn claim_selected_in_tx(
          WHERE r.world_id = $1 AND r.valid_until > $2
            AND CASE WHEN $3 = 'take' THEN r.take_ready ELSE r.return_ready END",
     )
-    .bind(auction_domain::consignment::settlement_world_code(world))
+    .bind(world.as_str())
     .bind(claimed_at)
     .bind(action.as_str())
     .fetch_optional(&mut *connection)

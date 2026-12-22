@@ -16,9 +16,7 @@ use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeObservation, QuarantineReason, ReleaseKind, TrustedConsignmentRts,
 };
 use auction_domain::consignment::returns::AcquireConflict;
-use auction_domain::consignment::{
-    ListingEquipmentIdentity, OriginalMailKey, settlement_world_code,
-};
+use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -76,11 +74,7 @@ pub(crate) async fn release_lock_set(
         .iter()
         .filter_map(|item| {
             item.canonical_eid.as_ref().and_then(|eid| {
-                ListingEquipmentIdentity::new(
-                    auction_domain::consignment::settlement_world_code(item.world.unwrap_or(world)),
-                    eid,
-                )
-                .ok()
+                ListingEquipmentIdentity::new(item.world.unwrap_or(world).as_str(), eid).ok()
             })
         })
         .collect();
@@ -138,7 +132,7 @@ pub(crate) async fn locate_consignment_rts(
     )
     .bind(locator.obligation_id)
     .bind(key.authenticated_bot_uid())
-    .bind(settlement_world_code(key.world()))
+    .bind(key.world().as_str())
     .bind(round_id)
     .fetch_all(&mut *connection)
     .await?;

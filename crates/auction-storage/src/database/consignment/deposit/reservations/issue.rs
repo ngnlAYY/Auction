@@ -256,7 +256,7 @@ pub(crate) async fn issue_children(
     .bind(children.seller_user_id)
     .bind(&children.verified_sender)
     .bind(&children.bot_uid)
-    .bind(auction_domain::consignment::settlement_world_code(children.world))
+    .bind(children.world.as_str())
     .bind(&children.canonical_eid)
     .bind(children.season_window_id)
     .bind(i64::try_from(children.generation)?)

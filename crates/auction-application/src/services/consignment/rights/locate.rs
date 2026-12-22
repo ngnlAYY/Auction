@@ -3,7 +3,6 @@
 use std::net::IpAddr;
 
 use auction_domain::World;
-use auction_domain::consignment::settlement_world_code;
 use uuid::Uuid;
 
 use super::{RightOperation, RightsService, parse_command_id, rights_encoding};
@@ -63,7 +62,7 @@ pub(super) fn canonical_locate(
 ) -> CommandEncoding {
     let mut encoding = rights_encoding(RightOperation::Locate, browser);
     encoding.text(game_identity.as_str());
-    encoding.text(settlement_world_code(world));
+    encoding.text(world.as_str());
     encoding
 }
 

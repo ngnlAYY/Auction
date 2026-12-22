@@ -5,6 +5,7 @@
 //! 落到数据库；处罚、恰阈值个构成项与唯一账号工作由延迟触发器在 COMMIT 前整体核对。
 
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::refusal::{
     Deliverability, QualifiedRefusal, RefusalKind, ReturnFactInput, SanctionDecision, SanctionRule,
@@ -103,7 +104,7 @@ pub(super) async fn load_pool(
         used,
     ) in rows
     {
-        let world = auction_domain::consignment::parse_settlement_world(&world)
+        let world = World::from_name(&world)
             .ok_or_else(|| WriteError::invariant("consignment_refusal_world"))?;
         let input = ReturnFactInput {
             return_fact_id: fact_id,

@@ -6,8 +6,9 @@
 
 use auction_application::consignment::{RecheckDispatchAttempt, RecheckReturnTake};
 use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
+use auction_domain::World;
+use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::returns::ReturnLeg;
-use auction_domain::consignment::{OriginalMailKey, parse_settlement_world};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -46,7 +47,7 @@ pub(super) async fn pending_dispatch_attempts(
 }
 
 fn dispatch_attempt(row: &PgRow) -> Result<RecheckDispatchAttempt, WriteError> {
-    let world = parse_settlement_world(row.try_get::<&str, _>("world_id")?)
+    let world = World::from_name(row.try_get::<&str, _>("world_id")?)
         .ok_or_else(|| WriteError::invariant("consignment_recheck_world"))?;
     // 冻结 Send 身份由起写事务写入；形状不符说明事实被改坏，失败关闭而不是猜测核对目标。
     let expectation: DeliverySendExpectation = serde_json::from_value(row.try_get("expectation")?)
@@ -105,7 +106,7 @@ fn digest(row: &PgRow, column: &'static str) -> Result<[u8; 32], WriteError> {
 }
 
 fn return_take(row: &PgRow) -> Result<RecheckReturnTake, WriteError> {
-    let world = parse_settlement_world(row.try_get::<&str, _>("world_id")?)
+    let world = World::from_name(row.try_get::<&str, _>("world_id")?)
         .ok_or_else(|| WriteError::invariant("consignment_recheck_world"))?;
     let mail_key = OriginalMailKey::new(
         row.try_get::<&str, _>("bot_uid")?,

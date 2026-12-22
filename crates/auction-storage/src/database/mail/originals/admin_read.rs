@@ -4,6 +4,7 @@ use auction_application::consignment::{
     AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminObservationItem,
     AdminQuarantineObservation, ConsignmentError, QuarantineState,
 };
+use auction_domain::World;
 use auction_domain::consignment::deposit::QuarantineReason;
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -66,10 +67,8 @@ pub(crate) async fn read_quarantine(
         }
         None => None,
     };
-    let world = auction_domain::consignment::parse_settlement_world(
-        &row.try_get::<String, _>("world_id").map_err(storage)?,
-    )
-    .ok_or(ConsignmentError::Unavailable)?;
+    let world = World::from_name(&row.try_get::<String, _>("world_id").map_err(storage)?)
+        .ok_or(ConsignmentError::Unavailable)?;
     let observations = sqlx::query(
         "SELECT id, observed_at, parser_version, manifest_digest, credits, cod, returnable,
                 takeable, manifest

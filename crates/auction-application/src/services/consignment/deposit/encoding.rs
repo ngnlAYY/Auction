@@ -159,7 +159,7 @@ impl CommandEncoding {
     /// 追加稳定原信键。
     pub fn mail_key(&mut self, key: &OriginalMailKey) {
         self.text(key.authenticated_bot_uid());
-        self.text(auction_domain::consignment::settlement_world_code(key.world()));
+        self.text(key.world().as_str());
         self.text(key.external_mid());
     }
 
@@ -542,10 +542,9 @@ fn encode_reservation(
         .iter()
         .find(|item| {
             item.canonical_eid.as_deref() == Some(reservation.equipment.external_equipment_id())
-                && item.world.is_some_and(|world| {
-                    auction_domain::consignment::settlement_world_code(world)
-                        == reservation.equipment.world_id()
-                })
+                && item
+                    .world
+                    .is_some_and(|world| world.as_str() == reservation.equipment.world_id())
         })
         .map_or(0, |item| u64::from(item.ordinal));
     encoding.u64(ordinal);
@@ -559,7 +558,7 @@ fn encode_season_close_target(encoding: &mut CommandEncoding, target: SeasonClos
     encoding.text(target.kind());
     match target {
         SeasonCloseTarget::World(world) => {
-            encoding.text(auction_domain::consignment::settlement_world_code(world));
+            encoding.text(world.as_str());
         }
         SeasonCloseTarget::Listing(id) | SeasonCloseTarget::Position(id) => encoding.uuid(id),
     }

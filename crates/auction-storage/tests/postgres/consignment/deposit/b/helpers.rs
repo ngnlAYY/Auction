@@ -200,7 +200,7 @@ async fn seed_listing_window(
     published: &str,
     eid: &str,
 ) -> String {
-    let world_code = auction_domain::consignment::settlement_world_code(world);
+    let world_code = world.as_str();
     let listing = listing_id.to_string();
     let snapshot = Uuid::new_v4().to_string();
     let created_sql = created_at.map_or_else(

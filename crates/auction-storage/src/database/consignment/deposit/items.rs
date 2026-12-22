@@ -72,7 +72,7 @@ pub(crate) async fn accept_items_in_tx(
          WHERE bot_uid = $1 AND world_id = $2 AND external_mid = $3 AND id = $4",
     )
     .bind(mail_key.authenticated_bot_uid())
-    .bind(auction_domain::consignment::settlement_world_code(mail_key.world()))
+    .bind(mail_key.world().as_str())
     .bind(mail_key.external_mid())
     .bind(decision_id)
     .fetch_optional(writer.connection())
@@ -217,7 +217,7 @@ pub(crate) async fn accept_items_in_tx(
         )
         .bind(item_id)
         .bind(mail_key.authenticated_bot_uid())
-        .bind(auction_domain::consignment::settlement_world_code(mail_key.world()))
+        .bind(mail_key.world().as_str())
         .bind(mail_key.external_mid())
         .bind(decision_id)
         .bind(

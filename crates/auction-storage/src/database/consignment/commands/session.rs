@@ -75,7 +75,7 @@ impl LockKeys<'_> {
                 lock_hash(&[
                     key.authenticated_bot_uid().as_bytes(),
                     b"\0",
-                    auction_domain::consignment::settlement_world_code(key.world()).as_bytes(),
+                    key.world().as_str().as_bytes(),
                     b"\0",
                     key.external_mid().as_bytes(),
                 ]),

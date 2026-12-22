@@ -165,6 +165,5 @@ pub(super) async fn pre_read_reservation(
 }
 
 fn parse_world(value: &str) -> Result<World, WriteError> {
-    auction_domain::consignment::parse_settlement_world(value)
-        .ok_or_else(|| WriteError::invariant("consignment_reservation_world"))
+    World::from_name(value).ok_or_else(|| WriteError::invariant("consignment_reservation_world"))
 }

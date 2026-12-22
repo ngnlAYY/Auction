@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
-use auction_domain::consignment::{OriginalMailKey, settlement_world_code};
+use auction_domain::consignment::OriginalMailKey;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
@@ -56,7 +56,7 @@ impl<'a> JournalTarget<'a> {
         let request_target = format!(
             "{}|{}|{}",
             key.authenticated_bot_uid(),
-            settlement_world_code(key.world()),
+            key.world().as_str(),
             key.external_mid()
         );
         Self {
@@ -134,7 +134,7 @@ pub(crate) fn same_actor_and_target(
         && row.try_get::<Option<&str>, _>("target_bot_uid")?
             == mail.map(OriginalMailKey::authenticated_bot_uid)
         && row.try_get::<Option<&str>, _>("target_world_id")?
-            == mail.map(|key| settlement_world_code(key.world()))
+            == mail.map(|key| key.world().as_str())
         && row.try_get::<Option<&str>, _>("target_external_mid")?
             == mail.map(OriginalMailKey::external_mid)
         && row.try_get::<Option<&str>, _>("target_season_id")?
@@ -207,7 +207,7 @@ pub(crate) async fn insert_command(
     .bind(target.kind)
     .bind(target.id)
     .bind(mail.map(OriginalMailKey::authenticated_bot_uid))
-    .bind(mail.map(|key| settlement_world_code(key.world())))
+    .bind(mail.map(|key| key.world().as_str()))
     .bind(mail.map(OriginalMailKey::external_mid))
     .bind(target.season.map(|(season_id, _)| season_id))
     .bind(target.season.map(|(_, calendar_version)| calendar_version))

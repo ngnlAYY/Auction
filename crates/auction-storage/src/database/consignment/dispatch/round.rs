@@ -3,8 +3,8 @@
 //! 保护不变量 5、6：轮、授权来源与冻结身份只追加；新轮只能紧接上一轮并引用已封闭上一轮的
 //! 退件接管与消费，不允许跳号、重复或无依据重发。
 
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{DispatchRoundKey, FrozenDispatchIdentity};
-use auction_domain::consignment::{parse_settlement_world, settlement_world_code};
 use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
@@ -35,7 +35,7 @@ impl StoredRound {
     pub(super) fn matches(&self, frozen: &FrozenDispatchIdentity) -> bool {
         self.rights_holder_identity == frozen.rights_holder_identity
             && self.bot_uid == frozen.bot_uid
-            && self.world_id == settlement_world_code(frozen.world)
+            && self.world_id == frozen.world.as_str()
             && self.subject == frozen.subject
             && self.template == frozen.template
             && self.body_digest == frozen.body_digest
@@ -51,7 +51,7 @@ impl StoredRound {
         &self,
         equipment_ids: Vec<String>,
     ) -> Result<FrozenDispatchIdentity, WriteError> {
-        let world = parse_settlement_world(&self.world_id)
+        let world = World::from_name(&self.world_id)
             .ok_or_else(|| WriteError::invariant("consignment_dispatch_round_world"))?;
         let body_digest = <[u8; 32]>::try_from(self.body_digest.as_slice()).map_err(|error| {
             tracing::warn!(%error, "寄售派发轮正文摘要长度异常");
@@ -205,7 +205,7 @@ pub(super) async fn insert_round(
     .bind(delivery_id.as_uuid())
     .bind(&frozen.rights_holder_identity)
     .bind(&frozen.bot_uid)
-    .bind(settlement_world_code(frozen.world))
+    .bind(frozen.world.as_str())
     .bind(&frozen.subject)
     .bind(&frozen.template)
     .bind(frozen.body_digest.as_slice())

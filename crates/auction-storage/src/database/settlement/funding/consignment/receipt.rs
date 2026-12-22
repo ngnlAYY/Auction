@@ -9,7 +9,7 @@ use auction_application::settlement::{
 use auction_domain::World;
 use auction_domain::consignment::dispatch::EvidenceCategory;
 use auction_domain::consignment::funding::{CodReceiptSplit, FundingMode};
-use auction_domain::consignment::{ListingPrice, ListingQuote, parse_settlement_world};
+use auction_domain::consignment::{ListingPrice, ListingQuote};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -383,7 +383,7 @@ pub(super) async fn existing_receipt(
         [] => Ok(None),
         [row] => {
             let world_raw: String = row.try_get("world_id").map_err(storage)?;
-            let world = parse_settlement_world(&world_raw).ok_or(FundingError::Conflict)?;
+            let world = World::from_name(&world_raw).ok_or(FundingError::Conflict)?;
             let mode_raw: String = row.try_get("funding_mode").map_err(storage)?;
             let mode = parse_mode(&mode_raw)?;
             let Ok(price) = ListingPrice::new(row.try_get("price").map_err(storage)?) else {

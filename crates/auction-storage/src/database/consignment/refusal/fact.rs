@@ -4,8 +4,9 @@
 //! 同 ID 但身份列与已存事实不一致一律失败关闭，不覆盖、不静默修正。
 
 use auction_domain::UserId;
+use auction_domain::World;
+use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::refusal::{RefusalKind, return_fact_id};
-use auction_domain::consignment::{OriginalMailKey, parse_settlement_world};
 use auction_time::{Duration, Timestamp};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -69,7 +70,7 @@ pub(super) async fn load_intake_context(
     else {
         return Err(WriteError::invariant("consignment_refusal_intake_missing"));
     };
-    let mail_world = parse_settlement_world(&mail_world)
+    let mail_world = World::from_name(&mail_world)
         .ok_or_else(|| WriteError::invariant("consignment_refusal_world"))?;
     let key = OriginalMailKey::new(&bot, mail_world, &mid).map_err(|error| {
         tracing::warn!(%error, "退件接管行的原信键无效");

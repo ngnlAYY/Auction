@@ -11,6 +11,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_application::settlement::{FundingError, FundingPreflightFact};
+use auction_domain::World;
 use auction_domain::consignment::dispatch::{DispatchRoundKey, dispatch_ref};
 use auction_domain::consignment::purchase::{
     PurchaseFunding, PurchaseGrant, PurchaseRejection, PurchaseSaleInput,
@@ -19,7 +20,6 @@ use auction_domain::consignment::purchase::{
 use auction_domain::consignment::{
     ConsignmentContract, ConsignmentContractCore, ListingEquipmentIdentity, ListingPrice,
     ListingVersion, OfferCancelReason, OrderState, build_consignment_obligations,
-    settlement_world_code,
 };
 use auction_domain::{CommandId, ConsignmentContractId, UserId, legacy_natural_key_uuid};
 use auction_time::Timestamp;
@@ -190,7 +190,7 @@ pub(in crate::database::consignment) async fn commit_sale_in_tx(
     let graph = build_consignment_obligations(&contract).map_err(contract_error)?;
 
     // 写序：回执行 → 合同图 → 首轮 → position → 砍价接受/清理 → 事件 → 挂单。
-    let world_code = settlement_world_code(listing.world);
+    let world_code = listing.world.as_str();
     match input.origin {
         SaleOrigin::Purchase => {
             let identity = CommandIdentity {
@@ -532,7 +532,7 @@ pub(in crate::database::consignment) fn decode_sale_receipt_body(
             .and_then(Value::as_u64)
             .ok_or_else(|| WriteError::invariant("consignment_purchase_receipt_field"))
     };
-    let world = auction_domain::consignment::parse_settlement_world(text("world")?)
+    let world = World::from_name(text("world")?)
         .ok_or_else(|| WriteError::invariant("consignment_purchase_receipt_field"))?;
     let price = body
         .get("price")

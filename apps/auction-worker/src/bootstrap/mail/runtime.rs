@@ -10,6 +10,7 @@ use auction_application::mail::{
 };
 use auction_application::scheduling::RecurringSchedule;
 use auction_config::PhasedMailSchedule;
+use auction_domain::World;
 use auction_integrations::mooglemail::{
     MoogleMailClient, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
     MoogleMailWorld,
@@ -211,12 +212,11 @@ impl MailPollGateway for MoogleMailWorkerGateway {
             }
             let consignment_candidates = if consignment_activated {
                 let settlement_world =
-                    auction_domain::consignment::parse_settlement_world(world.as_str())
-                        .ok_or_else(|| MailPollGatewayError {
-                            failure_code: "configuration".to_owned(),
-                            safe_detail: "MoogleMail world 无法映射到结算世界".to_owned(),
-                            temporary: false,
-                        })?;
+                    World::from_name(world.as_str()).ok_or_else(|| MailPollGatewayError {
+                        failure_code: "configuration".to_owned(),
+                        safe_detail: "MoogleMail world 无法映射到结算世界".to_owned(),
+                        temporary: false,
+                    })?;
                 match readiness.consignment_candidates_enabled(settlement_world).await {
                     Ok(enabled) => enabled,
                     Err(error) => {

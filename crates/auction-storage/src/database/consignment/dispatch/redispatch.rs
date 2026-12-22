@@ -21,7 +21,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
-use auction_domain::consignment::{ConsignmentObligation, ListingPrice, parse_settlement_world};
+use auction_domain::consignment::{ConsignmentObligation, ListingPrice};
 use auction_domain::{ConsignmentContractId, SettlementObligationId, World};
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -206,7 +206,7 @@ async fn basis_of(
     let Some(prior) = load_by_key(&mut *connection, &prior_key).await? else {
         return Ok(None);
     };
-    let Some(world) = parse_settlement_world(&prior.world_id) else {
+    let Some(world) = World::from_name(&prior.world_id) else {
         return Ok(None);
     };
     // 受益人取合同冻结买方（原件 COD 腿行使买方交割权）；合同与 sale 只追加，无锁读取。
@@ -271,7 +271,7 @@ pub(super) fn frozen_from_payload(payload: &Value) -> Option<FrozenDispatchIdent
     let frozen = FrozenDispatchIdentity {
         rights_holder_identity: text(extra, "rights_holder_identity")?,
         bot_uid: text(extra, "bot_uid")?,
-        world: parse_settlement_world(payload.get("world")?.as_str()?)?,
+        world: World::from_name(payload.get("world")?.as_str()?)?,
         subject: text(payload, "subject")?,
         template: text(payload, "template")?,
         body_digest: unhex(extra.get("body_digest")?.as_str()?)?,

@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use crate::delivery::{OriginalMailKey, settlement_world_code};
+use crate::delivery::OriginalMailKey;
 use crate::{UserId, legacy_natural_key_uuid};
 
 const RETURN_FACT_NAMESPACE: &str = "consignment.return-fact.v1";
@@ -18,7 +18,7 @@ pub fn return_fact_id(k: &OriginalMailKey, original_round: u32, leg: &str) -> Uu
         RETURN_FACT_NAMESPACE,
         &[
             k.authenticated_bot_uid().as_bytes(),
-            settlement_world_code(k.world()).as_bytes(),
+            k.world().as_str().as_bytes(),
             k.external_mid().as_bytes(),
             &original_round.to_be_bytes(),
             leg.as_bytes(),

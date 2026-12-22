@@ -4,9 +4,8 @@ use auction_application::consignment::{
     ConsignmentError, INTERACTION_RESULT_OFFER_REJECTED, OfferDecisionOutcome,
     OfferTransitionReceipt, RejectOfferCommand, WithdrawOfferCommand, format_offer_rejected_body,
 };
-use auction_domain::consignment::{
-    OfferDecisionNote, OfferRejection, OfferState, parse_settlement_world,
-};
+use auction_domain::World;
+use auction_domain::consignment::{OfferDecisionNote, OfferRejection, OfferState};
 use auction_domain::{CommandId, UserId};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -234,7 +233,7 @@ async fn reject_in_tx(
     }
 
     let pre = pre.ok_or(ConsignmentError::Unavailable)?;
-    let world = parse_settlement_world(pre.equipment.world_id())
+    let world = World::from_name(pre.equipment.world_id())
         .ok_or_else(|| WriteError::invariant("consignment_offer_world"))?;
     let label = item_label_for_listing(
         tx.connection(),
