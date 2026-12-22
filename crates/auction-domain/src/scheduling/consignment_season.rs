@@ -19,7 +19,6 @@ use super::early_bird::parse_season_starts;
 use super::source::resolve_local;
 use super::wall_clock::parse_timezone;
 use crate::World;
-use crate::delivery::settlement_world_code;
 
 /// 预停下限：最多提前 90 个本地日历日。
 pub const MAX_PRECLOSE_DAYS: u8 = 90;
@@ -152,7 +151,7 @@ impl ConsignmentCalendar {
         }
         let mut input = b"auction.consignment.season-calendar.v1\0".to_vec();
         write_text(&mut input, &self.timezone_name);
-        write_text(&mut input, settlement_world_code(self.world));
+        write_text(&mut input, self.world.as_str());
         input.extend_from_slice(
             &u64::try_from(self.season_starts.len())
                 .map_err(|_| SeasonError::InvalidSeasonStarts)?

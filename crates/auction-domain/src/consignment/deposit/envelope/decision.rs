@@ -170,7 +170,7 @@ fn matched_items(facts: &LockedEnvelopeFacts) -> EnvelopeMatch {
             return EnvelopeMatch::NotAcceptable;
         };
         let Some(reservation) = facts.reservations.iter().find(|reservation| {
-            reservation.equipment.world_id() == crate::delivery::settlement_world_code(key.world())
+            reservation.equipment.world_id() == key.world().as_str()
                 && reservation.equipment.external_equipment_id() == canonical_eid
                 && reservation.seller_user_id == seller
         }) else {
@@ -210,8 +210,7 @@ fn return_items(facts: &LockedEnvelopeFacts, amounts_zero: bool) -> Vec<ReturnIt
                 facts.reservations.iter().find(|reservation| {
                     reservation.equipment.external_equipment_id() == eid
                         && key.is_some_and(|key| {
-                            reservation.equipment.world_id()
-                                == crate::delivery::settlement_world_code(key.world())
+                            reservation.equipment.world_id() == key.world().as_str()
                         })
                 })
             });

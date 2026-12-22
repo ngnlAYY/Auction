@@ -9,16 +9,6 @@ use thiserror::Error;
 
 use crate::World;
 
-/// 返回数据库、HTTP 与规范编码共用的世界代码。
-pub const fn settlement_world_code(world: World) -> &'static str {
-    world.as_str()
-}
-
-/// 只接受闭集内的世界代码；未知值失败关闭。
-pub fn parse_settlement_world(value: &str) -> Option<World> {
-    World::from_name(value)
-}
-
 /// 原信键构造失败的安全分类，不回显原输入。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum OriginalMailKeyError {
@@ -83,7 +73,7 @@ impl Ord for OriginalMailKey {
     fn cmp(&self, other: &Self) -> Ordering {
         self.authenticated_bot_uid
             .cmp(&other.authenticated_bot_uid)
-            .then_with(|| settlement_world_code(self.world).cmp(settlement_world_code(other.world)))
+            .then_with(|| self.world.as_str().cmp(other.world.as_str()))
             .then_with(|| self.external_mid.cmp(&other.external_mid))
     }
 }
@@ -105,9 +95,7 @@ fn valid_positive_i64_decimal(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::World;
-    use crate::delivery::original::{
-        OriginalMailKey, OriginalMailKeyError, parse_settlement_world, settlement_world_code,
-    };
+    use crate::delivery::original::{OriginalMailKey, OriginalMailKeyError};
 
     #[test]
     fn canonical_key_preserves_uid_world_and_mid() -> Result<(), OriginalMailKeyError> {
@@ -115,10 +103,10 @@ mod tests {
         assert_eq!(key.authenticated_bot_uid(), "42");
         assert_eq!(key.world(), World::Main);
         assert_eq!(key.external_mid(), "9007199254740993");
-        assert_eq!(settlement_world_code(key.world()), "main");
-        assert_eq!(parse_settlement_world("main"), Some(World::Main));
-        assert_eq!(parse_settlement_world("isekai"), Some(World::Isekai));
-        assert_eq!(parse_settlement_world("Main"), None);
+        assert_eq!(key.world().as_str(), "main");
+        assert_eq!(World::from_name("main"), Some(World::Main));
+        assert_eq!(World::from_name("isekai"), Some(World::Isekai));
+        assert_eq!(World::from_name("Main"), None);
         Ok(())
     }
 

@@ -277,7 +277,7 @@ async fn close_lock_keys(
                                      'reconcile')))
                  ORDER BY id",
             )
-            .bind(auction_domain::consignment::settlement_world_code(world))
+            .bind(world.as_str())
             .fetch_all(store.pool())
             .await?
         }

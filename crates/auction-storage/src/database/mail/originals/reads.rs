@@ -249,7 +249,7 @@ async fn sender_allowlisted(
         "SELECT allowlist_mode, allowed_senders
          FROM public.consignment_mail_readiness WHERE world_id = $1",
     )
-    .bind(auction_domain::consignment::settlement_world_code(key.world()))
+    .bind(key.world().as_str())
     .fetch_optional(connection)
     .await?;
     let Some(row) = row else { return Ok(false) };
@@ -273,7 +273,7 @@ async fn readiness_row(
          FROM public.consignment_mail_readiness
          WHERE world_id = $1 AND valid_until > $2",
     )
-    .bind(auction_domain::consignment::settlement_world_code(world))
+    .bind(world.as_str())
     .bind(now)
     .fetch_optional(connection)
     .await?;

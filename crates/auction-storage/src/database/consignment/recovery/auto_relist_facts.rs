@@ -5,6 +5,7 @@
 
 use auction_application::consignment::AutoRelist;
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::HeldOffMarketReason;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{CurrentGeneration, RelistFacts, RelistMode};
@@ -30,7 +31,7 @@ pub(super) async fn relist_facts(
     (position, sealed): (&WithdrawalPosition, bool),
     now: Timestamp,
 ) -> Result<RelistFacts, WriteError> {
-    let world = auction_domain::consignment::parse_settlement_world(&position.world_id)
+    let world = World::from_name(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_relist_world"))?;
     let window = frozen_season_window(connection, position.season_window_id).await?;
     let control = service_control(connection).await?;

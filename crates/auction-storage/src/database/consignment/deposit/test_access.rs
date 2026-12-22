@@ -87,7 +87,7 @@ impl DepositRepository {
                 };
                 let now = input.7;
                 let bot_uid = input.3.authenticated_bot_uid();
-                let world = auction_domain::consignment::settlement_world_code(input.3.world());
+                let world = input.3.world().as_str();
                 let external_mid = input.3.external_mid();
                 let observation_id: Uuid = sqlx::query_scalar(
                     "SELECT id FROM public.mail_envelope_observations

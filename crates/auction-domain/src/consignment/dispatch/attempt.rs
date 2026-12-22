@@ -88,7 +88,7 @@ impl FrozenDispatchIdentity {
         };
         part(&mut hash, self.rights_holder_identity.as_bytes());
         part(&mut hash, self.bot_uid.as_bytes());
-        part(&mut hash, crate::delivery::settlement_world_code(self.world).as_bytes());
+        part(&mut hash, self.world.as_str().as_bytes());
         part(&mut hash, self.subject.as_bytes());
         part(&mut hash, self.template.as_bytes());
         part(&mut hash, &self.body_digest);

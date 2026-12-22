@@ -35,7 +35,7 @@ pub use pricing::*;
 pub use seller::*;
 pub use transition::*;
 
-pub use crate::delivery::{OriginalMailKey, parse_settlement_world, settlement_world_code};
+pub use crate::delivery::OriginalMailKey;
 pub use crate::scheduling::{
     CalendarVersion, ConsignmentCalendar, FrozenSeason, MAX_PRECLOSE_DAYS, SeasonError,
     SeasonState, season_state,

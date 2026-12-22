@@ -4,9 +4,9 @@ use auction_application::consignment::{
     ConsignmentError, CreateOfferCommand, CreateOfferReceipt, INTERACTION_RESULT_OFFER_RECEIVED,
     OfferDecisionOutcome, format_offer_received_body,
 };
+use auction_domain::World;
 use auction_domain::consignment::{
     CommentBody, CreateOfferFacts, ListingPrice, OfferRejection, decide_create_offer,
-    parse_settlement_world,
 };
 use auction_domain::{CommandId, UserId};
 use serde_json::{Value, json};
@@ -144,7 +144,7 @@ async fn create_offer_in_tx(
     .fetch_one(tx.connection())
     .await?;
 
-    let world = parse_settlement_world(current.identity.equipment.world_id())
+    let world = World::from_name(current.identity.equipment.world_id())
         .ok_or_else(|| WriteError::invariant("consignment_offer_world"))?;
     let readiness = mail_readiness(tx.connection(), world).await?;
     let buyer_is_bot = match &readiness {

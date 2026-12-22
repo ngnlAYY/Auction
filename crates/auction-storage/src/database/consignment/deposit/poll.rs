@@ -191,7 +191,7 @@ impl MailReadinessGate for DatabaseStore {
                       AND readiness.valid_until > clock_timestamp()
                  )",
             )
-            .bind(auction_domain::consignment::settlement_world_code(world))
+            .bind(world.as_str())
             .fetch_one(self.pool())
             .await
             .sql_context("读取寄售收件门控失败")?;
@@ -239,7 +239,7 @@ async fn read_envelope_binding(
                AND r.canonical_eid = ANY($3)
              ORDER BY r.canonical_eid, r.generation, r.id",
         )
-        .bind(auction_domain::consignment::settlement_world_code(world))
+        .bind(world.as_str())
         .bind(seller.as_uuid())
         .bind(&eids)
         .fetch_all(&mut *connection)
@@ -285,7 +285,7 @@ impl PollEnvelopeStore for DatabaseStore {
                    AND readiness.valid_until > clock_timestamp()
                    AND session.bot_uid = $2 AND session.binding_digest = $3",
             )
-            .bind(auction_domain::consignment::settlement_world_code(key.world()))
+            .bind(key.world().as_str())
             .bind(key.authenticated_bot_uid())
             .bind(observation.session_binding_digest.as_slice())
             .fetch_optional(&mut *connection)

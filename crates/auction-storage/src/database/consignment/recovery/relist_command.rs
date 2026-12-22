@@ -10,12 +10,13 @@ use auction_application::consignment::{
     DepositBusinessRejection, DepositOperation, ListingStateChange, ReceiptDisposition,
     RelistCommand, RelistReceipt,
 };
+use auction_domain::World;
 use auction_domain::consignment::deposit::{DepositError, PositionState};
 use auction_domain::consignment::recovery::{
     CurrentGeneration, RelistDecision, RelistEligibility, RelistFacts, RelistMode, decide_relist,
 };
 use auction_domain::consignment::{
-    HeldOffMarketReason, ListingPrice, ListingState, ListingVersion, parse_settlement_world,
+    HeldOffMarketReason, ListingPrice, ListingState, ListingVersion,
 };
 use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, UserId};
 use auction_time::Timestamp;
@@ -234,7 +235,7 @@ async fn assess_manual_relist(
     max_open_per_user: i64,
     now: Timestamp,
 ) -> Result<ManualRelist, WriteError> {
-    let world = parse_settlement_world(&position.world_id)
+    let world = World::from_name(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_relist_world"))?;
     let window = frozen_season_window(connection, position.season_window_id).await?;
     let season = season_state(world, window.as_ref(), now);

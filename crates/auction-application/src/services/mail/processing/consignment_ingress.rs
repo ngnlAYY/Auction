@@ -176,8 +176,8 @@ impl ConsignmentIngressService {
         {
             return Err(ConsignmentError::InvalidDepositRequest);
         }
-        let world = auction_domain::consignment::parse_settlement_world(&candidate.world_id)
-            .ok_or(ConsignmentError::InvalidDepositRequest)?;
+        let world =
+            World::from_name(&candidate.world_id).ok_or(ConsignmentError::InvalidDepositRequest)?;
         let key = OriginalMailKey::new(
             &candidate.binding.authenticated_uid,
             world,

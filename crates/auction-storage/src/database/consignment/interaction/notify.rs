@@ -1,7 +1,6 @@
 //! 寄售互动 MoogleMail 双层开关通知入队：仅在全局实时开关与收件人个人类别开关同开时入队。
 
 use auction_application::consignment::{ConsignmentError, interaction_notice_delivery_command};
-use auction_domain::consignment::settlement_world_code;
 use auction_domain::{UserId, World};
 use sqlx::Row;
 use uuid::Uuid;
@@ -79,7 +78,7 @@ pub(in crate::database::consignment) async fn maybe_enqueue_interaction_notice_i
         return Ok(false);
     }
     let username: String = row.try_get("username")?;
-    let world_code = settlement_world_code(world);
+    let world_code = world.as_str();
     let command =
         interaction_notice_delivery_command(notice_id, world_code, &username, result_code, body)?;
     enqueue_in_transaction(tx.tracked(), &command, None, Some(store.notification_metrics()), None)

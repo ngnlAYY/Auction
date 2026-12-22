@@ -7,13 +7,12 @@
 use auction_application::consignment::{ConsignmentError, purchase_funding};
 use auction_application::settlement::{FundingError, FundingPreflightFact};
 use auction_domain::UserId;
+use auction_domain::World;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::purchase::{
     PurchaseFacts, PurchaseFunding, PurchaseListing, PurchaseParty, PurchasePosition,
 };
-use auction_domain::consignment::{
-    FeeBps, FundingAccountingMode, ListingPrice, ListingVersion, parse_settlement_world,
-};
+use auction_domain::consignment::{FeeBps, FundingAccountingMode, ListingPrice, ListingVersion};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -99,7 +98,7 @@ pub(in crate::database::consignment) async fn lock_listing_row(
             version: ListingVersion::new(row.try_get::<i64, _>("state_version")?.cast_unsigned())
                 .map_err(invalid_projection)?,
             price: ListingPrice::new(row.try_get("price")?).map_err(invalid_projection)?,
-            world: parse_settlement_world(world)
+            world: World::from_name(world)
                 .ok_or_else(|| WriteError::invariant("consignment_purchase_world"))?,
             mode: mode.parse().map_err(invalid_projection)?,
             fee_bps: FeeBps::new(i64::from(row.try_get::<i16, _>("fee_bps")?))

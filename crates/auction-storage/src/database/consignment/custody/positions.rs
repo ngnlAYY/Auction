@@ -430,8 +430,7 @@ async fn listing_projection(
 }
 
 fn parse_world(value: &str) -> Result<World, WriteError> {
-    auction_domain::consignment::parse_settlement_world(value)
-        .ok_or_else(|| WriteError::invariant("consignment_custody_world"))
+    World::from_name(value).ok_or_else(|| WriteError::invariant("consignment_custody_world"))
 }
 
 fn rejection(error: DepositBusinessRejection) -> WriteError {

@@ -5,10 +5,10 @@ use auction_application::consignment::{
     OfferDecisionOutcome, format_offer_accepted_body,
 };
 use auction_application::settlement::{FundingError, FundingPreflightFact};
+use auction_domain::World;
 use auction_domain::consignment::{
     AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferRejection,
-    decide_accept_offer_consigned, decide_accept_offer_direct, parse_settlement_world,
-    settlement_world_code,
+    decide_accept_offer_consigned, decide_accept_offer_direct,
 };
 use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
@@ -62,7 +62,7 @@ pub(super) async fn accept_offer(
         pre_read_offer(repository, command.offer_id).await.map_err(WriteError::into_application)?;
     let funding = match &pre {
         Some(pre) if pre.mode == ListingMode::Consigned => {
-            match parse_settlement_world(pre.equipment.world_id()) {
+            match World::from_name(pre.equipment.world_id()) {
                 Some(world) => Some(repository.preflight().preflight(world).await),
                 None => None,
             }
@@ -263,7 +263,7 @@ async fn accept_direct_in_tx(
         return Err(WriteError::invariant("consignment_accept_direct_offer_update"));
     }
 
-    let world_code = settlement_world_code(listing_row.listing.world);
+    let world_code = listing_row.listing.world.as_str();
     let label = item_label_for_listing(
         tx.connection(),
         offer.listing_id,

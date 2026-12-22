@@ -193,8 +193,7 @@ pub(crate) async fn read_instructions(
         seller_user_id,
     };
     let body = repository.crypto().open(&sealed, aad)?;
-    let world = auction_domain::consignment::parse_settlement_world(&world_id)
-        .ok_or(ConsignmentError::Unavailable)?;
+    let world = World::from_name(&world_id).ok_or(ConsignmentError::Unavailable)?;
     Ok(Some(OwnedDepositInstructions::Active(ActiveDepositInstructions {
         world,
         bot,
