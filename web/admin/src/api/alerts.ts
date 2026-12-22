@@ -3,7 +3,6 @@
 // 同一 ID 与服务端摘要。页面不能把静默当作阈值修改，服务端也不会改变 signal 状态。
 
 import {
-  ADMIN_ALERT_COMMAND_RESPONSE_FIELD_POLICY,
   type AdminAlertAcknowledgeRequest,
   AdminAlertCommandResponseSchema,
   type AdminAlertCommandResultResponse,
@@ -16,10 +15,11 @@ import {
   type AdminPendingCountsResponse,
   AdminPendingCountsResponseSchema,
 } from "@auction/contracts/dto/admin/alerts";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
@@ -99,22 +99,6 @@ const MIN_SILENCE_SECONDS = 60;
 const MAX_SILENCE_SECONDS = 7 * 24 * 3_600;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
-// 告警安全投影的数值列都是计数、代数或分页整数；没有自由 JSON，整份文档都可用整数词法收口。
-const ADMIN_ALERT_LIST_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
-const ADMIN_ALERT_WEBHOOK_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
-const ADMIN_PENDING_COUNTS_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 /** 读取一页告警台条目；`status` 为 active/resolved/all。 */
 export async function fetchAdminAlerts(
   host: AdminSessionHost,
@@ -153,7 +137,7 @@ function decodeAlertPage(
   page: number,
   pageSize: number,
 ): Result<AdminAlertPage, string> {
-  const parsed = parseJson(body, ADMIN_ALERT_LIST_FIELD_POLICY);
+  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }
@@ -233,7 +217,7 @@ function decodeWebhookPage(
   body: string,
   limit: number,
 ): Result<readonly AdminAlertWebhook[], string> {
-  const parsed = parseJson(body, ADMIN_ALERT_WEBHOOK_FIELD_POLICY);
+  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }
@@ -274,7 +258,7 @@ export async function fetchAdminPendingCounts(
   if (!isResponseOk(response.value.status)) {
     return err((await responseFailure(response.value, signal, host)).code);
   }
-  const parsed = parseJson(response.value.text(), ADMIN_PENDING_COUNTS_FIELD_POLICY);
+  const parsed = parseJson(response.value.text(), ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }
@@ -410,7 +394,7 @@ function decodeAlertReceipt(
   const decoded = decodeAdminReceipt(
     response,
     apiResponseSchema(AdminAlertCommandResponseSchema),
-    ADMIN_ALERT_COMMAND_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!decoded.ok) {
     return err(writeOutcomeUnknown(decoded.error));

@@ -11,10 +11,9 @@ import {
   ConsignmentUuidSchema,
   consignmentTextSchema,
   ListingVersionSchema,
+  Sha256HexSchema,
 } from "../../public/consignment/scalar";
 import { DELIST_REASON } from "./index";
-
-const SHA256_HEX = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
 
 /** 案件版本从 1 开始（版本 1 是开案记录），必须能由浏览器精确表示。 */
 export const LossCaseVersionSchema = v.pipe(
@@ -59,7 +58,7 @@ export const AdminLossCaseSchema = v.pipe(
     loss_fact_id: ConsignmentUuidSchema,
     proof_id: ConsignmentUuidSchema,
     proof_source_kind: consignmentTextSchema(64),
-    proof_digest: SHA256_HEX,
+    proof_digest: Sha256HexSchema,
     listing_id: ConsignmentUuidSchema,
     seller_user_id: ConsignmentUuidSchema,
     generation: LossCaseVersionSchema,
@@ -129,7 +128,7 @@ export const LossProofReceiptSchema = strictStruct({
   command_id: ConsignmentUuidSchema,
   position_id: ConsignmentUuidSchema,
   proof_id: ConsignmentUuidSchema,
-  proof_digest: SHA256_HEX,
+  proof_digest: Sha256HexSchema,
 });
 export type LossProofReceipt = v.InferOutput<typeof LossProofReceiptSchema>;
 

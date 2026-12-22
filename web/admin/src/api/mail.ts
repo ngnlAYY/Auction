@@ -8,8 +8,6 @@ import type {
   AdminMailPollTriggerRequest,
 } from "@auction/contracts/dto/admin/commands";
 import {
-  ADMIN_MAIL_INTAKE_DETAIL_FIELD_POLICY,
-  ADMIN_MAIL_RECEIPT_FIELD_POLICY,
   ADMIN_MAIL_STATE_FIELD_POLICY,
   type AdminMailIntakeDeliveryResponse,
   type AdminMailIntakeDetailResponse,
@@ -20,6 +18,7 @@ import {
   type AdminMailPollingResponse,
   AdminMailPollTriggerResponseSchema,
 } from "@auction/contracts/dto/admin/mail";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
@@ -171,7 +170,7 @@ export async function fetchMailIntakeDetail(
     host,
     `/api/v1/admin/mail/intake/${encodeURIComponent(intakeId)}`,
     apiResponseSchema(AdminMailIntakeDetailResponseSchema),
-    ADMIN_MAIL_INTAKE_DETAIL_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -258,7 +257,7 @@ export async function setMailPaused(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(StrictMailStateSchema),
-    ADMIN_MAIL_RECEIPT_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -323,7 +322,7 @@ export async function triggerMailPoll(
   const payload = decodeAdminReceipt(
     received,
     apiResponseSchema(AdminMailPollTriggerResponseSchema),
-    ADMIN_MAIL_RECEIPT_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

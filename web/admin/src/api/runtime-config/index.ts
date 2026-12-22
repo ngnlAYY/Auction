@@ -3,6 +3,7 @@
 // 文件、密钥和命令账本永远不进入浏览器。
 
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type AdminJsonValue,
   type AdminRuntimeConfigResponse,
@@ -62,12 +63,6 @@ export interface AdminRuntimeConfig {
  * 不含该阈值，只供升级前的页面；本页按含该键的闭集严格校验。 */
 const RUNTIME_CONFIG_QUERY =
   "include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds";
-
-/** 配置文档会原样编辑并作为写命令发回，键与整数词法都按严格边界解析。 */
-const RUNTIME_CONFIG_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
 
 /** 写命令的原文解析策略：整数词法必须在转成 JS 数值前检查，小数与指数写法直接拒绝。 */
 const RUNTIME_CONFIG_DOCUMENT_FIELD_POLICY: JsonFieldPolicy = {
@@ -183,7 +178,7 @@ function decodeRuntimeConfigReadResponse(
   body: string,
   includeWorker: boolean,
 ): Result<AdminRuntimeConfig, AdminRuntimeConfigApiError> {
-  const parsed = parseJson(body, RUNTIME_CONFIG_RESPONSE_FIELD_POLICY);
+  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
   if (!parsed.ok) {
     return err(adminApiFailureClient(invalidResponseError(parsed.error)));
   }
@@ -256,7 +251,7 @@ export async function validateAdminRuntimeConfig(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminRuntimeConfigResponseSchema),
-    RUNTIME_CONFIG_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(adminApiFailureClient(payload.error));
@@ -388,7 +383,7 @@ export async function updateAdminRuntimeConfig(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminRuntimeConfigResponseSchema),
-    RUNTIME_CONFIG_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

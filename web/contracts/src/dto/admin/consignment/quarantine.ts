@@ -11,6 +11,7 @@ import {
   consignmentTextSchema,
   ExternalEquipmentIdSchema,
   ListingVersionSchema,
+  Sha256HexSchema,
 } from "../../public/consignment/scalar";
 import { ListingWorldSchema } from "../../public/consignment/states";
 
@@ -69,7 +70,6 @@ export const QuarantineDecisionKindSchema = v.picklist([
 export type QuarantineDecisionKind = v.InferOutput<typeof QuarantineDecisionKindSchema>;
 
 const EXTERNAL_MID = v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,31}$/u));
-const SHA256_HEX = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
 const NON_NEGATIVE = v.pipe(integer, v.minValue(0), v.maxValue(JSON_MAX_SAFE_INTEGER));
 const OBSERVATION_ORDINAL = v.pipe(integer, v.minValue(1), v.maxValue(MAX_OBSERVATIONS));
 
@@ -98,7 +98,7 @@ export const QuarantineObservationSchema = v.pipe(
     observation_id: ConsignmentUuidSchema,
     observed_at: ConsignmentTimestampSchema,
     parser_version: consignmentTextSchema(64),
-    digest: SHA256_HEX,
+    digest: Sha256HexSchema,
     attachment_count: v.pipe(integer, v.minValue(0), v.maxValue(MAX_OBSERVATIONS)),
     credits: requiredNullable(NON_NEGATIVE),
     cod: requiredNullable(NON_NEGATIVE),

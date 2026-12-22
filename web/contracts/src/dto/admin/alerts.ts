@@ -102,13 +102,6 @@ export const AdminAlertCommandResponseSchema = strictStruct({
   alert: AdminAlertCommandResultResponseSchema,
 });
 
-/** 解析 `AdminAlertCommandResponseSchema` 的告警确认/静默命令回执必须传入的字段策略：
- * 任意一层出现重复键或非整数词法即失败。回执本身没有数字字段，仍按命令结果统一收紧。 */
-export const ADMIN_ALERT_COMMAND_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** 导航待办计数：人工对账、待确认恢复、活动告警，以及按需输出的未结案结算退件与未处置反馈。 */
 export const AdminPendingCountsResponseSchema = strictStruct({
   delivery_manual_reconcile: integer,

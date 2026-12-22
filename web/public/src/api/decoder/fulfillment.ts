@@ -10,13 +10,23 @@ import {
   PublicFulfillmentPageResponseSchema,
   PublicFulfillmentStatusSchema,
 } from "@auction/contracts/dto/public/catalog/fulfillment";
+import { daysInMonth } from "@auction/contracts/wire/timestamp";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 import type { Result } from "@auction/web-shared/result";
 import { compareText, utf8ByteLength } from "@auction/web-shared/text";
-import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { accountNonempty, decodeSuccess, int, object, positive, string } from ".";
+import {
+  accountNonempty,
+  anyValue,
+  decodeSuccess,
+  int,
+  matchesShape,
+  object,
+  positive,
+  string,
+  uuid,
+} from ".";
 
 /** 履约进度状态闭集：直接取契约 picklist，与后端状态表同源，不在这里另抄一份。 */
 export const FULFILLMENT_STATUSES: readonly string[] = PublicFulfillmentStatusSchema.options;
@@ -57,7 +67,13 @@ export function validFulfillmentPage(
     return false;
   }
   if (
-    !jsonKeysOnly(decoded, ["auction", "lots", "page", "page_size", "total"], []) ||
+    !matchesShape(decoded, {
+      auction: anyValue,
+      lots: anyValue,
+      page: anyValue,
+      page_size: anyValue,
+      total: anyValue,
+    }) ||
     int(decoded.page) !== page ||
     int(decoded.page_size) !== pageSize ||
     !validAuction(decoded.auction, auctionId, world)
@@ -108,11 +124,10 @@ function validAuction(value: unknown, auctionId: string, world: string): boolean
   const decoded = object(value);
   return (
     decoded !== null &&
-    jsonKeysOnly(decoded, ["id", "world", "number"], []) &&
+    matchesShape(decoded, { id: anyValue, world: anyValue, number: positive }) &&
     string(decoded.id) === auctionId &&
-    validUuid(auctionId) &&
-    string(decoded.world) === world &&
-    positive(decoded.number)
+    uuid(auctionId) &&
+    string(decoded.world) === world
   );
 }
 
@@ -127,16 +142,24 @@ export function validLot(value: unknown): boolean {
     return false;
   }
   return (
-    jsonKeysOnly(
+    matchesShape(
       decoded,
-      ["lot_id", "lot_number", "equipment_name", "equipment_category", "seller_name", "status"],
-      ["buyer_name", "final_price", "payment_deadline_at", "cod_return_count", "cod_return_limit"],
+      {
+        lot_id: uuid,
+        lot_number: positive,
+        equipment_name: accountNonempty,
+        equipment_category: accountNonempty,
+        seller_name: accountNonempty,
+        status: anyValue,
+      },
+      {
+        buyer_name: anyValue,
+        final_price: anyValue,
+        payment_deadline_at: anyValue,
+        cod_return_count: anyValue,
+        cod_return_limit: anyValue,
+      },
     ) &&
-    validUuid(string(decoded.lot_id) ?? "") &&
-    positive(decoded.lot_number) &&
-    accountNonempty(decoded.equipment_name) &&
-    accountNonempty(decoded.equipment_category) &&
-    accountNonempty(decoded.seller_name) &&
     validSale(decoded, status) &&
     validPaymentDeadline(decoded, status) &&
     validCodReturns(decoded, status)
@@ -220,17 +243,6 @@ function validCivilDate(year: number, month: number, day: number): boolean {
     return false;
   }
   return day <= daysInMonth(year, month);
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return isLeapYear(year) ? 29 : 28;
-  }
-  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
 /**

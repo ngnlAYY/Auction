@@ -127,13 +127,6 @@ export const AdminCredentialMutationResponseSchema = strictStruct({
   restart_required: v.boolean(),
 });
 
-/** 解析 `AdminCredentialMutationResponseSchema` 的凭据导入/修改命令回执必须传入的字段策略：
- * 任意一层出现重复键，或数字使用小数、指数与 `-0` 词法时整份响应失败。 */
-export const ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** Admin 凭据导入/修改响应。 */
 export type AdminCredentialMutationResponse = v.InferOutput<
   typeof AdminCredentialMutationResponseSchema
@@ -144,14 +137,6 @@ export const AdminCredentialDeleteResponseSchema = strictStruct({
   state_version: integer,
   restart_required: v.boolean(),
 });
-
-/** 解析 `AdminCredentialDeleteResponseSchema` 的删除命令回执必须传入的字段策略：任意一层
- * 出现重复键，或数字使用小数、指数与 `-0` 词法时整份响应失败，与 Rust 直接反序列化
- * `state_version: i64` 一致。 */
-export const ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 export type AdminCredentialDeleteResponse = v.InferOutput<
   typeof AdminCredentialDeleteResponseSchema

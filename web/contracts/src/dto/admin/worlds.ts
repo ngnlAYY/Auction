@@ -28,11 +28,3 @@ export interface AdminWorldSetEnabledRequest {
 export const AdminWorldSetEnabledResponseSchema = strictStruct({
   world: AdminWorldResponseSchema,
 });
-
-/** 解析 `AdminWorldSetEnabledResponseSchema` 的世界启停命令回执必须传入的字段策略：任意
- * 一层出现重复键，或数字使用小数、指数与 `-0` 词法时整份响应失败，与 Rust 对
- * `policy_revision: i64` 的直接反序列化一致。 */
-export const ADMIN_WORLD_SET_ENABLED_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;

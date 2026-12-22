@@ -3,7 +3,7 @@
 import * as v from "valibot";
 import { int32, integer, requiredNullable, strictStruct, struct } from "../../wire";
 import { uuid } from "../../wire/uuid";
-import { AdminAuctionResponseSchema } from "./settlement";
+import { AdminAuctionResponseSchema, AUCTION_IDENTITY_ENTRIES } from "./settlement";
 
 /** Admin 响应中的 `uuid::Uuid` 解码：接受 `uuid` 原语的四种输入写法，输出统一为小写
  * 连字符格式，与 Rust `Uuid` 的 `Display` 一致。 */
@@ -29,24 +29,14 @@ const CANONICAL_UUID = v.pipe(
  * `AdminAuctionResponse`，避免把列表扩展字段泄漏进同一 v1 命令 wire。nullable 生命周期字段
  * 在旧 decoder 中必须显式出现（可为 `null`），未知字段一律拒绝。 */
 export const AdminAuctionCommandResponseSchema = strictStruct({
-  id: v.string(),
-  world_id: v.string(),
-  sequence: integer,
-  status: v.string(),
-  preview_scheduled_at: v.string(),
-  scheduled_open_at: v.string(),
+  ...AUCTION_IDENTITY_ENTRIES,
   preview_opened_at: requiredNullable(v.string()),
-  preview_manual_open: v.boolean(),
-  preview_revision: integer,
   opened_at: requiredNullable(v.string()),
   final_phase_at: requiredNullable(v.string()),
   settled_at: requiredNullable(v.string()),
   cancelled_at: requiredNullable(v.string()),
   cancelled_reason: requiredNullable(v.string()),
   cancelled_by: requiredNullable(v.string()),
-  state_version: integer,
-  created_at: v.string(),
-  updated_at: v.string(),
 });
 
 /** Admin 拍卖生命周期投影；nullable 生命周期字段必须显式出现（可为 `null`）。 */
@@ -57,12 +47,6 @@ export type AdminAuctionCommandResponse = v.InferOutput<typeof AdminAuctionComma
 export const AdminAuctionLifecycleResponseSchema = strictStruct({
   auction: AdminAuctionCommandResponseSchema,
 });
-
-/** 解析 `AdminAuctionLifecycleResponseSchema` 的生命周期命令回执必须传入的字段策略。 */
-export const ADMIN_AUCTION_LIFECYCLE_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 /** Admin 生命周期命令响应信封。 */
 export type AdminAuctionLifecycleResponse = v.InferOutput<
@@ -96,12 +80,6 @@ export interface AdminUpdateAuctionScheduleRequest {
 export const AdminUpdateAuctionScheduleResponseSchema = struct({
   auction: AdminAuctionResponseSchema,
 });
-
-/** 解析 `AdminUpdateAuctionScheduleResponseSchema` 的计划修改命令回执必须传入的字段策略。 */
-export const ADMIN_UPDATE_AUCTION_SCHEDULE_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 /** `source_kind` 缺省时沿用旧契约的 URL 来源；URL 与 canonical JSON 必须二选一。装备 key
  * 只在 HTTPS 请求和应用适配器的短生命周期内使用，绝不进入成功响应。
@@ -161,12 +139,6 @@ export const AdminIntakeResponseSchema = strictStruct({
   start_price: integer,
   seller_player_id: v.string(),
 });
-
-/** 解析 `AdminIntakeResponseSchema` 的装备录入命令回执必须传入的字段策略。 */
-export const ADMIN_INTAKE_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 /** Admin 装备录入成功响应；UUID 字段解码后统一为小写连字符格式。 */
 export type AdminIntakeResponse = v.InferOutput<typeof AdminIntakeResponseSchema>;

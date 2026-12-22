@@ -1,12 +1,12 @@
 // Admin 结算报表选择目录客户端。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type AdminSettlementCatalogResponse,
   AdminSettlementCatalogResponseSchema,
 } from "@auction/contracts/dto/admin/settlement-catalog";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { isResponseOk } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -33,13 +33,6 @@ export interface AdminSettlementCatalogPage {
   readonly pageSize: number;
   readonly total: number;
 }
-
-/** 目录条目决定选中哪一条场次；页码、页大小与期号都按 serde 的整数 visitor 拒绝小数词法，
- * 任意层的重复键（例如重复的 `auction_id`）也必须在解码前拒绝。 */
-const ADMIN_SETTLEMENT_CATALOG_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
 
 /** 读取已结算拍卖目录；`world_id = all` 只存在于页面状态，不进入服务端查询。 */
 export async function fetchAdminSettlementCatalog(
@@ -85,7 +78,7 @@ export async function fetchAdminSettlementCatalog(
   const payload = decodeAdminReceipt(
     received,
     apiResponseSchema(AdminSettlementCatalogResponseSchema),
-    ADMIN_SETTLEMENT_CATALOG_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(payload.error);

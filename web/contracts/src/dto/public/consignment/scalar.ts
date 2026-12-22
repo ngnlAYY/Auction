@@ -30,6 +30,9 @@ export const ConsignmentTimestampSchema = v.pipe(
   timestamp,
 );
 
+/** SHA-256 摘要：64 位小写十六进制。 */
+export const Sha256HexSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
+
 /** EID 不经过 Number 转换，避免丢失长编号精度。 */
 export const ExternalEquipmentIdSchema = v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,31}$/u));
 

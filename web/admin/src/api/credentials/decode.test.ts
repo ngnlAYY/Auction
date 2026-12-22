@@ -2,13 +2,12 @@
 
 import { expect, test } from "bun:test";
 import {
-  ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY,
-  ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY,
   AdminCredentialCheckResponseSchema,
   AdminCredentialDeleteResponseSchema,
   AdminCredentialMutationResponseSchema,
   AdminCredentialResponseSchema,
 } from "@auction/contracts/dto/admin/credentials";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err } from "@auction/web-shared/result";
@@ -124,7 +123,7 @@ test("credential_command_contract_fixtures", () => {
     decodeAdminReceipt(
       bufferedAdminResponse(text),
       apiResponseSchema(AdminCredentialMutationResponseSchema),
-      ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY,
+      ADMIN_INTEGER_FIELD_POLICY,
     );
   const mutationReceipt = mustSucceed(decodeMutation(mutation));
   expect(decodeMutation(withoutFixtureField(mutation, "/data/credential/label"))).toEqual(
@@ -139,7 +138,7 @@ test("credential_command_contract_fixtures", () => {
     decodeAdminReceipt(
       bufferedAdminResponse(text),
       apiResponseSchema(AdminCredentialDeleteResponseSchema),
-      ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY,
+      ADMIN_INTEGER_FIELD_POLICY,
     );
   const deleteReceipt = mustSucceed(decodeDelete(deletion));
   expect(decodeDelete(withoutFixtureField(deletion, "/data/credential_id"))).toEqual(

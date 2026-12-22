@@ -2,8 +2,6 @@
 // 页面只接收后端的生命周期安全投影；创建命令携带新的 `command_id`，状态与幂等仍由服务端负责。
 
 import {
-  ADMIN_AUCTION_LIFECYCLE_RESPONSE_FIELD_POLICY,
-  ADMIN_UPDATE_AUCTION_SCHEDULE_RESPONSE_FIELD_POLICY,
   type AdminAuctionCommandResponse,
   type AdminAuctionLifecycleResponse,
   AdminAuctionLifecycleResponseSchema,
@@ -11,6 +9,7 @@ import {
   type AdminUpdateAuctionScheduleRequest,
   AdminUpdateAuctionScheduleResponseSchema,
 } from "@auction/contracts/dto/admin/auction";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   type AdminAuctionCapabilitiesResponse,
   type AdminAuctionListResponse,
@@ -59,12 +58,6 @@ export type AdminAuctionCommandPreparation = (
   commandId: string,
 ) => Result<PreparedJsonCommand, AdminWriteNotSent>;
 
-/** 列表回执里的版本与计数会决定后续命令，因此按整数词法严格解析。 */
-const ADMIN_AUCTION_LIST_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 // 旧 Admin 列表和生命周期命令共用同一拍卖 decoder；结构闭集由 contracts 的
 // `AdminAuctionResponse` 与 `AdminAuctionCommandResponse`（`deny_unknown_fields` 与必填
 // nullable 语义）负责，本文件只保留跨字段业务谓词。
@@ -92,7 +85,7 @@ export async function fetchAdminAuctions(
     host,
     url,
     apiResponseSchema(AdminAuctionListResponseSchema),
-    ADMIN_AUCTION_LIST_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -188,7 +181,7 @@ export async function createAdminAuction(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminAuctionLifecycleResponseSchema),
-    ADMIN_AUCTION_LIFECYCLE_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -276,7 +269,7 @@ export async function updateAdminAuctionSchedule(
     url,
     prepared.value,
     apiResponseSchema(AdminUpdateAuctionScheduleResponseSchema),
-    ADMIN_UPDATE_AUCTION_SCHEDULE_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {

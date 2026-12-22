@@ -5,46 +5,56 @@ import {
   AuctionSummaryV2ResponseSchema,
   auctionListResponseSchema,
 } from "@auction/contracts/dto/public/catalog/auction";
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
-import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { validForumUrl } from "../../forum";
 import { parseStrictRfc3339 } from "../../session/rfc3339";
 import {
   accountNonempty,
+  anyValue,
   boolValue,
   int,
+  isBool,
+  matchesShape,
   nonnegative,
+  nullable,
   object,
-  optionalTime,
   positive,
-  positivePageSize,
   proxyMode,
+  type Rules,
   rawNonemptyStr,
-  revision,
   string,
   time,
+  uuid,
   world,
 } from "..";
 
 export const AUCTION_LIST_SCHEMA = auctionListResponseSchema(AuctionSummaryResponseSchema);
 export const AUCTION_LIST_V2_SCHEMA = auctionListResponseSchema(AuctionSummaryV2ResponseSchema);
 
+/** 编号页外壳的三个分页字段；各编号页形状在此之上追加自己的键。 */
+export const NUMBERED_PAGE_RULES: Rules = {
+  page: positive,
+  page_size: positive,
+  total: nonnegative,
+};
+
+const AUCTION_SUMMARY_TIMES: Rules = {
+  opened_at: time,
+  final_phase_at: time,
+  effective_end_at: time,
+  settled_at: time,
+};
+
 /** 校验世界目录的动态 key 与固定 value 字段闭集。 */
 export function validWorlds(value: unknown): boolean {
   const worlds = object(value);
   if (worlds === null) return false;
-  if (!jsonKeysOnly(worlds, ["worlds"], [])) return false;
+  if (!matchesShape(worlds, { worlds: anyValue })) return false;
   const entries = object(worlds.worlds);
   if (entries === null) return false;
   return Object.entries(entries).every(([name, entry]) => {
     const status = object(entry);
-    return (
-      status !== null &&
-      rawNonemptyStr(name) &&
-      jsonKeysOnly(status, ["enabled"], []) &&
-      boolValue(status.enabled) !== null
-    );
+    return status !== null && rawNonemptyStr(name) && matchesShape(status, { enabled: isBool });
   });
 }
 
@@ -54,7 +64,7 @@ export function validCurrentAuctionResponse(value: unknown, worldId: string): bo
   if (response === null) return false;
   const auction = response.auction;
   return (
-    jsonKeysOnly(response, ["auction"], []) &&
+    matchesShape(response, { auction: anyValue }) &&
     (auction === null || validCurrentAuction(auction, worldId))
   );
 }
@@ -63,31 +73,24 @@ function validCurrentAuction(value: unknown, worldId: string): boolean {
   const auction = object(value);
   if (auction === null) return false;
   if (
-    !jsonKeysOnly(
+    !matchesShape(
       auction,
-      [
-        "id",
-        "world",
-        "number",
-        "status",
-        "opens_at",
-        "scheduled_ends_at",
-        "presentation_mode",
-        "bidding_open",
-        "preview_revision",
-        "proxy_default_mode",
-      ],
-      ["final_restriction"],
+      {
+        id: uuid,
+        world: anyValue,
+        number: positive,
+        status: anyValue,
+        opens_at: time,
+        scheduled_ends_at: nullable(time),
+        presentation_mode: anyValue,
+        bidding_open: isBool,
+        preview_revision: nonnegative,
+        // 冻结策略的代理默认模式决定代理新建表单的初始选项；缺失或闭集外的值整条拒绝。
+        proxy_default_mode: proxyMode,
+      },
+      { final_restriction: anyValue },
     ) ||
-    !validUuid(string(auction.id) ?? "") ||
-    string(auction.world) !== worldId ||
-    !positive(auction.number) ||
-    !time(auction.opens_at) ||
-    !(auction.scheduled_ends_at === null || time(auction.scheduled_ends_at)) ||
-    boolValue(auction.bidding_open) === null ||
-    !revision(auction.preview_revision) ||
-    // 冻结策略的代理默认模式决定代理新建表单的初始选项；缺失或闭集外的值整条拒绝。
-    !proxyMode(auction.proxy_default_mode)
+    string(auction.world) !== worldId
   ) {
     return false;
   }
@@ -109,16 +112,20 @@ function validCurrentAuction(value: unknown, worldId: string): boolean {
 export function validSettledAuctionSummary(value: unknown, auctionId: string): boolean {
   const summary = object(value);
   if (summary === null) return false;
-  const endsAt = string(summary.effective_end_at);
   return (
-    jsonKeysOnly(summary, ["id", "world", "sequence", "effective_end_at"], []) &&
+    matchesShape(summary, {
+      id: anyValue,
+      world,
+      sequence: positive,
+      effective_end_at: nullable(utcInstant),
+    }) &&
     string(summary.id) === auctionId &&
-    validUuid(auctionId) &&
-    world(summary.world) &&
-    positive(summary.sequence) &&
-    (summary.effective_end_at === null ||
-      (endsAt?.endsWith("Z") === true && parseStrictRfc3339(endsAt) !== null))
+    uuid(auctionId)
   );
+}
+
+function utcInstant(value: unknown): boolean {
+  return typeof value === "string" && value.endsWith("Z") && parseStrictRfc3339(value) !== null;
 }
 
 /** 校验拍卖目录编号页及逐项响应绑定。 */
@@ -131,8 +138,8 @@ export function validAuctionList(
   const page = object(value);
   if (page === null) return false;
   const auctions = page.auctions;
-  if (!jsonKeysOnly(page, ["auctions", "page", "page_size", "total"], [])) return false;
-  if (!validNumberedPage(page) || !Array.isArray(auctions)) return false;
+  if (!matchesShape(page, { ...NUMBERED_PAGE_RULES, auctions: anyValue })) return false;
+  if (!Array.isArray(auctions)) return false;
   return auctions.every((auction: unknown) =>
     validAuctionSummary(auction, worldId, status, withForumUrl),
   );
@@ -146,48 +153,30 @@ function validAuctionSummary(
 ): boolean {
   const auction = object(value);
   if (auction === null) return false;
-  const optionalKeys = ["opened_at", "final_phase_at", "effective_end_at", "settled_at"];
-  if (withForumUrl) optionalKeys.push("forum_thread_url");
+  const optional = withForumUrl
+    ? { ...AUCTION_SUMMARY_TIMES, forum_thread_url: forumThreadUrl }
+    : AUCTION_SUMMARY_TIMES;
   if (
-    !jsonKeysOnly(
+    !matchesShape(
       auction,
-      [
-        "id",
-        "world_id",
-        "sequence",
-        "status",
-        "scheduled_open_at",
-        "lot_count",
-        "sold_count",
-        "unsold_count",
-        "sold_amount",
-        "state_version",
-      ],
-      optionalKeys,
+      {
+        id: uuid,
+        world_id: accountNonempty,
+        sequence: positive,
+        status: anyValue,
+        scheduled_open_at: time,
+        lot_count: nonnegative,
+        sold_count: nonnegative,
+        unsold_count: nonnegative,
+        sold_amount: nonnegative,
+        state_version: positive,
+      },
+      optional,
     ) ||
-    !validUuid(string(auction.id) ?? "") ||
-    !accountNonempty(auction.world_id) ||
     string(auction.status) !== status ||
-    (worldId !== null && string(auction.world_id) !== worldId) ||
-    !positive(auction.sequence) ||
-    !time(auction.scheduled_open_at) ||
-    !optionalTime(auction, "opened_at") ||
-    !optionalTime(auction, "final_phase_at") ||
-    !optionalTime(auction, "effective_end_at") ||
-    !optionalTime(auction, "settled_at") ||
-    !nonnegative(auction.lot_count) ||
-    !nonnegative(auction.sold_count) ||
-    !nonnegative(auction.unsold_count) ||
-    !nonnegative(auction.sold_amount) ||
-    !positive(auction.state_version)
+    (worldId !== null && string(auction.world_id) !== worldId)
   ) {
     return false;
-  }
-  if (Object.hasOwn(auction, "forum_thread_url")) {
-    const forumUrl = string(auction.forum_thread_url);
-    if (forumUrl === null || !validForumUrl(forumUrl)) {
-      return false;
-    }
   }
   const sold = int(auction.sold_count);
   const unsold = int(auction.unsold_count);
@@ -195,6 +184,6 @@ function validAuctionSummary(
   return sold !== null && unsold !== null && lotCount !== null && sold + unsold <= lotCount;
 }
 
-export function validNumberedPage(value: JsonObject): boolean {
-  return positive(value.page) && positivePageSize(value.page_size) && nonnegative(value.total);
+function forumThreadUrl(value: unknown): boolean {
+  return typeof value === "string" && validForumUrl(value);
 }

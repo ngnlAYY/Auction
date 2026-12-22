@@ -2,13 +2,13 @@
 // 浏览器只把用户当前填写的来源提交给后端；成功响应不返回装备 key 或来源正文。
 
 import {
-  ADMIN_INTAKE_RESPONSE_FIELD_POLICY,
   type AdminCanonicalEquipmentRequest,
   type AdminCanonicalEquipmentStatRequest,
   type AdminIntakeRequest,
   type AdminIntakeResponse,
   AdminIntakeResponseSchema,
 } from "@auction/contracts/dto/admin/auction";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { type JsonObject, jsonKeysOnly, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
@@ -133,7 +133,7 @@ export async function addAdminIntake(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminIntakeResponseSchema),
-    ADMIN_INTAKE_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

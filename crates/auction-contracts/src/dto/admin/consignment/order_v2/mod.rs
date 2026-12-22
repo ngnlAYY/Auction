@@ -17,6 +17,7 @@ use crate::PaymentStageV2;
 use crate::deserialize_required_option;
 use crate::dto::public::consignment::wire::checked_text;
 use crate::dto::public::consignment::wire::json_object;
+use crate::dto::public::consignment::wire::optional_timestamp;
 use crate::dto::public::consignment::wire::text;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
@@ -26,17 +27,6 @@ use crate::dto::public::consignment::wire_v2::serialize_positive_version;
 
 pub use evidence::*;
 pub use resolve::*;
-
-/// 键必须出现；值可以为 null，非空值是 RFC 3339 UTC 时刻。
-fn optional_timestamp<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Timestamp>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(transparent)]
-    struct Utc(#[serde(deserialize_with = "timestamp")] Timestamp);
-
-    Option::<Utc>::deserialize(deserializer).map(|value| value.map(|value| value.0))
-}
 
 /// 键必须出现；值可以为 null，非空值与卖家名共用同一单行上限。
 fn required_buyer_name<'de, D: serde::Deserializer<'de>>(

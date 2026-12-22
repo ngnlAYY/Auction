@@ -7,6 +7,8 @@ use serde::Serializer;
 use serde::de::Error;
 use uuid::Uuid;
 
+use crate::dto::public::consignment::wire_v2::is_equipment_id;
+
 pub(in crate::dto) const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
 pub(super) const PRICE_MAX: i64 = 1_000_000_000;
 pub(super) const FEE_BPS_MAX: i64 = 9_999;
@@ -195,7 +197,7 @@ pub(in crate::dto) fn timestamp<'de, D: Deserializer<'de>>(
     Timestamp::parse_from_rfc3339(&text).map_err(D::Error::custom)
 }
 
-pub(super) fn optional_timestamp<'de, D: Deserializer<'de>>(
+pub(in crate::dto) fn optional_timestamp<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Timestamp>, D::Error> {
     #[derive(Deserialize)]
@@ -207,12 +209,7 @@ pub(super) fn optional_timestamp<'de, D: Deserializer<'de>>(
 
 pub(super) fn equipment_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let text = String::deserialize(deserializer)?;
-    let bytes = text.as_bytes();
-    if !bytes.is_empty()
-        && bytes.len() <= 32
-        && bytes[0] != b'0'
-        && bytes.iter().all(u8::is_ascii_digit)
-    {
+    if is_equipment_id(&text) {
         return Ok(text);
     }
     Err(D::Error::custom("外部装备编号必须为规范正十进制字符串"))

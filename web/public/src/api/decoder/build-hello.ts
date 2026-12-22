@@ -3,11 +3,15 @@
 // 另允许且只允许一个可选字符串字段 `independent_build`（独立入口 Solid 的构建号）；
 // 任何其他多余、缺失或非法值都返回 null，由事件解码路径按未知帧处理。
 
-import { jsonKeysOnly, parseJson } from "@auction/web-shared/net/wire";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { buildIdIsValid } from "@auction/web-shared/ui/bootstrap";
 import { buildReportedToSolid } from "@auction/web-shared/ui/build-notice";
 
-import { object, string } from "./index";
+import { anyValue, matchesShape, object, string } from "./index";
+
+function isBuildId(value: unknown): boolean {
+  return typeof value === "string" && buildIdIsValid(value);
+}
 
 /**
  * 解析构建号首帧，返回 Solid 页面应比较的构建号：有 `independent_build` 时取它，
@@ -27,21 +31,20 @@ export function decodeBuildHello(message: string): string | null {
   if (decoded === null) {
     return null;
   }
-  if (!jsonKeysOnly(decoded, ["type", "build"], ["independent_build"])) {
-    return null;
-  }
-  if (string(decoded.type) !== "hello") {
+  if (
+    !matchesShape(
+      decoded,
+      { type: anyValue, build: isBuildId },
+      { independent_build: isBuildId },
+    ) ||
+    string(decoded.type) !== "hello"
+  ) {
     return null;
   }
   const build = string(decoded.build);
-  if (build === null || !buildIdIsValid(build)) {
+  if (build === null) {
     return null;
   }
-  if (decoded.independent_build === undefined) {
-    return build;
-  }
   const independent = string(decoded.independent_build);
-  return independent !== null && buildIdIsValid(independent)
-    ? buildReportedToSolid(build, independent)
-    : null;
+  return independent === null ? build : buildReportedToSolid(build, independent);
 }

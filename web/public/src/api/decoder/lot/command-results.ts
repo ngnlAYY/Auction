@@ -1,31 +1,37 @@
 // 竞价命令结果与代理授权命令结果的字段闭集、生命周期和转换历史校验。
 
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
-import { validUuid } from "@auction/web-shared/ui/validation";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 
-import { boolValue, int, object, positive, proxyMode, string, time } from "..";
+import {
+  anyValue,
+  boolValue,
+  int,
+  isBool,
+  matchesShape,
+  object,
+  positive,
+  proxyMode,
+  string,
+  time,
+  uuid,
+} from "..";
 import { validQuota, validTransitions } from "../account";
 
 export function validBidCommand(value: unknown): boolean {
   const decoded = object(value);
-  return decoded !== null && jsonKeysOnly(decoded, ["bid"], []) && validBidResult(decoded.bid);
+  return decoded !== null && matchesShape(decoded, { bid: validBidResult });
 }
 
 function validBidResult(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  return (
-    jsonKeysOnly(
-      decoded,
-      ["lot_id", "current_price", "effective_end_at", "state_version", "leading"],
-      [],
-    ) &&
-    validUuid(string(decoded.lot_id) ?? "") &&
-    positive(decoded.current_price) &&
-    time(decoded.effective_end_at) &&
-    positive(decoded.state_version) &&
-    boolValue(decoded.leading) !== null
-  );
+  return matchesShape(decoded, {
+    lot_id: uuid,
+    current_price: positive,
+    effective_end_at: time,
+    state_version: positive,
+    leading: isBool,
+  });
 }
 
 /** 校验代理授权命令成功响应，并绑定 lot、上限、模式与降低上限后的形态。 */
@@ -39,7 +45,7 @@ export function validProxyCommand(
   const decoded = object(value);
   if (
     decoded === null ||
-    !jsonKeysOnly(decoded, ["authorization"], []) ||
+    !matchesShape(decoded, { authorization: anyValue }) ||
     !validCommandAuthorization(decoded.authorization ?? null)
   ) {
     return false;
@@ -50,7 +56,7 @@ export function validProxyCommand(
   const bid = object(authorization.bid);
   return (
     string(authorization.lot_id) === lotId &&
-    validUuid(lotId) &&
+    uuid(lotId) &&
     (expectedMaximum === null || int(authorization.maximum_amount) === expectedMaximum) &&
     (expectedMode === null || string(authorization.mode) === expectedMode) &&
     (lowered
@@ -67,33 +73,25 @@ function validCommandAuthorization(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
   return (
-    jsonKeysOnly(
+    matchesShape(
       decoded,
-      [
-        "authorization_id",
-        "lot_id",
-        "authorization_sequence",
-        "usage_number",
-        "mode",
-        "maximum_amount",
-        "quota",
-        "transitions",
-        "status",
-        "state_version",
-      ],
-      ["terminal_reason", "bid"],
+      {
+        authorization_id: uuid,
+        lot_id: uuid,
+        authorization_sequence: positive,
+        usage_number: positive,
+        mode: proxyMode,
+        maximum_amount: positive,
+        quota: anyValue,
+        transitions: anyValue,
+        status: anyValue,
+        state_version: positive,
+      },
+      { terminal_reason: anyValue, bid: validBidResult },
     ) &&
-    validUuid(string(decoded.authorization_id) ?? "") &&
-    validUuid(string(decoded.lot_id) ?? "") &&
-    positive(decoded.authorization_sequence) &&
-    positive(decoded.usage_number) &&
-    proxyMode(decoded.mode) &&
-    positive(decoded.maximum_amount) &&
     validQuota(decoded.quota, int(decoded.usage_number)) &&
-    positive(decoded.state_version) &&
     validLifecycle(decoded) &&
-    validTransitions(decoded.transitions, decoded) &&
-    (!Object.hasOwn(decoded, "bid") || validBidResult(decoded.bid))
+    validTransitions(decoded.transitions, decoded)
   );
 }
 
