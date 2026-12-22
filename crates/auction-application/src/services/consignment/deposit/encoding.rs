@@ -610,6 +610,7 @@ mod tests {
         StartDispositionWriteCommand, WithdrawDepositCommand,
     };
     use crate::ports::core::RequestHash;
+    use crate::services::mail::observation_fixture::{body_codes, code_digest};
 
     const ISSUE_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000001169737375655f7265736572766174696f6e000000000000000b7075626c69635f7573657200000000000000000000000000000007000000000000000000000000000000010000000000000003";
     const ISSUE_SHA: &str = "64477d1fcff0e6353d49f0ea276f367c3189335a638d489bc466b1c5e40d46e6";
@@ -694,6 +695,7 @@ mod tests {
             equipment: equipment(eid),
             expires_at: at() + Duration::hours(1),
             state: ReservationState::Active,
+            token_digest: code_digest(u8::try_from(index).expect("测试序号")),
         }
     }
 
@@ -716,6 +718,7 @@ mod tests {
             takeable: Some(true),
             system_rts: false,
             legacy_auction_owner: None,
+            body_codes: body_codes(&[1, 2]),
             items: vec![item(1, "42", Some(uuid(5))), item(2, "43", None)],
         }
     }

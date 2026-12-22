@@ -4,6 +4,7 @@ use auction_time::Timestamp;
 
 use crate::UserId;
 use crate::consignment::ListingEquipmentIdentity;
+use crate::consignment::deposit::token::{BodyTokenDigests, TokenDigest};
 use crate::consignment::listing::ListingVersion;
 use crate::delivery::OriginalMailKey;
 
@@ -166,6 +167,8 @@ pub struct ReservationBinding {
     pub equipment: ListingEquipmentIdentity,
     pub expires_at: Timestamp,
     pub state: ReservationState,
+    /// 预约码摘要；签发后不可改写。
+    pub token_digest: TokenDigest,
 }
 
 /// 系统 RTS 上可复用的旧退件证据；取值口径与旧 `inbound_mail.decision_metadata` 相同。
@@ -220,6 +223,8 @@ pub struct EnvelopeObservation {
     pub legacy_auction_owner: Option<LegacyAuctionOwner>,
     /// 原始附件观察，保留原序。
     pub items: Vec<EnvelopeItemObservation>,
+    /// 正文里的预约码摘要；`None` 表示正文读不出或不合规，一律不得接受。
+    pub body_codes: Option<BodyTokenDigests>,
 }
 
 /// 与具体邮件无关的收件能力。
@@ -278,6 +283,10 @@ crate::closed_enum! {
         ReservationNotActive => "reservation_not_active",
         /// 引用数不符。
         ReservationCountMismatch => "reservation_count_mismatch",
+        /// 正文不是逐行预约码。
+        ReservationBodyInvalid => "reservation_body_invalid",
+        /// 正文预约码与附件对应的预约不一一对应。
+        ReservationCodeMismatch => "reservation_code_mismatch",
         /// 确定不可交易。
         NotTradeable => "not_tradeable",
         /// 历史不足。

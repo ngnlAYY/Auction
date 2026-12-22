@@ -530,6 +530,7 @@ mod tests {
                 takeable: Some(true),
                 system_rts: false,
                 legacy_auction_owner: None,
+                body_codes: None,
                 items: Vec::new(),
             },
             binding: MailAccountEvidenceBinding {

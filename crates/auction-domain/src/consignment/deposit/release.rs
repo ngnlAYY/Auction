@@ -129,6 +129,8 @@ pub struct LockedReleaseFacts {
     pub observation_has_recipient: bool,
     /// 普通接受所需的逐件映射。
     pub matched_items: Vec<MatchedDepositItem>,
+    /// 首次读取的正文预约码与逐件匹配的预约恰好一一对应；只有普通接受要求。
+    pub reservation_codes_matched: bool,
     pub return_manifest: Option<ReturnManifest>,
     /// 普通接受的最晚预约截止。
     pub accept_deadline: Option<Timestamp>,
@@ -214,6 +216,7 @@ fn classify_accept(facts: &LockedReleaseFacts) -> Result<ReleasePlan, DepositErr
         || !facts.allowlisted
         || !facts.assets_clear
         || facts.matched_items.is_empty()
+        || !facts.reservation_codes_matched
     {
         return Err(DepositError::EvidenceUnproven);
     }
@@ -363,6 +366,7 @@ mod tests {
             return_safe: true,
             observation_has_recipient: true,
             matched_items: vec![matched()],
+            reservation_codes_matched: true,
             return_manifest: None,
             accept_deadline: Some(NOW + Duration::hours(1)),
             opposite_action_exists: false,
@@ -500,6 +504,18 @@ mod tests {
             classify_release(&replay, ReleaseKind::Accept),
             Err(DepositError::EvidenceUnproven)
         );
+    }
+
+    #[test]
+    fn unmatched_codes_block_accept_but_not_return() {
+        let mut facts = base(ReleaseSource::Consignment);
+        facts.reservation_codes_matched = false;
+        facts.return_manifest = Some(ReturnManifest { items: Vec::new() });
+        assert_eq!(
+            classify_release(&facts, ReleaseKind::Accept),
+            Err(DepositError::EvidenceUnproven)
+        );
+        assert!(classify_release(&facts, ReleaseKind::Return).is_ok());
     }
 
     #[test]

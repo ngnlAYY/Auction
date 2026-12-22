@@ -769,6 +769,7 @@ consignment-deposit-world = 수신 월드
 consignment-deposit-bot = 수신 Bot
 consignment-deposit-subject = 제목
 consignment-deposit-body = 예약 코드
+consignment-deposit-body-hint = 예약 코드를 메일 본문에 한 줄에 하나씩 붙여 넣으세요. 여러 장비를 한 통에 보낼 수 있습니다. 다른 내용을 쓰면 메일 전체가 반송됩니다.
 consignment-deposit-expires = 예약 만료
 consignment-deposit-copy = 코드 복사
 consignment-deposit-copied = 예약 코드를 복사했습니다.

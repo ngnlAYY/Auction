@@ -15,7 +15,7 @@ use auction_application::core::lower_hex;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeItemKind, EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts,
-    QuarantineReason, decide_envelope_with_origin,
+    QuarantineReason, TokenDigest, decide_envelope_with_origin,
 };
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingVersion, OriginalMailKey, check_listing_history,
@@ -296,6 +296,7 @@ fn observation_matches_command(
         && stored.unknown_attachment == observation.unknown_attachment
         && stored.credits == observation.credits
         && stored.cod == observation.cod
+        && stored.body_codes == observation.body_codes
         && stored.returnable == Some(observation.returnable)
         && stored.takeable == observation.takeable
         && stored.system_rts == observation.system_rts
@@ -326,7 +327,7 @@ async fn lock_envelope_facts(
     for reservation in &command_facts.reservations {
         let row = sqlx::query(
             "SELECT r.id, r.listing_id, r.seller_user_id, r.world_id, r.canonical_eid,
-                    r.generation, r.expires_at, r.state, l.state_version
+                    r.generation, r.expires_at, r.state, r.token_digest, l.state_version
              FROM public.consignment_deposit_reservations AS r
              JOIN public.consignment_listings AS l ON l.id = r.listing_id
              WHERE r.id = $1 FOR UPDATE OF r, l",
@@ -431,6 +432,7 @@ pub(crate) fn reservation_binding(
         _ => return Err(WriteError::invariant("consignment_reservation_state")),
     };
     let version: i64 = row.try_get("state_version")?;
+    let token_digest: Vec<u8> = row.try_get("token_digest")?;
     Ok(auction_domain::consignment::deposit::ReservationBinding {
         reservation_id: row.try_get("id")?,
         generation: u64::try_from(row.try_get::<i64, _>("generation")?)
@@ -446,7 +448,15 @@ pub(crate) fn reservation_binding(
         .map_err(invariant_decoding("consignment_reservation_equipment"))?,
         expires_at: row.try_get("expires_at")?,
         state,
+        token_digest: token_digest_from_db(&token_digest)?,
     })
+}
+
+/// 持久化的预约码摘要固定 32 字节；长度不符按不变量失败关闭。
+pub(super) fn token_digest_from_db(value: &[u8]) -> Result<TokenDigest, WriteError> {
+    <[u8; 32]>::try_from(value)
+        .map(TokenDigest::from_bytes)
+        .map_err(invariant_decoding("consignment_reservation_token_digest"))
 }
 
 #[allow(clippy::too_many_arguments, reason = "逐列复刻隔离首次事实")]

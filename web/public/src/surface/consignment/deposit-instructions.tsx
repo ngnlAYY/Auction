@@ -265,6 +265,7 @@ function ActiveInstructions(props: {
             <Time value={props.instructions.expires_at} />
           </KvRow>
         </dl>
+        <p>{t("consignment-deposit-body-hint")}</p>
         <p>{t("consignment-deposit-not-sent")}</p>
         <div class="public-consignment-account__actions">
           <button

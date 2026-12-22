@@ -1,7 +1,9 @@
 //! 观察行的唯一写入路径：首次观察、隔离复制、追加观察与实物身份登记。
 
 use auction_application::consignment::DepositBusinessRejection;
-use auction_domain::consignment::deposit::{EnvelopeItemKind, MAX_OBSERVED_ITEMS};
+use auction_domain::consignment::deposit::{
+    BodyTokenDigests, EnvelopeItemKind, MAX_OBSERVED_ITEMS,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -55,9 +57,9 @@ pub(crate) async fn write_observation_in_tx(
                      mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
                      evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
                      returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-                     season_window_id)
+                     season_window_id, body_code_digests)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9, $10, $11, $12, $13,
-                         $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                         $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
                  ON CONFLICT (id) DO NOTHING",
             )
             .bind(raw.observation.observation_id)
@@ -83,6 +85,7 @@ pub(crate) async fn write_observation_in_tx(
             .bind(&manifest)
             .bind(&derived)
             .bind(raw.season_window_id)
+            .bind(raw.observation.body_codes.as_ref().map(BodyTokenDigests::to_concat))
             .execute(&mut *connection)
             .await?;
             Ok(raw.observation.observation_id)
@@ -103,7 +106,7 @@ pub(crate) async fn write_observation_in_tx(
                      mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
                      evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
                      returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
-                     season_window_id)
+                     season_window_id, body_code_digests)
                  SELECT $1, bot_uid, world_id, external_mid, $2, session_id, mailbox_key,
                         $3, $4, observed_at, parser_version, evidence_ref, subject_digest,
                         body_digest, manifest_digest, sender, recipient, returnable, takeable,
@@ -112,7 +115,7 @@ pub(crate) async fn write_observation_in_tx(
                              ELSE jsonb_set(derived_facts, '{legacy_auction_owner}',
                                             to_jsonb($6::text), false)
                         END,
-                        season_window_id
+                        season_window_id, body_code_digests
                  FROM public.mail_envelope_observations WHERE id = $5",
             )
             .bind(observation_id)
@@ -187,6 +190,7 @@ pub(crate) async fn record_observation_in_tx(
         || stored.takeable != raw.observation.takeable
         || stored.credits != raw.observation.credits
         || stored.cod != raw.observation.cod
+        || stored.body_codes != raw.observation.body_codes
         || stored.season_window_id != raw.season_window_id
     {
         return Err(conflict(DepositBusinessRejection::EvidenceConflict));

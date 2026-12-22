@@ -769,6 +769,7 @@ consignment-deposit-world = 收件世界
 consignment-deposit-bot = 收件 Bot
 consignment-deposit-subject = 郵件主旨
 consignment-deposit-body = 預約碼
+consignment-deposit-body-hint = 把預約碼貼進郵件內文，每行一個，可以多件合寄；不要寫其他內容，否則整封退回。
 consignment-deposit-expires = 預約截止
 consignment-deposit-copy = 複製預約碼
 consignment-deposit-copied = 預約碼已複製。

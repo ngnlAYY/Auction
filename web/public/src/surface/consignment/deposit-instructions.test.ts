@@ -154,6 +154,7 @@ test("none 签发后读取 active，并只把预约码留在页面内存", async
   expect(page.text()).toContain(CODE);
   expect(page.text()).toContain("FixtureBot");
   expect(page.text()).toContain("consign");
+  expect(page.text()).toContain("write nothing else, or the whole mail is returned.");
   expect(page.location.href.includes(CODE)).toBe(false);
   expect([...page.storage.values()].join("").includes(CODE)).toBe(false);
   const copy = page.button("Copy code");
