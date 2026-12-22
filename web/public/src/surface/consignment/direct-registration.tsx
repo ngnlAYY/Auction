@@ -8,25 +8,24 @@ import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { fetchDirectCommand } from "../../api/consignment-direct";
-import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { useConsignmentCapability } from "./capability";
 import { type DirectPending, useDirectPending } from "./direct-pending";
 import { listingReasonKey, listingStateKey } from "./labels";
-import { ReenterUrl } from "./pending-view";
+import { PendingSection, ReenterUrl } from "./pending-view";
 import { consignmentErrorMessage, LoginPrompt } from "./private-page";
 import {
   CapabilityNotice,
-  EquipmentUrlField,
+  createListingDraft,
+  ListingDraftFields,
   ModeChoice,
-  NoteField,
-  PriceField,
+  RegistrationFooter,
   RegistrationHeader,
 } from "./registration-controls";
-import { estimatedQuote, listingPrice, registrationEquipment } from "./registration-input";
+import { estimatedQuote } from "./registration-input";
 
 const MAX_SELLER_GAME_NAME_BYTES = 128;
 const SELLER_NAME_ID = "direct-seller-game-name";
@@ -51,18 +50,9 @@ export function DirectRegistration(): JSX.Element {
   };
   const mode = createCell<ListingMode | null>(null);
   const name = createCell("");
-  const url = createCell("");
-  const price = createCell("");
-  const note = createCell("");
+  const draft = createListingDraft(status);
   const error = createCell<ConsignmentPrivateError | null>(null);
   const accepted = createCell<{ command_id: string; listing_id: string } | null>(null);
-  let input: HTMLInputElement | null = null;
-  const clearUrl = () => {
-    url.set("");
-    if (input !== null) input.value = "";
-  };
-  onCleanup(clearUrl);
-
   const pending = useDirectPending((result) => {
     if (result.ok) accepted.set(result.value);
     else error.set(result.error);
@@ -76,27 +66,18 @@ export function DirectRegistration(): JSX.Element {
     if (selected !== null) return available.includes(selected) ? selected : null;
     return available.includes("direct") ? "direct" : null;
   });
-  const equipment = createValueMemo(() => registrationEquipment(url()));
-  const amount = createValueMemo(() =>
-    listingPrice(price(), status()?.min_price, status()?.max_price),
-  );
   const directQuote = createValueMemo(() => {
-    const value = amount();
+    const value = draft.amount();
     return value === null ? null : estimatedQuote(value, 0);
   });
-  const availableWorld = createValueMemo(() => {
-    const world = equipment()?.world_id;
-    return world !== undefined && status()?.registration_worlds.includes(world) === true;
-  });
   const nameInvalid = () => name() !== "" && sellerGameName(name()) === null;
-  const parsedNote = createValueMemo(() => normalizeSafeNote(note(), CONSIGNMENT_NOTE_MAX_BYTES));
   const canSubmit = () =>
     !pending.blocked() &&
     readyMode() === "direct" &&
     sellerGameName(name()) !== null &&
-    availableWorld() &&
-    amount() !== null &&
-    parsedNote().ok;
+    draft.availableWorld() &&
+    draft.amount() !== null &&
+    draft.parsedNote().ok;
 
   return (
     <div class="ui-page ui-page--form public-consignment-register-page">
@@ -124,9 +105,9 @@ export function DirectRegistration(): JSX.Element {
             onSubmit={(event) => {
               event.preventDefault();
               const seller = sellerGameName(name.peek());
-              const identity = equipment();
-              const value = amount();
-              const safeNote = parsedNote();
+              const identity = draft.equipment();
+              const value = draft.amount();
+              const safeNote = draft.parsedNote();
               if (
                 !canSubmit() ||
                 seller === null ||
@@ -145,11 +126,10 @@ export function DirectRegistration(): JSX.Element {
                     price: value,
                     ...(safeNote.value !== null ? { note: safeNote.value } : {}),
                   },
-                  url.peek(),
+                  draft.url.peek(),
                 )
               ) {
-                clearUrl();
-                note.set("");
+                draft.clearSubmitted();
               }
             }}
           >
@@ -189,36 +169,8 @@ export function DirectRegistration(): JSX.Element {
                     </p>
                   </Show>
                 </div>
-                <EquipmentUrlField
-                  id="direct-equipment-url"
-                  value={url()}
-                  equipment={equipment()}
-                  availableWorld={availableWorld()}
-                  onInput={url.set}
-                  inputRef={(element) => {
-                    input = element;
-                  }}
-                />
-                <PriceField
-                  id="direct-asking-price"
-                  value={price()}
-                  amount={amount()}
-                  quote={directQuote()}
-                  onInput={price.set}
-                />
-                <NoteField id="direct-listing-note" value={note()} onInput={note.set} />
-                <div class="public-consignment-register__footer">
-                  <p class="public-consignment-register__disclosure">
-                    {t("consignment-source-disclosure")}
-                  </p>
-                  <button
-                    class="ui-button ui-button--primary ui-button--block public-consignment-register__submit"
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {t("consignment-submit")}
-                  </button>
-                </div>
+                <ListingDraftFields idPrefix="direct" draft={draft} quote={directQuote()} />
+                <RegistrationFooter disabled={!canSubmit()} />
               </Show>
             </fieldset>
           </form>
@@ -233,11 +185,7 @@ function DirectPendingNotice(props: { readonly pending: DirectPending }): JSX.El
   return (
     <>
       <Show when={props.pending.record()}>
-        <section
-          class="ui-panel ui-panel--status-warn public-consignment-account__pending"
-          aria-label={t("consignment-pending")}
-        >
-          <p role="status">{t("consignment-pending")}</p>
+        <PendingSection>
           <button
             class="ui-button"
             type="button"
@@ -249,7 +197,7 @@ function DirectPendingNotice(props: { readonly pending: DirectPending }): JSX.El
           <Show when={props.pending.missing()}>
             <ReenterUrl disabled={props.pending.busy()} onRetry={props.pending.retry} />
           </Show>
-        </section>
+        </PendingSection>
       </Show>
       <Show when={props.pending.error()}>
         {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}

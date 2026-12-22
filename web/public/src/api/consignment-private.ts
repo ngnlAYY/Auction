@@ -1,7 +1,7 @@
 // 寄售本人读取与卖家写入共用的会话传输、无缓存响应和安全错误投影。
 
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
-import { ok, type Result } from "@auction/web-shared/result";
+import { err, ok, type Result } from "@auction/web-shared/result";
 import type { GenericSchema } from "valibot";
 
 import type { CommandError } from "./commands";
@@ -69,6 +69,15 @@ const HTTP_ERRORS = new Set([
 ]);
 /** 只暴露 HTTP 状态及安全的错误分类；保留合同的逐码结果。 */
 export type ConsignmentPrivateError = CommandError;
+
+/** 成功的回执与投影必须绑定本次请求；对不上时按结果未知的 `invalid_response` 处理。 */
+export function rejectUnbound<T>(
+  result: Result<T, ConsignmentPrivateError>,
+  status: number,
+  unbound: (value: T) => boolean,
+): Result<T, ConsignmentPrivateError> {
+  return result.ok && unbound(result.value) ? err({ status, code: "invalid_response" }) : result;
+}
 
 /** 本人读写：绑定预期身份并观察会话失效；契约见 `requestConsignment`。 */
 export async function requestPrivateConsignment<T>(

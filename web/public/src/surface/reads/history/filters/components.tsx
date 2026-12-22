@@ -9,7 +9,7 @@ import { escapedSingleLineInput } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
 import { For, onSettled, Show } from "solid-js";
 
-import { worldLabel } from "../../../board/world";
+import { worldOptionLabel } from "../../../board/world";
 import { useClearFiltersWithFocus } from "../../../filter-focus";
 import { HistoryApply } from "../../../presentation/mobile";
 import type { WorldSwitchOption } from "../../../query";
@@ -259,9 +259,7 @@ export function PriceHistoryFilters(props: {
                         disabled={option().disabled}
                         onClick={() => world.edit({ world: option().value })}
                       >
-                        {option().value === "all"
-                          ? t("auction-history-world-all")
-                          : worldLabel(option().value)}
+                        {worldOptionLabel(option().value)}
                       </button>
                     )}
                   </For>

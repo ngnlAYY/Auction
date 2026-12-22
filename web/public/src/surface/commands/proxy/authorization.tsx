@@ -6,13 +6,13 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, onSettled, Show, useContext } from "solid-js";
+import { createEffect, Show, useContext } from "solid-js";
 
 import type { OwnedProxy } from "../../../api/account";
 import { parseCreditAmount } from "../../catalog/presentation";
 import { proxyStatusLabel } from "../../proxy";
+import { BidFormActions, createSettledFocus, FormError, ProxyMaximumInput } from "../form";
 import {
-  AmountHint,
   ConfirmPanel,
   initialProxyAmount,
   type PendingProxyCommand,
@@ -75,14 +75,7 @@ export function ProxyAuthorizationForm(props: {
     return amount === null ? null : { amount };
   });
   const confirming = () => confirmation() !== null;
-  // ref 回调内不能创建 onSettled；聚焦放在组件体内，晚于 ref 赋值执行。
-  let maximumInput: HTMLInputElement | undefined;
-  const saveMaximumInput = (element: HTMLInputElement) => {
-    maximumInput = element;
-  };
-  onSettled(() => {
-    maximumInput?.focus();
-  });
+  const maximumFocus = createSettledFocus();
 
   return (
     <section class="public-auction-bid-form">
@@ -187,38 +180,14 @@ export function ProxyAuthorizationForm(props: {
                 <p class="public-auction-bid-form__meta">
                   {t("bid-minimum", { price: formatCreditAmount(lowerBound()) })}
                 </p>
-                <label for={maximumId()}>{t("proxy-lower-label")}</label>
-                <input
-                  class="ui-input"
+                <ProxyMaximumInput
                   id={maximumId()}
-                  name="maximum_amount"
-                  type="text"
-                  autofocus={true}
-                  // 与创建代理一致，允许在手机键盘输入 K/M 缩写。
-                  inputmode="text"
-                  enterkeyhint="done"
-                  autocapitalize="none"
-                  autocomplete="off"
-                  spellcheck="false"
-                  aria-invalid={validation() !== null ? "true" : "false"}
-                  aria-describedby={
-                    validation() !== null
-                      ? "public-proxy-lower-hint public-proxy-lower-error"
-                      : "public-proxy-lower-hint"
-                  }
-                  value={maximumAmount()}
-                  ref={saveMaximumInput}
-                  onInput={(event) => {
-                    maximumAmount.set(event.currentTarget.value);
-                    if (validation.peek() !== null) {
-                      validation.set(null);
-                    }
-                  }}
-                />
-                <AmountHint
-                  value={maximumAmount()}
-                  id="public-proxy-lower-hint"
-                  invalidKey="proxy-invalid-amount"
+                  label={t("proxy-lower-label")}
+                  hintId="public-proxy-lower-hint"
+                  errorId="public-proxy-lower-error"
+                  amount={maximumAmount}
+                  validation={validation}
+                  inputRef={maximumFocus.ref}
                 />
                 <p class="public-auction-bid-form__hint">{t("proxy-shorthand-hint")}</p>
               </>
@@ -233,40 +202,16 @@ export function ProxyAuthorizationForm(props: {
               />
             )}
           </Show>
-          <Show when={validation() !== null}>
-            <p
-              id="public-proxy-lower-error"
-              class="ui-field-message ui-field-message--error"
-              role="alert"
-            >
-              {validation()}
-            </p>
-          </Show>
-          <div class="ui-dialog__actions">
-            <button
-              class="ui-button"
-              type="button"
-              onClick={() => {
-                if (props.command.confirmation() !== null) {
-                  props.command.cancelConfirmation();
-                } else {
-                  props.onClose();
-                }
-              }}
-            >
-              {confirming() ? t("proxy-confirm-back") : t("dialog-cancel")}
-            </button>
-            <button
-              class="ui-button ui-button--primary"
-              type="submit"
-              // 确认视图的首选焦点是确认按钮，而不是弹窗右上角的关闭按钮。
-              autofocus={confirming()}
-              disabled={submitDisabled()}
-              aria-describedby={confirming() ? confirmationId() : undefined}
-            >
-              {confirming() ? t("proxy-lower-confirm-submit") : t("proxy-lower-submit")}
-            </button>
-          </div>
+          <FormError id="public-proxy-lower-error" message={validation()} />
+          <BidFormActions
+            command={props.command}
+            confirming={confirming()}
+            backLabel={confirming() ? t("proxy-confirm-back") : t("dialog-cancel")}
+            submitLabel={confirming() ? t("proxy-lower-confirm-submit") : t("proxy-lower-submit")}
+            disabled={submitDisabled()}
+            describedBy={confirming() ? confirmationId() : undefined}
+            onClose={() => props.onClose()}
+          />
         </form>
       </Show>
     </section>

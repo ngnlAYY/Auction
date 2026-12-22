@@ -19,7 +19,7 @@ import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
-import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
+import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { ListingCommentsPanel } from "./comments-panel";
 import { EquipmentPanel } from "./detail";
 import { DetailsEditorDialog } from "./details-editor";
@@ -38,10 +38,10 @@ import { PendingCommand } from "./pending-view";
 import {
   consignmentErrorMessage,
   FeeQuote,
+  listingNotFoundTarget,
+  OwnedListingPage,
   ownedConsignmentHref,
   ownedEquipment,
-  PrivateConsignmentPage,
-  PrivateNotFound,
   PrivateReadError,
 } from "./private-page";
 import { ListingNote } from "./read-view";
@@ -51,32 +51,12 @@ import { createResultResource } from "./result-resource";
 
 /** 本人详情根据规范挂单 ID 重建读取及确认宿主，路由参数变化立即移除旧投影。 */
 export function OwnedDetail(props: RoutePageProps): JSX.Element {
-  const listingId = () => {
-    const value = props.params.listing_id ?? "";
-    return validConsignmentUuid(value) ? value : null;
-  };
   return (
-    <PrivateConsignmentPage
-      title={t("consignment-detail")}
-      heading
-      back={{ label: t("consignment-mine"), href: "/consignment/me" }}
-    >
-      {(userId, canUse) => (
-        <Show
-          when={listingId()}
-          keyed
-          fallback={
-            <PrivateNotFound
-              title={t("consignment-not-found")}
-              href="/consignment/me"
-              label={t("consignment-mine")}
-            />
-          }
-        >
-          {(id) => <Detail userId={userId} listingId={id} canUse={canUse} />}
-        </Show>
+    <OwnedListingPage params={props.params} title={t("consignment-detail")}>
+      {(userId, listingId, canUse) => (
+        <Detail userId={userId} listingId={listingId} canUse={canUse} />
       )}
-    </PrivateConsignmentPage>
+    </OwnedListingPage>
   );
 }
 
@@ -217,11 +197,7 @@ function Detail(props: {
             <PrivateReadError
               error={error()}
               retry={read.restart}
-              notFound={{
-                title: t("consignment-not-found"),
-                href: "/consignment/me",
-                label: t("consignment-mine"),
-              }}
+              notFound={listingNotFoundTarget()}
             />
           )}
         </Match>

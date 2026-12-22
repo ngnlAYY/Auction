@@ -41,7 +41,7 @@ import {
   consignmentCatalogParams,
   levelAccepts,
 } from "./consignment-catalog";
-import { requestPrivateConsignment } from "./consignment-private";
+import { rejectUnbound, requestPrivateConsignment } from "./consignment-private";
 import { type ConsignmentReadError, readPublicConsignment } from "./consignment-status";
 
 const CATALOG_V2 = "/api/v2/consignment/listings";
@@ -212,10 +212,11 @@ export async function purchaseConsignmentListing(
       ["data", "price"],
     ],
   );
-  return result.ok &&
-    (result.value.listing_id !== listingId || !purchaseReceiptAnswers(command, result.value))
-    ? err({ status: 201, code: "invalid_response" })
-    : result;
+  return rejectUnbound(
+    result,
+    201,
+    (value) => value.listing_id !== listingId || !purchaseReceiptAnswers(command, value),
+  );
 }
 
 /**
@@ -323,7 +324,5 @@ export async function fetchOwnedOrder(
     signal,
     ORDER_INTEGERS.map((path) => ["data", ...path]),
   );
-  return result.ok && result.value.contract_id !== contractId
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(result, 200, (value) => value.contract_id !== contractId);
 }

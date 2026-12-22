@@ -8,7 +8,6 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import { asciiEqualsIgnoreCase, rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -23,6 +22,7 @@ import { PublicPager } from "../../pagination";
 import { historyEquipmentNameQuery } from "../../reads/history/filters/validation";
 import { SelectedWorldContext } from "../../shell";
 import type { DetailWorld } from ".";
+import { HistoryReadError } from "./bid-history";
 
 /** 弹窗每页条数；页码只存在于弹窗内，不写地址栏。 */
 const PRICE_HISTORY_PAGE_SIZE = 10;
@@ -119,12 +119,7 @@ export function DetailPriceHistoryDialog(props: {
         <Switch>
           <Match when={snapshot() === undefined}>{null}</Match>
           <Match when={failed()}>
-            <AsyncState
-              kind="error"
-              variant="embedded"
-              title={t("data-error")}
-              retry={{ label: t("data-retry"), onRetry: () => history.restart() }}
-            />
+            <HistoryReadError onRetry={() => history.restart()} />
           </Match>
           <Match when={nonEmptyPage()}>
             {(current) => (

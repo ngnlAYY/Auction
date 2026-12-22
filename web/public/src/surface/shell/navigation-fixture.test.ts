@@ -84,6 +84,7 @@ const load = solidRenderer({
     "../catalog/tables/preview.tsx",
     "../catalog/toast.tsx",
     "../commands/bid.tsx",
+    "../commands/form.tsx",
     "../commands/notice.tsx",
     "../commands/pending.tsx",
     "../commands/retry.tsx",

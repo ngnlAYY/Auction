@@ -278,9 +278,7 @@ export function WorldTabs(): JSX.Element {
                 disabled={option().disabled}
                 onClick={() => worldSwitch.choose(option().value)}
               >
-                {option().value === "all"
-                  ? t("auction-history-world-all")
-                  : worldLabel(option().value)}
+                {worldOptionLabel(option().value)}
               </button>
             )}
           </For>
@@ -336,4 +334,9 @@ export function worldLabel(world: string): string {
     return t("auction-world-main");
   }
   return world === "isekai" ? t("auction-world-isekai") : world;
+}
+
+/** 世界按钮组里一项的文案：跨世界的“全部”与单个世界名。 */
+export function worldOptionLabel(value: string): string {
+  return value === "all" ? t("auction-history-world-all") : worldLabel(value);
 }

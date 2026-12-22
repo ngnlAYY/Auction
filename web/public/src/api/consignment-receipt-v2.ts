@@ -8,6 +8,7 @@ import { err, type Result } from "@auction/web-shared/result";
 
 import {
   type ConsignmentPrivateError,
+  rejectUnbound,
   requestPrivateConsignment,
   validConsignmentUuid,
 } from "./consignment-private";
@@ -44,7 +45,5 @@ export async function fetchOwnedCommandReceiptV2(
     signal,
     RECEIPT_INTEGERS,
   );
-  return result.ok && result.value.command_id !== commandId
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  return rejectUnbound(result, 200, (value) => value.command_id !== commandId);
 }

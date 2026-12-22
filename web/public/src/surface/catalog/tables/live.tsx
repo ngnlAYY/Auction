@@ -2,7 +2,6 @@
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -21,20 +20,17 @@ import {
 } from "../columns/visibility";
 import { recoveryDialogInput } from "../command-scope";
 import { CatalogViewButton, useCatalogDetailEntry } from "../detail/entry";
+import { type CountdownDisplay, countdownClass, useCountdownDisplay } from "../presentation";
 import {
-  type CountdownDisplay,
-  countdownClass,
-  lotStatusLabel,
-  lotStatusTone,
-  useCountdownDisplay,
-} from "../presentation";
-import { CatalogEquipmentCells, CatalogEquipmentName, CatalogParticipant } from "../rows";
+  CatalogEquipmentCells,
+  CatalogIdentityCells,
+  CatalogParticipant,
+  CatalogStatusCell,
+} from "../rows";
 import { CatalogTableHead } from "./head";
 
-/** 竞价期目录表格；列与 colgroup 宽度随可见列归一化，行以 lot_id 为稳定 key。 */
-export function LiveCatalogTable(props: {
-  readonly rows: readonly CatalogRow[];
-  readonly visibility: CatalogVisibility;
+/** 整张表共用、逐行原样下传的场次与会话条件。 */
+interface LiveRowPolicy {
   readonly showCommands: boolean;
   readonly canBid: boolean;
   readonly allowSlow: boolean;
@@ -43,7 +39,15 @@ export function LiveCatalogTable(props: {
   readonly sessionReady: boolean;
   readonly authenticated: boolean;
   readonly viewerPlayerId: string | null;
-}): JSX.Element {
+}
+
+/** 竞价期目录表格；列与 colgroup 宽度随可见列归一化，行以 lot_id 为稳定 key。 */
+export function LiveCatalogTable(
+  props: LiveRowPolicy & {
+    readonly rows: readonly CatalogRow[];
+    readonly visibility: CatalogVisibility;
+  },
+): JSX.Element {
   // colgroup 分配完整百分比宽度；窄屏由 CSS 将同一行列 DOM 展示为字段卡片。
   const layout = createValueMemo(() =>
     props.showCommands ? "public-catalog-live" : "public-catalog-settled",
@@ -93,22 +97,10 @@ function LiveRowCountdown(props: { readonly remaining: string }): JSX.Element {
 }
 
 /** 竞价期目录行：展示实时价格、领先与倒计时，并在竞价中的拍品上提供出价与标记命令。 */
-export function LiveCatalogRow(props: {
-  readonly row: CatalogRow;
-  readonly showCommands: boolean;
-  readonly canBid: boolean;
-  readonly allowSlow: boolean;
-  /** 该场冻结策略的代理默认模式；往期目录拼装的已结算场次为 null。 */
-  readonly proxyDefaultMode: string | null;
-  readonly sessionReady: boolean;
-  readonly authenticated: boolean;
-  readonly viewerPlayerId: string | null;
-}): JSX.Element {
+export function LiveCatalogRow(props: LiveRowPolicy & { readonly row: CatalogRow }): JSX.Element {
   // 出价与标记只属于竞价期内仍在竞价的拍品；查看入口对每一行都保留。
   const commands = createValueMemo(() => props.showCommands && props.row.status === "live");
   const detail = useCatalogDetailEntry(() => props.row, commands);
-  const statusLabel = createValueMemo(() => lotStatusLabel(props.row.status));
-  const statusTone = createValueMemo(() => lotStatusTone(props.row.status));
   const isLeading = createValueMemo(() => {
     const viewer = props.viewerPlayerId;
     const leader = props.row.leaderName;
@@ -169,17 +161,7 @@ export function LiveCatalogRow(props: {
       onClick={(event) => detail.click(event)}
       onKeyDown={(event) => detail.keydown(event)}
     >
-      <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
-        {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
-        <span class="public-auction-catalog__code ui-code">{props.row.code}</span>
-      </td>
-      <td
-        class="public-auction-catalog__name"
-        hidden={hiddenColumns.item()}
-        data-label={t("catalog-item")}
-      >
-        <CatalogEquipmentName name={props.row.name} gameEquipmentUrl={props.row.gameEquipmentUrl} />
-      </td>
+      <CatalogIdentityCells row={props.row} />
       <CatalogEquipmentCells row={props.row} />
       <td
         class="public-auction-catalog__amount public-auction-catalog__number"
@@ -228,13 +210,7 @@ export function LiveCatalogRow(props: {
           <LiveRowCountdown remaining={props.row.remaining} />
         </Show>
       </td>
-      <td
-        class="public-auction-catalog__status"
-        hidden={hiddenColumns.status()}
-        data-label={t("catalog-status")}
-      >
-        <span class={badgeClass(statusTone())}>{statusLabel()}</span>
-      </td>
+      <CatalogStatusCell status={props.row.status} />
       <td
         class="public-auction-catalog__actions"
         hidden={hiddenColumns.actions()}
