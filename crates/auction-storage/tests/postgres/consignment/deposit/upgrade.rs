@@ -7,6 +7,7 @@ use sqlx::AssertSqlSafe;
 
 use super::support::{START, USER_1, parse_uuid, succeeds};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow};
 use crate::support::{TestDatabase, fixtures};
 
 const OLD_MAIL: &str = "70000000-0000-0000-0000-000000000001";
@@ -69,25 +70,24 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
     .bind(parse_uuid(USER_1))
     .run(pool, "写入卖家")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 7001, 'Fake upgraded auction', 'settled', $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        parse_uuid(OLD_AUCTION),
+        "main",
+        7001,
+        "Fake upgraded auction",
+        "settled",
+        (start, start),
+        &fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(parse_uuid(OLD_AUCTION))
-    .bind(start)
-    .bind(fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入旧场次")
+    .insert(pool, "写入旧场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'fake_upgrade_intake', $2, decode(repeat('71', 32), 'hex'), 'accepted')",
-    )
-    .bind(parse_uuid(OLD_INTAKE_COMMAND))
-    .bind(parse_uuid(OLD_AUCTION))
-    .run(pool, "写入旧投稿命令")
+    CommandRow {
+        command_id: parse_uuid(OLD_INTAKE_COMMAND),
+        kind: "fake_upgrade_intake",
+        aggregate_id: parse_uuid(OLD_AUCTION),
+        request_hash: &[0x71; 32],
+    }
+    .insert(pool, "写入旧投稿命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions

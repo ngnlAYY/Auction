@@ -12,6 +12,7 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::fixtures::{policy_snapshot, seed_user, stable_id};
+use super::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 use crate::support::query_ext::RunExt;
 
 pub const START_PRICE: i64 = 50_000;
@@ -44,19 +45,17 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
     let deadline = Timestamp::now() + Duration::hours(2);
     let opened = deadline - Duration::hours(4);
     let auction_id = stable_id(seed, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, $5, 1, $6, 'live', $2, $2, $3, $3, $2, $2, $4)",
+    AuctionRow::new(
+        auction_id,
+        world,
+        1,
+        seed,
+        "live",
+        (opened, deadline),
+        &policy_snapshot(deadline, START_PRICE, BID_STEP),
     )
-    .bind(auction_id)
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .bind(world)
-    .bind(seed)
-    .run(pool, "写入测试场次")
+    .opened()
+    .insert(pool, "写入测试场次")
     .await;
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
         .bind(format!("auction:{auction_id}"))
@@ -74,18 +73,15 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         let index = i32::try_from(index).expect("夹具序号");
         let equipment_id = stable_id(seed, &format!("equipment-{index}"));
         let external_id = format!("{}", spec.external_base + index);
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, $6, $2, $3, $4, '{}'::jsonb, $5)",
+        EquipmentRow::new(
+            equipment_id,
+            world,
+            &external_id,
+            &format!("{seed} equipment {index}"),
+            category,
+            opened,
         )
-        .bind(equipment_id)
-        .bind(&external_id)
-        .bind(format!("{seed} equipment {index}"))
-        .bind(category)
-        .bind(opened)
-        .bind(world)
-        .run(pool, "写入测试装备")
+        .insert(pool, "写入测试装备")
         .await;
 
         // 结算需要卖方身份：每件 lot 挂一条 Admin 来源的寄售记录。
@@ -94,15 +90,13 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         let mut fingerprint = [0_u8; 32];
         fingerprint[..16].copy_from_slice(submission_id.as_bytes());
         fingerprint[16..].copy_from_slice(command_id.as_bytes());
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-        )
-        .bind(command_id)
-        .bind(auction_id)
-        .bind(fingerprint.as_slice())
-        .run(pool, "写入寄售来源命令")
+        CommandRow {
+            command_id,
+            kind: "admin_intake_item",
+            aggregate_id: auction_id,
+            request_hash: &fingerprint,
+        }
+        .insert(pool, "写入寄售来源命令")
         .await;
         sqlx::query(
             "INSERT INTO public.auction_submissions
@@ -121,24 +115,21 @@ pub async fn seed_live_auction(admin: &DatabaseStore, spec: &LiveAuctionSpec<'_>
         .await;
 
         let lot_id = stable_id(seed, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $6,
-                     CASE WHEN $5 = 'live' THEN $7 END, $8, $9, $10)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(index + 1)
-        .bind(status)
-        .bind(START_PRICE)
-        .bind(deadline)
-        .bind(category)
-        .bind(category_number)
-        .bind(submission_id)
-        .run(pool, "写入测试 lot")
+        LotRow {
+            current_price: Some(START_PRICE),
+            effective_end_at: (status == "live").then_some(deadline),
+            submission_id: Some(submission_id),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                index + 1,
+                status,
+                START_PRICE,
+                (category, category_number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
         lots.push(lot_id);
         external_ids.push(external_id);

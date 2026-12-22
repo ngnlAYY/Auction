@@ -8,12 +8,10 @@ use std::assert_matches;
 use auction_storage::{DatabaseStore, RecoveryPreflightError, RetentionInventoryError};
 
 use crate::support;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn database_name(store: &DatabaseStore) -> String {
-    sqlx::query_scalar("SELECT current_database()")
-        .fetch_one(store.postgres_pool())
-        .await
-        .expect("读取数据库名")
+    sqlx::query_scalar("SELECT current_database()").one(store.postgres_pool(), "读取数据库名").await
 }
 
 #[tokio::test]
@@ -41,9 +39,8 @@ async fn postgres_maintenance_evidence_reads_schema_identity_and_current_history
     assert!(!preflight.restore_preflight_passed, "已有 schema 的库不能作为恢复目标");
 
     sqlx::query("UPDATE public.auction_schema_identity SET application = 'other'")
-        .execute(store.postgres_pool())
-        .await
-        .expect("改写 schema 身份");
+        .run(store.postgres_pool(), "改写 schema 身份")
+        .await;
     assert_matches!(
         store.collect_retention_inventory(&name).await,
         Err(RetentionInventoryError::SchemaIdentityInvalid)
@@ -82,9 +79,8 @@ async fn postgres_recovery_preflight_counts_database_local_foreign_objects() {
     assert!(empty.restore_preflight_passed);
 
     sqlx::query("CREATE FOREIGN DATA WRAPPER recovery_preflight_fdw")
-        .execute(store.postgres_pool())
-        .await
-        .expect("创建 foreign-data wrapper");
+        .run(store.postgres_pool(), "创建 foreign-data wrapper")
+        .await;
     let wrapper = store.collect_recovery_preflight(&name).await.expect("FDW 恢复预检");
     assert_eq!(wrapper.user_object_count, 1, "FDW wrapper 的 catalog identity 必须计数");
     assert!(!wrapper.restore_preflight_passed, "仅有 FDW wrapper 的目标也必须拒绝");
@@ -93,9 +89,8 @@ async fn postgres_recovery_preflight_counts_database_local_foreign_objects() {
         "CREATE SERVER recovery_preflight_server
          FOREIGN DATA WRAPPER recovery_preflight_fdw",
     )
-    .execute(store.postgres_pool())
-    .await
-    .expect("创建 foreign server");
+    .run(store.postgres_pool(), "创建 foreign server")
+    .await;
     let server = store.collect_recovery_preflight(&name).await.expect("server 恢复预检");
     assert_eq!(server.user_object_count, 2, "foreign server 的 catalog identity 必须计数");
     assert!(!server.restore_preflight_passed, "含 foreign server 的目标必须拒绝");
@@ -104,9 +99,8 @@ async fn postgres_recovery_preflight_counts_database_local_foreign_objects() {
         "CREATE USER MAPPING FOR CURRENT_USER
          SERVER recovery_preflight_server",
     )
-    .execute(store.postgres_pool())
-    .await
-    .expect("创建 user mapping");
+    .run(store.postgres_pool(), "创建 user mapping")
+    .await;
     let mapping = store.collect_recovery_preflight(&name).await.expect("mapping 恢复预检");
     assert_eq!(mapping.user_object_count, 3, "user mapping 的 catalog identity 必须计数");
     assert!(!mapping.restore_preflight_passed, "含 user mapping 的目标必须拒绝");

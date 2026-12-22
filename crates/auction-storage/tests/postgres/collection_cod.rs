@@ -44,6 +44,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 const SEED: &str = "collection-cod";
 const WINNER: &str = "collection-cod-winner";
@@ -173,56 +174,38 @@ async fn seed_case_with_delivery(
         json!(RECOVERY_POLICY_VERSION),
         "场次快照冻结当前默认恢复策略 v1"
     );
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, $2, 7, 'collection cod', 'settled', $3, $3, $3, $3, $3, $3, $4)",
-    )
-    .bind(auction)
-    .bind(world)
-    .bind(ended)
-    .bind(&policy)
-    .run(pool, "写入已结算场次")
-    .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'collection-cod-settlement', $2, $3, 'accepted')",
-    )
-    .bind(command)
-    .bind(auction)
-    .bind([6_u8; 32].as_slice())
-    .run(pool, "写入结算命令")
+    AuctionRow::new(auction, world, 7, "collection cod", "settled", (ended, ended), &policy)
+        .opened()
+        .insert(pool, "写入已结算场次")
+        .await;
+    CommandRow {
+        command_id: command,
+        kind: "collection-cod-settlement",
+        aggregate_id: auction,
+        request_hash: &[6_u8; 32],
+    }
+    .insert(pool, "写入结算命令")
     .await;
     let equipment = id("equipment");
     let external_equipment_id =
         if payment == Payment::EquipmentCod { "9400401" } else { "9400402" }.to_owned();
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, $2, $3, $4, 'weapon', '{}'::jsonb, $5)",
+    EquipmentRow::new(
+        equipment,
+        world,
+        &external_equipment_id,
+        EQUIPMENT_NAME,
+        "weapon",
+        ended - Duration::days(2),
     )
-    .bind(equipment)
-    .bind(world)
-    .bind(&external_equipment_id)
-    .bind(EQUIPMENT_NAME)
-    .bind(ended - Duration::days(2))
-    .run(pool, "写入测试装备")
+    .insert(pool, "写入测试装备")
     .await;
     let lot = id("lot");
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', $4, $4, $5, 'weapon', 1)",
-    )
-    .bind(lot)
-    .bind(auction)
-    .bind(equipment)
-    .bind(END_PRICE)
-    .bind(ended)
-    .run(pool, "写入测试 lot")
+    LotRow {
+        current_price: Some(END_PRICE),
+        effective_end_at: Some(ended),
+        ..LotRow::new(lot, auction, equipment, 1, "sold", END_PRICE, ("weapon", 1))
+    }
+    .insert(pool, "写入测试 lot")
     .await;
     // 与生产结算写入（`settlement/facts.rs`）一致：metadata 只含冻结模式的 policy 标签。
     sqlx::query(
@@ -801,9 +784,8 @@ async fn internal_command(store: &DatabaseStore, obligation: Uuid) -> Settlement
     let recipient_version: i64 =
         sqlx::query_scalar("SELECT state_version FROM public.users WHERE id = $1")
             .bind(claim.recipient_user_id.expect("内部履约收件人"))
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取收件人版本");
+            .one(store.postgres_pool(), "读取收件人版本")
+            .await;
     let recipient_version = u64::try_from(recipient_version).expect("收件人版本必须为非负数");
     SettlementInternalCommand::new(claim, Some(recipient_version), false)
         .expect("构造稳定内部履约命令")
@@ -1678,8 +1660,7 @@ async fn postgres_migration_120_accepts_historical_superseded_record_carrier_iss
     let applied: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM public._sqlx_migrations WHERE version = 120",
     )
-    .fetch_one(maintenance.postgres_pool())
-    .await
-    .expect("确认迁移 120 已应用");
+    .one(maintenance.postgres_pool(), "确认迁移 120 已应用")
+    .await;
     assert_eq!(applied, 1, "升级路径必须执行迁移 120");
 }

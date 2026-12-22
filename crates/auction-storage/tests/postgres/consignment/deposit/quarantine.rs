@@ -22,6 +22,7 @@ use super::envelopes::{observation, quarantine_command, repository, seed_base, w
 use super::support::claim_fence;
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::EquipmentRow;
 
 fn at(value: &str) -> auction_time::Timestamp {
     auction_time::Timestamp::parse_from_rfc3339(value).expect("固定时刻")
@@ -254,14 +255,15 @@ async fn insert_source_observation(
 async fn insert_history_blocking_equipment(pool: &sqlx::PgPool) {
     // 同一规范 EID 的历史装备行没有 lot，接受原语判定为 HistoryUnproven；不建 lot 可避免
     // 与 seed_base 已有的寄售强占用触发器争用同一实物。
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', '42', 'Fake Historical Gear', 'Weapon', '{}'::jsonb, $2)",
+    EquipmentRow::new(
+        Uuid::new_v4(),
+        "main",
+        "42",
+        "Fake Historical Gear",
+        "Weapon",
+        at("2026-01-01T06:00:00Z"),
     )
-    .bind(Uuid::new_v4())
-    .bind(at("2026-01-01T06:00:00Z"))
-    .run(pool, "写入观察后的历史装备行")
+    .insert(pool, "写入观察后的历史装备行")
     .await;
 }
 

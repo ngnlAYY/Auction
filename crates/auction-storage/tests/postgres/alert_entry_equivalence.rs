@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 水位查询的入口限制；换成 `WHERE true` 即不限入口、分类全部义务。
 const SNAPSHOT_ENTRY_FILTER: &str =
@@ -194,26 +195,25 @@ async fn seed_matrix(pool: &PgPool) {
     let command = stable_id(SEED, "command");
     let buyer = stable_id(SEED, "buyer");
     seed_user(pool, buyer, "alert-entry-buyer").await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 7, 'alert entry', 'settled', $2, $2, $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        auction,
+        "main",
+        7,
+        "alert entry",
+        "settled",
+        (ended, ended),
+        &policy_snapshot(ended, 1_000, 100),
     )
-    .bind(auction)
-    .bind(ended)
-    .bind(policy_snapshot(ended, 1_000, 100))
-    .run(pool, "写入已结算场次")
+    .opened()
+    .insert(pool, "写入已结算场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'alert-entry-settlement', $2, $3, 'accepted')",
-    )
-    .bind(command)
-    .bind(auction)
-    .bind([7_u8; 32].as_slice())
-    .run(pool, "写入结算命令")
+    CommandRow {
+        command_id: command,
+        kind: "alert-entry-settlement",
+        aggregate_id: auction,
+        request_hash: &[7_u8; 32],
+    }
+    .insert(pool, "写入结算命令")
     .await;
 
     for (number, kind, state, execution, dormant, delivery_status, error, prerequisite, hours) in
@@ -222,29 +222,22 @@ async fn seed_matrix(pool: &PgPool) {
         let lot = case_id("lot", number);
         let equipment = case_id("equipment", number);
         let obligation = case_id("obligation", number);
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, 'main', $2, $3, 'weapon', '{}'::jsonb, $4)",
+        EquipmentRow::new(
+            equipment,
+            "main",
+            &format!("{}", 7_700_000 + number),
+            &format!("Alert entry equipment {number}"),
+            "weapon",
+            ended - Duration::days(1),
         )
-        .bind(equipment)
-        .bind(format!("{}", 7_700_000 + number))
-        .bind(format!("Alert entry equipment {number}"))
-        .bind(ended - Duration::days(1))
-        .run(pool, "写入装备")
+        .insert(pool, "写入装备")
         .await;
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number)
-             VALUES ($1, $2, $3, $4, 'sold', 1000, 1000, $5, 'weapon', $4)",
-        )
-        .bind(lot)
-        .bind(auction)
-        .bind(equipment)
-        .bind(number)
-        .bind(ended)
-        .run(pool, "写入 lot")
+        LotRow {
+            current_price: Some(1000),
+            effective_end_at: Some(ended),
+            ..LotRow::new(lot, auction, equipment, number, "sold", 1000, ("weapon", number))
+        }
+        .insert(pool, "写入 lot")
         .await;
         let to_user = matches!(kind, "winner_equipment_cod" | "buyer_refund");
         // 前置义务必须与本义务同场次/同 lot/同装备（迁移 000147）；为每个带前置的用例

@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::query_ext::FetchExt;
 
 const QUOTA: FeedbackQuota = FeedbackQuota { limit: 3, window_seconds: 3_600 };
 
@@ -258,9 +259,8 @@ async fn postgres_feedback_disposition_is_one_audited_fact_per_feedback() {
         "SELECT actor_type, actor_id, action, entity_id, source, metadata::text
          FROM public.audit_records WHERE entity_type = 'feedback'",
     )
-    .fetch_all(owner.postgres_pool())
-    .await
-    .expect("读取审计");
+    .all(owner.postgres_pool(), "读取审计")
+    .await;
     let [(actor_type, actor_id, action, entity_id, source, metadata)] = audits.as_slice() else {
         panic!("应恰有一条反馈审计：{audits:?}");
     };

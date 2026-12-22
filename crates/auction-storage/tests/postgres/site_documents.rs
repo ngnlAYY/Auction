@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::doubles::SystemClock;
+use crate::support::query_ext::FetchExt;
 
 fn port(store: &DatabaseStore) -> DatabaseAdminRulesCommands<SystemClock> {
     DatabaseAdminRulesCommands::new(Arc::new(store.clone()), Arc::new(SystemClock))
@@ -215,9 +216,8 @@ async fn postgres_site_document_publish_audits_by_kind() {
         "SELECT action, entity_type, entity_id FROM public.audit_records
          WHERE action IN ('rules.publish', 'about.publish') ORDER BY action",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取审计");
+    .all(store.postgres_pool(), "读取审计")
+    .await;
     let facts = rows
         .iter()
         .map(|row| {

@@ -195,8 +195,12 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
                  '{\"schema_version\":1,\"operation\":\"send\",\"world\":\"main\",\"template\":\"recovery_payment_reminder\"}'::jsonb,
                  'pending', $4, decode(repeat('4c',32),'hex'), transaction_timestamp(), 1)",
     )
-    .bind(delivery_id).bind(prepare).bind(format!("recovery:{}", parent.recovery_id)).bind(activate)
-    .execute(pool).await.expect("写入恢复提醒投递");
+    .bind(delivery_id)
+    .bind(prepare)
+    .bind(format!("recovery:{}", parent.recovery_id))
+    .bind(activate)
+    .run(pool, "写入恢复提醒投递")
+    .await;
     sqlx::query(
         "INSERT INTO public.settlement_recovery_actions
             (id, recovery_id, kind, ordinal, execution_state, delivery_id, prepare_command_id,
@@ -205,17 +209,26 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
                  decode(repeat('4b',32),'hex'), $4, decode(repeat('4c',32),'hex'),
                  'recovery_delivery_failed', clock_timestamp())",
     )
-    .bind(parent.recovery_id).bind(delivery_id).bind(prepare).bind(activate)
-    .execute(pool).await.expect("写入失败提醒动作");
+    .bind(parent.recovery_id)
+    .bind(delivery_id)
+    .bind(prepare)
+    .bind(activate)
+    .run(pool, "写入失败提醒动作")
+    .await;
     let action = DeliveryAdminAction::RetryFailed;
     let fence = stage_delivery(pool, delivery_id, action).await;
 
     for parent_blocker in ["recovery_delivery_conflict", "recovery_delivery_failed"] {
         sqlx::query("UPDATE public.settlement_recoveries SET blocking_code = $2, manual_reconcile_delivery_id = NULL WHERE id = $1")
-            .bind(parent.recovery_id).bind(parent_blocker).execute(pool).await.expect("设置父恢复阻断");
+            .bind(parent.recovery_id)
+            .bind(parent_blocker)
+            .run(pool, "设置父恢复阻断")
+            .await;
         if parent_blocker == "recovery_delivery_failed" {
             sqlx::query("UPDATE public.settlement_recovery_actions SET execution_state = 'failed', last_error_code = 'fixture_failed' WHERE recovery_id = $1 AND kind = 'buyer_blacklist'")
-                .bind(parent.recovery_id).execute(pool).await.expect("保留另一动作的失败阻断");
+                .bind(parent.recovery_id)
+                .run(pool, "保留另一动作的失败阻断")
+                .await;
         }
         let (detail, guard, _) = store.detail_with_guard(delivery_id).await.expect("读取阻断投影");
         assert_eq!(detail.delivery.fencing_version, fence);
@@ -231,7 +244,9 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
     }
 
     sqlx::query("UPDATE public.settlement_recovery_actions SET execution_state = 'satisfied', last_error_code = NULL WHERE recovery_id = $1 AND kind = 'buyer_blacklist'")
-        .bind(parent.recovery_id).execute(pool).await.expect("其它动作已完成");
+        .bind(parent.recovery_id)
+        .run(pool, "其它动作已完成")
+        .await;
     let (_, guard, _) = store.detail_with_guard(delivery_id).await.expect("读取准入投影");
     assert_eq!(guard.projected_blocker(action), None);
     let result = store
@@ -244,7 +259,10 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
         "SELECT action.execution_state, recovery.blocking_code
          FROM public.settlement_recovery_actions action JOIN public.settlement_recoveries recovery ON recovery.id = action.recovery_id
          WHERE action.delivery_id = $1",
-    ).bind(delivery_id).fetch_one(pool).await.expect("读取同事务恢复投影");
+    )
+    .bind(delivery_id)
+    .one(pool, "读取同事务恢复投影")
+    .await;
     assert_eq!(state, ("enqueued".to_owned(), None));
 }
 

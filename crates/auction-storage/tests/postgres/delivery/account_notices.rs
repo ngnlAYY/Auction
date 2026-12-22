@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use super::fence::sent_result;
 use crate::support;
-use crate::support::query_ext::{FetchExt, scalar};
+use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 fn rekey_command(
     template: MailNotificationTemplate,
@@ -117,9 +117,8 @@ async fn insert_reply_user(store: &DatabaseStore, mirror: Option<&str>) -> Uuid 
     )
     .bind(user_id)
     .bind(mirror)
-    .execute(store.postgres_pool())
-    .await
-    .unwrap();
+    .run(store.postgres_pool(), "写入 users")
+    .await;
     user_id
 }
 
@@ -318,9 +317,8 @@ async fn postgres_login_key_reply_sends_when_legacy_mirror_disagrees_with_userna
     // 只在本用例的独立克隆库构造迁移前不同名的历史形态；被测端口仍使用运行账号。
     let maintenance = database.maintenance_store().await.unwrap();
     sqlx::query("ALTER TABLE public.users DROP CONSTRAINT users_name_compatibility_check")
-        .execute(maintenance.postgres_pool())
-        .await
-        .unwrap();
+        .run(maintenance.postgres_pool(), "变更 users")
+        .await;
     maintenance.postgres_pool().close().await;
     let store = database.store().await.unwrap();
     let user_id = insert_reply_user(&store, Some("HistoricalMirror")).await;
@@ -352,9 +350,8 @@ async fn assert_compatible_failure(
     let metadata: serde_json::Value =
         sqlx::query_scalar("SELECT result_metadata FROM public.deliveries WHERE id = $1")
             .bind(claim.delivery_id)
-            .fetch_one(store.postgres_pool())
-            .await
-            .unwrap();
+            .one(store.postgres_pool(), "读取 deliveries")
+            .await;
     assert_eq!(metadata["preflight_reason"], "recipient_renamed");
     assert_eq!(metadata["write_started"], false);
     assert_eq!(metadata["outcome_unknown"], false);
@@ -366,9 +363,8 @@ async fn assert_compatible_failure(
            AND metadata ->> 'outcome_unknown' = 'false'",
     )
     .bind(claim.delivery_id.to_string())
-    .fetch_one(store.postgres_pool())
-    .await
-    .unwrap();
+    .one(store.postgres_pool(), "读取 audit_records")
+    .await;
     assert_eq!(audit_count, 1);
     if !sending {
         // v0.1.8: crates/auction-storage/src/database/delivery/admin/mapping/evidence.rs
@@ -424,9 +420,8 @@ async fn postgres_login_key_reply_fails_before_body_preparation_after_rebind() {
                  VALUES ($1, 'RekeyPlayer', 'RekeyPlayer', decode(repeat('39', 32), 'hex'))",
     )
     .bind(Uuid::new_v4())
-    .execute(store.postgres_pool())
-    .await
-    .unwrap();
+    .run(store.postgres_pool(), "写入 users")
+    .await;
     assert_binding_rejected(&store, &claim, "claimed").await;
 }
 
@@ -506,9 +501,8 @@ async fn postgres_admin_login_key_retry_rejects_rebind_without_changing_failed_o
             "SELECT count(*) FROM public.delivery_admin_commands WHERE command_id = $1",
         )
         .bind(command.command_id)
-        .fetch_one(store.postgres_pool())
-        .await
-        .unwrap();
+        .one(store.postgres_pool(), "读取 delivery_admin_commands")
+        .await;
         assert_eq!(ledger_entries, 0);
     }
 }

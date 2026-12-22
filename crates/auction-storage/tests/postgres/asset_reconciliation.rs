@@ -13,6 +13,7 @@ use auction_time::{Duration, Timestamp};
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, stable_id};
 use crate::support::query_ext::RunExt;
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow};
 
 const SEED: &str = "asset-reconciliation";
 /// 投稿来源引用的外部装备 ID：应持但未被观察到。
@@ -28,17 +29,17 @@ async fn seed(pool: &sqlx::PgPool) {
     let opened = now - Duration::hours(1);
     let deadline = now + Duration::hours(2);
     let auction_id = stable_id(SEED, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'asset reconciliation', 'live', $2, $2, $3, $3, $2, $2, $4)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        1,
+        "asset reconciliation",
+        "live",
+        (opened, deadline),
+        &policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入测试场次")
+    .opened()
+    .insert(pool, "写入测试场次")
     .await;
 
     let command_id = stable_id(SEED, "submission-command");
@@ -46,15 +47,13 @@ async fn seed(pool: &sqlx::PgPool) {
     let mut fingerprint = [0_u8; 32];
     fingerprint[..16].copy_from_slice(submission_id.as_bytes());
     fingerprint[16..].copy_from_slice(command_id.as_bytes());
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .bind(fingerprint.as_slice())
-    .run(pool, "写入投稿来源命令")
+    CommandRow {
+        command_id,
+        kind: "admin_intake_item",
+        aggregate_id: auction_id,
+        request_hash: &fingerprint,
+    }
+    .insert(pool, "写入投稿来源命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
@@ -71,15 +70,15 @@ async fn seed(pool: &sqlx::PgPool) {
     .run(pool, "写入投稿记录")
     .await;
 
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, collected_at)
-         VALUES ($1, 'main', $2, 'asset reconciliation stock', 'weapon', $3)",
+    EquipmentRow::new(
+        stable_id(SEED, "stock-equipment"),
+        "main",
+        STOCK_EQUIPMENT,
+        "asset reconciliation stock",
+        "weapon",
+        opened,
     )
-    .bind(stable_id(SEED, "stock-equipment"))
-    .bind(STOCK_EQUIPMENT)
-    .bind(opened)
-    .run(pool, "写入普通库存装备")
+    .insert(pool, "写入普通库存装备")
     .await;
 }
 

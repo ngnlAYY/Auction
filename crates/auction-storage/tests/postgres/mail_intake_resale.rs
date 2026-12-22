@@ -15,32 +15,25 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::seed_user;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
-    json!({
-        "schema_version": 5,
-        "start_price": 50000,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": now,
-        "settlement": {
+    historic_policy(
+        now,
+        50_000,
+        100_000,
+        100,
+        json!({
             "version": 2,
             "mode": "hold_curve_v2",
             "compensation_pool_enabled": true,
             "anchors": []
-        },
-        "recovery": {"version": 2, "payment_timeout_seconds": 86400, "mode": "remind_v1"},
-        "bidding_version": 2
-    })
+        }),
+        json!({"version": 2, "payment_timeout_seconds": 86_400, "mode": "remind_v1"}),
+    )
 }
 
 #[tokio::test]
@@ -60,17 +53,19 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     let policy = policy_snapshot(now);
 
     seed_user(pool, winner, "seller01").await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', '900000001', 'Legendary Ethereal Great Mace of the Vampire',
-                 'Two-Handed', $2, $3)",
-    )
-    .bind(equipment)
-    .bind(json!({"type":"Two-Handed","quality":"Legendary","prefix":"Ethereal",
-                 "suffix":"of the Vampire","tradeable":true,"level":100,"stats":{}}))
-    .bind(now - TimeDelta::days(20))
-    .run(pool, "equipment")
+    EquipmentRow {
+        attributes: Some(&json!({"type":"Two-Handed","quality":"Legendary","prefix":"Ethereal",
+                 "suffix":"of the Vampire","tradeable":true,"level":100,"stats":{}})),
+        ..EquipmentRow::new(
+            equipment,
+            "main",
+            "900000001",
+            "Legendary Ethereal Great Mace of the Vampire",
+            "Two-Handed",
+            now - TimeDelta::days(20),
+        )
+    }
+    .insert(pool, "equipment")
     .await;
     sqlx::query(
         "INSERT INTO public.equipment_secrets
@@ -83,39 +78,33 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .bind(fingerprint)
     .run(pool, "equipment secret")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'old resale auction', 'settled', $2, $2, $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        old_auction,
+        "main",
+        1,
+        "old resale auction",
+        "settled",
+        (now - TimeDelta::days(20), now - TimeDelta::days(20)),
+        &policy,
     )
-    .bind(old_auction)
-    .bind(now - TimeDelta::days(20))
-    .bind(&policy)
-    .run(pool, "old auction")
+    .opened()
+    .insert(pool, "old auction")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'settlement-test', $2, $3, 'accepted')",
-    )
-    .bind(old_command)
-    .bind(old_auction)
-    .bind([1_u8; 32].as_slice())
-    .run(pool, "old command")
+    CommandRow {
+        command_id: old_command,
+        kind: "settlement-test",
+        aggregate_id: old_auction,
+        request_hash: &[1_u8; 32],
+    }
+    .insert(pool, "old command")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             leader_user_id, effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 50000, 50000, $4, $5,  'Two-Handed', 1)",
-    )
-    .bind(old_lot)
-    .bind(old_auction)
-    .bind(equipment)
-    .bind(winner)
-    .bind(now - TimeDelta::days(20))
-    .run(pool, "old lot")
+    LotRow {
+        current_price: Some(50_000),
+        leader_user_id: Some(winner),
+        effective_end_at: Some(now - TimeDelta::days(20)),
+        ..LotRow::new(old_lot, old_auction, equipment, 1, "sold", 50_000, ("Two-Handed", 1))
+    }
+    .insert(pool, "old lot")
     .await;
     sqlx::query(
         "INSERT INTO public.deliveries
@@ -163,17 +152,10 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     .await;
 
     let mut target_tx = pool.begin().await.expect("target tx");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 2, 'new resale target', 'draft', $2, $2, $2, $2, $2, $2, $3)",
-    )
-    .bind(target_auction)
-    .bind(now)
-    .bind(&policy)
-    .run(&mut *target_tx, "target auction")
-    .await;
+    AuctionRow::new(target_auction, "main", 2, "new resale target", "draft", (now, now), &policy)
+        .opened()
+        .insert(&mut *target_tx, "target auction")
+        .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
          VALUES ('main', $1, 'draft')",

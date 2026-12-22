@@ -34,9 +34,8 @@ async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
     )
     .bind(position.created_at)
     .bind(position.delivery_id)
-    .execute(store.postgres_pool())
-    .await
-    .expect("保留已处理投递的轮转位置");
+    .run(store.postgres_pool(), "保留已处理投递的轮转位置")
+    .await;
     let batch = store.unproven_sends("main", 10).await.expect("同时读游标与空候选");
     assert!(batch.candidates.is_empty());
     assert_eq!(batch.position, Some(position));

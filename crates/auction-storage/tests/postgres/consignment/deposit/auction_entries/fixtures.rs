@@ -27,6 +27,7 @@ use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support::doubles::{FixedClock, FixedSealer, PlainCrypto};
 use crate::support::fixtures;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::{AuctionRow, CommandRow};
 
 /// 固定外部来源：每次读取返回指定原文 EID 的合法公开快照。
 pub(super) struct TestSource {
@@ -311,18 +312,16 @@ pub(super) async fn seed_draft_target(pool: &PgPool, world_id: &str, sequence: i
     let auction_id = Uuid::new_v4();
     let at = Timestamp::now() - Duration::hours(1);
     let mut transaction = pool.begin().await.expect("开启 draft 目标事务");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, $2, $3, 'Fake entry target', 'draft', $4, $4, $4, $4, $5)",
+    AuctionRow::new(
+        auction_id,
+        world_id,
+        sequence,
+        "Fake entry target",
+        "draft",
+        (at, at),
+        &fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(world_id)
-    .bind(sequence)
-    .bind(at)
-    .bind(fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000))
-    .run(&mut *transaction, "写入 draft 场次")
+    .insert(&mut *transaction, "写入 draft 场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
@@ -382,15 +381,13 @@ pub(super) async fn seed_confirmable_recovery(
 
     let submission_id = Uuid::new_v4();
     let source_command = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'relist-fixture', $2, $3, 'accepted')",
-    )
-    .bind(source_command)
-    .bind(sale.auction_id)
-    .bind([3_u8; 32].as_slice())
-    .run(pool, "写入投稿命令")
+    CommandRow {
+        command_id: source_command,
+        kind: "relist-fixture",
+        aggregate_id: sale.auction_id,
+        request_hash: &[3_u8; 32],
+    }
+    .insert(pool, "写入投稿命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions
@@ -620,15 +617,13 @@ pub(super) async fn seed_scheduled_relist(
         .await;
     let submission_id = Uuid::new_v4();
     let source_command = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'relist-fixture', $2, $3, 'accepted')",
-    )
-    .bind(source_command)
-    .bind(sale.auction_id)
-    .bind([11_u8; 32].as_slice())
-    .run(pool, "写入投稿命令")
+    CommandRow {
+        command_id: source_command,
+        kind: "relist-fixture",
+        aggregate_id: sale.auction_id,
+        request_hash: &[11_u8; 32],
+    }
+    .insert(pool, "写入投稿命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_submissions

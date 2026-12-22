@@ -375,9 +375,8 @@ async fn postgres_equipment_recovered_rejects_conflicting_delivery() {
             .bind(recovered.handoff_delivery)
             .bind(recovered.handoff)
             .bind(recovered.sale.seller)
-            .execute(pool)
-            .await
-            .expect(label);
+            .run(pool, label)
+            .await;
         let sale = &recovered.sale;
         let before = (
             fulfillment(pool, sale.seller).await,

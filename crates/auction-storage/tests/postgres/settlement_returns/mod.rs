@@ -7,6 +7,7 @@
 //!
 //! 只用直接 SQL 构造事实，经 `RecoveryWorkStore` 端口以运行账号驱动，不发外部请求。
 
+use auction_application::mail::MoogleMailboxComposeState;
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{SettlementReturnMatch, SettlementReturnReason};
 use auction_time::{Duration, Timestamp};
@@ -18,6 +19,7 @@ use crate::recovery_returns::{
     CodSale, consumed_returns, insert_awaiting_recovery, insert_sale, settlement_minute,
 };
 use crate::support;
+use crate::support::fixtures::count;
 use crate::support::query_ext::{FetchExt, RunExt};
 
 mod alerts;
@@ -35,6 +37,22 @@ mod recheck;
 mod restart;
 mod sweep;
 mod unresolved;
+
+/// 干净的空白 compose 观察，远端替身用它表示没有残留草稿。
+fn clean_compose() -> MoogleMailboxComposeState {
+    MoogleMailboxComposeState {
+        clean: true,
+        recipient: String::new(),
+        subject: String::new(),
+        body: String::new(),
+        credits: 0,
+        cod: None,
+        attachment_count: 0,
+        equipment_ids: Vec::new(),
+        body_digest: [0; 32],
+        observation_credential: None,
+    }
+}
 
 /// 写入一封已接受的结算退件证据；发件人与主题缺失时模拟入站展示快照之前的历史行。
 pub(crate) async fn insert_inbound(
@@ -166,10 +184,6 @@ async fn fulfillment_state(pool: &PgPool, obligation: Uuid) -> (String, Option<S
     .bind(obligation)
     .one(pool, "读取履约状态")
     .await
-}
-
-async fn count(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).fetch_one(pool).await.expect("读取计数")
 }
 
 /// 案件经 Take 写入的投递；尚未写入时为 `None`。
