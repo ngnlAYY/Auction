@@ -24,8 +24,8 @@ import {
   STORED_OPERATION,
   WITHDRAW,
   writePath,
-} from "./private-fixture.test";
-import { failure, response, STATUS_PATH, settle, status } from "./read-fixture.test";
+} from "./private-fixture";
+import { failure, response, STATUS_PATH, settle, status } from "./read-fixture";
 
 const SESSION_PATH = "/api/v1/session";
 const GUARDS = [

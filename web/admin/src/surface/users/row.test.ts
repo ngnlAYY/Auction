@@ -2,8 +2,8 @@
 
 import { expect, test } from "bun:test";
 import { parseJsonObject, TEST_SESSION_BODY } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { click, okReply, withPage } from "../browser-page-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { click, okReply, withPage } from "../browser-page-fixture";
 import { createComponent, settle } from "../solid-dom-fixture";
 import { findButton } from "../view-fixture";
 

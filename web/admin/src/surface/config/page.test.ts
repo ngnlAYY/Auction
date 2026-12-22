@@ -6,7 +6,7 @@ import { createRoot, flush } from "solid-js";
 import type { CapturedWrite } from "../../api/api-request-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
 import { captureEvent, findElement, required, type TestElement } from "../solid-dom-fixture";
-import { configDocumentPage, refreshConfigDraft } from "./config-document-fixture.test";
+import { configDocumentPage, refreshConfigDraft } from "./config-document-fixture";
 import {
   button,
   clickButton,
@@ -25,8 +25,8 @@ import {
   jsonObject,
   objectAt,
   valueAt,
-} from "./config-projection-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+} from "./config-projection-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 import { type ConfigDraft, useConfigDraft } from "./draft";
 import {
   runtimeConfigFormFromResponse,

@@ -5,13 +5,13 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRoot, flush } from "solid-js";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { installTestDocument, required } from "../../solid-dom-fixture";
-import { loadConfigFixture } from "../config-render-fixture.test";
+import { loadConfigFixture } from "../config-render-fixture";
 import {
   beginConfigTestLock,
   endConfigTestLock,
   provide,
   setConfigLocale,
-} from "../config-test-scope-fixture.test";
+} from "../config-test-scope-fixture";
 import type { FieldIssue } from "../validation";
 
 const fixture = await loadConfigFixture();

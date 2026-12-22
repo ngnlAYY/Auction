@@ -11,7 +11,7 @@ import {
   openBid,
   renderedText,
   waitFor,
-} from "../competition-fixture.test";
+} from "../competition-fixture";
 
 test("代理上限非法或低于最低价时就地提示；确认态的返回与关闭只退回编辑，不发请求", async () => {
   // 不变量：代理上限在冻结前按金额格式与最低价失败关闭；确认态只能经二次确认发送。

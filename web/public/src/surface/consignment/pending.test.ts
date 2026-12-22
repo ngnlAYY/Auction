@@ -27,7 +27,7 @@ import {
   requestBody,
   submitRegistration,
   withdrawReceipt,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -39,7 +39,7 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 test("已存拒绝回执必须匹配目标，错挂单仍可查询，正确回执才清除未决", async () => {
   const storage = memory();

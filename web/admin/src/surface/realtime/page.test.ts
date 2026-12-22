@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import type { Reply } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   byId,
   click,
@@ -18,7 +18,7 @@ import {
   submit,
   textParts,
   withPage,
-} from "../browser-page-fixture.test";
+} from "../browser-page-fixture";
 import { type TestElement, valueUpdates } from "../solid-dom-fixture";
 
 const EVENTS = "/api/v1/admin/realtime/events";

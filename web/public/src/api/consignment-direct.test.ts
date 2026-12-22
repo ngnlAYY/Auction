@@ -7,8 +7,8 @@ import {
   COMMAND_ID,
   EQUIPMENT_URL,
   receipt,
-} from "../surface/consignment/private-fixture.test";
-import { fakeFetch, LISTING_A, response } from "../surface/consignment/read-fixture.test";
+} from "../surface/consignment/private-fixture";
+import { fakeFetch, LISTING_A, response } from "../surface/consignment/read-fixture";
 import { fetchDirectCommand, registerDirectListing } from "./consignment-direct";
 
 const SIGNAL = () => new AbortController().signal;

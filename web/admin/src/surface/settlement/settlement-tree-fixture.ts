@@ -7,9 +7,9 @@ import type { JSX } from "@solidjs/web";
 import { createRoot, flush } from "solid-js";
 
 import { type AdminRequestHarness, createAdminRequestHarness } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
-import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture.test";
+import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture";
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
 import {
   createComponent,

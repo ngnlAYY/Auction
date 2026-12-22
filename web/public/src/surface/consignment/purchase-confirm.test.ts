@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, type Element } from "solid-js";
 
-import type { TestElement } from "../catalog/command-scope-fixture.test";
+import type { TestElement } from "../catalog/command-scope-fixture";
 import { ALICE } from "../shell/session-fixture";
 import {
   buyerOrder,
@@ -14,7 +14,7 @@ import {
   LISTINGS_PATH,
   ORDERS_PATH,
   sellerOrder,
-} from "./order-fixture.test";
+} from "./order-fixture";
 import { mountPublicPage } from "./page-mount-fixture";
 import { loadPages } from "./pages-fixture";
 import {
@@ -26,7 +26,7 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const PURCHASE = `${LISTINGS_PATH}/${LISTING_A}/purchase`;
 const RECEIPTS = "/api/v2/me/consignment/commands/";

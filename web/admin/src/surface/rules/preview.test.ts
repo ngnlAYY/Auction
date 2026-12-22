@@ -1,9 +1,9 @@
 // Markdown 预览只显示公开正文，文章名称由明确的文档标题提供。
 
 import { expect, test } from "bun:test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 
-import { textParts, withPage } from "../browser-page-fixture.test";
+import { textParts, withPage } from "../browser-page-fixture";
 import { createComponent } from "../solid-dom-fixture";
 
 async function loadPreview() {

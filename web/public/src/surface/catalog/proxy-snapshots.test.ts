@@ -17,8 +17,8 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
-import type { DomElement } from "../shell/navigation-fixture.test";
+} from "../commands/competition-fixture";
+import type { DomElement } from "../shell/navigation-fixture";
 import { ALICE, BOB, reject, success } from "../shell/session-fixture";
 
 const reasonId = `public-auction-action-reason-${LOT_ID}`;

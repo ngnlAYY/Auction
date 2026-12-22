@@ -8,11 +8,11 @@ import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 import { depositWriteRejected } from "../../api/consignment-deposit";
 import { publicSessionPrimaryRevision } from "../../api/session/revision";
-import type { TestElement } from "../catalog/command-scope-fixture.test";
+import type { TestElement } from "../catalog/command-scope-fixture";
 import { ALICE } from "../shell/session-fixture";
 import { mountPublicPage, nativeIntervals, settle, withSecondTicker } from "./page-mount-fixture";
 import { loadPages } from "./pages-fixture";
-import { listing, RECEIPT_V2_PATH } from "./private-fixture.test";
+import { listing, RECEIPT_V2_PATH } from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -20,7 +20,7 @@ import {
   LISTING_A,
   type RequestRecord,
   response,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const PATH = `/consignment/me/${LISTING_A}/deposit-instructions`;
 const OWNED = `/api/v2/me/consignment/listings/${LISTING_A}`;

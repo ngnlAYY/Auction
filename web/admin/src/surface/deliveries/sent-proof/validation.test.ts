@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
-import { withTestTimezone } from "../delivery-dom-fixture.test";
+import { withTestTimezone } from "../delivery-dom-fixture";
 import { selectableEvidence } from "./evidence";
 import { builtEvidence, detail, evidence, filledDraft, firstOf } from "./sent-proof-fixture";
 import { sentProofDraftForEvidence, sentProofIssueFieldId } from "./state";

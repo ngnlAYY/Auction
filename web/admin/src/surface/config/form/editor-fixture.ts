@@ -13,9 +13,9 @@ import {
   CONFIG_PROJECTION_QUERY,
   configReadReply,
   type defaultProjection,
-} from "../config-projection-fixture.test";
-import { loadConfigFixture } from "../config-render-fixture.test";
-import { configLocaleSession, provide } from "../config-test-scope-fixture.test";
+} from "../config-projection-fixture";
+import { loadConfigFixture } from "../config-render-fixture";
+import { configLocaleSession, provide } from "../config-test-scope-fixture";
 import {
   type RuntimeConfigForm,
   runtimeConfigFormEditedInput,

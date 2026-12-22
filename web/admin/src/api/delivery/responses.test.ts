@@ -30,7 +30,7 @@ import {
   retiredBeforeSend,
   time,
   withoutField,
-} from "./delivery-fixture.test";
+} from "./delivery-fixture";
 import { decodeConfirmation, decodeDetailWithActions, decodePreview } from "./responses";
 
 const I32_MAX = 2_147_483_647;

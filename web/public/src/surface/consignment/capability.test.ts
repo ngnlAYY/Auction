@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createComponent, createRoot, type Element } from "solid-js";
-import { findElement } from "../catalog/command-scope-fixture.test";
+import { findElement } from "../catalog/command-scope-fixture";
 import { consignmentMenuEntries, useConsignmentCapability } from "./capability";
-import { pageResponse, summary } from "./order-fixture.test";
+import { pageResponse, summary } from "./order-fixture";
 import {
   controlEvent,
   failure,
@@ -16,8 +16,8 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
-import { createElement, loadNavigation, requestedPageChunks } from "./render-fixture.test";
+} from "./read-fixture";
+import { createElement, loadNavigation, requestedPageChunks } from "./render-fixture";
 
 test("首订阅离开后仍可刷新，末订阅取消在途读取，再订阅重新读取", async () => {
   const pending = Promise.withResolvers<Response>();

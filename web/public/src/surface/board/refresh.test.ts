@@ -30,7 +30,7 @@ import {
   PublicSessionResourceContext,
   type PublicSessionResult,
 } from "..";
-import { loadCommandScopeFixture } from "../catalog/command-scope-fixture.test";
+import { loadCommandScopeFixture } from "../catalog/command-scope-fixture";
 import { publicBoardQueryDefault } from "../query";
 import { parsePublicQuery } from "../query/parse";
 import {

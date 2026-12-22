@@ -8,7 +8,7 @@ import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { is } from "valibot";
 
 import { parseJsonObject } from "../../api/api-request-fixture";
-import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 import {
   button,

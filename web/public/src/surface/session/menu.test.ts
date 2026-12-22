@@ -14,7 +14,7 @@ import {
   type PublicSessionResult,
 } from "../index";
 import { type NormalizedWorldQuery, worldScopeHref } from "../query";
-import { checkPagePanelEscape } from "../shell/dialog-focus-fixture.test";
+import { checkPagePanelEscape } from "../shell/dialog-focus-fixture";
 import { SessionMenu } from "./menu";
 
 const IDENTITY: PublicSession = {

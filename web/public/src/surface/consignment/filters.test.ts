@@ -11,7 +11,7 @@ import { children, createComponent, createEffect, createRoot, flush } from "soli
 
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { consignmentCatalogParams } from "../../api/consignment-catalog";
-import { findElement } from "../catalog/command-scope-fixture.test";
+import { findElement } from "../catalog/command-scope-fixture";
 import { CATEGORY_FILTER_FOCUS_IDS, firstVisibleFilterId } from "../filter-focus";
 import { PUBLIC_ROUTES } from "../router/route";
 import { WorldSwitchContext } from "../shell/contexts";
@@ -23,7 +23,7 @@ import {
   hasActiveConsignmentFilters,
   parseConsignmentQuery,
 } from "./filters";
-import { controlEvent, DOMText, mountConsignment, settle } from "./read-fixture.test";
+import { controlEvent, DOMText, mountConsignment, settle } from "./read-fixture";
 
 function parse(search: string) {
   return parseConsignmentQuery([...new URLSearchParams(search)]);
@@ -32,7 +32,7 @@ function parse(search: string) {
 const loadFiltersRenderer = solidRenderer({
   namespace: "public-consignment-filters-render",
   root: import.meta.dir,
-  runtime: resolve(import.meta.dir, "./render-fixture.test.ts"),
+  runtime: resolve(import.meta.dir, "./render-fixture.ts"),
   sources: [
     "./filter-controls.tsx",
     "./filters.tsx",

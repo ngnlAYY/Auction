@@ -2,14 +2,14 @@
 
 import { expect, test } from "bun:test";
 import { envelope } from "@auction/web-shared/testing/envelope-fixture";
-import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture.test";
+import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture";
 import {
   bodyOf,
   businessRequests,
   jsonReply,
   unavailableReply,
   withHttp,
-} from "../deliveries/delivery-http-fixture.test";
+} from "../deliveries/delivery-http-fixture";
 import { firstOf } from "../deliveries/sent-proof/sent-proof-fixture";
 import { pausedPollingWire, polling } from "./polling-fixture";
 

@@ -3,10 +3,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { parseJsonObject } from "../../api/api-request-fixture";
-import { pageReply } from "../dashboard/admin-page-fixture.test";
+import { pageReply } from "../dashboard/admin-page-fixture";
 import { findAll, fireEvent, settle } from "../solid-dom-fixture";
 import { onlyNode } from "../view-fixture";
-import { withAlertsPage } from "./alerts-page-fixture.test";
+import { withAlertsPage } from "./alerts-page-fixture";
 import { alertCommandAcknowledge, alertCommandEntity, alertCommandSilence } from "./commands";
 
 test("frozen_commands_keep_row_generation_trim_reason_and_convert_duration", () => {

@@ -5,8 +5,8 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { Show } from "solid-js";
 
 import { parseJsonObject } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 import {
   adminDetail,

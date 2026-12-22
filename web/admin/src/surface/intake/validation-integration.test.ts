@@ -1,9 +1,9 @@
 // 用真实录入表单检查 JSON 字段提示、聚焦与请求边界。
 
 import { expect, test } from "bun:test";
-import { fixtureText } from "../../api/auction-contract-fixture.test";
+import { fixtureText } from "../../api/auction-contract-fixture";
 import { equipmentJson, equipmentJsonWithBase } from "../../api/intake-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import {
   type EditorTest,
@@ -12,7 +12,7 @@ import {
   submitForm,
   takeWrite,
   withEditor,
-} from "../auctions/editor-fixture.test";
+} from "../auctions/editor-fixture";
 import { createComponent } from "../solid-dom-fixture";
 import { validCanonicalEquipmentJson } from "./validation";
 

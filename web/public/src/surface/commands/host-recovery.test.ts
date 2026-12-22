@@ -6,8 +6,8 @@ import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transpor
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
-import { installDialogFocus } from "../shell/dialog-focus-fixture.test";
-import type { DomElement } from "../shell/navigation-fixture.test";
+import { installDialogFocus } from "../shell/dialog-focus-fixture";
+import type { DomElement } from "../shell/navigation-fixture";
 import { reject } from "../shell/session-fixture";
 import {
   bidReceipt,
@@ -20,7 +20,7 @@ import {
   openBid,
   renderedText,
   waitFor,
-} from "./competition-fixture.test";
+} from "./competition-fixture";
 
 async function settleImmediately() {
   await new Promise<void>((resolve) => setImmediate(resolve));

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { spyOnAfterTest } from "../../test-scope-fixture";
-import { createAdminTranslator } from "../admin-locale-fixture.test";
+import { createAdminTranslator } from "../admin-locale-fixture";
 import { credentialFeedbackMessage } from "./labels";
 
 test("writes_report_restart_from_the_server_flag", async () => {

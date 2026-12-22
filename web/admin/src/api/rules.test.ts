@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { fixtureText, requestFixture, success } from "./auction-contract-fixture.test";
+import { fixtureText, requestFixture, success } from "./auction-contract-fixture";
 import { fetchAdminRules } from "./rules";
 
 test("site_documents_decode_backend_contract_fixtures", async () => {

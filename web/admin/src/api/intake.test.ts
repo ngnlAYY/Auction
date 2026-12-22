@@ -11,7 +11,7 @@ import {
   SESSION_REPLY,
   SESSION_REQUEST,
   success,
-} from "./auction-contract-fixture.test";
+} from "./auction-contract-fixture";
 import { addAdminIntake, parseCanonicalEquipment, prepareAdminIntakeOnce } from "./intake";
 import { equipmentJson, equipmentJsonWithBase, OVERWRITTEN_INVALID_STATS } from "./intake-fixture";
 import type { AdminSessionHost } from "./session";

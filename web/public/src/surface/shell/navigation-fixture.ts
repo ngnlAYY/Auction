@@ -21,7 +21,7 @@ import {
   findElement,
   createComponent as mountTestComponent,
   TestElement,
-} from "../catalog/command-scope-fixture.test";
+} from "../catalog/command-scope-fixture";
 import type { PublicPagerProps } from "../pagination";
 import { InitialPublicLocationContext, initialPublicLocation } from "../query";
 import { PUBLIC_ROUTES } from "../router/route";
@@ -33,7 +33,7 @@ mock.module("@solidjs/web", () => ({
 }));
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
-export { insert, insertNode, setProp } from "../catalog/command-scope-fixture.test";
+export { insert, insertNode, setProp } from "../catalog/command-scope-fixture";
 
 let pagerDiagnostics = false;
 

@@ -12,10 +12,10 @@ import {
   mountCompetition,
   renderedText,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { updatePublicPageSize } from "../pagination";
 import { readPublicQuery } from "./location";
-import { expectCurrentAddress, mountQueryStates } from "./query-state-fixture.test";
+import { expectCurrentAddress, mountQueryStates } from "./query-state-fixture";
 import { updatePublicQueryState } from "./state";
 
 test("重复应用相同筛选不写历史，筛选或页码变化仍可后退", () => {

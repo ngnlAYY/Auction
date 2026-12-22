@@ -10,7 +10,7 @@ import {
   renderedText,
   settle,
   waitFor,
-} from "../commands/competition-fixture.test";
+} from "../commands/competition-fixture";
 import { ALICE, BOB, reject, success } from "../shell/session-fixture";
 
 test.each([false, true])("同账号重新登录重读两项偏好并保留脏草稿 %s", async (dirty) => {

@@ -152,7 +152,7 @@ import en from "../../admin/i18n/en.ftl?raw";
 void Response; void ok; void local; void en;
 TS
 
-check_fixture allowed-test-virtual-module 0 '' web/admin/src/solid-render-fixture.test.ts <<'TS'
+check_fixture allowed-test-virtual-module 0 '' web/admin/src/solid-render-fixture.ts <<'TS'
 // 测试插件在运行期声明虚拟模块；只有点名的两个夹具文件可以非字面量 import()。
 const NAMESPACE = "public-test";
 const virtualModule = `${NAMESPACE}:${import.meta.dir}/fixture`;
@@ -279,7 +279,7 @@ check_fixture denied-shared-to-tooling 1 "web/shared/src/to-tooling.ts:1: 不允
 import { runtime } from "../../tooling/test-runtime";
 TS
 
-check_fixture allowed-test-tooling-helper 0 '' web/public/src/surface/shell/navigation-fixture.test.ts <<'TS'
+check_fixture allowed-test-tooling-helper 0 '' web/public/src/surface/shell/navigation-fixture.ts <<'TS'
 // 测试文件可以导入点名的 web/tooling 测试辅助。
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 void solidRenderer;

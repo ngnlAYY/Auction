@@ -3,8 +3,8 @@
 import { expect, test } from "bun:test";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { returnPage, returnSummary } from "../../api/returns-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 
 const LIST_PATH = "/api/v1/admin/settlement-returns";

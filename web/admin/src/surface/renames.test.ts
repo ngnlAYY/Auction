@@ -5,7 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { parseJsonObject, type Reply, TEST_SESSION_BODY } from "../api/api-request-fixture";
-import { loadRenderModule } from "../solid-render-fixture.test";
+import { loadRenderModule } from "../solid-render-fixture";
 import {
   byId,
   click,
@@ -15,7 +15,7 @@ import {
   type PageRequest,
   STORAGE_UNAVAILABLE,
   withPage,
-} from "./browser-page-fixture.test";
+} from "./browser-page-fixture";
 import { requirePendingCommandHost } from "./pending";
 import { createComponent, settle } from "./solid-dom-fixture";
 import { findButton } from "./view-fixture";

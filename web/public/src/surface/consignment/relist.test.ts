@@ -7,7 +7,7 @@ import { createComponent } from "solid-js";
 import { COMMAND_NOT_SENT } from "../../api/commands";
 import { relistConsignmentListing, relistRejected } from "../../api/consignment-relist";
 
-import { detail } from "./order-fixture.test";
+import { detail } from "./order-fixture";
 import { loadPages, mountPage } from "./pages-fixture";
 import {
   ALICE,
@@ -17,7 +17,7 @@ import {
   mountPrivate,
   OWNED_PATH,
   requestBody,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -28,7 +28,7 @@ import {
   settle,
   throwingHeaders,
   withStringifyFailure,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const RELIST_PATH = `/api/v2/consignment/listings/${LISTING_A}/relist`;
 const RECEIPTS = "/api/v2/me/consignment/commands/";

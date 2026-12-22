@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { ok } from "@auction/web-shared/result";
-import { withUtc } from "./auction-time-fixture.test";
+import { withUtc } from "./auction-time-fixture";
 import {
   adminAuctionStatusBadgeClass,
   adminAuctionStatusTone,

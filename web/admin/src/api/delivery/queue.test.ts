@@ -21,7 +21,7 @@ import {
   DELIVERY_ID as RUST_DELIVERY_ID,
   requireDecoded,
   requireElement,
-} from "./delivery-fixture.test";
+} from "./delivery-fixture";
 import {
   type DeliveryAction,
   type DeliveryCommandSnapshot,

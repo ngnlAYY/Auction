@@ -11,7 +11,7 @@ import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession } from "@auction/web-shared/ui/i18n/session";
 import { flush } from "solid-js";
 
-import { mountPublicPagerForDiagnostics } from "../shell/navigation-fixture.test";
+import { mountPublicPagerForDiagnostics } from "../shell/navigation-fixture";
 import { mountReadPage } from "./browser-fixture";
 
 const {

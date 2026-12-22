@@ -5,13 +5,13 @@ import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { setAt } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
-import { parseFixture } from "../../api/delivery/delivery-fixture.test";
+import { parseFixture } from "../../api/delivery/delivery-fixture";
 import {
   DELIVERY_RENDER,
   type DeliveryDocument,
   settle,
   withDeliveryDom,
-} from "../deliveries/delivery-dom-fixture.test";
+} from "../deliveries/delivery-dom-fixture";
 import {
   bodyOf,
   DELIVERY_ID,
@@ -20,7 +20,7 @@ import {
   jsonReply,
   staleDeliveryReply,
   withHttp,
-} from "../deliveries/delivery-http-fixture.test";
+} from "../deliveries/delivery-http-fixture";
 import { firstOf } from "../deliveries/sent-proof/sent-proof-fixture";
 
 const PATH = "/api/v1/admin/mail/intake";

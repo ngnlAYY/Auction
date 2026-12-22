@@ -9,8 +9,8 @@ import {
   mountCompetition,
   openBid,
   waitFor,
-} from "../commands/competition-fixture.test";
-import { DomElement } from "./navigation-fixture.test";
+} from "../commands/competition-fixture";
+import { DomElement } from "./navigation-fixture";
 
 type Find = (match: (element: DomElement) => boolean, parent?: DomElement) => DomElement | null;
 

@@ -10,7 +10,7 @@ import {
 } from "../../api/worlds";
 import { cleanupScope } from "../../test-scope-fixture";
 import { installAuthBroadcast, settleAuth } from "./auth-environment-fixture";
-import { authenticated, type MountedSession } from "./effects-mount-fixture.test";
+import { authenticated, type MountedSession } from "./effects-mount-fixture";
 import {
   type FetchReply,
   failure,

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 
-import { detail } from "./order-fixture.test";
+import { detail } from "./order-fixture";
 import {
   ALICE,
   acceptedReceipt,
@@ -18,7 +18,7 @@ import {
   receipt,
   requestBody,
   submitRegistration,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   DOMText,
@@ -30,8 +30,8 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
-import { loadCatalog, loadDetail, loadOffersPanel } from "./render-fixture.test";
+} from "./read-fixture";
+import { loadCatalog, loadDetail, loadOffersPanel } from "./render-fixture";
 
 const TS = "2026-12-06T00:00:00Z";
 const OFFER_ID = "00000000-0000-4000-8000-000000000801";

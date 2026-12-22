@@ -16,12 +16,12 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
-import { success } from "../../api/auction-contract-fixture.test";
+import { success } from "../../api/auction-contract-fixture";
 import { jsonObject } from "../../api/json-fixture";
 import type { AdminSessionHost } from "../../api/session";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { preserveProperty } from "../../test-scope-fixture";
-import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture.test";
+import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture";
 import {
   PendingCommandHostContext,
   type PendingCommands,

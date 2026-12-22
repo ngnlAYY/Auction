@@ -20,7 +20,7 @@ import {
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
-import { runHistoryCase, runMailTemplateHistory } from "./failure-history-fixture.test";
+import { runHistoryCase, runMailTemplateHistory } from "./failure-history-fixture";
 import { jsonObject } from "./json-fixture";
 import { rejectionScope } from "./rejection";
 

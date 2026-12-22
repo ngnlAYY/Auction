@@ -16,7 +16,7 @@ import {
 } from "../../api/api-request-fixture";
 import type { AdminCredential } from "../../api/credentials";
 import { spyOnAfterTest } from "../../test-scope-fixture";
-import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture.test";
+import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture";
 import * as pending from "../pending";
 import { settle, type TestDocument, visit } from "../solid-dom-fixture";
 import {

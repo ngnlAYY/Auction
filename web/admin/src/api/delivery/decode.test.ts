@@ -34,7 +34,7 @@ import {
   retiredBeforeSend,
   v018AcceptsMailIntakeFailure,
   withoutField,
-} from "./delivery-fixture.test";
+} from "./delivery-fixture";
 import { decodeConfirmation, decodeDetailWithActions } from "./responses";
 
 function projectedDelivery(fixture: unknown) {

@@ -13,7 +13,7 @@ import {
   readAdminFixture,
   requireOk,
   settlementLongHoldBody,
-} from "./settlement-fixture.test";
+} from "./settlement-fixture";
 
 const AUCTION_ID = "00000000-0000-4000-8000-000000000001";
 const CONTRACT_AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";

@@ -13,12 +13,12 @@ import {
 } from "../../api/api-request-fixture";
 import { adminApiFailureDefiniteRejection as definiteRejection } from "../../api/failure";
 import { CASE, returnDetail } from "../../api/returns-fixture";
-import { adminContract, requireOk } from "../../api/settlement-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { adminContract, requireOk } from "../../api/settlement-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { PendingCommandsContext } from "../pending";
 import { usePendingCommands } from "../pending/sources";
 import type { AdminActionFeedback } from "../presentation";
-import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { createComponent, settle } from "../solid-dom-fixture";
 
 test("typed_rejections_are_definite_and_unknown_outcomes_are_not", () => {

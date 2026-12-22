@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { returnPage } from "../api/returns-fixture";
-import { loadRenderModule } from "../solid-render-fixture.test";
+import { loadRenderModule } from "../solid-render-fixture";
 import {
   click,
   type MountedPage,
@@ -12,7 +12,7 @@ import {
   type PageRequest,
   textParts,
   withPage,
-} from "./browser-page-fixture.test";
+} from "./browser-page-fixture";
 import { alertsQueryCleared, alertsQueryFiltered } from "./query/alerts";
 import { deliveriesQueryCleared, deliveriesQueryFiltered } from "./query/deliveries";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./query/realtime";
 import { renamesQueryFiltered } from "./query/renames";
 import { filterValueFromText } from "./realtime/filter-field";
-import { withAdminTree } from "./settlement/settlement-tree-fixture.test";
+import { withAdminTree } from "./settlement/settlement-tree-fixture";
 import { settle, type TestElement } from "./solid-dom-fixture";
 
 const CLEAR = "清除条件";

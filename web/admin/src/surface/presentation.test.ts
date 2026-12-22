@@ -2,7 +2,7 @@
 
 import { describe, expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
-import { createAdminTranslator } from "./admin-locale-fixture.test";
+import { createAdminTranslator } from "./admin-locale-fixture";
 import { adminApiErrorMessage } from "./presentation";
 
 describe("管理端错误文案", () => {

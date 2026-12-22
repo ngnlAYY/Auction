@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { createEffect } from "solid-js";
 
 import { solidRenderer } from "../../../../tooling/test-solid-render";
-import type { TestElement } from "../catalog/command-scope-fixture.test";
+import type { TestElement } from "../catalog/command-scope-fixture";
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
 export {
@@ -16,7 +16,7 @@ export {
   insertNode,
   ref,
   setProp,
-} from "../catalog/command-scope-fixture.test";
+} from "../catalog/command-scope-fixture";
 
 // 抽屉经 Portal 渲染到 document.body；替身 DOM 没有 document，Portal 就地透传子节点。
 mock.module("@solidjs/web", () => ({

@@ -6,8 +6,8 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { ok } from "@auction/web-shared/result";
 import { type Accessor, onCleanup, Show } from "solid-js";
 import type { AdminLot } from "../../api/lots";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { AUCTION_ID } from "../auctions/actions/auction-actions-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { AUCTION_ID } from "../auctions/actions/auction-actions-fixture";
 import {
   assertEditorSubmitRemoved,
   assertField,
@@ -18,7 +18,7 @@ import {
   present,
   recordRead,
   withEditor,
-} from "../auctions/editor-fixture.test";
+} from "../auctions/editor-fixture";
 import { createComponent } from "../solid-dom-fixture";
 import type { LotEdit } from "./edit";
 import type { LotUpdateNotice } from "./state";

@@ -12,7 +12,7 @@ import {
   settle,
   withDeliveryDom,
   withTestTimezone,
-} from "../delivery-dom-fixture.test";
+} from "../delivery-dom-fixture";
 import {
   bodyOf,
   businessRequests,
@@ -27,7 +27,7 @@ import {
   staleDeliveryReply,
   unavailableReply,
   withHttp,
-} from "../delivery-http-fixture.test";
+} from "../delivery-http-fixture";
 import { firstOf } from "../sent-proof/sent-proof-fixture";
 
 const PAGE = `https://auction.test/deliveries/${DELIVERY_ID}`;

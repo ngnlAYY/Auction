@@ -5,9 +5,9 @@ import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, createRoot, flush } from "solid-js";
 import { installBrowserRequest, installFixtureFetch } from "../../api/api-request-fixture";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import { createSessionHost } from "../pending/session-fixture";
 import {
   click,

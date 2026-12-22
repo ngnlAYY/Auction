@@ -19,7 +19,7 @@ import {
   submitRegistration,
   WITHDRAW_PATH,
   withdrawReceipt,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   failure,
@@ -31,7 +31,7 @@ import {
   STATUS_PATH,
   settle,
   status,
-} from "./read-fixture.test";
+} from "./read-fixture";
 import {
   estimatedQuote,
   formatFeeRatePercent,

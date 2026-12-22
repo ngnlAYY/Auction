@@ -2,9 +2,9 @@
 
 import { expect, test } from "bun:test";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
+import { findElement, type TestElement } from "../catalog/command-scope-fixture";
 
-import { buyerOrder } from "./order-fixture.test";
+import { buyerOrder } from "./order-fixture";
 import {
   ALICE,
   BOB,
@@ -13,7 +13,7 @@ import {
   mountPrivate,
   OWNED_PATH,
   pageData,
-} from "./private-fixture.test";
+} from "./private-fixture";
 import {
   controlEvent,
   DOMText,
@@ -22,7 +22,7 @@ import {
   LISTING_B,
   response,
   settle,
-} from "./read-fixture.test";
+} from "./read-fixture";
 
 const MINE = "/consignment/me";
 const STATES = [

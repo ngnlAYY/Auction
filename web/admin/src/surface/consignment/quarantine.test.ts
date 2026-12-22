@@ -13,9 +13,9 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { prepareAdminHold, prepareAdminReleaseHold } from "../../api/consignment/quarantine";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { createAdminTranslator } from "../admin-locale-fixture.test";
-import { withAdminTree } from "../settlement/settlement-tree-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
+import { createAdminTranslator } from "../admin-locale-fixture";
+import { withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 
 const PAGE = resolve(import.meta.dir, "quarantine.tsx");

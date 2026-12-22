@@ -2,15 +2,15 @@
 
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { SESSION_REPLY, success } from "../../api/auction-contract-fixture.test";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { SESSION_REPLY, success } from "../../api/auction-contract-fixture";
+import { loadRenderModule } from "../../solid-render-fixture";
 import {
   byId,
   click,
   inputAndExpectValueUpdate,
   textParts,
   withPage,
-} from "../browser-page-fixture.test";
+} from "../browser-page-fixture";
 import { valueUpdates } from "../solid-dom-fixture";
 
 test("oversized_publish_explains_how_to_correct_the_draft", async () => {

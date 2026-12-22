@@ -7,8 +7,8 @@ import {
   hasClass,
   mountCompetition,
   waitFor,
-} from "../../commands/competition-fixture.test";
-import { checkPagePanelEscape, installDialogFocus } from "../../shell/dialog-focus-fixture.test";
+} from "../../commands/competition-fixture";
+import { checkPagePanelEscape, installDialogFocus } from "../../shell/dialog-focus-fixture";
 
 test("列设置在焦点移出后按 Escape 收起并还焦", () =>
   checkPagePanelEscape("public-catalog-columns-toggle"));

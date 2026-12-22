@@ -20,8 +20,8 @@ import {
   SECOND_LOT_ID,
   settle,
   waitFor,
-} from "../../commands/competition-fixture.test";
-import { type DomElement, deferLotPage } from "../../shell/navigation-fixture.test";
+} from "../../commands/competition-fixture";
+import { type DomElement, deferLotPage } from "../../shell/navigation-fixture";
 import { reject } from "../../shell/session-fixture";
 
 async function record(page: CompetitionPage, code = "Clo01"): Promise<void> {

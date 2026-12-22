@@ -2,9 +2,9 @@
 
 import { expect, test } from "bun:test";
 import { createRoot, flush } from "solid-js";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
-import { installAdminTranslation } from "../admin-locale-fixture.test";
+import { installAdminTranslation } from "../admin-locale-fixture";
 import { createComponent, mountNode, required, type TestDocument } from "../solid-dom-fixture";
 import { installAuthDocument, settleAuth } from "./auth-environment-fixture";
 import { useSession } from "./effects";

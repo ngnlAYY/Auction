@@ -9,13 +9,13 @@ import {
   createComponent,
   findElement,
   type TestElement,
-} from "../../catalog/command-scope-fixture.test";
+} from "../../catalog/command-scope-fixture";
 import { mountReadPage } from "../../pagination/browser-fixture";
 
 const load = solidRenderer({
   namespace: "public-round-page-test",
   root: import.meta.dir,
-  runtime: resolve(import.meta.dir, "../../shell/navigation-fixture.test.ts"),
+  runtime: resolve(import.meta.dir, "../../shell/navigation-fixture.ts"),
   sources: [
     "index.tsx",
     "../fulfillment/index.tsx",

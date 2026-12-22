@@ -23,7 +23,7 @@ import {
   requireDecoded,
   requireElement,
   withoutField,
-} from "./delivery-fixture.test";
+} from "./delivery-fixture";
 import { acknowledgeDelivery, fetchDeliveryDetail, prepareAcknowledgeDelivery } from "./index";
 import { decodePreview } from "./responses";
 

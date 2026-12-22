@@ -1,6 +1,6 @@
 // 配置页面需要的真实表单、回执区和文档入口共用 Admin 渲染夹具。
 
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { createComponent, createElement, insert } from "../solid-dom-fixture";
 
 /** 加载配置测试用到的组件并核对实际使用的导出。 */

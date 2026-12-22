@@ -134,7 +134,7 @@ describe("包方向与目标归属", () => {
 
   test("只有测试文件可导入点名的 web/tooling 测试辅助", () => {
     const helper = "../../../../tooling/test-solid-render";
-    const fixture = "web/public/src/surface/shell/navigation-fixture.test.ts";
+    const fixture = "web/public/src/surface/shell/navigation-fixture.ts";
     expect(decide(helper, fixture).kind).toBe("ok");
     expect(expectViolation(helper, "web/public/src/surface/shell/index.tsx")).toContain(
       "web/tooling",
@@ -169,7 +169,7 @@ describe("包方向与目标归属", () => {
   test("测试虚拟模块例外按完整文件路径点名", () => {
     expect(
       isNamedVirtualModuleFile(
-        resolve(repositoryRoot, "web/admin/src/solid-render-fixture.test.ts"),
+        resolve(repositoryRoot, "web/admin/src/solid-render-fixture.ts"),
         repositoryRoot,
       ),
     ).toBe(true);

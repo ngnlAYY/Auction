@@ -10,7 +10,7 @@ import {
   adminSessionWritesAllowed,
   confirmedAdminSession,
 } from "../../../api/session";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { cleanupScope, spyOnAfterTest } from "../../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../../router/route";
 import { createComponent, mountNode, required, type TestElement } from "../../solid-dom-fixture";
@@ -21,7 +21,7 @@ import {
   settleAuth,
   waitForPageTitle,
 } from "../auth-environment-fixture";
-import { installAuthLocale } from "../auth-locale-fixture.test";
+import { installAuthLocale } from "../auth-locale-fixture";
 import {
   failure,
   installFetch,

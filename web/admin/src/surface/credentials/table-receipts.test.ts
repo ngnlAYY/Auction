@@ -12,7 +12,7 @@ import {
   type WriteReply,
 } from "../../api/api-request-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
-import { loadRenderModule } from "../../solid-render-fixture.test";
+import { loadRenderModule } from "../../solid-render-fixture";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { settle, type TestDocument } from "../solid-dom-fixture";
 import {

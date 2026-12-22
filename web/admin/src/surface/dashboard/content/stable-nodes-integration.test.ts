@@ -6,7 +6,7 @@ import { type BadgeTone, badgeClass } from "@auction/web-shared/ui/components/ba
 import { createComponent } from "solid-js";
 import type { AdminProcessData, AdminRecoveryWorld } from "../../../api/dashboard";
 import { completePayload, dashboardSnapshot } from "../../../api/dashboard/dashboard-fixture";
-import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { loadRenderModule } from "../../../solid-render-fixture";
 import { findAll, settle, type TestElement } from "../../solid-dom-fixture";
 import { onlyNode, withAdminView } from "../../view-fixture";
 import { deriveDashboard } from "./derived";

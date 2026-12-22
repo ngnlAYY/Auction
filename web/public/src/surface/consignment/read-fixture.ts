@@ -6,7 +6,7 @@ import { stubFetch, stubGlobal } from "@auction/web-shared/testing/cleanup-fixtu
 import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, type Element, flush } from "solid-js";
 
-import type { TestElement } from "../catalog/command-scope-fixture.test";
+import type { TestElement } from "../catalog/command-scope-fixture";
 import { PUBLIC_ROUTES } from "../router/route";
 import { WorldSwitchContext } from "../shell/contexts";
 import { DOMText, mountPublicPage, settle } from "./page-mount-fixture";

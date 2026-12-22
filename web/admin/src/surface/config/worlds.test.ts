@@ -13,9 +13,9 @@ import {
   maybeButton,
   settle,
 } from "./config-page-fixture";
-import { apiFailure } from "./config-projection-fixture.test";
-import { loadConfigFixture } from "./config-render-fixture.test";
-import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture.test";
+import { apiFailure } from "./config-projection-fixture";
+import { loadConfigFixture } from "./config-render-fixture";
+import { beginConfigTestLock, endConfigTestLock } from "./config-test-scope-fixture";
 
 const fixture = await loadConfigFixture();
 const CONFLICT = "数据已变化，或本次命令与已有请求冲突。请重新加载后再试。";
