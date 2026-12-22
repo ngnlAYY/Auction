@@ -15,11 +15,11 @@ use super::disposition::{WorkSeed, create_work_in_tx, insert_final_decision};
 use super::identity::{StoredQuarantine, load_quarantine, load_release};
 use super::observations::{self, StoredObservation};
 use super::reads::{release_facts, release_receipt_from_existing};
-use super::replay_receipt;
+use super::replay_accepted;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::{Outcome, conflict, domain};
+use crate::database::consignment::deposit::outcome::{conflict, domain};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::returns::release_acquire;
@@ -105,12 +105,10 @@ pub(crate) async fn release_quarantine_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<ReleaseReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => {
-                                Err(WriteError::invariant("consignment_release_replay_rejected"))
-                            }
-                        };
+                        return replay_accepted::<ReleaseReceipt>(
+                            &stored,
+                            "consignment_release_replay_rejected",
+                        );
                     }
                     DepositArbitration::First(writer) => writer,
                 };
@@ -135,7 +133,7 @@ pub(crate) async fn release_quarantine_port(
                     )
                     .await?;
                     let _ = writer.finish(receipt.clone(), now).await?;
-                    return Ok(Outcome::Accepted(receipt));
+                    return Ok(receipt);
                 }
                 // 预读锁集合只决定先取哪些锁；锁内按同一事务快照重读卖家映射与 RTS 原轮，
                 // 任一锁键变化都必须退出重新规划，不能沿用陈旧、不完整的锁集合继续解除。
@@ -220,7 +218,7 @@ pub(crate) async fn release_quarantine_port(
                 }
             })
         });
-    transaction.await.map_err(WriteError::into_application)?.into_result()
+    transaction.await.map_err(WriteError::into_application)
 }
 
 async fn release_normal(
@@ -229,7 +227,7 @@ async fn release_normal(
     observation: &StoredObservation,
     plan: &ReleasePlan,
     now: Timestamp,
-) -> Result<Outcome<ReleaseReceipt>, WriteError> {
+) -> Result<ReleaseReceipt, WriteError> {
     let command_id = writer.command_id();
     let decision_id = Uuid::new_v4();
     let release_id = Uuid::new_v4();
@@ -294,7 +292,7 @@ async fn release_normal(
         receipt.listing_changes = writer.listing_changes();
     }
     let _ = writer.finish(receipt.clone(), now).await?;
-    Ok(Outcome::Accepted(receipt))
+    Ok(receipt)
 }
 
 async fn release_to_return_case(
@@ -302,7 +300,7 @@ async fn release_to_return_case(
     command: &ReleaseQuarantineCommand,
     plan: &ReleasePlan,
     now: Timestamp,
-) -> Result<Outcome<ReleaseReceipt>, WriteError> {
+) -> Result<ReleaseReceipt, WriteError> {
     let return_mail_id =
         plan.return_mail_id.ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
     let handoff = handoff_return_case_in_tx(
@@ -312,36 +310,21 @@ async fn release_to_return_case(
         now,
     )
     .await?;
-    let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
-        .await?
-        .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
-    let decision_id = Uuid::new_v4();
-    let release_id = Uuid::new_v4();
-    persist_release(
+    let mut receipt = persist_handoff_release(
         &mut writer,
-        &quarantine,
-        decision_id,
-        release_id,
-        EnvelopeObservationId::from_uuid(command.observation_id),
-        "auction_return_case",
+        command,
+        ReleaseKind::AuctionReturnCase,
         Some(return_mail_id),
         Some(handoff.return_evidence_id),
         None,
         now,
     )
     .await?;
-    let mut receipt = ReleaseReceipt::released(
-        command.command_id,
-        command.quarantine_id,
-        release_id,
-        decision_id,
-        ReleaseKind::AuctionReturnCase,
-    );
     receipt.obligation_id = handoff.obligation_id;
     receipt.return_mail_id = Some(return_mail_id);
     receipt.return_evidence_id = Some(handoff.return_evidence_id);
     let _ = writer.finish(receipt.clone(), now).await?;
-    Ok(Outcome::Accepted(receipt))
+    Ok(receipt)
 }
 
 async fn release_to_recovery(
@@ -349,7 +332,7 @@ async fn release_to_recovery(
     command: &ReleaseQuarantineCommand,
     plan: &ReleasePlan,
     now: Timestamp,
-) -> Result<Outcome<ReleaseReceipt>, WriteError> {
+) -> Result<ReleaseReceipt, WriteError> {
     let return_mail_id =
         plan.return_mail_id.ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
     let recovery_id =
@@ -365,37 +348,59 @@ async fn release_to_recovery(
         now,
     )
     .await?;
-    let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
-        .await?
-        .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
-    let decision_id = Uuid::new_v4();
-    let release_id = Uuid::new_v4();
-    persist_release(
+    let mut receipt = persist_handoff_release(
         &mut writer,
-        &quarantine,
-        decision_id,
-        release_id,
-        EnvelopeObservationId::from_uuid(command.observation_id),
-        "auction_recovery_return",
+        command,
+        ReleaseKind::AuctionRecoveryReturn,
         None,
         None,
         Some(handoff.handoff_id),
         now,
     )
     .await?;
-    let mut receipt = ReleaseReceipt::released(
-        command.command_id,
-        command.quarantine_id,
-        release_id,
-        decision_id,
-        ReleaseKind::AuctionRecoveryReturn,
-    );
     receipt.obligation_id = Some(handoff.obligation_id);
     receipt.return_mail_id = Some(return_mail_id);
     receipt.recovery_id = Some(recovery_id);
     receipt.recovery_handoff_id = Some(handoff.handoff_id);
     let _ = writer.finish(receipt.clone(), now).await?;
-    Ok(Outcome::Accepted(receipt))
+    Ok(receipt)
+}
+
+/// 移交类解除：交接写端之后重读隔离，写终局与解除行，返回待补字段的回执。
+async fn persist_handoff_release(
+    writer: &mut crate::database::consignment::commands::DepositWriter<'_, '_, '_>,
+    command: &ReleaseQuarantineCommand,
+    kind: ReleaseKind,
+    case_return_mail_id: Option<Uuid>,
+    case_evidence_id: Option<Uuid>,
+    recovery_handoff_id: Option<Uuid>,
+    now: Timestamp,
+) -> Result<ReleaseReceipt, WriteError> {
+    let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
+        .await?
+        .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
+    let decision_id = Uuid::new_v4();
+    let release_id = Uuid::new_v4();
+    persist_release(
+        writer,
+        &quarantine,
+        decision_id,
+        release_id,
+        EnvelopeObservationId::from_uuid(command.observation_id),
+        release_db_kind(kind),
+        case_return_mail_id,
+        case_evidence_id,
+        recovery_handoff_id,
+        now,
+    )
+    .await?;
+    Ok(ReleaseReceipt::released(
+        command.command_id,
+        command.quarantine_id,
+        release_id,
+        decision_id,
+        kind,
+    ))
 }
 
 #[allow(clippy::too_many_arguments, reason = "逐列写同一解除事实")]

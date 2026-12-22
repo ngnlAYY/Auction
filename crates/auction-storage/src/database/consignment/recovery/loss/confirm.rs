@@ -29,10 +29,9 @@ use super::reconcile::{raise_reconcile_signal, record_reconcile};
 use super::routing::{LossPosition, lock_loss_position, proof_complete, routing_facts};
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::journal::Step;
+use crate::database::consignment::deposit::outcome::{DepositStep, reject};
 use crate::database::consignment::deposit::primitives::{database_now, lock_listing, transition};
 use crate::database::consignment::eligibility::claims::release_position_claim;
-use crate::database::consignment::recovery::deposit_step::{DepositStep, reject};
 
 /// 仍占用实物、可以确认灭失的四个 position 状态（与 000137 的 `lost` 来源态一致）。
 const fn loss_allowed(state: PositionState) -> bool {
@@ -177,7 +176,7 @@ pub(super) async fn confirm_stage(
         opened.seller_receipt_id,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(Step::Done(receipt))
+    Ok(DepositStep::Done(receipt))
 }
 
 /// 唯一损失事实：记录确认时的当前代，不新增代（`position_id` 唯一约束兜底“至多一次终局”）。

@@ -28,13 +28,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use self::ledger::{
-    Admission, Flow, OrderLedger, admit, body_uuid, body_version, contract_version,
-    insert_rejection, insert_success,
+    Admission, OrderLedger, admit, body_uuid, body_version, contract_version, insert_rejection,
+    insert_success,
 };
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::DepositStep;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::lock_order::{
     ContractLockIdentity, pre_read_by_contract, read_by_contract,
@@ -149,13 +150,13 @@ async fn gate(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
     expected_version: u64,
-) -> Result<Flow<Gate>, WriteError> {
+) -> Result<DepositStep<Gate>, WriteError> {
     Ok(match admit(connection, ledger, Some(expected_version)).await? {
-        Flow::Rejected(rejection) => Flow::Rejected(rejection),
-        Flow::Done(Admission::Replayed(body)) => {
-            Flow::Done(Gate::Replayed(resolve_receipt(ledger.command_id, &body)?))
+        DepositStep::Rejected(rejection) => DepositStep::Rejected(rejection),
+        DepositStep::Done(Admission::Replayed(body)) => {
+            DepositStep::Done(Gate::Replayed(resolve_receipt(ledger.command_id, &body)?))
         }
-        Flow::Done(Admission::Fresh(_)) => Flow::Done(Gate::Fresh),
+        DepositStep::Done(Admission::Fresh(_)) => DepositStep::Done(Gate::Fresh),
     })
 }
 
@@ -164,7 +165,7 @@ async fn finish(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
     command: &ResolveOrderCommand,
-) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
     let now = database_now(connection).await?;
     // 阶段变了：事件、权利刷新与处置同事务（不变量 3），两者读到的都是本事务已写的事实。
     record_order_stage_change_in_tx(connection, command.contract_id, now).await?;
@@ -190,7 +191,7 @@ async fn finish(
         }),
     )
     .await?;
-    Ok(Flow::Done(resolve_receipt(ledger.command_id, &body)?))
+    Ok(DepositStep::Done(resolve_receipt(ledger.command_id, &body)?))
 }
 
 /// 保存点：资金原语的确定性失败（冲突、证据不足）只回滚到这里，再把拒绝写入账本。
@@ -215,7 +216,7 @@ async fn funding_failed(
     tx: &mut DepositTransaction<'_, '_>,
     ledger: &OrderLedger<'_>,
     error: FundingError,
-) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
     let Some(rejection) = rejection_of(&error) else {
         return Err(funding_error(error));
     };
@@ -272,7 +273,7 @@ async fn already_resolved(
 async fn resolve_in_tx(
     request: &(ResolveOrderCommand, ContractLockIdentity),
     tx: &mut DepositTransaction<'_, '_>,
-) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
     let (command, identity) = request;
     let current = read_by_contract(tx.connection(), command.contract_id).await?;
     tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
@@ -282,9 +283,9 @@ async fn resolve_in_tx(
     tx.ensure_lock_set(&identity.sellers, &identity.equipment, &[])?;
     let ledger = ledger_of(command);
     match gate(tx.connection(), &ledger, command.expected_version).await? {
-        Flow::Rejected(rejection) => return Ok(Flow::Rejected(rejection)),
-        Flow::Done(Gate::Replayed(receipt)) => return Ok(Flow::Done(receipt)),
-        Flow::Done(Gate::Fresh) => {}
+        DepositStep::Rejected(rejection) => return Ok(DepositStep::Rejected(rejection)),
+        DepositStep::Done(Gate::Replayed(receipt)) => return Ok(DepositStep::Done(receipt)),
+        DepositStep::Done(Gate::Fresh) => {}
     }
     lock_funding_worlds(tx.tracked()).await.map_err(funding_error)?;
     match command.action {

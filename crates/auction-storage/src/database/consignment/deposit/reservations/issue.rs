@@ -10,7 +10,7 @@ use auction_time::Duration;
 use uuid::Uuid;
 
 use super::super::crypto::generate_reservation_token;
-use super::super::outcome::{FirstOutcome, reject};
+use super::super::outcome::{DepositStep, reject};
 use super::super::primitives::{
     bot_party, claim_holder, eligible, mail_readiness, next_version, season_state, seller_name,
     service_control,
@@ -49,7 +49,7 @@ pub(crate) async fn issue_stage(
     command: &IssueReservationCommand,
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
-) -> Result<FirstOutcome<ReservationReceipt, IssueChildren>, WriteError> {
+) -> Result<DepositStep<(ReservationReceipt, IssueChildren)>, WriteError> {
     let Some(seller) = lock_seller_eligibility(writer.connection(), command.seller_user_id)
         .await?
         .filter(|seller| eligible(Some(seller)))
@@ -190,9 +190,9 @@ pub(crate) async fn issue_stage(
         expires_at,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(FirstOutcome::Accepted {
+    Ok(DepositStep::Done((
         receipt,
-        children: IssueChildren {
+        IssueChildren {
             reservation_id,
             listing_id: command.listing_id,
             seller_user_id: command.seller_user_id.as_uuid(),
@@ -211,7 +211,7 @@ pub(crate) async fn issue_stage(
             sealed,
             claim_identity: current.identity.equipment,
         },
-    })
+    )))
 }
 
 pub(crate) async fn issue_children(

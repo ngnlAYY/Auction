@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::{Outcome, conflict};
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::mail::originals::identity::{MailKeyColumns, parse_world};
@@ -27,7 +27,7 @@ use crate::database::mail::originals::proofs::{
     ProofWrite, existing_proof_receipt, insert_start, load_attempt, load_proof_identity,
     load_start, load_work, upsert_proof,
 };
-use crate::database::mail::originals::{invariant_decoding, replay_receipt};
+use crate::database::mail::originals::{invariant_decoding, replay_accepted};
 
 impl DispositionStore for DepositRepository {
     fn start_disposition_write(
@@ -75,14 +75,11 @@ async fn start_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<StartReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => {
-                                Ok(StartOutcome::AlreadyCommitted(receipt))
-                            }
-                            Outcome::Rejected(_) => {
-                                Err(WriteError::invariant("consignment_start_replay_rejected"))
-                            }
-                        };
+                        return replay_accepted::<StartReceipt>(
+                            &stored,
+                            "consignment_start_replay_rejected",
+                        )
+                        .map(StartOutcome::AlreadyCommitted);
                     }
                     DepositArbitration::First(writer) => writer,
                 };
@@ -242,12 +239,10 @@ async fn apply_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<ProofReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => {
-                                Err(WriteError::invariant("consignment_proof_replay_rejected"))
-                            }
-                        };
+                        return replay_accepted::<ProofReceipt>(
+                            &stored,
+                            "consignment_proof_replay_rejected",
+                        );
                     }
                     DepositArbitration::First(writer) => writer,
                 };
@@ -311,7 +306,7 @@ async fn apply_port(
                         return Err(conflict(DepositBusinessRejection::EvidenceConflict));
                     }
                     let _ = writer.finish(existing.clone(), now).await?;
-                    return Ok(Outcome::Accepted(existing));
+                    return Ok(existing);
                 }
                 // 证明摘要由适配器在写后页面上计算，数据库没有同一份原文可重算；这里先按
                 // 适配器密钥环验证覆盖工作/决定/投递/fence/attempt/动作/验证器版本/摘要的
@@ -405,11 +400,11 @@ async fn apply_port(
                     }
                 }
                 let _ = writer.finish(receipt.clone(), now).await?;
-                Ok(Outcome::Accepted(receipt))
+                Ok(receipt)
             })
         })
         .await;
-    transaction.map_err(WriteError::into_application)?.into_result()
+    transaction.map_err(WriteError::into_application)
 }
 
 async fn lock_delivery(connection: &mut PgConnection, delivery_id: Uuid) -> Result<(), WriteError> {

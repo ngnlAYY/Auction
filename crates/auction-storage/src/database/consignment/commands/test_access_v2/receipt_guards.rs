@@ -20,7 +20,7 @@ use super::TestDepositLocks;
 use super::TestDepositOutcome;
 use super::TestDepositReceipt;
 use super::TestDepositTarget;
-use super::primitives::fixture_now;
+use super::primitives::{fixture_now, submit_or_replay};
 use crate::database::DatabaseStore;
 
 impl DatabaseStore {
@@ -82,7 +82,7 @@ impl DatabaseStore {
                         "consignment_deposit_retry_conflict_expected",
                     ));
                 }
-                match tx
+                let arbitration = tx
                     .arbitrate(
                         actor.clone(),
                         *operation,
@@ -90,26 +90,8 @@ impl DatabaseStore {
                         RequestHash::new(*request_hash),
                         None,
                     )
-                    .await?
-                {
-                    DepositArbitration::Replay(stored) => {
-                        Ok(TestDepositOutcome::Replay(stored.into()))
-                    }
-                    DepositArbitration::First(mut writer) => {
-                        let now = fixture_now()?;
-                        if let Some((listing, version, from, to, kind, reason)) =
-                            receipt.trigger_event()
-                        {
-                            writer
-                                .stage_synthetic_event(
-                                    listing, version, from, to, kind, reason, now,
-                                )
-                                .await?;
-                        }
-                        let stored = writer.finish(receipt.clone(), now).await?;
-                        Ok(TestDepositOutcome::First(stored.into()))
-                    }
-                }
+                    .await?;
+                submit_or_replay(arbitration, receipt).await
             })
         })
         .await

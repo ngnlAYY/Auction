@@ -9,7 +9,7 @@ use auction_domain::consignment::{ListingEquipmentIdentity, ListingState};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::super::outcome::{FirstOutcome, reject};
+use super::super::outcome::{DepositStep, reject};
 use super::super::primitives::{next_version, service_control};
 use super::super::repository::DepositRepository;
 use crate::database::consignment::commands::DepositWriter;
@@ -29,7 +29,7 @@ pub(crate) async fn expire_stage(
     command: &ExpireReservationCommand,
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
-) -> Result<FirstOutcome<ReservationRetired, ExpireChildren>, WriteError> {
+) -> Result<DepositStep<(ReservationRetired, ExpireChildren)>, WriteError> {
     let row = sqlx::query(
         "SELECT listing_id, generation, expires_at, state
          FROM public.consignment_deposit_reservations WHERE id = $1 FOR UPDATE",
@@ -99,16 +99,16 @@ pub(crate) async fn expire_stage(
     }
     let receipt = ReservationRetired::new(command.command_id, command.reservation_id);
     writer.finish(receipt.clone(), now).await?;
-    Ok(FirstOutcome::Accepted {
+    Ok(DepositStep::Done((
         receipt,
-        children: ExpireChildren {
+        ExpireChildren {
             reservation_id: command.reservation_id,
             reason: command.invalidation.kind(),
             command_id: command.command_id,
             retired_at: now,
             identity: current.identity.equipment,
         },
-    })
+    )))
 }
 
 pub(crate) async fn expire_children(

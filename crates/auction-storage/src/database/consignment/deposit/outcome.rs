@@ -4,57 +4,41 @@ use auction_application::consignment::{ConsignmentError, DepositBusinessRejectio
 use auction_domain::consignment::deposit::DepositError;
 
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::commands::journal::Step;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::{DepositReceipt, DepositWriter, split_rejection};
 
-/// 同一事务内已落库的成功回执或确定拒绝。
-pub(crate) enum Outcome<T> {
-    Accepted(T),
-    /// 确定拒绝；目标存在时已写入安全拒绝回执，挂单目标不存在时不入账。
-    Rejected(DepositBusinessRejection),
-}
+/// 同一事务内已落库的成功回执或确定拒绝；提交后经 `into_result` 才把拒绝变成错误，
+/// 保证回执不会随回滚丢失。事务闭包内不得用 `?` 提前把拒绝传出。
+pub(crate) type DepositStep<T> = Step<T, DepositBusinessRejection>;
 
-/// 首次执行在写入回执后留给同一事务继续写的子事实。
-pub(super) enum FirstOutcome<T, C> {
-    /// 回执已落库，按返回的子事实继续写；任一失败整体回滚。
-    Accepted {
-        receipt: T,
-        /// 仍需写入的预约、控制或通知事实。
-        children: C,
-    },
-    /// 确定拒绝；目标存在时已写入拒绝回执，挂单目标不存在时不入账。
-    Rejected(DepositBusinessRejection),
-}
+/// 寄售命令账本里出现闭集外拒绝码时的不变量名。
+pub(crate) const DEPOSIT_REJECTION_CODE: &str = "consignment_deposit_rejection_code";
+/// 原信命令账本里出现闭集外拒绝码时的不变量名。
+pub(crate) const MAIL_REJECTION_CODE: &str = "consignment_rejection_code";
 
-impl<T> Outcome<T> {
-    /// 提交后转换成端口结果；拒绝在这里才变成 `Err`，保证回执不会随回滚丢失。
-    pub(crate) fn into_result(self) -> Result<T, ConsignmentError> {
-        match self {
-            Self::Accepted(value) => Ok(value),
-            Self::Rejected(rejection) => Err(ConsignmentError::Deposit(rejection)),
-        }
+/// 解码已有 v2 行；拒绝回执只恢复安全码，不伪造业务事件。
+///
+/// 拒绝码不在闭集内按 `invariant` 失败关闭。
+pub(crate) fn replay<T: DepositReceipt>(
+    stored: &StoredReceipt,
+    invariant: &'static str,
+) -> Result<DepositStep<T>, WriteError> {
+    if let Some(rejection) = split_rejection(stored, invariant)? {
+        return Ok(DepositStep::Rejected(rejection));
     }
+    Ok(DepositStep::Done(T::decode(stored)?))
 }
 
 /// 在同一事务内结束确定拒绝，回执随事务提交后才在端口层变成错误。
 /// 挂单目标不存在时没有回执可写（见 `finish_rejection`），拒绝照常返回。
-pub(super) async fn reject<T, C>(
+pub(crate) async fn reject<T>(
     writer: DepositWriter<'_, '_, '_>,
     rejection: DepositBusinessRejection,
     now: auction_time::Timestamp,
-) -> Result<FirstOutcome<T, C>, WriteError> {
+) -> Result<DepositStep<T>, WriteError> {
     writer.finish_rejection(rejection, now).await?;
-    Ok(FirstOutcome::Rejected(rejection))
-}
-
-/// 解码已有 v2 行；拒绝回执只恢复安全码，不伪造业务事件。
-pub(super) fn replay_receipt<T: DepositReceipt>(
-    stored: &StoredReceipt,
-) -> Result<Outcome<T>, WriteError> {
-    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
-        return Ok(Outcome::Rejected(rejection));
-    }
-    Ok(Outcome::Accepted(T::decode(stored)?))
+    Ok(DepositStep::Rejected(rejection))
 }
 
 /// 确定业务拒绝转成事务内错误。

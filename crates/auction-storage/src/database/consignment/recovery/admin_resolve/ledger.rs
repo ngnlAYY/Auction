@@ -14,9 +14,10 @@ use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::journal::{
-    JournalIdentity, JournalTarget, ServiceOutcome, Step, append_service_outcome, receipt_body,
+    JournalIdentity, JournalTarget, ServiceOutcome, append_service_outcome, receipt_body,
     rejected_body, replay_row,
 };
+use crate::database::consignment::deposit::outcome::DepositStep;
 use crate::database::consignment::dispatch::lock_order::lock_listing_and_position;
 use crate::database::consignment::reads::orders::ORDER_STREAM_PREFIX;
 
@@ -40,9 +41,6 @@ pub(super) struct OrderLedger<'a> {
     pub(super) digest: RequestHash,
     pub(super) request_id: Option<&'a str>,
 }
-
-/// 事务内一步的结果：完成（含原回执回放），或已写入账本、待提交后报告的确定拒绝。
-pub(super) type Flow<T> = Step<T, DepositBusinessRejection>;
 
 impl<'a> OrderLedger<'a> {
     fn identity(&self) -> JournalIdentity<'a> {
@@ -121,11 +119,11 @@ pub(super) async fn insert_rejection<T>(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
     rejection: DepositBusinessRejection,
-) -> Result<Flow<T>, WriteError> {
+) -> Result<DepositStep<T>, WriteError> {
     let body = rejected_body(ledger.operation.as_str(), ledger.command_id, rejection.code());
     let status = i16::try_from(rejection.status())?;
     insert(connection, ledger, status, rejection.code(), &body, "rejected").await?;
-    Ok(Flow::Rejected(rejection))
+    Ok(DepositStep::Rejected(rejection))
 }
 
 /// 账本行与审计行同事务追加；审计只记命令与处置码，不含装备、预约码或凭据。
@@ -165,10 +163,10 @@ pub(super) async fn admit(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
     expected_version: Option<u64>,
-) -> Result<Flow<Admission>, WriteError> {
+) -> Result<DepositStep<Admission>, WriteError> {
     match prior(connection, ledger).await? {
-        Prior::Receipt(body) => return Ok(Flow::Done(Admission::Replayed(body))),
-        Prior::Rejected(rejection) => return Ok(Flow::Rejected(rejection)),
+        Prior::Receipt(body) => return Ok(DepositStep::Done(Admission::Replayed(body))),
+        Prior::Rejected(rejection) => return Ok(DepositStep::Rejected(rejection)),
         Prior::Fresh => {}
     }
     // 合同不存在：没有可锁的行，也没有可挂靠的账本目标，按 404 报告且不入账。
@@ -179,7 +177,7 @@ pub(super) async fn admit(
     if expected_version.is_some_and(|expected| expected != version) {
         return insert_rejection(connection, ledger, DepositBusinessRejection::StaleVersion).await;
     }
-    Ok(Flow::Done(Admission::Fresh(version)))
+    Ok(DepositStep::Done(Admission::Fresh(version)))
 }
 
 /// 回执正文里的必有 UUID 字段；缺失或形状不对说明账本被改坏，失败关闭。

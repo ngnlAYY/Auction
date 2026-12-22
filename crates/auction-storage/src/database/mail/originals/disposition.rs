@@ -18,14 +18,14 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::identity::{MailKeyColumns, load_quarantine};
+use super::identity::{MailKeyColumns, load_quarantine, pre_read_quarantine_key};
 use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
-use super::replay_receipt;
+use super::replay_accepted;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::{Outcome, conflict};
+use crate::database::consignment::deposit::outcome::{DepositStep, conflict};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 
@@ -351,31 +351,15 @@ pub(crate) async fn append_observation_port(
     repository: &DepositRepository,
     command: AppendQuarantineObservationCommand,
 ) -> Result<ObservationReceipt, ConsignmentError> {
-    let pool = repository.store().pool();
-    let mut pre =
-        pool.acquire().await.map_err(|error| WriteError::from(error).into_application())?;
-    let quarantine = load_quarantine(&mut pre, command.quarantine_id)
-        .await
-        .map_err(WriteError::into_application)?
-        .ok_or(ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive))?;
-    drop(pre);
-    let key = quarantine.mail_key.clone();
-    let sellers: Vec<Uuid> = Vec::new();
-    let equipment: Vec<auction_domain::consignment::ListingEquipmentIdentity> = Vec::new();
-    let keys = LockKeys {
-        command_id: command.command_id.as_uuid(),
-        sellers: &sellers,
-        equipment: &equipment,
-    };
+    let key = pre_read_quarantine_key(repository, command.quarantine_id).await?;
+    let keys = LockKeys::command_only(command.command_id.as_uuid());
     let mail_keys = [key.clone()];
     let input = command;
     let transaction =
         with_deposit_transaction(repository.store(), keys, &mail_keys, &input, |input, tx| {
-            let sellers = sellers.clone();
-            let equipment = equipment.clone();
             let key = key.clone();
             Box::pin(async move {
-                tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
+                tx.ensure_lock_set(&[], &[], std::slice::from_ref(&key))?;
                 if !super::recheck::recheck_lease_held(
                     tx.connection(),
                     input.quarantine_id,
@@ -396,12 +380,11 @@ pub(crate) async fn append_observation_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<ObservationReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => Err(WriteError::invariant(
-                                "consignment_observation_replay_rejected",
-                            )),
-                        };
+                        return replay_accepted::<ObservationReceipt>(
+                            &stored,
+                            "consignment_observation_replay_rejected",
+                        )
+                        .map(DepositStep::Done);
                     }
                     DepositArbitration::First(writer) => writer,
                 };
@@ -421,7 +404,7 @@ pub(crate) async fn append_observation_port(
                     .await?
                     {
                         let _ = writer.finish(receipt.clone(), now).await?;
-                        return Ok(Outcome::Accepted(receipt));
+                        return Ok(DepositStep::Done(receipt));
                     }
                     return Err(conflict(DepositBusinessRejection::DispositionConflict));
                 }
@@ -457,7 +440,7 @@ pub(crate) async fn append_observation_port(
                         .await?;
                         let rejection = DepositBusinessRejection::EvidenceConflict;
                         writer.finish_rejection(rejection, now).await?;
-                        return Ok(Outcome::Rejected(rejection));
+                        return Ok(DepositStep::Rejected(rejection));
                     }
                     let first_version = row
                         .try_get::<Option<i64>, _>("quarantine_version")?
@@ -471,7 +454,7 @@ pub(crate) async fn append_observation_port(
                         digest,
                     );
                     let _ = writer.finish(receipt.clone(), now).await?;
-                    return Ok(Outcome::Accepted(receipt));
+                    return Ok(DepositStep::Done(receipt));
                 }
                 // 同一隔离、同一清单摘要、同一会话绑定摘要视为同一远端观察。旧读取器把
                 // 每次领取的 work/token 混进远端身份；这里按语义身份再查一次，避免同一
@@ -495,7 +478,7 @@ pub(crate) async fn append_observation_port(
                         digest,
                     );
                     let _ = writer.finish(receipt.clone(), now).await?;
-                    return Ok(Outcome::Accepted(receipt));
+                    return Ok(DepositStep::Done(receipt));
                 }
                 let stored = observations::load_observation(
                     writer.connection(),
@@ -547,7 +530,7 @@ pub(crate) async fn append_observation_port(
                     stored.manifest_digest,
                 );
                 let _ = writer.finish(receipt.clone(), now).await?;
-                Ok(Outcome::Accepted(receipt))
+                Ok(DepositStep::Done(receipt))
             })
         });
     transaction.await.map_err(WriteError::into_application)?.into_result()

@@ -13,8 +13,7 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 pub(super) use crate::database::consignment::commands::journal::{Arbitration, Rejection, Step};
 use crate::database::consignment::commands::journal::{
-    JournalIdentity, JournalTarget, ServiceOutcome, append_service_outcome, arbitrate_service,
-    receipt_body,
+    JournalIdentity, JournalTarget, append_worker_success, arbitrate_service,
 };
 
 /// 账本目标：处置按 intake，自动重列按挂单，提醒按合同。
@@ -98,7 +97,6 @@ pub(super) async fn insert_success(
     disposition: &str,
     fields: Value,
 ) -> Result<(), WriteError> {
-    let body = receipt_body(command.operation.as_str(), command.command_id, disposition, fields);
     let listing_id = match command.target {
         Target::Listing(id) => Some(id),
         Target::Intake(_)
@@ -107,15 +105,5 @@ pub(super) async fn insert_success(
         | Target::BuyerCycle(_)
         | Target::NoticeWork(_) => None,
     };
-    // 账本行与审计行同事务追加；审计只记命令与处置码，不含装备、预约码或凭据。
-    let outcome = ServiceOutcome {
-        status: 200,
-        code: "ok",
-        body: &body,
-        disposition,
-        listing_id,
-        source: "worker",
-        request_id: None,
-    };
-    append_service_outcome(connection, &command.identity(), outcome).await
+    append_worker_success(connection, &command.identity(), listing_id, disposition, fields).await
 }

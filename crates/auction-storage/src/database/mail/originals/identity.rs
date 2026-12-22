@@ -1,7 +1,8 @@
 //! 稳定原信键 K 的 SQL 身份与安全文本校验。
 
 use auction_application::consignment::{
-    AppendQuarantineObservationCommand, DepositOperation, ObservationReceipt, system_command_id,
+    AppendQuarantineObservationCommand, ConsignmentError, DepositBusinessRejection,
+    DepositOperation, ObservationReceipt, system_command_id,
 };
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{QuarantineReason, ReleaseKind};
@@ -13,6 +14,7 @@ use uuid::Uuid;
 
 use super::release::release_kind_from_db;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::repository::DepositRepository;
 
 /// 按隔离、清单摘要、会话绑定摘要与旧 owner 派生事实查找已存在的观察行。
 pub(crate) async fn same_observation_by_identity(
@@ -224,6 +226,24 @@ pub(crate) async fn load_quarantine(
     }))
 }
 
+/// 锁外预读隔离的原信键，只用于规划 K 锁；隔离状态与版本一律锁内重读。
+pub(crate) async fn pre_read_quarantine_key(
+    repository: &DepositRepository,
+    quarantine_id: Uuid,
+) -> Result<OriginalMailKey, ConsignmentError> {
+    let mut connection = repository
+        .store()
+        .pool()
+        .acquire()
+        .await
+        .map_err(|error| WriteError::from(error).into_application())?;
+    let quarantine = load_quarantine(&mut connection, quarantine_id)
+        .await
+        .map_err(WriteError::into_application)?
+        .ok_or(ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive))?;
+    Ok(quarantine.mail_key)
+}
+
 /// 读取世界收件能力；没有有效就绪行时不授权。
 pub(crate) async fn readiness_capabilities(
     connection: &mut PgConnection,
@@ -315,7 +335,7 @@ pub(crate) async fn load_release(
 }
 
 #[cfg(feature = "test-db")]
-impl crate::database::consignment::deposit::repository::DepositRepository {
+impl DepositRepository {
     /// PG 测试入口：直接调用恢复接管原语；成功返回接管 UUID，失败保留具体拒绝分类文本。
     pub async fn test_handoff_recovery_return(
         &self,

@@ -11,10 +11,11 @@ use auction_application::consignment::{
 use auction_application::settlement::FundingMutation;
 use uuid::Uuid;
 
-use super::ledger::{Flow, OrderLedger, insert_rejection};
+use super::ledger::{OrderLedger, insert_rejection};
 use super::{already_resolved, finish, funding_failed, savepoint};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
+use crate::database::consignment::deposit::outcome::DepositStep;
 use crate::database::consignment::recovery::refund_closure::{
     record_refund_closure, refund_command,
 };
@@ -67,7 +68,7 @@ pub(super) async fn refund_in_tx(
     command: &ResolveOrderCommand,
     ledger: &OrderLedger<'_>,
     tx: &mut DepositTransaction<'_, '_>,
-) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
     let Some(sql) = evidence_sql(command.action) else {
         return insert_rejection(
             tx.connection(),
