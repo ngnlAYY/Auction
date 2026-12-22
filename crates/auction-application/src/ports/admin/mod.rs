@@ -55,6 +55,8 @@ pub use credentials::{
 pub use forum::{
     AdminForumBidPost, AdminForumCatalog, AdminForumCommand, AdminForumLot, AdminForumPost,
     AdminForumPreviewError, AdminForumPreviewResult, AdminForumWarning,
+    MAX_FORUM_COMMAND_LOT_CODES, MAX_FORUM_LINE_BYTES, MAX_FORUM_POST_ITEMS,
+    MAX_FORUM_POST_TEXT_BYTES, MAX_FORUM_PREVIEW_WARNINGS,
 };
 pub use intake::{
     AdminIntakeCommand, AdminIntakeError, AdminIntakePolicy, AdminIntakePort, AdminIntakeRecord,

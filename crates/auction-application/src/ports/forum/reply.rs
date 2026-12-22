@@ -157,6 +157,15 @@ impl ForumReplyPhase {
 /// 预览期回帖账本行的拒绝分类：回帖已收录，但拍卖尚未正式开启，命令不生效。
 pub const FORUM_PRE_OPEN_REJECTION_CODE: &str = "auction_not_open";
 
+/// 回帖者身份被拒绝而跳过的命令：账本直接以此拒绝收口，占名释放或解除拉黑后也不补执行。
+pub const FORUM_IDENTITY_REJECTION_CODE: &str = "identity_unavailable";
+
+/// 目录代码没有对应可竞价 lot 而跳过的命令。
+pub const FORUM_LOT_MISSING_REJECTION_CODE: &str = "lot_mapping_missing";
+
+/// 已登记但未完成的命令失去执行条件（帖子被编辑或删除、lot 不再可竞价、场次停止接收）。
+pub const FORUM_ABANDONED_REJECTION_CODE: &str = "command_abandoned";
+
 /// 回帖导入阶段，由权威拍卖状态映射；Worker 的扫描与存储的命令账本入口共用这一处判定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForumReplyIntake {
@@ -270,6 +279,7 @@ impl ForumReplyTopic {
 /// 已持久化论坛命令的安全结果，用于系统日志的处理摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForumCommandOutcome {
+    pub command_id: Uuid,
     pub post_id: String,
     /// 命令首次由完整主题读取证明的真实楼层；历史不可证明时保持空。
     pub post_number: Option<i32>,
@@ -403,6 +413,25 @@ pub trait ForumReplyStore: Send + Sync {
         status: String,
         error_code: String,
         safe_detail: String,
+    ) -> ApplicationFuture<'_, ()>;
+
+    /// 收口一条不会再执行的 pending 命令并返回最终状态。
+    ///
+    /// 同一事务内先占用该 `command_id` 在竞价命令账本中的唯一身份：出价已接受则记为 applied；
+    /// 否则写入作废记录并记为 rejected，仍在途的旧出价事务随后只会得到命令冲突，不会出现
+    /// “账本已拒绝而出价已接受”。已收口的命令原样返回既有状态。
+    fn abandon_command(
+        &self,
+        command_id: Uuid,
+        error_code: &'static str,
+    ) -> ApplicationFuture<'_, ForumCommandStatus>;
+
+    /// 把跳过、从未执行的命令直接以拒绝收口写入账本，全部同事务；已有账本行的命令保持原结果。
+    /// 不经过 pending，中途崩溃不会留下日后可执行的行。
+    fn record_skipped_commands(
+        &self,
+        records: Vec<ForumBidCommandRecord>,
+        error_code: &'static str,
     ) -> ApplicationFuture<'_, ()>;
 
     /// 读取命令账本的确定结果，不返回凭据或请求正文。

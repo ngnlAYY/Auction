@@ -3,8 +3,9 @@
 use auction_application::core::ApplicationFuture;
 use auction_application::forum::{
     ForumAuctionSnapshot, ForumBidCommandRecord, ForumBidderIdentity, ForumCommandOutcome,
-    ForumCommandStart, ForumFixedPostContents, ForumLotTarget, ForumRenderedPost,
-    ForumRenderedThread, ForumReplyIntake, ForumReplyStore, ForumReplyTopic, NotifySubscription,
+    ForumCommandStart, ForumCommandStatus, ForumFixedPostContents, ForumLotTarget,
+    ForumRenderedPost, ForumRenderedThread, ForumReplyIntake, ForumReplyStore, ForumReplyTopic,
+    NotifySubscription,
 };
 use auction_domain::{AuctionId, LotId, UserId, World};
 use auction_time::Timestamp;
@@ -16,6 +17,7 @@ use crate::database::forum::sync::snapshot::load_current_snapshot_postgres;
 use crate::database::forum::sync::validation::valid_fixed_post_update;
 use crate::database::storage_error;
 
+mod closure;
 mod commands;
 mod fixed_posts;
 mod identity;
@@ -24,6 +26,7 @@ mod subscribe;
 mod validation;
 mod write_intent;
 
+use closure::{abandon_command_postgres, record_skipped_commands_postgres};
 use commands::{begin_command_postgres, finish_command_postgres};
 use fixed_posts::{
     fail_topic_scan_postgres, finish_topic_scan_postgres, record_fixed_posts_progress_postgres,
@@ -162,6 +165,34 @@ impl ForumReplyStore for DatabaseStore {
                 return Err(storage_error("论坛回帖命令完成参数无效"));
             }
             finish_command_postgres(self, command_id, &status, &error_code, &safe_detail).await
+        })
+    }
+
+    fn abandon_command(
+        &self,
+        command_id: Uuid,
+        error_code: &'static str,
+    ) -> ApplicationFuture<'_, ForumCommandStatus> {
+        Box::pin(async move {
+            if command_id.is_nil() || !valid_text(error_code, MAX_ERROR_CODE_BYTES) {
+                return Err(storage_error("论坛回帖命令放弃参数无效"));
+            }
+            abandon_command_postgres(self, command_id, error_code).await
+        })
+    }
+
+    fn record_skipped_commands(
+        &self,
+        records: Vec<ForumBidCommandRecord>,
+        error_code: &'static str,
+    ) -> ApplicationFuture<'_, ()> {
+        Box::pin(async move {
+            if !valid_text(error_code, MAX_ERROR_CODE_BYTES)
+                || !records.iter().all(valid_command_record)
+            {
+                return Err(storage_error("论坛回帖跳过命令参数无效"));
+            }
+            record_skipped_commands_postgres(self, &records, error_code).await
         })
     }
 

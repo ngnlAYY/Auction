@@ -1,10 +1,12 @@
 //! 论坛目录与系统更新楼渲染的形状回归：行尾换行、分页导航与页尾是回读解析契约，
 //! 正文上限与发帖校验共用同一常量。
 
+use auction_application::admin::AdminForumPreviewResult;
 use auction_application::forum::{
-    EquipmentColorRule, FORUM_CATALOG_PAGE_SIZE, ForumAuctionSnapshot, ForumCatalogLayout,
-    ForumCurrentBidSource, ForumLotSettlement, ForumLotSnapshot, ForumRenderError, ForumRenderer,
-    ForumSystemLogEntry, forum_system_log_marker,
+    EquipmentColorRule, FORUM_CATALOG_PAGE_SIZE, FORUM_EMPTY_CATALOG_PAGE_NOTICE,
+    ForumAuctionSnapshot, ForumCatalogLayout, ForumCurrentBidSource, ForumLotSettlement,
+    ForumLotSnapshot, ForumRenderError, ForumRenderedThread, ForumRenderer, ForumSystemLogEntry,
+    forum_system_log_marker,
 };
 use auction_application::public::{PublicEquipmentGameLink, PublicEquipmentLinkTarget};
 use auction_domain::equipment::taxonomy::EquipmentCategory;
@@ -157,7 +159,8 @@ fn log_entries() -> Vec<ForumSystemLogEntry> {
 #[test]
 fn catalog_rules_describe_current_notify_and_channel_semantics() {
     let (snapshot, links) = paged_fixture();
-    let thread = ForumThreadRenderer::default().render(snapshot, links).expect("render catalog");
+    let thread =
+        ForumThreadRenderer::default().render(snapshot, links, None).expect("render catalog");
     let rules = "[/list][size=3][b]Auction Rules and Bidding[/b][/size][list]\n\
                  [*]The public auction page is authoritative for prices, leaders and deadlines.\n\
                  [*][b]Bidding commands:[/b][list]\n\
@@ -187,8 +190,9 @@ fn catalog_rules_describe_current_notify_and_channel_semantics() {
 #[test]
 fn settled_catalog_renders_annotation_and_colored_names() {
     let (snapshot, links, rules) = settled_fixture();
-    let thread =
-        ForumThreadRenderer::with_colors(rules).render(snapshot, links).expect("render catalog");
+    let thread = ForumThreadRenderer::with_colors(rules)
+        .render(snapshot, links, None)
+        .expect("render catalog");
     let rainbow = "[color=#ff0000]P[/color][color=#ff7f00]e[/color][color=#c3c300]e[/color]\
                    [color=#00ff00]r[/color][color=#00ffff]l[/color][color=#7171ff]e[/color]\
                    [color=#8b00ff]s[/color][color=#ff0000]s[/color] ";
@@ -213,7 +217,7 @@ fn oversized_single_post_catalog_fails_before_any_remote_write() {
     }
     let snapshot = snapshot(ForumCatalogLayout::LegacySingle, AuctionStatus::Live, lots);
     assert_eq!(
-        ForumThreadRenderer::default().render(snapshot, links).err(),
+        ForumThreadRenderer::default().render(snapshot, links, None).err(),
         Some(ForumRenderError::BodyTooLarge)
     );
 }
@@ -272,7 +276,8 @@ fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
     }
     let mut preview = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Preview, lots);
     preview.opened_at = None;
-    let thread = ForumThreadRenderer::default().render(preview, links).expect("render preview");
+    let thread =
+        ForumThreadRenderer::default().render(preview, links, None).expect("render preview");
 
     assert!(thread.title.ends_with("(Preview)"));
     assert!(thread.reconciliation_titles.iter().any(|title| title.ends_with("(Live)")));
@@ -286,20 +291,86 @@ fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
     assert!(!thread.body.contains("[b]Opened:[/b]"));
     assert!(thread.body.contains("| [b]Status:[/b] pending\n"));
 
-    let plain_lines =
-        strip_bbcode_tags(&thread.body).lines().map(str::trim).collect::<Vec<_>>().join("<br />");
-    let html = format!(
-        "<!DOCTYPE html><html><body><div class=\"postcolor\" id=\"post-6987908\">{plain_lines}</div></body></html>"
-    );
-    let adapter = crate::forum::ForumPreviewAdapter::new();
-    let parsed_page = adapter.parse_html_page(&html).expect("parse preview html");
-    let parsed = adapter.parse_html_pages(vec![parsed_page]).expect("parse preview catalog");
+    let parsed = parse_back(&thread);
     assert!(parsed.warnings.is_empty(), "意外目录告警：{:?}", parsed.warnings);
     assert_eq!(parsed.catalog.lots.len(), 2);
     assert_eq!(parsed.catalog.lots[0].code, "One01");
     assert_eq!(parsed.catalog.lots[0].start_price, 100_000);
     assert_eq!(parsed.catalog.lots[0].seller.as_deref(), Some("Seller ［A］"));
     assert_eq!(parsed.catalog.lots[0].current_price, None);
+}
+
+/// 按论坛展示形状把渲染出的目录各楼读回解析。
+fn parse_back(thread: &ForumRenderedThread) -> AdminForumPreviewResult {
+    let continuation = thread.catalog_continuation.iter().map(|page| &page.body);
+    let posts = std::iter::once(&thread.body)
+        .chain(continuation)
+        .enumerate()
+        .map(|(index, body)| {
+            let lines =
+                strip_bbcode_tags(body).lines().map(str::trim).collect::<Vec<_>>().join("<br />");
+            format!(
+                "<table><tr><td><span class=\"normalname\"><a href=\"https://forums.e-hentai.org/index.php?showuser=1\">host</a></span></td><td><div class=\"postcolor\" id=\"post-{}\">{lines}</div></td></tr></table>",
+                6_987_908 + index
+            )
+        })
+        .collect::<String>();
+    let adapter = crate::forum::ForumPreviewAdapter::new();
+    let page = adapter
+        .parse_html_page(&format!("<!DOCTYPE html><html><body>{posts}</body></html>"))
+        .expect("parse catalog html");
+    adapter.parse_html_pages(vec![page]).expect("parse rendered catalog")
+}
+
+/// 发布后新增拍品跨过分页边界：页数保持发布时的 1 页，最后入场的拍品只在页面列出并注明，已列出的
+/// 拍品（包括分类排序更靠后的）不会被挤出目录。
+#[test]
+fn lots_beyond_the_published_pages_are_noted_instead_of_adding_a_page() {
+    let (mut lots, links): (Vec<_>, Vec<_>) = (0..=FORUM_CATALOG_PAGE_SIZE).map(lot).unzip();
+    // 第一件的分类排在最后；若先排序再截断，被挤出的会是它而不是最后入场的一件。
+    lots[0].category = "Heavy Armor".to_owned();
+    lots[0].code = "Hea01".to_owned();
+    let snapshot = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Live, lots);
+    let thread =
+        ForumThreadRenderer::default().render(snapshot, links, Some(1)).expect("render catalog");
+
+    assert!(thread.catalog_continuation.is_empty());
+    assert!(thread.body.contains(
+        "[b]1 more lots are listed only on the public auction page; bid on them there.[/b]"
+    ));
+    let parsed = parse_back(&thread);
+    assert!(parsed.warnings.is_empty(), "意外目录告警：{:?}", parsed.warnings);
+    assert_eq!(parsed.catalog.lots.len(), FORUM_CATALOG_PAGE_SIZE);
+    assert!(parsed.catalog.lots.iter().any(|lot| lot.code == "Hea01"));
+    assert!(parsed.catalog.lots.iter().all(|lot| lot.code != "One151"));
+}
+
+/// 发布后撤下拍品使件数落回一页：第二页仍在远端，写成可读回的占位页而不是让刷新失败。
+#[test]
+fn surplus_published_page_becomes_a_readable_placeholder() {
+    let (lots, links): (Vec<_>, Vec<_>) = (0..FORUM_CATALOG_PAGE_SIZE).map(lot).unzip();
+    let snapshot = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Live, lots);
+    let thread =
+        ForumThreadRenderer::default().render(snapshot, links, Some(2)).expect("render catalog");
+
+    assert_eq!(thread.catalog_continuation.len(), 1);
+    assert!(thread.catalog_continuation[0].body.contains(FORUM_EMPTY_CATALOG_PAGE_NOTICE));
+    let parsed = parse_back(&thread);
+    assert!(parsed.warnings.is_empty(), "意外目录告警：{:?}", parsed.warnings);
+    assert_eq!(parsed.catalog.lots.len(), FORUM_CATALOG_PAGE_SIZE);
+    assert!(parsed.posts[0].ignored, "占位页是目录续页，不能当作玩家回帖解析");
+}
+
+/// 条目总数由玩家回帖决定，不能成为整场刷新失败的原因。
+#[test]
+fn system_log_renders_any_number_of_entries() {
+    let entries = (0..20_001).map(|index| log_entry(3 + index, "invalid_amount", false)).collect();
+    let body = ForumThreadRenderer::default()
+        .render_system_log(auction_id(), 1, 20_003, entries)
+        .expect("render system log")
+        .body;
+    assert!(body.contains("Showing 100 of 20001 diagnostics"));
+    assert!(body.len() <= MAXIMUM_FORUM_BODY_BYTES);
 }
 
 fn strip_bbcode_tags(input: &str) -> String {

@@ -74,7 +74,9 @@
 | `scheduled_rounds` | 周排期与早鸟场次的轮次身份（常规周按世界+本地周唯一，早鸟按 `slot_key` 唯一；`early-bird:YYYY-MM-DD:N`，N 为 0 时是赛季前场次） |
 | `auction_forum_sync`、`forum_sync_admin_commands`、`auction_forum_bid_commands`、`auction_forum_catalog_pages` | 论坛主题同步状态（含租约与 fencing）、人工授权、回帖竞价命令、目录分页帖 |
 
-论坛回帖导入游标不单独建表：增量扫描以 `auction_forum_bid_commands` 中该主题 `post_number` 最高的行作为“已处理到的最大帖子 ID”，页号由楼层与每页 20 楼换算。每轮仍读取固定楼层所在页，并先核对游标页仍包含该 `post_id`；帖子被删除或楼层前移时回退完整扫描。
+论坛回帖导入游标不单独建表：增量扫描以 `auction_forum_bid_commands` 中该主题 `post_number` 最高的行作为“已处理到的最大帖子 ID”，页号由楼层与每页 20 楼换算。每轮仍读取固定楼层所在页，并先核对游标页仍包含该 `post_id`；帖子被删除或楼层前移时回退完整扫描；主题仍有 `pending` 行或场次已停止接收回帖时直接完整扫描。
+
+`auction_forum_bid_commands` 同时记录从未执行的命令：身份不可用（`identity_unavailable`）与 lot 不可竞价（`lot_mapping_missing`）的行由回帖 Worker 直接以 `rejected` 写入，不经过 `pending`，自然键已有行时保持原结果，之后的扫描读到该行即不再执行；已收口的行（`applied` 且附带的 `notify` 也已收口，或 `rejected`）不再逐条调用登记入口重放；`start` 这类没有写明金额的行 `amount` 记 0。失去执行条件的 `pending` 行以 `command_abandoned` 收口：同一事务先在 `auction_commands` 插入同 `command_id` 的作废记录（`command_kind = 'void_forum_bid'`、`result_code = 'voided'`、聚合为场次 ID），插入冲突且既有行是已接受的 `place_bid`（结果 `OK` 或 `accepted`）时改记 `applied`，其他既有结果失败关闭；迟到的同 ID 出价因此只会得到命令冲突。`notify` 行不写作废记录。
 
 `auctions.policy_snapshot` 的竞价版本在创建场次时冻结：既有 `schema_version=4` 解码为竞价 v1；新建场次写入 `schema_version=5`、数值 `bidding_version=2`，统一最低增量并允许代理用尽上限反超。迁移 `000069` 仅放宽快照 CHECK，拒绝 v5 缺少版本、版本非数值 2 或未知 schema，不回填或改写任何旧场次。普通竞价、慢速到期、Final 与账户代理降额能力共用该版本；历史事实和命令结果保持原样。竞价规则字段缺失或为 JSON null 时，竞价、结算快照与账户代理读取一律失败关闭，不按常量兜底；Public 当前场次与实时预检读取的 `proxy_default_mode` 同样如此。价格语义见[docs/business-rules.md#代理竞价](../business-rules.md#代理竞价)。
 

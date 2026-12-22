@@ -13,9 +13,10 @@ mod titles;
 mod validation;
 
 use auction_application::forum::{
-    EquipmentColorRule, FORUM_CATALOG_PAGE_SIZE, ForumAuctionSnapshot, ForumRenderError,
-    ForumRenderedPost, ForumRenderedThread, ForumRenderer, ForumSystemLogEntry,
-    MAX_FORUM_CATALOG_LOTS, forum_catalog_page_marker,
+    EquipmentColorRule, FORUM_CATALOG_PAGE_SIZE, FORUM_EMPTY_CATALOG_PAGE_NOTICE,
+    ForumAuctionSnapshot, ForumRenderError, ForumRenderedPost, ForumRenderedThread, ForumRenderer,
+    ForumSystemLogEntry, MAX_FORUM_CATALOG_LOTS, MAX_FORUM_CATALOG_PAGES,
+    forum_catalog_page_marker,
 };
 use auction_application::public::PublicEquipmentGameLink;
 use auction_domain::{AuctionId, World};
@@ -35,6 +36,7 @@ fn render_auction_thread_with_colors(
     snapshot: ForumAuctionSnapshot,
     equipment_links: Vec<PublicEquipmentGameLink>,
     colors: &[EquipmentColorRule],
+    published_pages: Option<usize>,
 ) -> Result<ForumRenderedThread, ForumRenderError> {
     if snapshot.auction_id.is_nil()
         || snapshot.sequence <= 0
@@ -44,6 +46,7 @@ fn render_auction_thread_with_colors(
         || snapshot.lots.len() > MAX_FORUM_CATALOG_LOTS
         || snapshot.lots.len() != equipment_links.len()
         || snapshot.public_url.as_deref().is_some_and(|value| !valid_public_url(value))
+        || published_pages.is_some_and(|pages| !(1..=MAX_FORUM_CATALOG_PAGES).contains(&pages))
     {
         return Err(ForumRenderError::InvalidSnapshot);
     }
@@ -60,7 +63,13 @@ fn render_auction_thread_with_colors(
     let mut body = String::new();
     write_header(&mut body, &snapshot, world_title)?;
 
+    let page_size = snapshot.catalog_layout.page_size();
+    let page_count = published_pages.unwrap_or_else(|| snapshot.lots.len().div_ceil(page_size));
     let mut lots = snapshot.lots.into_iter().zip(equipment_links).collect::<Vec<_>>();
+    // 快照按 lot 序号（入场先后）排列；先截再按分类排序，已列出的拍品不会被后来者挤出目录，
+    // 否则论坛按目录识别 lot 代码时会把它的出价当成未知拍品。
+    let omitted = lots.len().saturating_sub(page_count.saturating_mul(page_size));
+    lots.truncate(lots.len() - omitted);
     lots.sort_by(|left, right| {
         category_order(&left.0.category)
             .cmp(&category_order(&right.0.category))
@@ -68,8 +77,6 @@ fn render_auction_thread_with_colors(
             .then_with(|| left.0.code.cmp(&right.0.code))
     });
 
-    let page_size = snapshot.catalog_layout.page_size();
-    let page_count = lots.len().div_ceil(page_size);
     if page_count > 1 {
         write_catalog_navigation(&mut body, page_count);
     }
@@ -79,16 +86,12 @@ fn render_auction_thread_with_colors(
         if index > 0 && index % page_size == 0 {
             finish_catalog_page(&mut body, snapshot.auction_id, pages.len() + 1)?;
             pages.push(ForumRenderedPost { body: std::mem::take(&mut body) });
-            push_fmt(
+            write_continuation_header(
                 &mut body,
-                format_args!(
-                    "[size=3][b]{world_title} Equipment Auction - Session {:03} - Catalog {}/{}[/b][/size]\n",
-                    snapshot.sequence,
-                    pages.len() + 1,
-                    page_count
-                ),
+                world_title,
+                snapshot.sequence,
+                (pages.len() + 1, page_count),
             );
-            write_catalog_navigation(&mut body, page_count);
             // 跨帖重复分类标题；不改变分类编号，也不把续页当成上一页的裸文本尾部。
             last_category = None;
         }
@@ -117,8 +120,24 @@ fn render_auction_thread_with_colors(
             return Err(ForumRenderError::BodyTooLarge);
         }
     }
+    if omitted > 0 {
+        push_fmt(
+            &mut body,
+            format_args!(
+                "\n[b]{omitted} more lots are listed only on the public auction page; bid on them there.[/b]\n"
+            ),
+        );
+    }
     finish_catalog_page(&mut body, snapshot.auction_id, pages.len() + 1)?;
     pages.push(ForumRenderedPost { body });
+    while pages.len() < page_count {
+        let mut body = String::new();
+        let page = pages.len() + 1;
+        write_continuation_header(&mut body, world_title, snapshot.sequence, (page, page_count));
+        push_fmt(&mut body, format_args!("{FORUM_EMPTY_CATALOG_PAGE_NOTICE}\n"));
+        finish_catalog_page(&mut body, snapshot.auction_id, page)?;
+        pages.push(ForumRenderedPost { body });
+    }
     let mut pages = pages.into_iter();
     let first = pages.next().ok_or(ForumRenderError::InvalidSnapshot)?;
     Ok(ForumRenderedThread {
@@ -148,8 +167,9 @@ impl ForumRenderer for ForumThreadRenderer {
         &self,
         snapshot: ForumAuctionSnapshot,
         equipment_links: Vec<PublicEquipmentGameLink>,
+        published_pages: Option<usize>,
     ) -> Result<ForumRenderedThread, ForumRenderError> {
-        render_auction_thread_with_colors(snapshot, equipment_links, &self.colors)
+        render_auction_thread_with_colors(snapshot, equipment_links, &self.colors, published_pages)
     }
 
     fn render_system_log(
@@ -189,6 +209,21 @@ fn finish_catalog_page(
         return Err(ForumRenderError::BodyTooLarge);
     }
     Ok(())
+}
+
+fn write_continuation_header(
+    body: &mut String,
+    world_title: &str,
+    sequence: i64,
+    (page, page_count): (usize, usize),
+) {
+    push_fmt(
+        body,
+        format_args!(
+            "[size=3][b]{world_title} Equipment Auction - Session {sequence:03} - Catalog {page}/{page_count}[/b][/size]\n"
+        ),
+    );
+    write_catalog_navigation(body, page_count);
 }
 
 fn write_catalog_navigation(body: &mut String, page_count: usize) {

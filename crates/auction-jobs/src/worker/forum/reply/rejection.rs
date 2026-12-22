@@ -4,6 +4,9 @@
 use auction_application::core::{
     ApplicationError, CommandLedgerError, CompetitionTransactionError,
 };
+use auction_application::forum::{
+    FORUM_ABANDONED_REJECTION_CODE, FORUM_IDENTITY_REJECTION_CODE, FORUM_LOT_MISSING_REJECTION_CODE,
+};
 use auction_domain::DomainError;
 
 /// 从已确定不可重试的应用错误提取展示分类；调用方仍按原策略决定是否重试。
@@ -76,6 +79,12 @@ pub(super) fn rejection_message(
         "auction_not_open" => (
             "auction_not_open",
             "The auction had not opened when this reply was processed; replies made during the preview are recorded but do not count. Submit a new reply after the auction opens; editing this reply will not retry it.",
+        ),
+        // 跳过的命令以告警同名的分类直接收口在账本里，文案与告警一致。
+        FORUM_IDENTITY_REJECTION_CODE | FORUM_LOT_MISSING_REJECTION_CODE => warning_message(code),
+        FORUM_ABANDONED_REJECTION_CODE => (
+            FORUM_ABANDONED_REJECTION_CODE,
+            "Processing had not finished when the post was edited or deleted, the lot stopped accepting bids, or the auction closed; this command was not applied and will not be retried. Check the latest status, then submit a new reply if bidding is still open.",
         ),
         "lot_not_found" => (
             "lot_not_found",
@@ -180,6 +189,18 @@ pub(super) fn warning_message(code: &str) -> (&'static str, &'static str) {
         "missing_action" => (
             "missing_action",
             "Line not applied: lot code needs a bid amount, start or notify. Submit the complete line in a new reply; editing this reply will not retry it.",
+        ),
+        "too_many_lots" => (
+            "too_many_lots",
+            "Line not applied: it lists more than 64 lot codes. Split the lots over several lines in a new reply; editing this reply will not retry it.",
+        ),
+        "line_too_long" => (
+            "line_too_long",
+            "Line not applied: it is too long. Submit a shorter line in a new reply; editing this reply will not retry it.",
+        ),
+        "too_many_commands" => (
+            "too_many_commands",
+            "This line and every later line of the post were not applied: a post may contain at most 1,000 commands. Submit the remaining lines in a new reply; editing this reply will not retry them.",
         ),
         "unknown_lot" => (
             "unknown_lot",
@@ -341,6 +362,9 @@ mod tests {
             "invalid_amount",
             "auction_closed",
             auction_application::forum::FORUM_PRE_OPEN_REJECTION_CODE,
+            auction_application::forum::FORUM_IDENTITY_REJECTION_CODE,
+            auction_application::forum::FORUM_LOT_MISSING_REJECTION_CODE,
+            auction_application::forum::FORUM_ABANDONED_REJECTION_CODE,
             "lot_not_found",
             "bidder_ineligible",
             "state_changed",
@@ -421,6 +445,9 @@ mod tests {
             "invalid_command",
             "missing_action",
             "unknown_lot",
+            "too_many_lots",
+            "line_too_long",
+            "too_many_commands",
             "invalid_action",
             "extra_words",
             "invalid_notify",

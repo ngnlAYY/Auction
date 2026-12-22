@@ -2,15 +2,21 @@
 
 use std::cmp::Ordering;
 
-use auction_application::admin::{AdminForumPost, AdminForumWarning};
+use auction_application::admin::{
+    AdminForumPost, AdminForumWarning, MAX_FORUM_LINE_BYTES, MAX_FORUM_POST_TEXT_BYTES,
+};
+use auction_domain::valid_text;
 
 use super::model::ParsedPost;
 
-pub(super) fn map_post(post: ParsedPost) -> AdminForumPost {
+pub(super) fn map_post(mut post: ParsedPost) -> AdminForumPost {
+    // 本系统的固定楼层远小于该上限，截断只会落在玩家超长回帖上；命令已按原文解析完毕。
+    post.text.truncate(post.text.floor_char_boundary(MAX_FORUM_POST_TEXT_BYTES));
     AdminForumPost {
         id: post.id,
         author_id: post.author_id,
-        author: post.author,
+        // 不合规的显示名按缺失处理，只让该帖身份不可用，不影响其他帖子。
+        author: post.author.filter(|author| valid_text(author, 256)),
         text: post.text,
         edited: post.edited,
     }
@@ -27,7 +33,7 @@ pub(super) fn warning(
         line,
         code: code.to_owned(),
         message: message.to_owned(),
-        text: text.map(str::to_owned),
+        text: text.map(|text| text[..text.floor_char_boundary(MAX_FORUM_LINE_BYTES)].to_owned()),
         post_id,
     }
 }

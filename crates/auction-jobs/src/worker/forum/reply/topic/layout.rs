@@ -17,6 +17,8 @@ pub(super) fn validate_fixed_layout(
     let catalog_marker = forum_catalog_marker(topic.auction_id);
     let system_marker = forum_system_log_marker(topic.auction_id);
     let system_index = topic.catalog_continuation.len();
+    // 件数在发布后可增可减，页数不变：只要求拍品放得进已发布的页，页身份由下面的标记逐一核对。
+    let catalog_capacity = (system_index + 1).saturating_mul(topic.catalog_layout.page_size());
     let Some(system) = preview.posts.get(system_index) else {
         return Err(repository_error("论坛系统更新楼已丢失"));
     };
@@ -24,7 +26,7 @@ pub(super) fn validate_fixed_layout(
         || !preview.catalog_post_text.contains(&catalog_marker)
         || system.post.id != topic.system_log_post_id
         || !system.post.text.contains(&system_marker)
-        || preview.catalog.lots.len().div_ceil(topic.catalog_layout.page_size()) != system_index + 1
+        || !(1..=catalog_capacity).contains(&preview.catalog.lots.len())
     {
         return Err(repository_error("论坛固定楼层或目录页数与持久化证明不一致"));
     }
@@ -44,7 +46,50 @@ pub(super) fn validate_fixed_layout(
     Ok(())
 }
 
-pub(super) fn warning_entries(
+/// 只依赖解析结果的提示：解析告警、`cancel` 行与缺少论坛账号数字键的帖子。
+///
+/// 这些提示没有账本行，每轮从本轮读到的帖子重新得出，与场次阶段无关，所以场次停止接收回帖后
+/// 仍会保留。
+pub(super) fn parsed_entries(
+    topic: &auction_application::forum::ForumReplyTopic,
+    preview: &auction_application::admin::AdminForumPreviewResult,
+    post_numbers: &HashMap<&str, usize>,
+) -> Vec<ForumSystemLogEntry> {
+    let mut entries = warning_entries(topic, preview, post_numbers);
+    for post in preview.posts.iter().filter(|post| requires_bidder_identity(post)) {
+        let post_id = post.post.id.as_str();
+        let Some(post_number) = post_numbers
+            .get(post_id)
+            .copied()
+            .filter(|post_number| *post_number > topic.system_log_post_number())
+        else {
+            continue;
+        };
+        if post.post.author_id.is_none() {
+            entries.push(runtime_warning(post_number, post_id, None, "identity_missing"));
+            continue;
+        }
+        entries.extend(post.commands.iter().filter(|command| command.kind == "cancel").map(
+            |command| {
+                runtime_warning(
+                    post_number,
+                    post_id,
+                    Some(command.line),
+                    "admin_command_not_supported",
+                )
+            },
+        ));
+    }
+    entries
+}
+
+pub(super) fn requires_bidder_identity(
+    post: &auction_application::admin::AdminForumBidPost,
+) -> bool {
+    !post.ignored && !post.commands.is_empty()
+}
+
+fn warning_entries(
     topic: &auction_application::forum::ForumReplyTopic,
     preview: &auction_application::admin::AdminForumPreviewResult,
     post_numbers: &HashMap<&str, usize>,

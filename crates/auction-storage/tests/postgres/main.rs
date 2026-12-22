@@ -49,6 +49,7 @@ mod realtime_sequence;
 mod recovery_confirm;
 mod recovery_return_intake;
 mod recovery_returns;
+mod reply_command_closure;
 mod retention_dry_run;
 mod retention_purge;
 mod runtime_privileges;

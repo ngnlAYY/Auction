@@ -106,10 +106,14 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
     );
 }
 
-/// `P2` 回归：同一帖子允许满额 8 条 `notify` 订阅，第 9 条才因 `post_limit` 被拒绝。
+/// `P2` 回归：同一帖子允许满额 8 条 `notify` 订阅，第 9 条才因 `post_limit` 被拒绝；
+/// 执行前就被跳过的 `notify` 行不占名额。
 #[tokio::test]
 async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
-    use auction_application::forum::{ForumBidCommandRecord, NotifySubscription};
+    use auction_application::forum::{
+        FORUM_IDENTITY_REJECTION_CODE, FORUM_LOT_MISSING_REJECTION_CODE, ForumBidCommandRecord,
+        NotifySubscription,
+    };
     use auction_domain::{UserId, World};
     use uuid::Uuid;
 
@@ -170,6 +174,27 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     }
 
     let post_id = "9001".to_owned();
+    for (line_number, error_code) in
+        [(101, FORUM_IDENTITY_REJECTION_CODE), (102, FORUM_LOT_MISSING_REJECTION_CODE)]
+    {
+        let skipped = ForumBidCommandRecord {
+            command_id: Uuid::new_v4(),
+            auction_id: AuctionId::from_uuid(auction_id),
+            world: World::Main,
+            thread_id: "301".to_owned(),
+            post_id: post_id.clone(),
+            post_number: 3,
+            line_number,
+            lot_code: "Sta01".to_owned(),
+            actor: "ForumNotifyWatcher".to_owned(),
+            command_kind: "notify".to_owned(),
+            amount: 0,
+        };
+        store
+            .record_skipped_commands(vec![skipped], error_code)
+            .await
+            .expect("登记跳过的 notify 命令");
+    }
     for (index, (lot_id, lot_code)) in lots.into_iter().enumerate() {
         let command_id = Uuid::new_v4();
         let start = store

@@ -4,7 +4,9 @@
 //! 超额只返回拒绝结果，由系统日志楼展示，不写入邮件、不改变竞价事实。
 
 use auction_application::core::ApplicationError;
-use auction_application::forum::NotifySubscription;
+use auction_application::forum::{
+    FORUM_IDENTITY_REJECTION_CODE, FORUM_LOT_MISSING_REJECTION_CODE, NotifySubscription,
+};
 use auction_domain::{AuctionId, LotId, UserId};
 use uuid::Uuid;
 
@@ -59,11 +61,15 @@ pub(super) async fn subscribe_notify_postgres(
         .sql_context("锁定账号订阅上限失败")?;
     // 当前命令行在 begin_command 已提交，计数包含自身；超过上限才拒绝。串行后同一帖的
     // 第 9 条 notify 命令稳定看到 9 行，不会因为排除自身而让两个并发订阅都通过。
+    // 执行前就被跳过的行从未请求订阅，不占名额，否则同帖其余有效订阅会被误拒。
     let in_post: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.auction_forum_bid_commands
-         WHERE post_id = $1 AND command_kind = 'notify'",
+         WHERE post_id = $1 AND command_kind = 'notify'
+           AND NOT (status = 'rejected' AND COALESCE(last_error_code, '') IN ($2, $3))",
     )
     .bind(post_id)
+    .bind(FORUM_IDENTITY_REJECTION_CODE)
+    .bind(FORUM_LOT_MISSING_REJECTION_CODE)
     .fetch_one(&mut *transaction)
     .await
     .sql_context("读取论坛帖订阅数量失败")?;

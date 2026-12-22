@@ -2,15 +2,18 @@
 
 use std::collections::HashSet;
 
-use auction_application::admin::{AdminForumBidPost, AdminForumCommand, AdminForumWarning};
+use auction_application::admin::{
+    AdminForumBidPost, AdminForumCommand, MAX_FORUM_COMMAND_LOT_CODES, MAX_FORUM_LINE_BYTES,
+    MAX_FORUM_POST_ITEMS,
+};
+use auction_domain::valid_text;
 
 use super::CREDIT_GRID;
 use super::model::ParsedPost;
 
-pub(super) fn parse_bid_post(
-    post: ParsedPost,
-    lot_codes: &HashSet<&str>,
-) -> (AdminForumBidPost, Vec<AdminForumWarning>) {
+/// 任何玩家都能写出超限的行或帖子；超限只降级为本行或本帖的告警，不得让整场主题解析失败。
+/// 行号始终取自原文，降级不改变其余命令派生的命令身份。
+pub(super) fn parse_bid_post(post: ParsedPost, lot_codes: &HashSet<&str>) -> AdminForumBidPost {
     let post_id = post.id.clone();
     if post.edited {
         let warning = super::results::warning(
@@ -20,15 +23,12 @@ pub(super) fn parse_bid_post(
             None,
             Some(post_id),
         );
-        return (
-            AdminForumBidPost {
-                post: super::results::map_post(post),
-                commands: Vec::new(),
-                warnings: vec![warning.clone()],
-                ignored: true,
-            },
-            vec![warning],
-        );
+        return AdminForumBidPost {
+            post: super::results::map_post(post),
+            commands: Vec::new(),
+            warnings: vec![warning],
+            ignored: true,
+        };
     }
 
     let mut commands = Vec::new();
@@ -37,32 +37,42 @@ pub(super) fn parse_bid_post(
         .author_id
         .clone()
         .or_else(|| post.author.clone())
-        .filter(|value| !value.trim().is_empty());
+        .filter(|value| valid_text(value, 256));
     for (line_index, line) in super::text::normalized_lines(&post.text).enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         match parse_command_line(trimmed, line_index + 1, lot_codes, actor.as_deref()) {
+            Ok(Some(_)) if commands.len() == MAX_FORUM_POST_ITEMS => {
+                // 只在首个被丢弃的命令行记一次，并保证告警已满时这条说明仍在。
+                warnings.truncate(MAX_FORUM_POST_ITEMS - 1);
+                warnings.push(super::results::warning(
+                    line_index + 1,
+                    "too_many_commands",
+                    "the post exceeds the command limit; this and later lines are not applied",
+                    Some(trimmed),
+                    Some(post_id),
+                ));
+                break;
+            }
             Ok(Some(command)) => commands.push(command),
             // 论坛只接受普通出价；代理命令属于 Web 专属能力，且按产品约定不写入系统更新楼。
             Ok(None) => {}
-            Err((code, message)) => warnings.push(super::results::warning(
-                line_index + 1,
-                code,
-                message,
-                Some(trimmed),
-                Some(post_id.clone()),
-            )),
+            Err((code, message)) => {
+                if warnings.len() < MAX_FORUM_POST_ITEMS {
+                    warnings.push(super::results::warning(
+                        line_index + 1,
+                        code,
+                        message,
+                        Some(trimmed),
+                        Some(post_id.clone()),
+                    ));
+                }
+            }
         }
     }
-    let result = AdminForumBidPost {
-        post: super::results::map_post(post),
-        commands,
-        warnings: warnings.clone(),
-        ignored: false,
-    };
-    (result, warnings)
+    AdminForumBidPost { post: super::results::map_post(post), commands, warnings, ignored: false }
 }
 
 fn parse_command_line(
@@ -74,6 +84,7 @@ fn parse_command_line(
     let mut tokens = line.split_whitespace().peekable();
     let mut codes = Vec::new();
     let mut unknown_lot = false;
+    let mut too_many_lots = false;
     while let Some(raw) = tokens.peek().copied() {
         let Some(code) = super::results::normalize_lot_code(raw) else {
             break;
@@ -81,7 +92,11 @@ fn parse_command_line(
         if !lot_codes.contains(code.as_str()) {
             unknown_lot = true;
         }
-        codes.push(code);
+        if codes.len() < MAX_FORUM_COMMAND_LOT_CODES {
+            codes.push(code);
+        } else {
+            too_many_lots = true;
+        }
         tokens.next();
     }
     if codes.is_empty() {
@@ -96,6 +111,12 @@ fn parse_command_line(
     }
     if unknown_lot {
         return Err(("unknown_lot", "lot code is not present in the catalog"));
+    }
+    if too_many_lots {
+        return Err(("too_many_lots", "a command line lists too many lot codes"));
+    }
+    if line.len() > MAX_FORUM_LINE_BYTES {
+        return Err(("line_too_long", "the command line is too long"));
     }
     let mut command = AdminForumCommand {
         line: line_number,
@@ -205,7 +226,8 @@ mod tests {
             edited: false,
         };
 
-        let (parsed, warnings) = parse_bid_post(post, &lot_codes);
+        let parsed = parse_bid_post(post, &lot_codes);
+        let warnings = &parsed.warnings;
 
         assert!(warnings.is_empty());
         assert_eq!(parsed.commands.len(), 1);
@@ -225,7 +247,8 @@ mod tests {
             edited: false,
         };
 
-        let (parsed, warnings) = parse_bid_post(post, &lot_codes);
+        let parsed = parse_bid_post(post, &lot_codes);
+        let warnings = &parsed.warnings;
 
         let forms = parsed
             .commands
@@ -259,7 +282,8 @@ mod tests {
             edited: false,
         };
 
-        let (parsed, warnings) = parse_bid_post(post, &lot_codes);
+        let parsed = parse_bid_post(post, &lot_codes);
+        let warnings = &parsed.warnings;
 
         let forms = parsed
             .commands

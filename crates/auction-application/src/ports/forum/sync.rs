@@ -32,6 +32,10 @@ pub const MAX_FORUM_CATALOG_LOTS: usize = 10_000;
 /// 有界目录页数；与总量及每帖件数保持一致。
 pub const MAX_FORUM_CATALOG_PAGES: usize = MAX_FORUM_CATALOG_LOTS.div_ceil(FORUM_CATALOG_PAGE_SIZE);
 
+/// 已发布的续页不再分到拍品时整行写入的占位说明；回读解析只凭这一行接受没有拍品的续页，
+/// 其余空续页仍按远端内容漂移失败关闭。
+pub const FORUM_EMPTY_CATALOG_PAGE_NOTICE: &str = "No equipment is currently listed in this post.";
+
 /// 返回固定 #1 的公开布局标记；用于确认首帖属于当前拍卖，而不是只依赖楼层位置。
 pub fn forum_catalog_marker(auction_id: AuctionId) -> String {
     format!("auction-catalog-v1:{}", auction_id.as_uuid())
@@ -502,10 +506,15 @@ pub trait ForumPostWriter: Send + Sync {
 
 /// 将同一数据库快照转换为不含内部密钥和数据库行的论坛正文。
 pub trait ForumRenderer: Send + Sync {
+    /// `published_pages` 是已发布的目录总页数（首帖加续页），首次发布传 `None` 按件数分页。
+    ///
+    /// 发布后不能插楼：页数固定为已发布值，放不下的后入场拍品不列出并在末页注明，多余的页写占位
+    /// 说明。
     fn render(
         &self,
         snapshot: ForumAuctionSnapshot,
         equipment_links: Vec<PublicEquipmentGameLink>,
+        published_pages: Option<usize>,
     ) -> Result<ForumRenderedThread, ForumRenderError>;
 
     /// 渲染最后一个目录页之后的系统日志；水位只表示已经完整处理到的连续楼层。

@@ -13,6 +13,7 @@ use crate::clients::ehentai::{MAXIMUM_FORUM_BODY_BYTES, PRODUCTION_ENDPOINT};
 const MAX_DISPLAYED_ENTRIES: usize = 100;
 const FOOTER_RESERVE_BYTES: usize = 2048;
 
+/// 条目数不设上限：玩家可以用回帖把它推到任意大，正文只展示有界的前若干条并如实给出总数。
 /// 相同事实稳定渲染；先展示阻塞进度的 pending，再展示最近的拒绝/格式错误及忽略记录。
 pub(super) fn render_system_log(
     auction_id: AuctionId,
@@ -23,7 +24,6 @@ pub(super) fn render_system_log(
     if auction_id.is_nil()
         || !(1..=MAX_FORUM_CATALOG_PAGES).contains(&catalog_page_count)
         || processed_through_post_number <= catalog_page_count
-        || entries.len() > 20_000
     {
         return Err(ForumRenderError::InvalidSnapshot);
     }
