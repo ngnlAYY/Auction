@@ -16,6 +16,7 @@ use auction_application::consignment::{
 use auction_application::core::diagnostics::SafeErrorKind;
 use auction_contracts::{
     AdminOrderV2, ListingPage, OrderEvidenceItemV2, OrderEvidencePageV2, OrderKindV2,
+    ReturnEvidenceV2,
 };
 use auction_domain::UserId;
 use auction_domain::World;
@@ -47,7 +48,7 @@ mod tests;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const LIST_KEYS: [&str; 4] = ["world", "state", "page", "page_size"];
-const EVIDENCE_KEYS: [&str; 2] = ["page", "page_size"];
+const EVIDENCE_KEYS: [&str; 3] = ["page", "page_size", "include"];
 
 /// 全部订单态，用于把查询串里的线协议码解码回领域类型。
 const ORDER_STATES: [OrderState; 8] = [
@@ -240,6 +241,18 @@ pub(super) async fn detail<S: AdminOrderReadState>(
         .unwrap_or_else(|failure| error(&headers, failure)))
 }
 
+/// 证据的附加投影：只有精确的 `include=return_evidence` 才输出退件条目的腿与依据 ID；已发布的缺省
+/// 响应保持字段闭集，已打开的旧页面照常解码。其他取值一律拒绝，不静默退回缺省投影。
+fn includes_return_evidence(
+    query: &std::collections::BTreeMap<&str, String>,
+) -> Result<bool, ConsignmentError> {
+    match query.get("include").map(String::as_str) {
+        None => Ok(false),
+        Some("return_evidence") => Ok(true),
+        Some(_) => Err(ConsignmentError::InvalidQuery),
+    }
+}
+
 /// 订单证据分页；订单不存在统一 404。
 pub(super) async fn evidence<S: AdminOrderReadState>(
     State(state): State<S>,
@@ -251,6 +264,8 @@ pub(super) async fn evidence<S: AdminOrderReadState>(
     let (contract_id, query) =
         contract_target(&uri, path, &EVIDENCE_KEYS).map_err(|failure| error(&headers, failure))?;
     let window = window(&query).map_err(|failure| error(&headers, failure))?;
+    let return_evidence =
+        includes_return_evidence(&query).map_err(|failure| error(&headers, failure))?;
     let port = state
         .orders()
         .read
@@ -263,7 +278,7 @@ pub(super) async fn evidence<S: AdminOrderReadState>(
     )
     .await
     .and_then(|page| page.ok_or_else(|| ListingBusinessRejection::ListingNotFound.into()))
-    .and_then(|page| evidence_page(page, window));
+    .and_then(|page| evidence_page(page, window, return_evidence));
     Ok(result
         .and_then(|page| ok("订单证据已加载", page))
         .unwrap_or_else(|failure| error(&headers, failure)))
@@ -295,8 +310,9 @@ fn order_page(
 fn evidence_page(
     page: ListingReadPage<OrderEvidence>,
     requested: ListingPageWindow,
+    return_evidence: bool,
 ) -> Result<OrderEvidencePageV2, ConsignmentError> {
-    page_of(page, requested, evidence_dto)
+    page_of(page, requested, |item| evidence_dto(item, return_evidence))
 }
 
 fn order_dto(order: &AdminOrder) -> Result<AdminOrderV2, ConsignmentError> {
@@ -339,7 +355,10 @@ fn positive(value: u64) -> Result<i64, ConsignmentError> {
     i64::try_from(value).map_err(unavailable)
 }
 
-fn evidence_dto(item: OrderEvidence) -> Result<OrderEvidenceItemV2, ConsignmentError> {
+fn evidence_dto(
+    item: OrderEvidence,
+    include_return_evidence: bool,
+) -> Result<OrderEvidenceItemV2, ConsignmentError> {
     Ok(match item {
         OrderEvidence::Round { round_id, round_number, leg, delivery_stage, created_at } => {
             OrderEvidenceItemV2::Round {
@@ -359,15 +378,27 @@ fn evidence_dto(item: OrderEvidence) -> Result<OrderEvidenceItemV2, ConsignmentE
                 delivery_stage: wire_code(delivery_stage)?,
             }
         }
-        OrderEvidence::ReturnTake { intake_id, work_id, original_round_id, fence, state } => {
-            OrderEvidenceItemV2::ReturnTake {
-                intake_id,
-                work_id,
-                original_round_id,
-                fence: fence.map(positive).transpose()?,
-                state: wire_code(state)?,
-            }
-        }
+        OrderEvidence::ReturnTake {
+            intake_id,
+            work_id,
+            original_round_id,
+            fence,
+            state,
+            leg,
+            consumption_id,
+            disposition_id,
+        } => OrderEvidenceItemV2::ReturnTake {
+            intake_id,
+            work_id,
+            original_round_id,
+            fence: fence.map(positive).transpose()?,
+            state: wire_code(state)?,
+            return_evidence: if include_return_evidence {
+                Some(ReturnEvidenceV2 { leg: wire_code(leg)?, consumption_id, disposition_id })
+            } else {
+                None
+            },
+        },
         OrderEvidence::Observation {
             observation_id,
             category,

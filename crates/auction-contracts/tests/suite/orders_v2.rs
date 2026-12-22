@@ -346,6 +346,25 @@ fn admin_evidence_rejects_inconsistent_items() {
         with(&page, json!({"items": [evidence(2, json!({"state": "write_started"}))]})),
         "已起写的接管缺 fence",
     );
+    let consumed = json!({
+        "fence": 1,
+        "state": "consumed",
+        "return_evidence": {
+            "leg": "original",
+            "consumption_id": "00000000-0000-4000-8000-000000000536",
+            "disposition_id": "00000000-0000-4000-8000-000000000537",
+        },
+    });
+    let resolved = with(&page, json!({"items": [evidence(2, consumed.clone())]}));
+    serde_json::from_value::<OrderEvidencePageV2>(resolved).expect("已消费并处置的接管");
+    let missing = json!({"leg": "original", "consumption_id": null, "disposition_id": null});
+    for (return_evidence, reason) in
+        [(missing, "已消费的接管缺消费 ID"), (Value::Null, "未请求的附加字段只能省略")]
+    {
+        let item =
+            with(&evidence(2, consumed.clone()), json!({"return_evidence": return_evidence}));
+        assert_rejects::<OrderEvidencePageV2>(with(&page, json!({"items": [item]})), reason);
+    }
     assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(5, json!({"mail_body": "x"}))]})),
         "证据夹带原信正文",

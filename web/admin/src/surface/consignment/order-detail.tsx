@@ -325,6 +325,31 @@ function EvidenceFields(props: { readonly item: OrderEvidenceItemV2 }): JSX.Elem
             <Show when={returnTake().fence}>
               {(fence) => <Field label={t("consignment-evidence-field-fence")}>{fence()}</Field>}
             </Show>
+            {/* 处置表单的依据 ID 取自这里：表单说明各动作要哪条腿的哪个 ID，校验仍由服务端判定。 */}
+            <Show when={returnTake().return_evidence?.leg}>
+              {(leg) => (
+                <Field label={t("consignment-evidence-field-leg")}>
+                  {t(evidenceKeys.returnLeg(leg()))}
+                </Field>
+              )}
+            </Show>
+            <Field label={t("consignment-evidence-field-intake-id")}>
+              <code>{returnTake().intake_id}</code>
+            </Field>
+            <Show when={returnTake().return_evidence?.consumption_id}>
+              {(id) => (
+                <Field label={t("consignment-evidence-field-consumption-id")}>
+                  <code>{id()}</code>
+                </Field>
+              )}
+            </Show>
+            <Show when={returnTake().return_evidence?.disposition_id}>
+              {(id) => (
+                <Field label={t("consignment-evidence-field-disposition-id")}>
+                  <code>{id()}</code>
+                </Field>
+              )}
+            </Show>
           </>
         )}
       </Match>

@@ -3,7 +3,9 @@
 //!
 //! 保护不变量 3：订单阶段事件与权利新版本与它所描述的投递 / 履约事实同事务提交、同事务回滚。
 
-use auction_application::delivery::{DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort};
+use auction_application::delivery::{
+    DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminGuardBlocker, DeliveryAdminPort,
+};
 use auction_application::recovery::{
     EXTERNAL_RECOVERY_AMBIGUOUS_REASON, ExternalRecoveryQuarantineMatch, ExternalRecoveryStore,
     ExternalRecoveryUnresolvedBlock,
@@ -224,12 +226,22 @@ async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_righ
     .run(pool, "付款腿履约行转人工")
     .await;
     block(&seeded.runtime, seeded.delivery_id, fence).await;
+    // 处置弹窗先读详情取准入与 fence：寄售来源照常返回，可重排；裸外部引用仍不能把主动寄送判为成功。
+    let (detail, guard, _) =
+        seeded.runtime.detail_with_guard(seeded.delivery_id).await.expect("寄售投递的处置详情");
+    assert_eq!((detail.obligation, detail.recovery), (None, None));
+    let fence = detail.delivery.fencing_version;
+    assert_eq!(guard.projected_blocker(DeliveryAdminAction::ReconcileRetry), None);
+    assert_eq!(
+        guard.projected_blocker(DeliveryAdminAction::ReconcileSucceeded),
+        Some(DeliveryAdminGuardBlocker::ReconcileSucceededForSend)
+    );
     let head = stage_head(pool, contract).await;
     let buyer = right_history(pool, contract, "buyer").await;
     assert_eq!(buyer.last().map(|(_, _, actions)| actions.len()), Some(0), "{buyer:?}");
 
     inject_stage_event_failure(pool).await;
-    let failed = seeded.runtime.execute(reconcile_retry(seeded.delivery_id, fence + 1)).await;
+    let failed = seeded.runtime.execute(reconcile_retry(seeded.delivery_id, fence)).await;
     assert!(failed.is_err(), "订单阶段事件写入失败时 Admin 重排必须失败：{failed:?}");
     assert_eq!(delivery_status(pool, seeded.delivery_id).await, "manual_reconcile");
     assert_eq!(payment_execution_state(pool).await, "manual_reconcile");
@@ -239,7 +251,7 @@ async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_righ
     remove_stage_event_failure(pool).await;
     let result = seeded
         .runtime
-        .execute(reconcile_retry(seeded.delivery_id, fence + 1))
+        .execute(reconcile_retry(seeded.delivery_id, fence))
         .await
         .expect("Admin 对账重试");
     assert_eq!(result.snapshot.status, DeliveryStatus::Pending);

@@ -9,6 +9,7 @@ use crate::LegStageV2;
 use crate::ListingPage;
 use crate::OrderResolveActionV2;
 use crate::dto::public::consignment::wire::json_object;
+use crate::dto::public::consignment::wire::optional_uuid;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
 use crate::dto::public::consignment::wire_v2::positive_version;
@@ -29,6 +30,21 @@ string_enum! {
         Carrier => "carrier",
         Payout => "payout",
         Refund => "refund",
+    }
+}
+
+string_enum! {
+    /// 被退回的资产腿，与持久退件接管的闭集一致。
+    pub enum ReturnLegV2 {
+        Original => "original",
+        /// 未付载体装备。
+        Carrier => "carrier",
+        /// 现金退款。
+        CashRefund => "cash_refund",
+        /// 现金卖款。
+        CashPayout => "cash_payout",
+        /// 未付载体本金。
+        CashPrincipal => "cash_principal",
     }
 }
 
@@ -128,6 +144,26 @@ fn serialize_option_positive<S: serde::Serializer>(
 }
 
 json_object! {
+    ()
+    /// 退件接管条目的资产腿，与订单处置表单要填的消费、处置 ID。
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ReturnEvidenceV2 {
+        pub leg: ReturnLegV2,
+        /// 退件消费 ID；未消费时为 null。原件腿的是处置动作 `refund_returned` 的依据。
+        #[serde(deserialize_with = "optional_uuid")] pub consumption_id: Option<Uuid>,
+        /// 退回处置 ID；未处置时为 null。处置动作 `cancel_unpaid` 与 `retain_entitlement` 的依据。
+        #[serde(deserialize_with = "optional_uuid")] pub disposition_id: Option<Uuid>,
+    }
+}
+
+/// 未请求时省略；出现时必须是对象，不接受 null。
+fn present_return_evidence<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ReturnEvidenceV2>, D::Error> {
+    ReturnEvidenceV2::deserialize(deserializer).map(Some)
+}
+
+json_object! {
     (tag = "kind", rename_all = "snake_case")
     /// 订单证据条目。只含 ID、阶段、金额、摘要与时刻，不含预约码、装备 key 与原信正文。
     #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +192,13 @@ json_object! {
             #[serde(deserialize_with = "required_option_positive", serialize_with = "serialize_option_positive")]
             fence: Option<i64>,
             state: ReturnTakeStateV2,
+            /// 只在请求带 `include=return_evidence` 时输出；缺省响应保持已发布的字段集合。
+            #[serde(
+                default,
+                skip_serializing_if = "Option::is_none",
+                deserialize_with = "present_return_evidence"
+            )]
+            return_evidence: Option<ReturnEvidenceV2>,
         },
         /// 远端观察及其结论。
         Observation {
@@ -208,9 +251,17 @@ impl OrderEvidenceItemV2 {
                     return Err("尝试的起写标记与交割阶段不一致");
                 }
             }
-            Self::ReturnTake { fence, state, .. } => {
+            Self::ReturnTake { fence, state, return_evidence, .. } => {
                 if fence.is_none() != (*state == ReturnTakeStateV2::Pending) {
                     return Err("退件接管只有未起写时才没有 fence");
+                }
+                if let Some(evidence) = return_evidence {
+                    let consumed = evidence.consumption_id.is_some();
+                    if consumed != (*state == ReturnTakeStateV2::Consumed)
+                        || (evidence.disposition_id.is_some() && !consumed)
+                    {
+                        return Err("退件接管的消费或处置 ID 与状态不一致");
+                    }
                 }
             }
             Self::CashUse { state, amount, .. } => {

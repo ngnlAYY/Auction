@@ -130,6 +130,46 @@ test("未知写后手动刷新订单详情时，未决命令面板仍保留在�
   });
 });
 
+test("退件接管条目给出资产腿与处置表单要填的接管、消费、处置 ID", async () => {
+  const intake = "30000000-0000-4000-8000-000000000011";
+  const consumption = "30000000-0000-4000-8000-000000000012";
+  const disposition = "30000000-0000-4000-8000-000000000013";
+  await withOrderDetail(async (tree, mount) => {
+    serveRoutes(tree.requests, {
+      [ORDER]: () => reply(success(ORDER_JSON.data)),
+      [EVIDENCE]: () =>
+        reply(
+          success({
+            items: [
+              {
+                kind: "return_take",
+                intake_id: intake,
+                work_id: "30000000-0000-4000-8000-000000000014",
+                original_round_id: "30000000-0000-4000-8000-000000000015",
+                fence: 1,
+                state: "consumed",
+                return_evidence: {
+                  leg: "cash_payout",
+                  consumption_id: consumption,
+                  disposition_id: disposition,
+                },
+              },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 20,
+          }),
+        ),
+    });
+    mount();
+    await settle();
+    const codes = tree.elements((node) => node.tag === "code").map((node) => node.textContent);
+    expect(codes).toEqual([intake, consumption, disposition]);
+    // 腿与 ID 一起显示：卖款腿的消费 ID 不能用于原件退款，由维护者按表单说明取用。
+    expect(present(tree, "资产腿: 现金卖款")).toBe(true);
+  });
+});
+
 test("重复类型的证据条目无键碰撞，且同键条目刷新后响应式更新字段", async () => {
   await withOrderDetail(async (tree, mount) => {
     let evidenceReads = 0;

@@ -1098,6 +1098,22 @@
   color: var(--color-danger);
 }
 
+/* 对账表单：标签在上、控件整行，提交按钮靠右，与其余弹窗的字段排布一致。 */
+.admin-delivery-reconcile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.admin-delivery-reconcile > .ui-input {
+  inline-size: 100%;
+}
+
+.admin-delivery-reconcile > .ui-button {
+  justify-self: end;
+}
+
 .admin-delivery-reconcile__evidence {
   display: grid;
   gap: var(--space-1-5);
@@ -1610,7 +1626,15 @@
   min-block-size: var(--size-target);
 }
 
+/* 原因标签包住文本框：标签在上、文本框整行，不与文字挤在同一行。 */
+.admin-auction-recovery-confirm label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
 .admin-auction-recovery-confirm textarea {
+  inline-size: 100%;
   max-inline-size: 100%;
   resize: vertical;
 }
@@ -1824,8 +1848,6 @@
   box-shadow: var(--shadow-1);
 }
 
-.admin-dashboard-card[data-state="available"],
-.admin-dashboard-card[data-state="ready"],
 .admin-dashboard-card[data-state="ok"] {
   /* 带状态的卡片用 3px 状态色条标出；与面板紧凑规则同特异度，写在其后生效，中性卡片仍为 1px。 */
   border-inline-start-width: 3px;
@@ -1833,8 +1855,6 @@
   background: var(--color-success-muted);
 }
 
-.admin-dashboard-card[data-state="unavailable"],
-.admin-dashboard-card[data-state="not-ready"],
 .admin-dashboard-card[data-state="error"] {
   border-inline-start-width: 3px;
   border-inline-start-color: var(--color-danger);

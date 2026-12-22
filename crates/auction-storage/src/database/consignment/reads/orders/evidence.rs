@@ -7,6 +7,7 @@
 use auction_application::consignment::{
     ConsignmentFuture, ListingPageWindow, ListingReadPage, OrderEvidence, OrderResolveAction,
 };
+use auction_domain::consignment::returns::ReturnLeg;
 use auction_time::Timestamp;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
@@ -118,25 +119,30 @@ async fn attempts(
         .collect()
 }
 
+/// 退件接管及其消费、处置 ID。每个接管至多一次消费、每次消费至多一条处置（唯一约束），连接不会增行。
 async fn return_takes(
     conn: &mut PgConnection,
     contract_id: Uuid,
 ) -> Result<Vec<(Timestamp, OrderEvidence)>, sqlx::Error> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT i.id AS intake_id, i.take_work_id, i.created_at, r.round_id, start.fence AS start_fence,
+        "SELECT i.id AS intake_id, i.leg, i.take_work_id, i.created_at, r.round_id,
+               start.fence AS start_fence,
                EXISTS (SELECT 1 FROM public.mail_disposition_proofs p
                        WHERE p.work_id = i.take_work_id AND p.kind = 'exact_take'
                          AND p.conclusion = 'take_proven') AS taken,
                EXISTS (SELECT 1 FROM public.mail_disposition_proofs p
                        WHERE p.work_id = i.take_work_id AND p.kind = 'exact_take'
                          AND p.conclusion = 'evidence_quarantined') AS quarantined,
-                EXISTS (SELECT 1 FROM public.consignment_return_consumptions c
-                        WHERE c.intake_id = i.id) AS consumed
+               consumption.id AS consumption_id, disposition.disposition_id
          FROM public.consignment_return_intakes i
          JOIN public.consignment_dispatch_rounds r
            ON r.contract_id = i.contract_id AND r.obligation_id = i.obligation_id
           AND r.round = i.original_round
          LEFT JOIN public.mail_disposition_write_starts start ON start.work_id = i.take_work_id
+         LEFT JOIN public.consignment_return_consumptions consumption
+           ON consumption.intake_id = i.id
+         LEFT JOIN public.consignment_return_dispositions disposition
+           ON disposition.consumption_id = consumption.id
          WHERE i.contract_id = $1 ORDER BY i.created_at, i.id LIMIT {CATEGORY_LIMIT}"
     )))
     .bind(contract_id)
@@ -147,8 +153,9 @@ async fn return_takes(
 
 fn return_take(row: &PgRow) -> Result<(Timestamp, OrderEvidence), sqlx::Error> {
     let fence: Option<i64> = row.try_get("start_fence")?;
+    let consumption_id: Option<Uuid> = row.try_get("consumption_id")?;
     let state = match (
-        row.try_get::<bool, _>("consumed")?,
+        consumption_id.is_some(),
         row.try_get::<bool, _>("taken")?,
         row.try_get::<bool, _>("quarantined")?,
         fence.is_some(),
@@ -168,6 +175,9 @@ fn return_take(row: &PgRow) -> Result<(Timestamp, OrderEvidence), sqlx::Error> {
             original_round_id: row.try_get("round_id")?,
             fence: fence.map(i64::cast_unsigned),
             state,
+            leg: ReturnLeg::parse(row.try_get("leg")?).map_err(super::protocol_from)?.as_str(),
+            consumption_id,
+            disposition_id: row.try_get("disposition_id")?,
         },
     ))
 }

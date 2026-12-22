@@ -51,6 +51,17 @@ test("证据分页解码，条目不自洽或夹带原信正文时失败", async
   expect(bad(1, { write_started: false })).toBe(false);
   expect(bad(2, { fence: 1 })).toBe(false);
   expect(bad(2, { state: "write_started" })).toBe(false);
+  const consumed = { fence: 1, state: "consumed" };
+  const evidence = {
+    leg: "original",
+    consumption_id: "00000000-0000-4000-8000-000000000536",
+    disposition_id: "00000000-0000-4000-8000-000000000537",
+  };
+  expect(bad(2, consumed)).toBe(true);
+  expect(bad(2, { ...consumed, return_evidence: evidence })).toBe(true);
+  for (const changes of [{ consumption_id: null }, { leg: "payout" }]) {
+    expect(bad(2, { ...consumed, return_evidence: { ...evidence, ...changes } })).toBe(false);
+  }
   expect(bad(5, { mail_body: "x" })).toBe(false);
   expect(bad(3, { digest: "A".repeat(64) })).toBe(false);
 });
