@@ -2,8 +2,8 @@
 
 import type { QueryState } from "@auction/web-shared/net/query";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
+import { cleanupScope } from "../../test-scope-fixture";
 
 /** 在内存地址栏上挂载 query hook；用例结束时自动拆卸，返回值的 dispose 可提前调用。 */
 export function mountQueryState<T>(
@@ -15,28 +15,14 @@ export function mountQueryState<T>(
   dispose(): void;
 } {
   const { fake, restore } = installFakeWindow(initialUrl);
-  let disposeRoot = (): void => {};
-  const dispose = (): void => {
-    try {
-      disposeRoot();
-    } finally {
-      try {
-        flush();
-      } finally {
-        restore();
-      }
-    }
-  };
-  cleanupAfterTest(dispose);
-  try {
-    const state = createRoot((disposeCurrentRoot) => {
-      disposeRoot = disposeCurrentRoot;
-      return factory();
-    });
-    flush();
-    return { fake, state, dispose };
-  } catch (error) {
-    dispose();
-    throw error;
-  }
+  const scope = cleanupScope();
+  // 释放顺序：响应式根、刷新队列、窗口。
+  scope.defer(restore);
+  scope.defer(flush);
+  const state = createRoot((disposeRoot) => {
+    scope.defer(disposeRoot);
+    return factory();
+  });
+  flush();
+  return { fake, state, dispose: scope.dispose };
 }

@@ -3,7 +3,7 @@
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import type { JSX } from "@solidjs/web";
 import { createComponent, Show } from "solid-js";
 import {
@@ -17,16 +17,16 @@ import {
 import { fetchAdminReadiness } from "../../api/status";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
-import { findAll, type TestElement } from "../solid-dom-fixture";
-import { withT11View } from "./t11-solid-fixture.test";
+import { findAll, type TestDocument, type TestElement } from "../solid-dom-fixture";
+import { withAdminView } from "../view-fixture";
 
 /** 向真实 API 返回成功信封。 */
-export function t11Reply(data: unknown): Reply {
-  return { body: JSON.stringify({ code: "ok", message: "ok", data }) };
+export function pageReply(data: unknown): Reply {
+  return { body: envelopeText(data, "ok", "ok") };
 }
 
 /** 装入局部内存传输；路由、方法、原始正文均可观测。 */
-export function installT11Fetch(
+export function installPageFetch(
   reply: (request: RecordedRequest) => Reply | Response | Promise<Reply | Response>,
   sessionReply: () => Reply | Response = () => ({ body: JSON.stringify(TEST_SESSION_BODY) }),
 ) {
@@ -42,12 +42,11 @@ export function installT11Fetch(
       ? response
       : new Response(response.body, { status: response.status ?? 200 });
   });
-  cleanupAfterTest(restore);
   return { requests, restore };
 }
 
 /** 寻找具有精确可见名称的已装配按钮。 */
-export function t11Buttons(tree: TestElement, text: string): TestElement[] {
+export function buttonsNamed(tree: TestElement, text: string): TestElement[] {
   return findAll(
     tree,
     (element) => element.tag === "button" && element.textContent.trim() === text,
@@ -55,12 +54,12 @@ export function t11Buttons(tree: TestElement, text: string): TestElement[] {
 }
 
 /** 挂载一个页面和稳定的外壳；用例通过真实组件事件或路由状态驱动更新。 */
-export async function withT11AdminPage(
+export async function withAdminPage(
   initialUrl: string,
   Page: () => JSX.Element,
   run: (view: {
     readonly tree: TestElement;
-    readonly document: Parameters<Parameters<typeof withT11View>[1]>[1];
+    readonly document: TestDocument;
     navigate(): void;
     readiness(): Awaited<ReturnType<typeof fetchAdminReadiness>> | undefined;
   }) => Promise<void>,
@@ -76,62 +75,58 @@ export async function withT11AdminPage(
   >(new URL("../pending/panel.tsx", import.meta.url).pathname, "PendingCommandNotices");
   const { pathname } = new URL(initialUrl, "https://auction.test");
   const harness = createAdminRequestHarness();
-  try {
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const window = installFakeWindow(initialUrl);
-    try {
-      let controls: Pick<Parameters<typeof run>[0], "navigate" | "readiness"> | null = null;
-      await withT11View(
-        () => {
-          const router = createRouter({
-            routes: [
-              { name: "Page", pattern: pathname },
-              { name: "Outside", pattern: "/outside" },
-            ],
-          });
-          const readiness = createTaskResource(
-            () => null,
-            (_key, { signal }) => fetchAdminReadiness(host, signal),
-          );
-          controls = {
-            navigate: () => {
-              const route = router.current();
-              if (route.kind === "matched" && route.name === "Page") {
-                router.push("/outside");
-              } else {
-                router.goBack();
-              }
-            },
-            readiness,
-          };
-          const pending = usePendingCommandHost(host);
-          return createComponent(RouterContext, {
-            value: router,
+  harness.installBrowserRequest();
+  const { host } = harness.registerHost();
+  const window = installFakeWindow(initialUrl);
+  let controls: Pick<Parameters<typeof run>[0], "navigate" | "readiness"> | null = null;
+  await withAdminView(
+    () => {
+      const router = createRouter({
+        routes: [
+          { name: "Page", pattern: pathname },
+          { name: "Outside", pattern: "/outside" },
+        ],
+      });
+      const readiness = createTaskResource(
+        () => null,
+        (_key, { signal }) => fetchAdminReadiness(host, signal),
+      );
+      controls = {
+        navigate: () => {
+          const route = router.current();
+          if (route.kind === "matched" && route.name === "Page") {
+            router.push("/outside");
+          } else {
+            router.goBack();
+          }
+        },
+        readiness,
+      };
+      const pending = usePendingCommandHost(host);
+      return createComponent(RouterContext, {
+        value: router,
+        get children() {
+          return createComponent(Session, {
+            value: host,
             get children() {
-              return createComponent(Session, {
-                value: host,
+              return createComponent(Readiness, {
+                value: readiness,
                 get children() {
-                  return createComponent(Readiness, {
-                    value: readiness,
+                  return createComponent(PendingCommandHostContext, {
+                    value: pending,
                     get children() {
-                      return createComponent(PendingCommandHostContext, {
-                        value: pending,
-                        get children() {
-                          return [
-                            createComponent(Notices, { host: pending }),
-                            createComponent(Show<boolean>, {
-                              get when() {
-                                const route = router.current();
-                                return route.kind === "matched" && route.name === "Page";
-                              },
-                              get children() {
-                                return createComponent(Page, {});
-                              },
-                            }),
-                          ];
-                        },
-                      });
+                      return [
+                        createComponent(Notices, { host: pending }),
+                        createComponent(Show<boolean>, {
+                          get when() {
+                            const route = router.current();
+                            return route.kind === "matched" && route.name === "Page";
+                          },
+                          get children() {
+                            return createComponent(Page, {});
+                          },
+                        }),
+                      ];
                     },
                   });
                 },
@@ -139,17 +134,16 @@ export async function withT11AdminPage(
             },
           });
         },
-        async (tree, document) => {
-          if (controls === null) {
-            throw new Error("测试页面没有挂载");
-          }
-          await run({ tree, document, ...controls });
-        },
-      );
-    } finally {
-      window.restore();
-    }
-  } finally {
-    harness.cleanup();
-  }
+      });
+    },
+    async (document, tree) => {
+      if (controls === null) {
+        throw new Error("测试页面没有挂载");
+      }
+      await run({ tree, document, ...controls });
+    },
+    { locale: true },
+  );
+  window.restore();
+  harness.cleanup();
 }

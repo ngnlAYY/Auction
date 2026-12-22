@@ -5,7 +5,7 @@ import { parseJsonObject, TEST_SESSION_BODY } from "../../api/api-request-fixtur
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { click, okReply, withPage } from "../browser-page-fixture.test";
 import { createComponent, settle } from "../solid-dom-fixture";
-import { findButton } from "../t10-view-fixture.test";
+import { findButton } from "../view-fixture";
 
 const USERS = "/api/v1/admin/users";
 const KEY = "A".repeat(43);

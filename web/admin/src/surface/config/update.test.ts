@@ -1,9 +1,9 @@
 // 运行配置保存回执与草稿基线、原样重试和命令后的重读。
 
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { err } from "@auction/web-shared/result";
 import { flush } from "solid-js";
-import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
+import { cleanupScope, preserveProperty, spyOnAfterTest } from "../../test-scope-fixture";
 import { required } from "../solid-dom-fixture";
 import { configDocumentPage } from "./config-document-fixture.test";
 import { clickButton, deferredReply, maybeButton, settle } from "./config-page-fixture";
@@ -57,57 +57,54 @@ async function checkReplayedConfig(failure: "candidate" | "form"): Promise<void>
     reads += 1;
     return reads === 1 ? configReadReply(original) : refreshed.wait();
   });
-  const project = spyOn(model, "runtimeConfigFormFromResponse");
-  try {
-    // 只令送达写入结果的表单投影失败，HTTP 解码和候选核对仍走真实路径。
-    project.mockImplementation((response) =>
-      failure === "form" && response.fingerprint === mismatchFingerprint
-        ? err(null)
-        : fromResponse(response),
-    );
-    page.mount();
-    await settle();
-    const lease = required(
-      page.root
-        .querySelectorAll("[data-runtime-number]")
-        .find((input) => input.getAttribute("data-runtime-number") === LEASE),
-      "租约时长",
-    );
-    lease.input("600");
-    flush();
-    page.draft.checkedSignature.set(accepted(runtimeConfigFormSignature(page.draft.form.peek())));
-    flush();
-    clickButton(page.root, "写入配置");
-    await settle();
-    clickButton(page.root, "确认");
-    await settle();
+  const project = spyOnAfterTest(model, "runtimeConfigFormFromResponse");
+  // 只令送达写入结果的表单投影失败，HTTP 解码和候选核对仍走真实路径。
+  project.mockImplementation((response) =>
+    failure === "form" && response.fingerprint === mismatchFingerprint
+      ? err(null)
+      : fromResponse(response),
+  );
+  page.mount();
+  await settle();
+  const lease = required(
+    page.root
+      .querySelectorAll("[data-runtime-number]")
+      .find((input) => input.getAttribute("data-runtime-number") === LEASE),
+    "租约时长",
+  );
+  lease.input("600");
+  flush();
+  page.draft.checkedSignature.set(accepted(runtimeConfigFormSignature(page.draft.form.peek())));
+  flush();
+  clickButton(page.root, "写入配置");
+  await settle();
+  clickButton(page.root, "确认");
+  await settle();
 
-    expect(reads).toBe(1);
-    expect(page.root.textContent).toContain(originalFingerprint);
-    expect(page.draft.fingerprint.peek()).toBe(originalFingerprint);
-    expect(page.root.textContent).not.toContain(SAVED);
-    expect(lease.value).toBe("600");
+  expect(reads).toBe(1);
+  expect(page.root.textContent).toContain(originalFingerprint);
+  expect(page.draft.fingerprint.peek()).toBe(originalFingerprint);
+  expect(page.root.textContent).not.toContain(SAVED);
+  expect(lease.value).toBe("600");
 
-    clickButton(page.root, "原样重试");
-    await settle();
-    const requests = page.requests;
-    expect(requests.map(({ method }) => method)).toEqual(["GET", "PUT", "PUT", "GET"]);
-    expect(requests[2]?.body).toBe(requests[1]?.body);
-    expect(JSON.parse(required(requests[1], "保存命令").body)).toMatchObject({
-      command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
-      expected_fingerprint: originalFingerprint,
-      document: { operations: { forum: { lease_duration_seconds: 600 } } },
-    });
-    expect(maybeButton(page.root, "原样重试")).toBeNull();
-    expect(page.draft.fingerprint.peek()).toBe(savedFingerprint);
-    refreshed.respond(configReadReply(saved));
-    await settle();
-    expect(page.root.textContent).toContain(savedFingerprint);
-    expect(page.root.textContent).toContain(SAVED);
-  } finally {
-    project.mockRestore();
-    page.dispose();
-  }
+  clickButton(page.root, "原样重试");
+  await settle();
+  const requests = page.requests;
+  expect(requests.map(({ method }) => method)).toEqual(["GET", "PUT", "PUT", "GET"]);
+  expect(requests[2]?.body).toBe(requests[1]?.body);
+  expect(JSON.parse(required(requests[1], "保存命令").body)).toMatchObject({
+    command_id: expect.stringMatching(/^[\da-f-]{36}$/u),
+    expected_fingerprint: originalFingerprint,
+    document: { operations: { forum: { lease_duration_seconds: 600 } } },
+  });
+  expect(maybeButton(page.root, "原样重试")).toBeNull();
+  expect(page.draft.fingerprint.peek()).toBe(savedFingerprint);
+  refreshed.respond(configReadReply(saved));
+  await settle();
+  expect(page.root.textContent).toContain(savedFingerprint);
+  expect(page.root.textContent).toContain(SAVED);
+  project.mockRestore();
+  page.dispose();
 }
 
 test("配置回显错配保留编辑基线直到原样重试成功", () => checkReplayedConfig("candidate"));

@@ -1,8 +1,9 @@
 // 生产认证布局中的未决命令宿主：显式复核、会话换代与浏览器历史后退。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createRouter, type Router } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 import {
   adminSessionHostLive,
@@ -10,6 +11,7 @@ import {
   confirmedAdminSession,
 } from "../../../api/session";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { cleanupScope, spyOnAfterTest } from "../../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../../router/route";
 import { createComponent, mountNode, required, type TestElement } from "../../solid-dom-fixture";
 import {
@@ -68,55 +70,34 @@ async function withCommandHost(check: (fixture: CommandHostTest) => Promise<void
   );
   const stubs = transport();
   const locale = await installAuthLocale();
-  let timers: ReturnType<typeof installManualTimers> | null = null;
-  let clock: { mockRestore(): void } | null = null;
-  let restoreFetch = (): void => {};
-  try {
-    timers = installManualTimers();
-    const timeout = timers;
-    const manualClock = spyOn(performance, "now").mockReturnValue(1_000);
-    clock = manualClock;
-    restoreFetch = installFetch(stubs);
-    await withCommandLayout(
-      harness,
-      locale.session,
-      async (document, router, requests, historyWrites) => {
-        await settleAuth();
-        expect(stubs.get.calls).toBe(1);
-        stubs.get.finish(sessionBody(INITIAL_COOKIE, "operator"));
-        await settleAuth();
-        const host = required(requests.hosts[0], "初始会话宿主").session;
-        expect(adminSessionWritesAllowed(host)).toBe(true);
-        expect(confirmedAdminSession(host)?.csrfToken).toBe(INITIAL_COOKIE);
-        await check({
-          document,
-          router,
-          requests,
-          stubs,
-          historyWrites,
-          expire: () => {
-            manualClock.mockReturnValue(901_000);
-            timeout.fire(899_000);
-          },
-        });
-        expect(requests.successes).toBe(0);
-      },
-    );
-  } finally {
-    try {
-      restoreFetch();
-    } finally {
-      try {
-        clock?.mockRestore();
-      } finally {
-        try {
-          timers?.restore();
-        } finally {
-          locale.restore();
-        }
-      }
-    }
-  }
+  const timeout = installManualTimers();
+  const manualClock = spyOnAfterTest(performance, "now").mockReturnValue(1_000);
+  installFetch(stubs);
+  await withCommandLayout(
+    harness,
+    locale.session,
+    async (document, router, requests, historyWrites) => {
+      await settleAuth();
+      expect(stubs.get.calls).toBe(1);
+      stubs.get.finish(sessionBody(INITIAL_COOKIE, "operator"));
+      await settleAuth();
+      const host = required(requests.hosts[0], "初始会话宿主").session;
+      expect(adminSessionWritesAllowed(host)).toBe(true);
+      expect(confirmedAdminSession(host)?.csrfToken).toBe(INITIAL_COOKIE);
+      await check({
+        document,
+        router,
+        requests,
+        stubs,
+        historyWrites,
+        expire: () => {
+          manualClock.mockReturnValue(901_000);
+          timeout.fire(899_000);
+        },
+      });
+      expect(requests.successes).toBe(0);
+    },
+  );
 }
 
 async function withCommandLayout(
@@ -130,42 +111,25 @@ async function withCommandLayout(
   ) => Promise<void>,
 ): Promise<void> {
   const window = installFakeWindow(COMMAND_PATH);
-  let restorePage = (): void => {};
-  let restoreDocument = (): void => {};
-  let disposeRoot = (): void => {};
-  try {
-    restorePage = harness.installCommandPage();
-    const installed = installAuthDocument(`auction_admin_csrf=${INITIAL_COOKIE}`);
-    restoreDocument = installed.restore;
-    const { document } = installed;
-    const requests = harness.commandRequests();
-    const router = createRoot((dispose) => {
-      disposeRoot = dispose;
-      const router = createRouter({ routes: [...ADMIN_ROUTES, harness.COMMAND_ROUTE] });
-      mountNode(
-        document,
-        createComponent(harness.CommandHostHarness, { requests, router, locale }),
-      );
-      return router;
-    });
-    flush();
-    await check(document, router, requests, () => window.fake.writes.length);
-  } finally {
-    try {
-      disposeRoot();
+  const scope = cleanupScope();
+  scope.defer(harness.installCommandPage());
+  const installed = installAuthDocument(`auction_admin_csrf=${INITIAL_COOKIE}`);
+  scope.defer(installed.restore);
+  const { document } = installed;
+  const requests = harness.commandRequests();
+  const router = createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
       flush();
-    } finally {
-      try {
-        restoreDocument();
-      } finally {
-        try {
-          restorePage();
-        } finally {
-          window.restore();
-        }
-      }
-    }
-  }
+    });
+    const router = createRouter({ routes: [...ADMIN_ROUTES, harness.COMMAND_ROUTE] });
+    mountNode(document, createComponent(harness.CommandHostHarness, { requests, router, locale }));
+    return router;
+  });
+  flush();
+  await check(document, router, requests, () => window.fake.writes.length);
+  scope.dispose();
+  window.restore();
 }
 
 async function sendUnavailableCommand({ document, requests }: CommandHostTest): Promise<void> {
@@ -228,14 +192,12 @@ async function endSession(fixture: CommandHostTest, end: SessionEnd): Promise<vo
       await settleAuth();
     } else {
       const sender = new BroadcastChannel("hv-auction-admin-session");
-      try {
-        sender.postMessage("session-ended");
-        await settleAuth();
-        expect(requests.cancelled).toBe(1);
-        expect(button(document, "原样重试")).toBeNull();
-      } finally {
-        sender.close();
-      }
+      cleanupAfterTest(() => sender.close());
+      sender.postMessage("session-ended");
+      await settleAuth();
+      expect(requests.cancelled).toBe(1);
+      expect(button(document, "原样重试")).toBeNull();
+      sender.close();
     }
     expect(stubs.get.calls).toBe(2);
     expect(stubs.get.pendingCount()).toBe(1);

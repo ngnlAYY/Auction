@@ -49,34 +49,28 @@ async function withField(
   const issues = createCell<readonly SetupIssue[]>([]);
   const restoreTranslation = installAdminTranslation((id) => id);
   let dispose = (): void => {};
-  try {
-    createRoot((disposeRoot) => {
-      dispose = disposeRoot;
-      mountNode(
-        document,
-        createComponent(LocaleSessionContext, {
-          value: session,
-          get children() {
-            return createComponent(SetupInput, { field, draft, issues, busy: false });
-          },
-        }),
-      );
-    });
+  createRoot((disposeRoot) => {
+    dispose = disposeRoot;
+    mountNode(
+      document,
+      createComponent(LocaleSessionContext, {
+        value: session,
+        get children() {
+          return createComponent(SetupInput, { field, draft, issues, busy: false });
+        },
+      }),
+    );
+  });
+  flush();
+  const input = required(document.getElementById(setupFieldId(field)), "首次设置账号框");
+  expect(input.value).toBe(DRAFT_VALUE);
+  check(input, (snapshot) => {
+    locale.set(snapshot);
     flush();
-    const input = required(document.getElementById(setupFieldId(field)), "首次设置账号框");
-    expect(input.value).toBe(DRAFT_VALUE);
-    check(input, (snapshot) => {
-      locale.set(snapshot);
-      flush();
-    });
-  } finally {
-    try {
-      dispose();
-      flush();
-    } finally {
-      restoreTranslation();
-    }
-  }
+  });
+  dispose();
+  flush();
+  restoreTranslation();
 }
 
 test("开始加载时保留浏览器静默填入的字段值", async () => {

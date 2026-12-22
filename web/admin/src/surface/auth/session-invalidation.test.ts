@@ -95,18 +95,15 @@ async function withBusiness(
   ) => Promise<void>,
 ): Promise<void> {
   const scope = cleanupScope();
-  try {
-    const broadcast = installAuthBroadcast();
-    scope.defer(broadcast.restore);
-    const stubs = transport();
-    const mounted = await authenticated(stubs);
-    scope.defer(mounted.dispose);
-    const registration = registerBusinessHost(mounted);
-    scope.defer(registration.release);
-    await check(stubs, mounted, registration.host, broadcast.sent);
-  } finally {
-    scope.dispose();
-  }
+  const broadcast = installAuthBroadcast();
+  scope.defer(broadcast.restore);
+  const stubs = transport();
+  const mounted = await authenticated(stubs);
+  scope.defer(mounted.dispose);
+  const registration = registerBusinessHost(mounted);
+  scope.defer(registration.release);
+  await check(stubs, mounted, registration.host, broadcast.sent);
+  scope.dispose();
 }
 
 for (const source of SOURCES) {

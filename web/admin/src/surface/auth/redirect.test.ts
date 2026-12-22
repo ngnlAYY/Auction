@@ -139,15 +139,12 @@ test("共享 replace 保留条目键，但会去掉尾斜杠与裸问号", () =>
   ] as const;
   for (const [initial, expected] of cases) {
     const opened = openAdminRouter(initial);
-    try {
-      const key = opened.router.currentEntryKey();
-      mountWithRouter(opened.router, AdminReturnRedirect);
-      expect(opened.router.currentLocationString()).toBe(expected);
-      expect(opened.router.currentEntryKey()).toBe(key);
-    } finally {
-      opened.disposeRouter();
-      opened.restore();
-    }
+    const key = opened.router.currentEntryKey();
+    mountWithRouter(opened.router, AdminReturnRedirect);
+    expect(opened.router.currentLocationString()).toBe(expected);
+    expect(opened.router.currentEntryKey()).toBe(key);
+    opened.disposeRouter();
+    opened.restore();
   }
 });
 

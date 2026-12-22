@@ -18,31 +18,24 @@ async function withLogin(
     "LoginHarness",
   );
   const scope = cleanupScope();
-  try {
-    const { document, restore } = installAuthDocument();
-    scope.defer(restore);
-    scope.defer(installAdminTranslation((id) => id));
-    const requests = transport();
-    scope.defer(installFetch(requests));
-    createRoot((disposeRoot) => {
-      scope.defer(() => {
-        try {
-          disposeRoot();
-        } finally {
-          flush();
-        }
-      });
-      const session = useSession();
-      mountNode(document, createComponent(LoginHarness, { session }));
-    });
-    await settleAuth();
-    expect(requests.get.calls).toBe(1);
-    requests.get.finish(failure(401, "unauthenticated"));
-    await settleAuth();
-    await check(document, requests);
-  } finally {
-    scope.dispose();
-  }
+  const { document, restore } = installAuthDocument();
+  scope.defer(restore);
+  scope.defer(installAdminTranslation((id) => id));
+  const requests = transport();
+  scope.defer(installFetch(requests));
+  createRoot((disposeRoot) => {
+    // 后登记的先执行：卸载根之后再刷新。
+    scope.defer(flush);
+    scope.defer(disposeRoot);
+    const session = useSession();
+    mountNode(document, createComponent(LoginHarness, { session }));
+  });
+  await settleAuth();
+  expect(requests.get.calls).toBe(1);
+  requests.get.finish(failure(401, "unauthenticated"));
+  await settleAuth();
+  await check(document, requests);
+  scope.dispose();
 }
 
 function filledForm(document: TestDocument, username: string) {

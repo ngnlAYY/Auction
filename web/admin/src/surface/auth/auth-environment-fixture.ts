@@ -1,7 +1,7 @@
 // 认证测试的内存文档、属性恢复与受控定时器。
 
 import { flush } from "solid-js";
-import { preserveProperty } from "../../test-scope-fixture";
+import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { installTestDocument, TestDocument } from "../test-dom-fixture";
 import { ADMIN_SESSION_CHANNEL } from "./effects";
 
@@ -68,66 +68,53 @@ export async function waitForPageTitle(document: AuthTestDocument, id: string) {
   return title;
 }
 
-/** 在用例内安装定时器，按精确延时手动派发并恢复原属性。 */
+/** 在用例内安装定时器，按精确延时手动派发；用例结束时（或提前调用 restore）恢复原属性。 */
 export function installManualTimers() {
   const timers = new Map<number, { callback: () => void; delay: number }>();
-  const restoreSet = preserveProperty(globalThis, "setTimeout");
-  const restoreClear = preserveProperty(globalThis, "clearTimeout");
+  const scope = cleanupScope();
+  scope.defer(preserveProperty(globalThis, "setTimeout"));
+  scope.defer(preserveProperty(globalThis, "clearTimeout"));
   let next = 1;
-  const restore = () => {
-    try {
-      restoreClear();
-    } finally {
-      restoreSet();
-    }
+  Object.defineProperty(globalThis, "setTimeout", {
+    configurable: true,
+    writable: true,
+    value: (callback: TimerHandler, delay = 0, ...args: unknown[]): number => {
+      if (typeof callback !== "function") {
+        throw new Error("定时器替身只接收函数");
+      }
+      const id = next++;
+      timers.set(id, { callback: () => callback(...args), delay });
+      return id;
+    },
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    configurable: true,
+    writable: true,
+    value: (id: number | undefined) => {
+      if (id !== undefined) timers.delete(id);
+    },
+  });
+  return {
+    smallestDelay(): number | null {
+      const delays = Array.from(timers.values(), ({ delay }) => delay).filter((delay) => delay > 0);
+      return delays.length === 0 ? null : Math.min(...delays);
+    },
+    fire(delay: number): void {
+      const due = [...timers.entries()].filter(([, timer]) => timer.delay === delay);
+      if (due.length === 0) {
+        throw new Error(`没有延时 ${delay} 的定时器`);
+      }
+      for (const [id, timer] of due) {
+        // 同一延时的回调可能取消快照里的其他定时器；已清除的不再触发。
+        if (!timers.has(id)) {
+          continue;
+        }
+        timers.delete(id);
+        timer.callback();
+      }
+    },
+    restore: scope.dispose,
   };
-  try {
-    Object.defineProperty(globalThis, "setTimeout", {
-      configurable: true,
-      writable: true,
-      value: (callback: TimerHandler, delay = 0, ...args: unknown[]): number => {
-        if (typeof callback !== "function") {
-          throw new Error("定时器替身只接收函数");
-        }
-        const id = next++;
-        timers.set(id, { callback: () => callback(...args), delay });
-        return id;
-      },
-    });
-    Object.defineProperty(globalThis, "clearTimeout", {
-      configurable: true,
-      writable: true,
-      value: (id: number | undefined) => {
-        if (id !== undefined) timers.delete(id);
-      },
-    });
-    return {
-      smallestDelay(): number | null {
-        const delays = Array.from(timers.values(), ({ delay }) => delay).filter(
-          (delay) => delay > 0,
-        );
-        return delays.length === 0 ? null : Math.min(...delays);
-      },
-      fire(delay: number): void {
-        const due = [...timers.entries()].filter(([, timer]) => timer.delay === delay);
-        if (due.length === 0) {
-          throw new Error(`没有延时 ${delay} 的定时器`);
-        }
-        for (const [id, timer] of due) {
-          // 同一延时的回调可能取消快照里的其他定时器；已清除的不再触发。
-          if (!timers.has(id)) {
-            continue;
-          }
-          timers.delete(id);
-          timer.callback();
-        }
-      },
-      restore,
-    };
-  } catch (error) {
-    restore();
-    throw error;
-  }
 }
 
 /** 记录当前标签页的固定消息；可独立交付对端广播。 */

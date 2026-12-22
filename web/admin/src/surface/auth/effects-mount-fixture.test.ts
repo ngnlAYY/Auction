@@ -3,6 +3,7 @@
 import { expect } from "bun:test";
 import { createRoot, flush } from "solid-js";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { cleanupScope } from "../../test-scope-fixture";
 import { createComponent, mountNode, required } from "../solid-dom-fixture";
 import {
   type AuthTestDocument,
@@ -35,50 +36,33 @@ export function mountSession(
   const { document, restore: restoreDocument } = installAuthDocument(
     "auction_admin_csrf=fixture-cookie",
   );
-  let restoreFetch = (): void => {};
-  let disposeRoot = (): void => {};
-  const dispose = (): void => {
-    try {
-      disposeRoot();
+  const restoreFetch = installFetch(stubs);
+  const scope = cleanupScope();
+  // 释放顺序：响应式根、fetch、文档。
+  scope.defer(restoreDocument);
+  scope.defer(restoreFetch);
+  const session = createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
       flush();
-    } finally {
-      try {
-        restoreFetch();
-      } finally {
-        restoreDocument();
-      }
-    }
-  };
-  try {
-    restoreFetch = installFetch(stubs);
-    const session = createRoot((dispose) => {
-      disposeRoot = dispose;
-      const handle = useSession();
-      render?.(handle, document);
-      return handle;
     });
-    flush();
-    return { session, document, dispose };
-  } catch (error) {
-    dispose();
-    throw error;
-  }
+    const handle = useSession();
+    render?.(handle, document);
+    return handle;
+  });
+  flush();
+  return { session, document, dispose: scope.dispose };
 }
 
 /** 挂载状态机并完成一次成功的 Cookie 读取。 */
 export async function authenticated(stubs: Transport): Promise<MountedSession> {
   const mounted = mountSession(stubs);
-  try {
-    await settleAuth();
-    expect(stubs.get.calls).toBe(1);
-    stubs.get.finish(sessionBody());
-    await settleAuth();
-    expect(mounted.session.view.peek().canWrite).toBe(true);
-    return mounted;
-  } catch (error) {
-    mounted.dispose();
-    throw error;
-  }
+  await settleAuth();
+  expect(stubs.get.calls).toBe(1);
+  stubs.get.finish(sessionBody());
+  await settleAuth();
+  expect(mounted.session.view.peek().canWrite).toBe(true);
+  return mounted;
 }
 
 /** 驱动真实登录表单，核对广播后的卸载、重挂与反馈清除。 */
@@ -90,97 +74,78 @@ export async function verifyBroadcastLogin(
     "LoginHarness",
   );
   const stubs = transport();
-  const locale = await installAuthLocale();
-  let timers: ReturnType<typeof installManualTimers> | null = null;
-  let mounted: MountedSession | null = null;
-  try {
-    timers = installManualTimers();
-    mounted = mountSession(stubs, (session, document) => {
-      mountNode(document, createComponent(LoginHarness, { session }));
-    });
-    const { document, session } = mounted;
-    const text = () => document.roots.map((node) => node.textContent).join("");
-    await settleAuth();
-    expect(stubs.get.calls).toBe(1);
-    stubs.get.finish(failure(401, "unauthenticated"));
-    await settleAuth();
-    expect(session.view.peek().loggedOut).toBe(true);
+  await installAuthLocale();
+  const timers = installManualTimers();
+  const { document, session } = mountSession(stubs, (session, document) => {
+    mountNode(document, createComponent(LoginHarness, { session }));
+  });
+  const text = () => document.roots.map((node) => node.textContent).join("");
+  await settleAuth();
+  expect(stubs.get.calls).toBe(1);
+  stubs.get.finish(failure(401, "unauthenticated"));
+  await settleAuth();
+  expect(session.view.peek().loggedOut).toBe(true);
 
-    const form = required(document.querySelectorAll("form").at(0), "登录表单");
-    const inputs = document.querySelectorAll("input");
-    expect(inputs.map((input) => input.id)).toEqual(["admin-actor", "admin-secret"]);
-    const actor = required(inputs[0], "用户名输入框");
-    const secret = required(inputs[1], "密码输入框");
-    actor.input("fixture-operator");
-    secret.input("fixture-password");
-    await settleAuth();
-    form.submit();
-    await settleAuth();
-    expect(stubs.post.calls).toBe(1);
-    expect(stubs.loginAuthorizations).toEqual([
-      "Basic Zml4dHVyZS1vcGVyYXRvcjpmaXh0dXJlLXBhc3N3b3Jk",
-    ]);
-    expect(session.view.peek().loginPending).toBe(true);
-    expect(document.getElementById("admin-secret")?.value).toBe("");
-    expect(form.querySelectorAll("button").map((button) => button.textContent)).toContain(
-      "登录中…",
-    );
+  const form = required(document.querySelectorAll("form").at(0), "登录表单");
+  const inputs = document.querySelectorAll("input");
+  expect(inputs.map((input) => input.id)).toEqual(["admin-actor", "admin-secret"]);
+  const actor = required(inputs[0], "用户名输入框");
+  const secret = required(inputs[1], "密码输入框");
+  actor.input("fixture-operator");
+  secret.input("fixture-password");
+  await settleAuth();
+  form.submit();
+  await settleAuth();
+  expect(stubs.post.calls).toBe(1);
+  expect(stubs.loginAuthorizations).toEqual(["Basic Zml4dHVyZS1vcGVyYXRvcjpmaXh0dXJlLXBhc3N3b3Jk"]);
+  expect(session.view.peek().loginPending).toBe(true);
+  expect(document.getElementById("admin-secret")?.value).toBe("");
+  expect(form.querySelectorAll("button").map((button) => button.textContent)).toContain("登录中…");
 
-    const broadcast = required(
-      document.querySelectorAll("button").find((button) => button.textContent === "广播结束会话"),
-      "广播按钮",
-    );
-    expect(broadcast.hasAttribute("disabled")).toBe(false);
-    broadcast.click();
-    broadcast.click();
-    await settleAuth();
-    expect(session.view.peek().loggedOut).toBe(false);
-    expect(session.view.peek().canWrite).toBe(false);
-    expect(document.getElementById("admin-actor")).toBeNull();
-    expect(text()).not.toContain("登录中…");
-    expect(stubs.get.calls).toBe(1);
+  const broadcast = required(
+    document.querySelectorAll("button").find((button) => button.textContent === "广播结束会话"),
+    "广播按钮",
+  );
+  expect(broadcast.hasAttribute("disabled")).toBe(false);
+  broadcast.click();
+  broadcast.click();
+  await settleAuth();
+  expect(session.view.peek().loggedOut).toBe(false);
+  expect(session.view.peek().canWrite).toBe(false);
+  expect(document.getElementById("admin-actor")).toBeNull();
+  expect(text()).not.toContain("登录中…");
+  expect(stubs.get.calls).toBe(1);
 
-    if (failureKind === "timeout") {
-      // 由共享传输自身的预算触发未知结果。
-      timers.fire(10_000);
-    } else {
-      stubs.post.finish(failureKind === null ? sessionBody() : failure(401, "invalid_credentials"));
-    }
-    await settleAuth();
-    expect(stubs.get.calls).toBe(2);
-    expect(session.view.peek().canWrite).toBe(false);
-    expect(session.view.peek().loggedOut).toBe(false);
-
-    stubs.get.finish(failureKind === null ? sessionBody() : failure(401, "unauthenticated"));
-    await settleAuth();
-    expect(stubs.get.calls).toBe(2);
-    expect(stubs.post.calls).toBe(1);
-    expect(session.view.peek().canWrite).toBe(failureKind === null);
-    expect(session.view.peek().loggedOut).toBe(failureKind !== null);
-    if (failureKind !== null) {
-      const code = failureKind === "timeout" ? "request_timeout" : "invalid_credentials";
-      const message =
-        failureKind === "timeout" ? "操作结果尚不确定，人工核对前请勿重试。" : "用户名或密码无效。";
-      expect(session.view.peek().loginError).toBe(code);
-      expect(document.getElementById("admin-login-error")?.textContent).toBe(message);
-      const remounted = required(document.getElementById("admin-actor"), "重挂表单的用户名输入框");
-      expect(remounted).not.toBe(actor);
-      remounted.input("fixture-new-input");
-      await settleAuth();
-      expect(session.view.peek().loginError).toBeNull();
-      expect(text()).not.toContain(message);
-    }
-    expect(stubs.post.calls).toBe(1);
-    expect(stubs.get.calls).toBe(2);
-  } finally {
-    try {
-      mounted?.dispose();
-    } finally {
-      try {
-        timers?.restore();
-      } finally {
-        locale.restore();
-      }
-    }
+  if (failureKind === "timeout") {
+    // 由共享传输自身的预算触发未知结果。
+    timers.fire(10_000);
+  } else {
+    stubs.post.finish(failureKind === null ? sessionBody() : failure(401, "invalid_credentials"));
   }
+  await settleAuth();
+  expect(stubs.get.calls).toBe(2);
+  expect(session.view.peek().canWrite).toBe(false);
+  expect(session.view.peek().loggedOut).toBe(false);
+
+  stubs.get.finish(failureKind === null ? sessionBody() : failure(401, "unauthenticated"));
+  await settleAuth();
+  expect(stubs.get.calls).toBe(2);
+  expect(stubs.post.calls).toBe(1);
+  expect(session.view.peek().canWrite).toBe(failureKind === null);
+  expect(session.view.peek().loggedOut).toBe(failureKind !== null);
+  if (failureKind !== null) {
+    const code = failureKind === "timeout" ? "request_timeout" : "invalid_credentials";
+    const message =
+      failureKind === "timeout" ? "操作结果尚不确定，人工核对前请勿重试。" : "用户名或密码无效。";
+    expect(session.view.peek().loginError).toBe(code);
+    expect(document.getElementById("admin-login-error")?.textContent).toBe(message);
+    const remounted = required(document.getElementById("admin-actor"), "重挂表单的用户名输入框");
+    expect(remounted).not.toBe(actor);
+    remounted.input("fixture-new-input");
+    await settleAuth();
+    expect(session.view.peek().loginError).toBeNull();
+    expect(text()).not.toContain(message);
+  }
+  expect(stubs.post.calls).toBe(1);
+  expect(stubs.get.calls).toBe(2);
 }

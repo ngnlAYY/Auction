@@ -16,6 +16,7 @@ export {
   captureEvent,
   findAll,
   findElement,
+  fireEvent,
   installTestDocument,
   required,
   TestDocument,
@@ -241,11 +242,12 @@ export function ref(callback: unknown, element: TestElement): void {
   if (typeof target === "function") target(element);
 }
 
-/** 用响应式根槽位消费上下文和动态分支。 */
-export function mountNode(document: TestDocument, node: unknown): void {
+/** 用响应式根槽位消费上下文和动态分支，返回承载它的根节点。 */
+export function mountNode(document: TestDocument, node: unknown): TestElement {
   const container = createElement("div");
   insert(container, node);
   document.add(container);
+  return container;
 }
 
 /** 排空内存回执和 Solid 微任务，保留测试对定时器推进的控制。 */

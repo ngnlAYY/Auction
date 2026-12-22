@@ -5,7 +5,7 @@ import { createComponent } from "solid-js";
 import { completePayload, dashboardSnapshot } from "../../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
 import { findAll } from "../../solid-dom-fixture";
-import { oneT11Element, withT11View } from "../t11-solid-fixture.test";
+import { onlyNode, withAdminView } from "../../view-fixture";
 import { deriveDashboard } from "./derived";
 
 const OBSERVED_AT = "2026-01-01T00:01:00Z";
@@ -55,9 +55,9 @@ test("missing_realtime_and_alerting_counts_are_distinct_from_measured_zeroes", a
     [missing, "暂无数据。"],
     [measured, "0"],
   ] as const) {
-    await withT11View(
+    await withAdminView(
       () => createComponent(Panel, { snapshot, derived: deriveDashboard(snapshot) }),
-      (tree) => {
+      (_document, tree) => {
         const values = findAll(
           tree,
           (element) => element.getAttribute("class") === "console-kpi__value",
@@ -65,7 +65,7 @@ test("missing_realtime_and_alerting_counts_are_distinct_from_measured_zeroes", a
         expect(values).toHaveLength(6);
         expect(values.filter((element) => element.textContent === text)).toHaveLength(2);
         for (const label of ["待处理", "活跃信号"]) {
-          const heading = oneT11Element(
+          const heading = onlyNode(
             findAll(
               tree,
               (element) =>
@@ -79,6 +79,7 @@ test("missing_realtime_and_alerting_counts_are_distinct_from_measured_zeroes", a
           );
         }
       },
+      { locale: true },
     );
   }
 });
@@ -98,23 +99,25 @@ test("admin_heartbeat_is_part_of_audit_coverage", async () => {
       missing_services: ["admin"],
     },
   });
-  await withT11View(
+  await withAdminView(
     () => createComponent(Panel, { snapshot: incomplete, derived: deriveDashboard(incomplete) }),
-    (tree) => {
+    (_document, tree) => {
       expect(findAll(tree, (element) => element.textContent === "状态未知").length).toBeGreaterThan(
         0,
       );
       expect(tree.textContent).toContain("Admin API 不可用");
     },
+    { locale: true },
   );
   const complete = dashboardSnapshot();
-  await withT11View(
+  await withAdminView(
     () => createComponent(Panel, { snapshot: complete, derived: deriveDashboard(complete) }),
-    (tree) => {
+    (_document, tree) => {
       for (const text of ["正常", "0"]) {
         expect(findAll(tree, (element) => element.textContent === text).length).toBeGreaterThan(0);
       }
     },
+    { locale: true },
   );
 });
 
@@ -152,15 +155,16 @@ test("cookie_database_count_does_not_imply_a_worker_restart_has_happened", async
           },
         },
       });
-      await withT11View(
+      await withAdminView(
         () => createComponent(Panel, { snapshot }),
-        (tree) => {
+        (_document, tree) => {
           for (const text of [databaseStatus, workerStatus, String(available)]) {
             expect(findAll(tree, (element) => element.textContent === text).length).toBeGreaterThan(
               0,
             );
           }
         },
+        { locale: true },
       );
     }
   }
@@ -176,15 +180,16 @@ test("outbox_age_describes_unresolved_failure_at_observation_time", async () => 
     ["2026-01-01T00:00:00Z", ["最早未解决的投递流失败距快照采集时已过 60 秒"]],
   ] as const) {
     const snapshot = dashboardSnapshot({ ...completePayload(), realtime: realtime(oldestAt, 5) });
-    await withT11View(
+    await withAdminView(
       () => createComponent(Panel, { snapshot, derived: deriveDashboard(snapshot) }),
-      (tree) => {
+      (_document, tree) => {
         for (const text of texts) {
           expect(findAll(tree, (element) => element.textContent === text).length).toBeGreaterThan(
             0,
           );
         }
       },
+      { locale: true },
     );
   }
 });
@@ -245,21 +250,23 @@ test("invalid_credentials_section_reads_unavailable_not_no_data", async () => {
       data: null,
     },
   } as typeof base;
-  await withT11View(
+  await withAdminView(
     () => createComponent(Panel, { snapshot: invalid }),
-    (tree) => {
+    (_document, tree) => {
       expect(tree.textContent).toContain("该分区暂不可用。");
       expect(tree.textContent).not.toContain("暂无数据。");
     },
+    { locale: true },
   );
   const empty = {
     ...base,
     credentials: { status: "ok", observed_at: OBSERVED_AT, error_code: null, data: null },
   } as typeof base;
-  await withT11View(
+  await withAdminView(
     () => createComponent(Panel, { snapshot: empty }),
-    (tree) => {
+    (_document, tree) => {
       expect(tree.textContent).toContain("暂无数据。");
     },
+    { locale: true },
   );
 });

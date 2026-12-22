@@ -3,12 +3,13 @@
 import { expect } from "bun:test";
 import { createRouter, type Router } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { createRoot, flush } from "solid-js";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { ADMIN_ROUTES } from "../router/route";
 import { createComponent, mountNode, required, type TestElement } from "../solid-dom-fixture";
-import { button, field, submitForm } from "../t10-view-fixture.test";
+import { button, field, submitForm } from "../view-fixture";
 import {
   type AuthTestDocument,
   installAuthBroadcast,
@@ -57,55 +58,52 @@ export async function withLayout(
       "installCommandPage",
     );
   const scope = cleanupScope();
-  try {
-    const locale = installAuthLocale();
-    scope.defer(locale.restore);
-    const window = installFakeWindow(path);
-    scope.defer(window.restore);
-    const { document, restore } = installAuthDocument(COOKIE_A);
-    scope.defer(restore);
-    const stubs = transport();
-    scope.defer(installFetch(stubs));
-    const broadcast = installAuthBroadcast();
-    scope.defer(broadcast.restore);
-    if (!channelAvailable) {
-      scope.defer(preserveProperty(globalThis, "BroadcastChannel"));
-      Object.defineProperty(globalThis, "BroadcastChannel", {
-        configurable: true,
-        value: undefined,
-      });
-    }
-    scope.defer(installCommandPage());
-    const requests = commandRequests();
-    const router = createRoot((dispose) => {
-      scope.defer(() => {
-        dispose();
-        flush();
-      });
-      const router = createRouter({ routes: [...ADMIN_ROUTES, COMMAND_ROUTE] });
-      mountNode(
-        document,
-        createComponent(CommandHostHarness, {
-          router,
-          locale: locale.session,
-          requests,
-        }),
-      );
-      return router;
+  const locale = installAuthLocale();
+  scope.defer(locale.restore);
+  const window = installFakeWindow(path);
+  scope.defer(window.restore);
+  const { document, restore } = installAuthDocument(COOKIE_A);
+  scope.defer(restore);
+  const stubs = transport();
+  scope.defer(installFetch(stubs));
+  const broadcast = installAuthBroadcast();
+  scope.defer(broadcast.restore);
+  if (!channelAvailable) {
+    scope.defer(preserveProperty(globalThis, "BroadcastChannel"));
+    Object.defineProperty(globalThis, "BroadcastChannel", {
+      configurable: true,
+      value: undefined,
     });
-    await settleAuth();
-    expect(stubs.get.calls).toBe(1);
-    await check({
-      stubs,
-      document,
-      router,
-      broadcast,
-      requests,
-      pathname: () => window.fake.location.pathname,
-    });
-  } finally {
-    scope.dispose();
   }
+  scope.defer(installCommandPage());
+  const requests = commandRequests();
+  const router = createRoot((dispose) => {
+    scope.defer(() => {
+      dispose();
+      flush();
+    });
+    const router = createRouter({ routes: [...ADMIN_ROUTES, COMMAND_ROUTE] });
+    mountNode(
+      document,
+      createComponent(CommandHostHarness, {
+        router,
+        locale: locale.session,
+        requests,
+      }),
+    );
+    return router;
+  });
+  await settleAuth();
+  expect(stubs.get.calls).toBe(1);
+  await check({
+    stubs,
+    document,
+    router,
+    broadcast,
+    requests,
+    pathname: () => window.fake.location.pathname,
+  });
+  scope.dispose();
 }
 
 export function text(document: AuthTestDocument): string {
@@ -160,10 +158,8 @@ export function generatedUser(
 ): ReturnType<typeof response> {
   return response(
     201,
-    JSON.stringify({
-      code: "created",
-      message: "用户已创建",
-      data: {
+    envelopeText(
+      {
         generated_key: key,
         user: {
           id: userId,
@@ -176,6 +172,8 @@ export function generatedUser(
           updated_at: "2025-11-15T09:46:40.110000Z",
         },
       },
-    }),
+      "created",
+      "用户已创建",
+    ),
   );
 }

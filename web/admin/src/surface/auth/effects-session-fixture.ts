@@ -1,6 +1,7 @@
 // 认证测试的受控传输：各端点独立排队，可模拟取消后仍抵达的响应。
 
-import { preserveProperty } from "../../test-scope-fixture";
+import { envelopeText, okResponse } from "@auction/web-shared/testing/envelope-fixture";
+import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 
 export { settleAuth as settle } from "./auth-environment-fixture";
 
@@ -129,10 +130,8 @@ export function response(
 export function sessionBody(csrfToken = "fixture-cookie", actor = "fixture-operator"): FetchReply {
   return response(
     200,
-    JSON.stringify({
-      code: "ok",
-      message: "会话有效",
-      data: {
+    envelopeText(
+      {
         authenticated: true,
         actor,
         csrf_token: csrfToken,
@@ -140,22 +139,20 @@ export function sessionBody(csrfToken = "fixture-cookie", actor = "fixture-opera
         absolute_expires_at: "2026-11-18T08:00:00Z",
         server_time: "2026-11-18T00:00:00Z",
       },
-    }),
+      "ok",
+      "会话有效",
+    ),
   );
 }
 
 function pendingCountsResponse(): Response {
   return new Response(
-    JSON.stringify({
-      code: "ok",
-      message: "",
-      data: {
-        delivery_manual_reconcile: 0,
-        recovery_confirmation: 0,
-        active_alerts: 0,
-        settlement_returns: 0,
-        feedback_open: 0,
-      },
+    envelopeText({
+      delivery_manual_reconcile: 0,
+      recovery_confirmation: 0,
+      active_alerts: 0,
+      settlement_returns: 0,
+      feedback_open: 0,
     }),
   );
 }
@@ -180,8 +177,10 @@ export function unauthorized(): FetchReply {
 
 /** 替换 fetch/Request 以支持相对 Admin 路径；返回还原函数。 */
 export function installFetch(stubs: Transport): () => void {
-  const restoreFetch = preserveProperty(globalThis, "fetch");
-  const restoreRequest = preserveProperty(globalThis, "Request");
+  const scope = cleanupScope();
+  // 后登记的先恢复：先还原 fetch，再还原 Request。
+  scope.defer(preserveProperty(globalThis, "Request"));
+  scope.defer(preserveProperty(globalThis, "fetch"));
   const originalRequest = globalThis.Request;
   class BrowserRequest extends originalRequest {
     constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -201,97 +200,81 @@ export function installFetch(stubs: Transport): () => void {
       );
     }
   }
-  const restore = (): void => {
-    try {
-      restoreFetch();
-    } finally {
-      restoreRequest();
-    }
-  };
-  try {
-    Object.defineProperty(globalThis, "Request", {
-      configurable: true,
-      writable: true,
-      value: BrowserRequest,
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      writable: true,
-      value: async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-        const url = new URL(
-          input instanceof Request ? input.url : String(input),
-          "https://fixture.invalid",
-        );
-        const path = `${url.pathname}${url.search}`;
-        const method = (
-          init?.method ?? (input instanceof Request ? input.method : "GET")
-        ).toUpperCase();
-        const session = "/api/v1/admin/session";
-        const sessionWithTime = `${session}?include=server_time`;
-        let stub: Stub;
-        switch (`${method} ${path}`) {
-          case `GET ${sessionWithTime}`:
-            stub = stubs.get;
-            break;
-          case `POST ${sessionWithTime}`:
-            stubs.loginAuthorizations.push(
-              new Headers(
-                init?.headers ?? (input instanceof Request ? input.headers : undefined),
-              ).get("authorization") ?? "",
-            );
-            stub = stubs.post;
-            break;
-          case `DELETE ${session}`:
-            stub = stubs.logout;
-            break;
-          case `POST ${session}/activity`:
-            stub = stubs.activity;
-            break;
-          case "POST /api/v1/admin/users":
-            stubs.userCreateBodies.push(init?.body ?? null);
-            stub = stubs.createUser;
-            break;
-          case "GET /api/v1/admin/worlds":
-            stub = stubs.businessRead;
-            break;
-          case "PATCH /api/v1/admin/worlds/main":
-            stubs.businessWrites.push({ method, path, body: init?.body ?? null });
-            stub = stubs.businessWrite;
-            break;
-          case "GET /api/v1/admin/pending-counts?include=settlement_returns,feedback":
-            stubs.pendingCountsCalls += 1;
-            return pendingCountsResponse();
-          case "GET /health/ready":
-            return Response.json({ code: "ok", message: "", data: { ready: true } });
-          default:
-            if (method === "GET" && url.pathname === "/api/v1/admin/users") {
-              return Response.json({
-                code: "ok",
-                message: "",
-                data: {
-                  users: [],
-                  pagination: {
-                    page: Number(url.searchParams.get("page")),
-                    page_size: Number(url.searchParams.get("page_size")),
-                    total: 0,
-                  },
-                },
-              });
-            }
-            throw new Error(`意外的认证测试请求 ${method} ${path}`);
-        }
-        const reply = await stub.request(
-          init?.signal ?? (input instanceof Request ? input.signal : undefined),
-        );
-        if (reply.kind === "network") {
-          throw new TypeError("network");
-        }
-        return new Response(reply.body, { status: reply.status, headers: reply.headers ?? {} });
-      },
-    });
-  } catch (error) {
-    restore();
-    throw error;
-  }
-  return restore;
+  Object.defineProperty(globalThis, "Request", {
+    configurable: true,
+    writable: true,
+    value: BrowserRequest,
+  });
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "https://fixture.invalid",
+      );
+      const path = `${url.pathname}${url.search}`;
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const session = "/api/v1/admin/session";
+      const sessionWithTime = `${session}?include=server_time`;
+      let stub: Stub;
+      switch (`${method} ${path}`) {
+        case `GET ${sessionWithTime}`:
+          stub = stubs.get;
+          break;
+        case `POST ${sessionWithTime}`:
+          stubs.loginAuthorizations.push(
+            new Headers(
+              init?.headers ?? (input instanceof Request ? input.headers : undefined),
+            ).get("authorization") ?? "",
+          );
+          stub = stubs.post;
+          break;
+        case `DELETE ${session}`:
+          stub = stubs.logout;
+          break;
+        case `POST ${session}/activity`:
+          stub = stubs.activity;
+          break;
+        case "POST /api/v1/admin/users":
+          stubs.userCreateBodies.push(init?.body ?? null);
+          stub = stubs.createUser;
+          break;
+        case "GET /api/v1/admin/worlds":
+          stub = stubs.businessRead;
+          break;
+        case "PATCH /api/v1/admin/worlds/main":
+          stubs.businessWrites.push({ method, path, body: init?.body ?? null });
+          stub = stubs.businessWrite;
+          break;
+        case "GET /api/v1/admin/pending-counts?include=settlement_returns,feedback":
+          stubs.pendingCountsCalls += 1;
+          return pendingCountsResponse();
+        case "GET /health/ready":
+          return okResponse({ ready: true });
+        default:
+          if (method === "GET" && url.pathname === "/api/v1/admin/users") {
+            return okResponse({
+              users: [],
+              pagination: {
+                page: Number(url.searchParams.get("page")),
+                page_size: Number(url.searchParams.get("page_size")),
+                total: 0,
+              },
+            });
+          }
+          throw new Error(`意外的认证测试请求 ${method} ${path}`);
+      }
+      const reply = await stub.request(
+        init?.signal ?? (input instanceof Request ? input.signal : undefined),
+      );
+      if (reply.kind === "network") {
+        throw new TypeError("network");
+      }
+      return new Response(reply.body, { status: reply.status, headers: reply.headers ?? {} });
+    },
+  });
+  return scope.dispose;
 }
