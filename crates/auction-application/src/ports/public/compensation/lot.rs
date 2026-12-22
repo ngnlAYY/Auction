@@ -8,9 +8,7 @@ use uuid::Uuid;
 
 use super::movement::PublicCompensationMovementRequest;
 use super::{PublicCompensationRound, valid_projected_equipment_url};
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 
 /// 单场逐件明细的编号分页与补偿账本分页共用同一规则。
 pub type PublicCompensationLotRequest = PublicCompensationMovementRequest;
@@ -119,29 +117,21 @@ impl PublicCompensationLotPage {
     pub fn validate(&self) -> Result<(), &'static str> {
         self.round.validate()?;
         PublicCompensationLotRequest { limit: self.limit, offset: self.offset }.validate()?;
-        let entry_count = i64::try_from(self.entries.len()).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Error,
-                error.diagnostic_kind(),
-                "compensation_lot",
-                "convert_entry_count",
-                DiagnosticContext::default(),
-            );
-            "公开逐件结算明细页大小溢出"
-        })?;
+        let entry_count = i64::try_from(self.entries.len()).map_err(diagnosed(
+            DiagnosticLevel::Error,
+            "compensation_lot",
+            "convert_entry_count",
+            || "公开逐件结算明细页大小溢出",
+        ))?;
         let reversal_count = self.entries.iter().filter(|entry| entry.reversal.is_some()).count();
         if self.total < 0
             || entry_count > self.total.saturating_sub(self.offset).clamp(0, self.limit)
-            || i64::try_from(reversal_count).map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Error,
-                    error.diagnostic_kind(),
-                    "compensation_lot",
-                    "convert_reversal_count",
-                    DiagnosticContext::default(),
-                );
-                "公开逐件结算明细页大小溢出"
-            })? > self.round.reversal_count
+            || i64::try_from(reversal_count).map_err(diagnosed(
+                DiagnosticLevel::Error,
+                "compensation_lot",
+                "convert_reversal_count",
+                || "公开逐件结算明细页大小溢出",
+            ))? > self.round.reversal_count
         {
             return Err("公开逐件结算明细页无效");
         }

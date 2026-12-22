@@ -2,9 +2,7 @@
 
 use auction_domain::{LotId, LotWatchChannel, UserId};
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::admin::runtime_config::AdminRuntimeMailTemplatesConfig;
 use crate::ports::core::{RequestHash, StoredCommand, TransactionPolicy, TransactionRunner};
 use crate::ports::public::{
@@ -30,17 +28,9 @@ where
     {
         return Err(LotWatchError::Invalid);
     }
-    let hash =
-        RequestHash::from_request(COMMAND_KIND, command.lot_id, &command).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "lot_watch",
-                "hash_request",
-                DiagnosticContext::default(),
-            );
-            LotWatchError::Invalid
-        })?;
+    let hash = RequestHash::from_request(COMMAND_KIND, command.lot_id, &command).map_err(
+        diagnosed(DiagnosticLevel::Warn, "lot_watch", "hash_request", || LotWatchError::Invalid),
+    )?;
     runner
         .run(TransactionPolicy::serializable(), |transaction| {
             let command = command.clone();
@@ -51,16 +41,12 @@ where
                         return Err(LotWatchError::Conflict);
                     }
                     let result: SetLotWatchResult = serde_json::from_slice(&stored.result_payload)
-                        .map_err(|error| {
-                            record_error(
-                                DiagnosticLevel::Warn,
-                                error.diagnostic_kind(),
-                                "lot_watch",
-                                "decode_replay_result",
-                                DiagnosticContext::default(),
-                            );
-                            LotWatchError::Unavailable
-                        })?;
+                        .map_err(diagnosed(
+                            DiagnosticLevel::Warn,
+                            "lot_watch",
+                            "decode_replay_result",
+                            || LotWatchError::Unavailable,
+                        ))?;
                     if stored.result_code != "ok"
                         || result.user_id != command.user_id
                         || result.auction_id != auction_id
@@ -83,16 +69,12 @@ where
                         aggregate_id: command.lot_id,
                         request_hash: hash,
                         result_code: "ok".to_owned(),
-                        result_payload: serde_json::to_vec(&result).map_err(|error| {
-                            record_error(
-                                DiagnosticLevel::Warn,
-                                error.diagnostic_kind(),
-                                "lot_watch",
-                                "encode_result",
-                                DiagnosticContext::default(),
-                            );
-                            LotWatchError::Unavailable
-                        })?,
+                        result_payload: serde_json::to_vec(&result).map_err(diagnosed(
+                            DiagnosticLevel::Warn,
+                            "lot_watch",
+                            "encode_result",
+                            || LotWatchError::Unavailable,
+                        ))?,
                     })
                     .await?;
                 Ok(result)
@@ -212,16 +194,12 @@ pub fn lot_watch_notification(
         notification_id,
         &(lot_id, user_id, cycle, amount, &world_id, &recipient, &body),
     )
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "lot_watch_mail",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        LotWatchError::Unavailable
-    })?;
+    .map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "lot_watch_mail",
+        "hash_notification",
+        || LotWatchError::Unavailable,
+    ))?;
     Ok(MailDeliveryCommand {
         command_id: auction_domain::CommandId::from_uuid(notification_id),
         request_hash: hash,

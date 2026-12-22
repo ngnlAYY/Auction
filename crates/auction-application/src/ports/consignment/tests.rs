@@ -26,7 +26,8 @@ use crate::ports::consignment::equipment::{
     RegistrationRequestMac, WrappedRegistrationReplayKey,
 };
 use crate::ports::consignment::errors::{
-    ConsignmentError, ListingBusinessRejection, UnrecordedListingRejection,
+    ConsignmentError, DepositBusinessRejection, ListingBusinessRejection,
+    UnrecordedListingRejection,
 };
 use crate::ports::consignment::projection::{
     ListingLookupProgress, PrivateListingView, PrivateListingViewKind,
@@ -943,4 +944,14 @@ fn register_command_debug_hides_equipment_key() {
         },
     };
     assert!(!format!("{registration:?}").contains(FAKE_EQUIPMENT_KEY));
+}
+
+#[test]
+fn deposit_rejection_codes_round_trip_and_reject_unknown() {
+    assert_eq!(DepositBusinessRejection::ALL.len(), 19);
+    for rejection in DepositBusinessRejection::ALL {
+        assert_eq!(DepositBusinessRejection::from_code(rejection.code()), Some(rejection));
+    }
+    assert_eq!(DepositBusinessRejection::from_code("command_id_conflict"), None);
+    assert_eq!(DepositBusinessRejection::from_code(""), None);
 }

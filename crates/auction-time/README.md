@@ -14,7 +14,7 @@
 
 | 接口 | 说明 |
 | --- | --- |
-| `Timestamp` | UTC 时刻，纳秒精度。构造（`now`、`from_timestamp`、`from_timestamp_micros`、`from_ymd_hms`、`from_utc_datetime`）、读取（`timestamp`、`timestamp_micros`、`to_utc_datetime`）、运算（`+`/`-` 与 `checked_*`）、取整（`duration_trunc`、`trunc_subsecs`、`with_second`、`with_nanosecond`、`checked_add_months`）与文本（见下表） |
+| `Timestamp` | UTC 时刻，纳秒精度。构造（`now`、`from_timestamp`、`from_timestamp_micros`、`from_ymd_hms`、`from_utc_datetime`）、读取（`timestamp`、`timestamp_micros`、`to_utc_datetime`）、运算（`+`/`-` 与 `checked_*`）、取整（`duration_trunc`、`trunc_subsecs`、`trunc_to_minute`、`with_second`、`with_nanosecond`、`checked_add_months`）与文本（见下表） |
 | `Duration`（别名 `TimeDelta`） | 有符号时长，取值范围是正负 `i64::MAX` 毫秒。构造、运算与反序列化共用这一个范围：`try_*` 与 `checked_*` 超出时返回 `None`，不带前缀的构造函数与运算符超出时 panic，只用于已校验或写死的取值；`/` 按秒与纳秒分别朝零整除 |
 | `LocalTime::resolve(timezone, local)` | 本地墙上时间在某时区下对应的时刻：`Unique`、`Repeated { earlier, later }`（回拨）或 `Skipped { after }`（前跳） |
 | `parse_clock`、`parse_date`、`parse_minute_datetime` | `时:分`、`年-月-日`、`年-月-日 时:分` 的宽松解析：字段可不补零、之前可有空白，年份可带符号 |

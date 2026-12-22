@@ -134,7 +134,7 @@ impl MoogleMailDeliveryTransport {
     ) -> Result<ConsignmentDispatchRecheck, MoogleMailError> {
         let world = target.world;
         let scanned = self.sender.scan_sent_summaries(cookie, world).await?;
-        let floor = minute_floor(target.sending_at);
+        let floor = target.sending_at.trunc_to_minute();
         // 列表只有分钟精度：从 `sending_at` 所在分钟起比较，保留整个重叠分钟。
         // 与应用层 `covers` 同口径：前缀只有覆盖到 sending_at 所在分钟才能证明缺失。
         let covered = scanned.complete && scanned.covered_from.is_none_or(|from| floor >= from);
@@ -230,11 +230,6 @@ fn receipt_matches_target(
             &target.equipment_ids,
             &observation.receipt,
         )
-}
-
-fn minute_floor(at: Timestamp) -> Timestamp {
-    at - auction_time::Duration::seconds(i64::from(at.to_utc_datetime().second()))
-        - auction_time::Duration::nanoseconds(i64::from(at.timestamp_subsec_nanos()))
 }
 
 #[cfg(test)]

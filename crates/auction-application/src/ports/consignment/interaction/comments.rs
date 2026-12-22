@@ -70,30 +70,23 @@ pub struct CreateCommentCommand {
     pub request_id: Option<String>,
 }
 
-/// 创建留言的确定业务拒绝闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CreateCommentRejection {
-    ListingNotFound,
-    ListingNotActive,
-    AnonymousListingUnsupported,
-    ParticipantIneligible,
-    BotParty,
-    CommentNotAllowed,
+auction_domain::closed_enum! {
+    [code]
+    /// 创建留言的确定业务拒绝闭集。
+    ///
+    /// 稳定名称即稳定业务错误码。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum CreateCommentRejection {
+        ListingNotFound => "listing_not_found",
+        ListingNotActive => "listing_not_active",
+        AnonymousListingUnsupported => "anonymous_listing_unsupported",
+        ParticipantIneligible => "participant_ineligible",
+        BotParty => "bot_party",
+        CommentNotAllowed => "comment_not_allowed",
+    }
 }
 
 impl CreateCommentRejection {
-    /// 稳定业务错误码。
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::ListingNotFound => "listing_not_found",
-            Self::ListingNotActive => "listing_not_active",
-            Self::AnonymousListingUnsupported => "anonymous_listing_unsupported",
-            Self::ParticipantIneligible => "participant_ineligible",
-            Self::BotParty => "bot_party",
-            Self::CommentNotAllowed => "comment_not_allowed",
-        }
-    }
-
     /// 对应 HTTP 状态码。
     pub const fn http_status(self) -> u16 {
         match self {

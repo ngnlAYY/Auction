@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::admin::{
     ADMIN_WORLD_SET_ENABLED_COMMAND_KIND, AdminWorldError, AdminWorldPort,
     AdminWorldSetEnabledCommand, AdminWorldTransaction, admin_world_aggregate_id,
@@ -154,17 +152,11 @@ fn replay(
     if stored.result_code != "accepted" {
         return Err(AdminWorldError::StoredResultCorrupt.into());
     }
-    let result: WorldSnapshot =
-        serde_json::from_slice(&stored.result_payload).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "admin_worlds",
-                "decode_replay_result",
-                DiagnosticContext::default(),
-            );
+    let result: WorldSnapshot = serde_json::from_slice(&stored.result_payload).map_err(
+        diagnosed(DiagnosticLevel::Warn, "admin_worlds", "decode_replay_result", || {
             AdminWorldError::StoredResultCorrupt
-        })?;
+        }),
+    )?;
     if !valid_replay(command, &result) {
         return Err(AdminWorldError::StoredResultCorrupt.into());
     }

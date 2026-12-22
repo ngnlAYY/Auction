@@ -11,24 +11,15 @@ use uuid::Uuid;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
-/// 结算履约当前允许由 Worker 推进的持久阶段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettlementFulfillmentState {
-    Pending,
-    Prepared,
-    /// 外部发送已执行，等待 Sent（以及必要时 Balance）证明。
-    Enqueued,
-}
-
-impl SettlementFulfillmentState {
-    /// 只接受领取集合允许的持久阶段；未知阶段失败关闭。
-    pub fn from_name(value: &str) -> Option<Self> {
-        match value {
-            "pending" => Some(Self::Pending),
-            "prepared" => Some(Self::Prepared),
-            "enqueued" => Some(Self::Enqueued),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = from_name]
+    /// 结算履约当前允许由 Worker 推进的持久阶段；只接受领取集合允许的阶段，未知阶段失败关闭。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum SettlementFulfillmentState {
+        Pending => "pending",
+        Prepared => "prepared",
+        /// 外部发送已执行，等待 Sent（以及必要时 Balance）证明。
+        Enqueued => "enqueued",
     }
 }
 

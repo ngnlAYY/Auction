@@ -40,27 +40,15 @@ pub fn compare_mail_scan_mids(
     }
 }
 
-/// 完整扫描的终结结果；超限只告警，不阻断发送或轮询。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MailScanOutcome {
-    Complete,
-    PageLimit,
-    Error,
-    Canceled,
-}
-
-impl MailScanOutcome {
-    /// 指标预置的闭集。
-    pub const ALL: [Self; 4] = [Self::Complete, Self::PageLimit, Self::Error, Self::Canceled];
-
-    /// 固定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Complete => "complete",
-            Self::PageLimit => "page_limit",
-            Self::Error => "error",
-            Self::Canceled => "canceled",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 完整扫描的终结结果；超限只告警，不阻断发送或轮询。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MailScanOutcome {
+        Complete => "complete",
+        PageLimit => "page_limit",
+        Error => "error",
+        Canceled => "canceled",
     }
 }
 

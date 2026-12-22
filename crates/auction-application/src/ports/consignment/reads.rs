@@ -17,6 +17,7 @@ use crate::ports::consignment::projection::PrivateListingView;
 use crate::ports::core::valid_page_window;
 
 auction_domain::closed_enum! {
+    [parse = from_name]
     /// 公开寄售目录可筛选的挂单状态闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum PublicListingStateFilter {
@@ -31,16 +32,12 @@ impl FromStr for PublicListingStateFilter {
     type Err = ConsignmentError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw {
-            "available" => Ok(Self::Available),
-            "awaiting_deposit" => Ok(Self::AwaitingDeposit),
-            "displayed" => Ok(Self::Displayed),
-            _ => Err(ConsignmentError::InvalidQuery),
-        }
+        Self::from_name(raw).ok_or(ConsignmentError::InvalidQuery)
     }
 }
 
 auction_domain::closed_enum! {
+    [parse = from_name]
     /// 公开寄售目录支持的排序方式闭集。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub enum PublicListingSort {
@@ -64,15 +61,7 @@ impl FromStr for PublicListingSort {
     type Err = ConsignmentError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw {
-            "updated_desc" => Ok(Self::UpdatedDesc),
-            "price_asc" => Ok(Self::PriceAsc),
-            "price_desc" => Ok(Self::PriceDesc),
-            "level_desc" => Ok(Self::LevelDesc),
-            "level_asc" => Ok(Self::LevelAsc),
-            "expires_asc" => Ok(Self::ExpiresAsc),
-            _ => Err(ConsignmentError::InvalidQuery),
-        }
+        Self::from_name(raw).ok_or(ConsignmentError::InvalidQuery)
     }
 }
 

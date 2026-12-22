@@ -32,32 +32,18 @@ pub enum HealthError {
     Storage { message: String },
 }
 
-/// 进程服务名称，与 service_heartbeats 的数据库闭集一致。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ServiceName {
-    Public,
-    Admin,
-    Worker,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 进程服务名称，与 service_heartbeats 的数据库闭集一致。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum ServiceName {
+        Public => "auction-public",
+        Admin => "auction-admin",
+        Worker => "auction-worker",
+    }
 }
 
 impl ServiceName {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "auction-public",
-            Self::Admin => "auction-admin",
-            Self::Worker => "auction-worker",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "auction-public" => Some(Self::Public),
-            "auction-admin" => Some(Self::Admin),
-            "auction-worker" => Some(Self::Worker),
-            _ => None,
-        }
-    }
-
     pub(super) const fn role(self) -> ProcessRole {
         match self {
             Self::Public => ProcessRole::Public,
@@ -69,86 +55,35 @@ impl ServiceName {
     pub(super) const ALL: [Self; 3] = [Self::Public, Self::Admin, Self::Worker];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ProcessRole {
-    Public,
-    Admin,
-    Worker,
-}
-
-impl ProcessRole {
-    /// 返回稳定的外部名称。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "public",
-            Self::Admin => "admin",
-            Self::Worker => "worker",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "public" => Some(Self::Public),
-            "admin" => Some(Self::Admin),
-            "worker" => Some(Self::Worker),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum ProcessRole {
+        Public => "public",
+        Admin => "admin",
+        Worker => "worker",
     }
 }
 
-/// 心跳允许跨进程公开的进程状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeartbeatStatus {
-    Starting,
-    Ready,
-    Degraded,
-    Stopping,
-}
-
-impl HeartbeatStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Starting => "starting",
-            Self::Ready => "ready",
-            Self::Degraded => "degraded",
-            Self::Stopping => "stopping",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "starting" => Some(Self::Starting),
-            "ready" => Some(Self::Ready),
-            "degraded" => Some(Self::Degraded),
-            "stopping" => Some(Self::Stopping),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// 心跳允许跨进程公开的进程状态。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum HeartbeatStatus {
+        Starting => "starting",
+        Ready => "ready",
+        Degraded => "degraded",
+        Stopping => "stopping",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TracingStatus {
-    Disabled,
-    Ok,
-    Degraded,
-}
-
-impl TracingStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Disabled => "disabled",
-            Self::Ok => "ok",
-            Self::Degraded => "degraded",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "disabled" => Some(Self::Disabled),
-            "ok" => Some(Self::Ok),
-            "degraded" => Some(Self::Degraded),
-            _ => None,
-        }
+auction_domain::closed_enum! {
+    [parse = parse]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum TracingStatus {
+        Disabled => "disabled",
+        Ok => "ok",
+        Degraded => "degraded",
     }
 }
 

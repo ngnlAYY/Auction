@@ -6,9 +6,7 @@ use auction_time::{Duration, Timestamp};
 
 use super::validation::repository_error;
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::Clock;
 use crate::ports::settlement::{
     SettlementFulfillmentClaim, SettlementFulfillmentCustodyReader,
@@ -78,16 +76,12 @@ impl SettlementFulfillmentService {
         &self,
     ) -> Result<crate::ports::settlement::FundingPolicy, ApplicationError> {
         match &self.funding_policy_reader {
-            Some(reader) => reader.funding_policy().await.map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "fulfillment",
-                    "read_funding_policy",
-                    DiagnosticContext::default(),
-                );
-                repository_error("资金记账策略暂不可用")
-            }),
+            Some(reader) => reader.funding_policy().await.map_err(diagnosed(
+                DiagnosticLevel::Warn,
+                "fulfillment",
+                "read_funding_policy",
+                || repository_error("资金记账策略暂不可用"),
+            )),
             None => Ok(crate::ports::settlement::FundingPolicy {
                 mode: crate::ports::settlement::FundingAccountingMode::StrictCash,
                 expected_uid: None,

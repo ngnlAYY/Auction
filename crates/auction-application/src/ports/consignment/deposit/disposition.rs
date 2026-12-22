@@ -195,6 +195,7 @@ pub struct ApplyMailProofCommand {
 }
 
 auction_domain::closed_enum! {
+    [parse = parse]
     /// 证明应用的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ProofDisposition {

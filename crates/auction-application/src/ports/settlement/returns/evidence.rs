@@ -232,6 +232,7 @@ pub struct SettlementReturnDelivery {
 }
 
 auction_domain::closed_enum! {
+    [parse = from_name]
     /// 结算退件消费结论闭集，即 `settlement_return_evidence.match_state`。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SettlementReturnMatch {
@@ -249,13 +250,6 @@ auction_domain::closed_enum! {
 }
 
 impl SettlementReturnMatch {
-    /// 解析持久化的处置名；未知值返回 `None`。
-    pub fn from_name(value: &str) -> Option<Self> {
-        [Self::Untrusted, Self::Unbound, Self::FulfillmentTerminal, Self::ManualReconcile]
-            .into_iter()
-            .find(|matched| matched.as_str() == value)
-    }
-
     /// 是否已绑定原派发。
     pub const fn bound(self) -> bool {
         matches!(self, Self::FulfillmentTerminal | Self::ManualReconcile)

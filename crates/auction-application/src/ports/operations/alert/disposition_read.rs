@@ -15,40 +15,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::ports::observability::shadow_run::ShadowOwner;
 
-/// 读侧口径；数据库开关的合法值就是三个稳定标签。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DispositionReadMode {
-    /// 迁移前的专用排除谓词，只用于回退验证。
-    Legacy,
-    /// 可见值与裁决仍取 `legacy`，同语句计算 `classified` 并只记录逐项差异。
-    Shadow,
-    /// 统一处置事实 `resolves_alert`；影子差异归零后由用户切换的目标口径。
-    Classified,
+auction_domain::closed_enum! {
+    [label, parse = parse]
+    /// 读侧口径；数据库开关的合法值就是三个稳定标签。
+    ///
+    /// `parse` 解析开关取值；未知取值不是损坏数据，调用方保留缺省口径。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum DispositionReadMode {
+        /// 迁移前的专用排除谓词，只用于回退验证。
+        Legacy => "legacy",
+        /// 可见值与裁决仍取 `legacy`，同语句计算 `classified` 并只记录逐项差异。
+        Shadow => "shadow",
+        /// 统一处置事实 `resolves_alert`；影子差异归零后由用户切换的目标口径。
+        Classified => "classified",
+    }
 }
 
 impl DispositionReadMode {
     /// 本版缺省口径：旧口径继续持有裁决权，只比较分类口径。
     pub const DEFAULT: Self = Self::Shadow;
-
-    /// 返回数据库开关与日志使用的稳定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Legacy => "legacy",
-            Self::Shadow => "shadow",
-            Self::Classified => "classified",
-        }
-    }
-
-    /// 解析开关取值；未知取值不是损坏数据，调用方保留缺省口径。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "legacy" => Some(Self::Legacy),
-            "shadow" => Some(Self::Shadow),
-            "classified" => Some(Self::Classified),
-            _ => None,
-        }
-    }
 }
 
 impl Default for DispositionReadMode {
@@ -57,44 +43,23 @@ impl Default for DispositionReadMode {
     }
 }
 
-/// 被比较的告警读数字段闭集；标签同时是影子指标的分支标签。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DispositionReadField {
-    /// 投递来源的失败计数。
-    DeliveryFailed,
-    /// 非结算通知来源的失败计数。
-    NotificationFailed,
-    /// 通知失败的最老年龄。
-    NotificationOldestFailedAge,
-    /// 通知来源的邮资不足计数。
-    NotificationPostage,
-    /// 邮资不足的最老年龄。
-    NotificationOldestPostageAge,
-    /// 履约来源的失败计数（装备损失后的线下补偿）。
-    FulfillmentFailed,
-}
-
-impl DispositionReadField {
-    /// 全部被比较字段；顺序固定，便于逐项断言。
-    pub const ALL: [Self; 6] = [
-        Self::DeliveryFailed,
-        Self::NotificationFailed,
-        Self::NotificationOldestFailedAge,
-        Self::NotificationPostage,
-        Self::NotificationOldestPostageAge,
-        Self::FulfillmentFailed,
-    ];
-
-    /// 返回影子指标分支与日志使用的稳定标签。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::DeliveryFailed => "delivery_failed",
-            Self::NotificationFailed => "notification_failed",
-            Self::NotificationOldestFailedAge => "notification_oldest_failed_age",
-            Self::NotificationPostage => "notification_postage",
-            Self::NotificationOldestPostageAge => "notification_oldest_postage_age",
-            Self::FulfillmentFailed => "fulfillment_failed",
-        }
+auction_domain::closed_enum! {
+    [all, label]
+    /// 被比较的告警读数字段闭集；标签同时是影子指标的分支标签。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum DispositionReadField {
+        /// 投递来源的失败计数。
+        DeliveryFailed => "delivery_failed",
+        /// 非结算通知来源的失败计数。
+        NotificationFailed => "notification_failed",
+        /// 通知失败的最老年龄。
+        NotificationOldestFailedAge => "notification_oldest_failed_age",
+        /// 通知来源的邮资不足计数。
+        NotificationPostage => "notification_postage",
+        /// 邮资不足的最老年龄。
+        NotificationOldestPostageAge => "notification_oldest_postage_age",
+        /// 履约来源的失败计数（装备损失后的线下补偿）。
+        FulfillmentFailed => "fulfillment_failed",
     }
 }
 

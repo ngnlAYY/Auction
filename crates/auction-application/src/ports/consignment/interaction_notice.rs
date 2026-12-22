@@ -6,9 +6,7 @@
 use auction_domain::{CommandId, World};
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::consignment::errors::ConsignmentError;
 use crate::ports::core::RequestHash;
 use crate::ports::mail::{
@@ -69,16 +67,12 @@ pub fn interaction_notice_delivery_command(
         delivery_id,
         &(notice_id.to_string(), world, recipient, result_code, body.as_str()),
     )
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "consignment_interaction_notice",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        ConsignmentError::Unavailable
-    })?;
+    .map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "consignment_interaction_notice",
+        "hash_notification",
+        || ConsignmentError::Unavailable,
+    ))?;
     Ok(MailDeliveryCommand {
         command_id: CommandId::from_uuid(delivery_id),
         request_hash,

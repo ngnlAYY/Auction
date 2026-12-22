@@ -2,9 +2,7 @@
 use auction_domain::{LotId, UserId};
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::admin::runtime_config::AdminRuntimeMailTemplatesConfig;
 use crate::ports::core::RequestHash;
 use crate::ports::forum::ForumPmMessage;
@@ -108,14 +106,10 @@ fn payload_digest(
     notification_id: Uuid,
     payload: &serde_json::Value,
 ) -> Result<RequestHash, LotWatchError> {
-    RequestHash::from_request("lot_watch_pm", notification_id, payload).map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "lot_watch_pm",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        LotWatchError::Unavailable
-    })
+    RequestHash::from_request("lot_watch_pm", notification_id, payload).map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "lot_watch_pm",
+        "hash_notification",
+        || LotWatchError::Unavailable,
+    ))
 }

@@ -9,9 +9,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::errors::ApplicationError;
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::{RequestHash, StoredCommand, decimal_identity};
 use crate::ports::mail::{
     MailAuctionIntakeCommand, MailAuctionIntakeResult, MailDeliveryCommand, MailDeliveryOperation,
@@ -64,17 +62,11 @@ pub(super) fn replay_result(
     {
         return Err(MailProcessingError::CommandConflict.into());
     }
-    let result: MailAuctionIntakeResult =
-        serde_json::from_slice(&stored.result_payload).map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "mail_intake",
-                "decode_replay_result",
-                DiagnosticContext::default(),
-            );
+    let result: MailAuctionIntakeResult = serde_json::from_slice(&stored.result_payload).map_err(
+        diagnosed(DiagnosticLevel::Warn, "mail_intake", "decode_replay_result", || {
             MailProcessingError::StoredResultCorrupt
-        })?;
+        }),
+    )?;
     result.validate()?;
     Ok(result)
 }

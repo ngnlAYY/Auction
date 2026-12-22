@@ -8,9 +8,7 @@ use std::collections::BTreeMap;
 use auction_domain::{CommandId, World, valid_text};
 use uuid::Uuid;
 
-use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
-};
+use crate::errors::diagnostics::{DiagnosticLevel, diagnosed};
 use crate::ports::core::RequestHash;
 use crate::ports::mail::{
     MailDeliveryCommand, MailDeliveryOperation, MailDeliveryOrigin, MailNotificationTemplate,
@@ -201,16 +199,12 @@ pub fn seller_summary_command(
             &body,
         ),
     )
-    .map_err(|error| {
-        record_error(
-            DiagnosticLevel::Warn,
-            error.diagnostic_kind(),
-            "seller_summary",
-            "hash_notification",
-            DiagnosticContext::default(),
-        );
-        PlayerNotificationError::Unavailable
-    })?;
+    .map_err(diagnosed(
+        DiagnosticLevel::Warn,
+        "seller_summary",
+        "hash_notification",
+        || PlayerNotificationError::Unavailable,
+    ))?;
     Ok(MailDeliveryCommand {
         command_id: CommandId::from_uuid(notification_id),
         request_hash,

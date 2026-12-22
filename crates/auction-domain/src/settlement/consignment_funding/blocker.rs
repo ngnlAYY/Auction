@@ -6,12 +6,15 @@ use super::distribution::FundingMode;
 use super::errors::FundingRuleError;
 use crate::DeliveryId;
 
-/// 被阻断的现金退件腿：退款 P、卖款 S、未付载体本金 1。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockedLeg {
-    Refund,
-    Payout,
-    CarrierPrincipal,
+crate::closed_enum! {
+    [parse = from_name]
+    /// 被阻断的现金退件腿：退款 P、卖款 S、未付载体本金 1。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BlockedLeg {
+        Refund => "cash_refund",
+        Payout => "cash_payout",
+        CarrierPrincipal => "cash_principal",
+    }
 }
 
 /// 可能已 Take、尚未完成资金消费的现金退件；最迟随现金 Take 的起写事实同事务建立。

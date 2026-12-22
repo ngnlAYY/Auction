@@ -11,7 +11,7 @@ use auction_time::Timestamp;
 use thiserror::Error;
 
 use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
+    DiagnosticContext, DiagnosticLevel, SafeErrorKind, diagnosed, record_error,
 };
 use crate::ports::core::ledger::{CommandLedgerError, StoredCommand};
 use crate::ports::core::policy::{TransactionPolicy, TransactionPolicyError};
@@ -63,17 +63,12 @@ impl ProxyUsageContext {
     ) -> Result<Self, CompetitionTransactionError> {
         let mut expected_usage = 1_u64;
         for authorization in history {
-            authorization.validate().map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Error,
-                    error.diagnostic_kind(),
-                    "competition_history",
-                    "validate_authorization",
-                    DiagnosticContext::default(),
-                );
-
-                CompetitionTransactionError::Failed("代理授权历史包含无效快照".to_owned())
-            })?;
+            authorization.validate().map_err(diagnosed(
+                DiagnosticLevel::Error,
+                "competition_history",
+                "validate_authorization",
+                || CompetitionTransactionError::Failed("代理授权历史包含无效快照".to_owned()),
+            ))?;
             if authorization.lot_id != lot_id
                 || authorization.user_id != user_id
                 || authorization.usage_number != expected_usage
