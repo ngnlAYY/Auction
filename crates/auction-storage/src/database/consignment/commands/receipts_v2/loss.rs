@@ -15,14 +15,13 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::DepositReceipt;
-use super::common;
 use super::common_body;
 use super::corrupt;
 use super::corrupt_from;
-use super::finish_body;
 use super::parse_digest;
 use super::receipt_meta;
 use super::require_status;
+use super::versioned_body;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
@@ -34,11 +33,16 @@ impl DepositReceipt for LossProofReceipt {
     );
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("position_id".into(), json!(self.position_id.to_string()));
-        body.insert("proof_id".into(), json!(self.proof_id.to_string()));
-        body.insert("proof_digest".into(), json!(lower_hex(&self.proof_digest)));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "position_id": self.position_id.to_string(),
+                "proof_id": self.proof_id.to_string(),
+                "proof_digest": lower_hex(&self.proof_digest),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -71,16 +75,21 @@ impl DepositReceipt for PositionLossReceipt {
     );
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("listing_id".into(), json!(self.listing_id.to_string()));
-        body.insert("listing_version".into(), json!(self.listing_version.value()));
-        body.insert("state".into(), json!(self.state.as_str()));
-        body.insert("position_id".into(), json!(self.position_id.to_string()));
-        body.insert("position_version".into(), json!(self.position_version));
-        body.insert("loss_fact_id".into(), json!(self.loss_fact_id.to_string()));
-        body.insert("loss_case_id".into(), json!(self.loss_case_id.to_string()));
-        body.insert("seller_receipt_id".into(), json!(self.seller_receipt_id.to_string()));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "listing_id": self.listing_id.to_string(),
+                "listing_version": self.listing_version.value(),
+                "state": self.state.as_str(),
+                "position_id": self.position_id.to_string(),
+                "position_version": self.position_version,
+                "loss_fact_id": self.loss_fact_id.to_string(),
+                "loss_case_id": self.loss_case_id.to_string(),
+                "seller_receipt_id": self.seller_receipt_id.to_string(),
+            }),
+        )
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {
@@ -142,12 +151,17 @@ impl DepositReceipt for LossCaseOutcomeReceipt {
     );
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("case_id".into(), json!(self.case_id.to_string()));
-        body.insert("case_version".into(), json!(self.case_version));
-        body.insert("outcome_id".into(), json!(self.outcome_id.to_string()));
-        body.insert("seller_receipt_id".into(), json!(self.seller_receipt_id.to_string()));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "case_id": self.case_id.to_string(),
+                "case_version": self.case_version,
+                "outcome_id": self.outcome_id.to_string(),
+                "seller_receipt_id": self.seller_receipt_id.to_string(),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {

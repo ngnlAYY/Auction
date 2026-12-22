@@ -14,12 +14,20 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::consignment::commands::LockKeys;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 合同的卖家与规范实物身份；与购买事务的会话锁键同源。
 pub(in crate::database::consignment) struct ContractLockIdentity {
     pub(in crate::database::consignment) sellers: Vec<Uuid>,
     pub(in crate::database::consignment) equipment: Vec<ListingEquipmentIdentity>,
+}
+
+impl ContractLockIdentity {
+    /// 以本身份装配会话锁集合。
+    pub(in crate::database::consignment) fn keys(&self, command_id: Uuid) -> LockKeys<'_> {
+        LockKeys { command_id, sellers: &self.sellers, equipment: &self.equipment }
+    }
 }
 
 const BY_CONTRACT: &str = "SELECT seller_user_id, world_id, canonical_eid
@@ -29,6 +37,10 @@ const BY_DELIVERY: &str =
      FROM public.consignment_dispatch_rounds AS round
      JOIN public.consignment_contracts AS contract ON contract.contract_id = round.contract_id
      WHERE round.delivery_id = $1";
+const BY_ROUND: &str = "SELECT contract.seller_user_id, contract.world_id, contract.canonical_eid
+     FROM public.consignment_dispatch_rounds AS round
+     JOIN public.consignment_contracts AS contract ON contract.contract_id = round.contract_id
+     WHERE round.round_id = $1";
 
 async fn read_identity<'e>(
     executor: impl PgExecutor<'e>,
@@ -64,6 +76,16 @@ pub(super) async fn pre_read_by_delivery(
     delivery_id: Uuid,
 ) -> Result<ContractLockIdentity, WriteError> {
     timeout(Duration::from_secs(5), read_identity(store.pool(), BY_DELIVERY, delivery_id))
+        .await
+        .map_err(|Elapsed { .. }| ConsignmentError::Unavailable)?
+}
+
+/// 锁外预读：按派发轮 ID 取所属合同的锁键身份（轮尚不存在时返回空锁集）。
+pub(super) async fn pre_read_by_round(
+    store: &DatabaseStore,
+    round_id: Uuid,
+) -> Result<ContractLockIdentity, WriteError> {
+    timeout(Duration::from_secs(5), read_identity(store.pool(), BY_ROUND, round_id))
         .await
         .map_err(|Elapsed { .. }| ConsignmentError::Unavailable)?
 }

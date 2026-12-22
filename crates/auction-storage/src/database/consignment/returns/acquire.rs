@@ -23,6 +23,7 @@ use super::intake::{
     same_leg_other_k,
 };
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::consignment::recovery::record_open_sanction;
@@ -32,7 +33,6 @@ use crate::database::mail::originals::disposition::{
 };
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations::load_observation;
-use crate::database::mail::originals::{conflict, invariant};
 
 /// 接管请求：只含定位信息与命令身份，其余事实全部锁内重读。
 pub(crate) struct AcquireRequest<'a> {
@@ -114,7 +114,8 @@ pub(crate) async fn acquire_in_tx(
             Ok(AcquireOutcome::Acquired(acquired))
         }
         AcquirePlan::Replay => {
-            let existing = existing.ok_or_else(|| invariant("consignment_acquire_replay_row"))?;
+            let existing =
+                existing.ok_or_else(|| WriteError::invariant("consignment_acquire_replay_row"))?;
             Ok(AcquireOutcome::Replay(existing.into()))
         }
         AcquirePlan::Quarantine(reason) => Ok(AcquireOutcome::Quarantine(reason)),

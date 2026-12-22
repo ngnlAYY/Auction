@@ -7,7 +7,7 @@ use auction_application::consignment::{
     SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget, SeasonNoticeCommand,
     SeasonNoticeReceipt, SeasonStore,
 };
-use auction_domain::consignment::{ListingReason, ListingState};
+use auction_domain::consignment::{FrozenSeason, ListingReason, ListingState};
 use auction_domain::{ConsignmentPositionId, World};
 use sqlx::Row;
 use uuid::Uuid;
@@ -57,29 +57,41 @@ impl SeasonStore for DepositRepository {
         &self,
         command: SeasonCloseCommand,
     ) -> ConsignmentFuture<'_, SeasonCloseReceipt> {
-        Box::pin(async move {
-            if command.command_id.as_uuid().is_nil() {
-                return Err(ConsignmentError::InvalidCommandId);
-            }
-            let (sellers, equipment) = close_lock_keys(self.store(), command.target)
-                .await
-                .map_err(WriteError::into_application)?;
-            deposit_command!(
-                self, command, sellers, equipment,
-                actor: DepositActor::Worker,
-                op: DepositOperation::SeasonClose,
-                target: DepositTarget::Season {
-                    season_id: command.season.season_id.clone(),
-                    calendar_version: command.season.calendar_version.as_bytes(),
-                },
-                request_id: None,
-                stage: |repository, mut writer| {
-                    let now = database_now(writer.connection()).await?;
-                    close_stage(repository, command, writer, now)
-                },
-                children: no_children,
-            )
-        })
+        Box::pin(self.run_close(command, None))
+    }
+}
+
+impl DepositRepository {
+    /// 关闭旧季。`at` 只由测试固定锁后时刻；生产入口传 `None`，取数据库时钟。
+    async fn run_close(
+        &self,
+        command: SeasonCloseCommand,
+        at: Option<auction_time::Timestamp>,
+    ) -> Result<SeasonCloseReceipt, ConsignmentError> {
+        if command.command_id.as_uuid().is_nil() {
+            return Err(ConsignmentError::InvalidCommandId);
+        }
+        let (sellers, equipment) = close_lock_keys(self.store(), command.target)
+            .await
+            .map_err(WriteError::into_application)?;
+        deposit_command!(
+            self, command, sellers, equipment,
+            actor: DepositActor::Worker,
+            op: DepositOperation::SeasonClose,
+            target: DepositTarget::Season {
+                season_id: command.season.season_id.clone(),
+                calendar_version: command.season.calendar_version.as_bytes(),
+            },
+            request_id: None,
+            stage: |repository, mut writer| {
+                let now = match at {
+                    Some(at) => at,
+                    None => database_now(writer.connection()).await?,
+                };
+                close_stage(repository, command, writer, now)
+            },
+            children: no_children,
+        )
     }
 }
 
@@ -104,7 +116,7 @@ async fn notice_stage(
     mut writer: DepositWriter<'_, '_, '_>,
 ) -> Result<FirstOutcome<SeasonNoticeReceipt, NoticeChildren>, WriteError> {
     let now = database_now(writer.connection()).await?;
-    let Some(window) = window_for(writer.connection(), command).await? else {
+    let Some(window) = window_for(writer.connection(), &command.season).await? else {
         return reject(writer, DepositBusinessRejection::SourceMismatch, now).await;
     };
     let position = sqlx::query(
@@ -190,7 +202,7 @@ async fn close_stage(
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<SeasonCloseReceipt, ()>, WriteError> {
-    let Some(window) = window_for_close(writer.connection(), command).await? else {
+    let Some(window) = window_for(writer.connection(), &command.season).await? else {
         return reject(writer, DepositBusinessRejection::SourceMismatch, now).await;
     };
     // 冻结尾界不因任务迟到而延长；未到界不得提前关闭。
@@ -313,49 +325,12 @@ fn seller_lock_key(
     }
 }
 
+/// 按命令里冻结的季历逐项查季窗；非 isekai 世界没有季窗。
 async fn window_for(
     connection: &mut sqlx::PgConnection,
-    command: &SeasonNoticeCommand,
+    season: &FrozenSeason,
 ) -> Result<Option<SeasonWindow>, WriteError> {
-    window_matching(
-        connection,
-        command.season.world,
-        &command.season.season_id,
-        command.season.calendar_version.as_bytes(),
-        command.season.start_utc,
-        command.season.end_utc,
-        command.season.admission_cutoff_utc,
-    )
-    .await
-}
-
-async fn window_for_close(
-    connection: &mut sqlx::PgConnection,
-    command: &SeasonCloseCommand,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    window_matching(
-        connection,
-        command.season.world,
-        &command.season.season_id,
-        command.season.calendar_version.as_bytes(),
-        command.season.start_utc,
-        command.season.end_utc,
-        command.season.admission_cutoff_utc,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments, reason = "冻结季窗逐项相等")]
-async fn window_matching(
-    connection: &mut sqlx::PgConnection,
-    world: World,
-    season_id: &str,
-    calendar_version: [u8; 32],
-    start_utc: auction_time::Timestamp,
-    end_utc: auction_time::Timestamp,
-    admission_cutoff_utc: auction_time::Timestamp,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    if world != World::Isekai {
+    if season.world != World::Isekai {
         return Ok(None);
     }
     let row = sqlx::query(
@@ -364,11 +339,11 @@ async fn window_matching(
          WHERE world_id = 'isekai' AND season_id = $1 AND calendar_version = $2
            AND start_utc = $3 AND end_utc = $4 AND admission_cutoff_utc = $5",
     )
-    .bind(season_id)
-    .bind(calendar_version.as_slice())
-    .bind(start_utc)
-    .bind(end_utc)
-    .bind(admission_cutoff_utc)
+    .bind(&season.season_id)
+    .bind(season.calendar_version.as_bytes().as_slice())
+    .bind(season.start_utc)
+    .bind(season.end_utc)
+    .bind(season.admission_cutoff_utc)
     .fetch_optional(connection)
     .await?;
     Ok(row.map(|row| SeasonWindow { id: row.get("id"), end_utc: row.get("end_utc") }))
@@ -455,20 +430,6 @@ impl DepositRepository {
         command: SeasonCloseCommand,
         at: auction_time::Timestamp,
     ) -> Result<SeasonCloseReceipt, ConsignmentError> {
-        let (sellers, equipment) = close_lock_keys(self.store(), command.target)
-            .await
-            .map_err(WriteError::into_application)?;
-        deposit_command!(
-            self, command, sellers, equipment, extra at = at,
-            actor: DepositActor::Worker,
-            op: DepositOperation::SeasonClose,
-            target: DepositTarget::Season {
-                season_id: command.season.season_id.clone(),
-                calendar_version: command.season.calendar_version.as_bytes(),
-            },
-            request_id: None,
-            stage: |repository, writer| close_stage(repository, command, writer, *at),
-            children: no_children,
-        )
+        self.run_close(command, Some(at)).await
     }
 }

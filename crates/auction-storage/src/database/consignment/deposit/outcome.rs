@@ -2,14 +2,13 @@
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
 use auction_domain::consignment::deposit::DepositError;
-use serde_json::Value;
 
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
-use crate::database::consignment::commands::{DepositReceipt, DepositWriter};
+use crate::database::consignment::commands::{DepositReceipt, DepositWriter, split_rejection};
 
 /// 同一事务内已落库的成功回执或确定拒绝。
-pub(super) enum PortOutcome<T> {
+pub(crate) enum Outcome<T> {
     Accepted(T),
     /// 确定拒绝；目标存在时已写入安全拒绝回执，挂单目标不存在时不入账。
     Rejected(DepositBusinessRejection),
@@ -27,9 +26,9 @@ pub(super) enum FirstOutcome<T, C> {
     Rejected(DepositBusinessRejection),
 }
 
-impl<T> PortOutcome<T> {
+impl<T> Outcome<T> {
     /// 提交后转换成端口结果；拒绝在这里才变成 `Err`，保证回执不会随回滚丢失。
-    pub(super) fn into_result(self) -> Result<T, ConsignmentError> {
+    pub(crate) fn into_result(self) -> Result<T, ConsignmentError> {
         match self {
             Self::Accepted(value) => Ok(value),
             Self::Rejected(rejection) => Err(ConsignmentError::Deposit(rejection)),
@@ -49,51 +48,22 @@ pub(super) async fn reject<T, C>(
 }
 
 /// 解码已有 v2 行；拒绝回执只恢复安全码，不伪造业务事件。
-pub(super) fn replay<T: DepositReceipt>(
+pub(super) fn replay_receipt<T: DepositReceipt>(
     stored: &StoredReceipt,
-) -> Result<PortOutcome<T>, WriteError> {
-    if stored.body.get("disposition").and_then(Value::as_str) == Some("rejected") {
-        let code = stored.body.get("code").and_then(Value::as_str).unwrap_or_default();
-        let rejection = decode_rejection(code)
-            .ok_or_else(|| WriteError::invariant("consignment_deposit_rejection_code"))?;
-        return Ok(PortOutcome::Rejected(rejection));
+) -> Result<Outcome<T>, WriteError> {
+    if let Some(rejection) = split_rejection(stored, "consignment_deposit_rejection_code")? {
+        return Ok(Outcome::Rejected(rejection));
     }
-    Ok(PortOutcome::Accepted(T::decode(stored)?))
-}
-
-/// 把持久拒绝码映射回应用层的确定拒绝闭集。
-pub(crate) fn decode_rejection(code: &str) -> Option<DepositBusinessRejection> {
-    Some(match code {
-        "stale_version" => DepositBusinessRejection::StaleVersion,
-        "listing_not_active" => DepositBusinessRejection::ListingNotActive,
-        "equipment_busy" => DepositBusinessRejection::EquipmentBusy,
-        "participant_ineligible" => DepositBusinessRejection::ParticipantIneligible,
-        "bot_party" => DepositBusinessRejection::BotParty,
-        "season_closed" => DepositBusinessRejection::SeasonClosed,
-        "mail_unavailable" => DepositBusinessRejection::MailUnavailable,
-        "source_mismatch" => DepositBusinessRejection::SourceMismatch,
-        "evidence_unproven" => DepositBusinessRejection::EvidenceUnproven,
-        "evidence_conflict" => DepositBusinessRejection::EvidenceConflict,
-        "disposition_conflict" => DepositBusinessRejection::DispositionConflict,
-        "hold_mismatch" => DepositBusinessRejection::HoldMismatch,
-        "action_not_allowed" => DepositBusinessRejection::ActionNotAllowed,
-        "fence_mismatch" => DepositBusinessRejection::FenceMismatch,
-        "equipment_committed" => DepositBusinessRejection::EquipmentCommitted,
-        "custody_unproven" => DepositBusinessRejection::CustodyUnproven,
-        "operations_hold" => DepositBusinessRejection::OperationsHold,
-        "listing_limit_reached" => DepositBusinessRejection::ListingLimitReached,
-        "opposite_payment_open" => DepositBusinessRejection::OppositePaymentOpen,
-        _ => return None,
-    })
+    Ok(Outcome::Accepted(T::decode(stored)?))
 }
 
 /// 确定业务拒绝转成事务内错误。
-pub(super) fn conflict(error: DepositBusinessRejection) -> WriteError {
+pub(crate) fn conflict(error: DepositBusinessRejection) -> WriteError {
     ConsignmentError::Deposit(error).into()
 }
 
 /// 领域拒绝码映射到 v2 确定拒绝闭集。
-pub(super) fn domain(error: DepositError) -> DepositBusinessRejection {
+pub(crate) fn domain(error: DepositError) -> DepositBusinessRejection {
     match error {
         DepositError::StaleVersion { .. } => DepositBusinessRejection::StaleVersion,
         DepositError::ListingNotActive | DepositError::ReservationNotActive => {
@@ -107,9 +77,9 @@ pub(super) fn domain(error: DepositError) -> DepositBusinessRejection {
         DepositError::MailUnavailable => DepositBusinessRejection::MailUnavailable,
         DepositError::EquipmentBusy => DepositBusinessRejection::EquipmentBusy,
         DepositError::SourceMismatch => DepositBusinessRejection::SourceMismatch,
-        DepositError::EvidenceUnproven | DepositError::InvalidProof => {
-            DepositBusinessRejection::EvidenceUnproven
-        }
+        DepositError::EvidenceUnproven
+        | DepositError::InvalidProof
+        | DepositError::AcquireReturnUnavailable => DepositBusinessRejection::EvidenceUnproven,
         DepositError::EvidenceConflict => DepositBusinessRejection::EvidenceConflict,
         DepositError::DispositionConflict => DepositBusinessRejection::DispositionConflict,
         DepositError::HoldMismatch => DepositBusinessRejection::HoldMismatch,

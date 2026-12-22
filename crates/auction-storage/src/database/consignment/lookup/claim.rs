@@ -12,10 +12,11 @@ use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::admission::{db_now, lock_pause, paused_at};
+use super::admission::{lock_pause, paused_at};
 use super::control::lock_control;
 use super::protocol::{LEASE_GRACE, MAX_LISTING_LOOKUP_ATTEMPTS};
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::eligibility::predicates::listing_sql;
 
 pub(super) async fn claim(
@@ -27,7 +28,7 @@ pub(super) async fn claim(
         return Ok(None);
     }
     lock_pause(conn).await?;
-    let now = db_now(conn).await?;
+    let now = database_now(conn).await?;
     if control.next_allowed_at > now
         || control.cooldown_until.is_some_and(|until| until > now)
         || control.permit_until.is_some_and(|until| until > now)

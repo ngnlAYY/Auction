@@ -4,21 +4,22 @@ use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ExpireReservationCommand, ReservationInvalidation,
     ReservationRetired,
 };
+use auction_domain::CommandId;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingState};
 use sqlx::Row;
 use uuid::Uuid;
 
 use super::super::outcome::{FirstOutcome, reject};
-use super::super::primitives::{current_snapshot, next_version, service_control};
+use super::super::primitives::{next_version, service_control};
 use super::super::repository::DepositRepository;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::eligibility::claims::release_reservation;
+use crate::database::consignment::eligibility::claims::retire_reservation;
 
 pub(crate) struct ExpireChildren {
     reservation_id: Uuid,
     reason: &'static str,
-    command_id: Uuid,
+    command_id: CommandId,
     retired_at: auction_time::Timestamp,
     identity: ListingEquipmentIdentity,
 }
@@ -84,7 +85,7 @@ pub(crate) async fn expire_stage(
     // （不变量 2、6；[ST-P1-17b]）。
     if current.snapshot.state == ListingState::AwaitingDeposit && now < current.snapshot.expires_at
     {
-        let projection = next_version(current_snapshot(&current))?;
+        let projection = next_version(current.snapshot)?;
         writer
             .stage_listing_update(
                 &current,
@@ -103,7 +104,7 @@ pub(crate) async fn expire_stage(
         children: ExpireChildren {
             reservation_id: command.reservation_id,
             reason: command.invalidation.kind(),
-            command_id: command.command_id.as_uuid(),
+            command_id: command.command_id,
             retired_at: now,
             identity: current.identity.equipment,
         },
@@ -114,32 +115,13 @@ pub(crate) async fn expire_children(
     connection: &mut sqlx::PgConnection,
     children: ExpireChildren,
 ) -> Result<(), WriteError> {
-    sqlx::query(
-        "UPDATE public.consignment_deposit_reservations
-         SET state = 'retired', retired_at = $2, reason = $3, last_command_id = $4
-         WHERE id = $1 AND state = 'active'",
-    )
-    .bind(children.reservation_id)
-    .bind(children.retired_at)
-    .bind(children.reason)
-    .bind(children.command_id)
-    .execute(&mut *connection)
-    .await?;
     // 不变量 2、7：退休预约的令牌不再可解封，正文只留在受控外写记录之外。
-    sqlx::query(
-        "UPDATE public.consignment_reservation_secrets
-         SET ciphertext = NULL, nonce = NULL, encryption_key_id = NULL, fingerprint = NULL,
-             retired_at = $2, updated_at = $2
-         WHERE reservation_id = $1 AND retired_at IS NULL",
-    )
-    .bind(children.reservation_id)
-    .bind(children.retired_at)
-    .execute(&mut *connection)
-    .await?;
-    release_reservation(
+    retire_reservation(
         connection,
         &children.identity,
         children.reservation_id,
+        children.reason,
+        children.command_id,
         children.retired_at,
     )
     .await

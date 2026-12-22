@@ -9,7 +9,7 @@ use auction_domain::consignment::deposit::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::super::{invariant, invariant_decoding};
+use super::super::invariant_decoding;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 观察行保存的、无法由其他列表达的观察时事实。
@@ -63,10 +63,10 @@ pub(crate) fn manifest_json(observation: &EnvelopeObservation) -> Value {
 /// 解析清单 JSON；未知种类或越界值失败关闭。
 pub(crate) fn parse_manifest(value: &Value) -> Result<Vec<EnvelopeItemObservation>, WriteError> {
     let Some(items) = value.as_array() else {
-        return Err(invariant("consignment_manifest_array"));
+        return Err(WriteError::invariant("consignment_manifest_array"));
     };
     if items.len() > 200 {
-        return Err(invariant("consignment_manifest_length"));
+        return Err(WriteError::invariant("consignment_manifest_length"));
     }
     items
         .iter()
@@ -75,12 +75,12 @@ pub(crate) fn parse_manifest(value: &Value) -> Result<Vec<EnvelopeItemObservatio
                 .get("ordinal")
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
-                .ok_or_else(|| invariant("consignment_manifest_ordinal"))?;
+                .ok_or_else(|| WriteError::invariant("consignment_manifest_ordinal"))?;
             let kind = item
                 .get("kind")
                 .and_then(Value::as_str)
                 .and_then(EnvelopeItemKind::parse)
-                .ok_or_else(|| invariant("consignment_manifest_kind"))?;
+                .ok_or_else(|| WriteError::invariant("consignment_manifest_kind"))?;
             let protected_ref = item
                 .get("protected_ref")
                 .and_then(Value::as_str)
@@ -156,35 +156,36 @@ fn optional_text(
         {
             Ok(Some(text.clone()))
         }
-        Some(_) => Err(invariant(code)),
+        Some(_) => Err(WriteError::invariant(code)),
     }
 }
 
 /// 解析派生事实；键集合、类型与闭集码不合法时失败关闭。
 pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteError> {
-    let object = value.as_object().ok_or_else(|| invariant("consignment_derived_object"))?;
+    let object =
+        value.as_object().ok_or_else(|| WriteError::invariant("consignment_derived_object"))?;
     if !(10..=16).contains(&object.len()) {
-        return Err(invariant("consignment_derived_keys"));
+        return Err(WriteError::invariant("consignment_derived_keys"));
     }
     let boolean = |key: &'static str| {
         value
             .get(key)
             .and_then(Value::as_bool)
-            .ok_or_else(|| invariant("consignment_derived_boolean"))
+            .ok_or_else(|| WriteError::invariant("consignment_derived_boolean"))
     };
     let sender_identity = match value.get("sender_identity").and_then(Value::as_str) {
         Some("verified") => SenderIdentity::Verified,
         Some("same_name_different_uid") => SenderIdentity::SameNameDifferentUid,
         Some("unverified") => SenderIdentity::Unverified,
-        _ => return Err(invariant("consignment_derived_sender")),
+        _ => return Err(WriteError::invariant("consignment_derived_sender")),
     };
     let legacy_auction_owner = match value.get("legacy_auction_owner") {
         Some(Value::Null) | None => None,
         Some(Value::String(text)) => Some(
             LegacyAuctionOwner::parse(text)
-                .ok_or_else(|| invariant("consignment_derived_owner"))?,
+                .ok_or_else(|| WriteError::invariant("consignment_derived_owner"))?,
         ),
-        Some(_) => return Err(invariant("consignment_derived_owner")),
+        Some(_) => return Err(WriteError::invariant("consignment_derived_owner")),
     };
     let legacy_obligation_id = match value.get("legacy_obligation_id") {
         None | Some(Value::Null) => None,
@@ -192,15 +193,15 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
             Uuid::parse_str(text)
                 .ok()
                 .filter(|value| !value.is_nil() && value.to_string() == *text)
-                .ok_or_else(|| invariant("consignment_derived_legacy_obligation"))?,
+                .ok_or_else(|| WriteError::invariant("consignment_derived_legacy_obligation"))?,
         ),
-        Some(_) => return Err(invariant("consignment_derived_legacy_obligation")),
+        Some(_) => return Err(WriteError::invariant("consignment_derived_legacy_obligation")),
     };
     let legacy_subject =
         optional_text(value, "legacy_subject", 512, true, "consignment_derived_legacy_subject")?;
     // 旧主题只允许伴随旧义务出现。
     if legacy_subject.is_some() && legacy_obligation_id.is_none() {
-        return Err(invariant("consignment_derived_legacy_subject"));
+        return Err(WriteError::invariant("consignment_derived_legacy_subject"));
     }
     let legacy_returned_from =
         optional_text(value, "returned_from", 256, true, "consignment_derived_returned_from")?;
@@ -208,9 +209,9 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(
             parse_hex_digest(text)
-                .ok_or_else(|| invariant("consignment_derived_legacy_body_digest"))?,
+                .ok_or_else(|| WriteError::invariant("consignment_derived_legacy_body_digest"))?,
         ),
-        Some(_) => return Err(invariant("consignment_derived_legacy_body_digest")),
+        Some(_) => return Err(WriteError::invariant("consignment_derived_legacy_body_digest")),
     };
     let legacy_dispatch_reference = optional_text(
         value,
@@ -223,7 +224,7 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
         .get("received_minute_raw")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| invariant("consignment_derived_minute"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_derived_minute"))?;
     let asset_count = match value.get("asset_count") {
         None | Some(Value::Null) => None,
         Some(Value::Number(number)) => number
@@ -231,38 +232,40 @@ pub(super) fn parse_derived_facts(value: &Value) -> Result<DerivedFacts, WriteEr
             .and_then(|value| u32::try_from(value).ok())
             .filter(|value| *value <= 200)
             .map(Some)
-            .ok_or_else(|| invariant("consignment_derived_asset_count"))?,
-        Some(_) => return Err(invariant("consignment_derived_asset_count")),
+            .ok_or_else(|| WriteError::invariant("consignment_derived_asset_count"))?,
+        Some(_) => return Err(WriteError::invariant("consignment_derived_asset_count")),
     };
     let items = value
         .get("items")
         .and_then(Value::as_array)
-        .ok_or_else(|| invariant("consignment_derived_items"))?
+        .ok_or_else(|| WriteError::invariant("consignment_derived_items"))?
         .iter()
         .map(|item| {
-            let object = item.as_object().ok_or_else(|| invariant("consignment_derived_item"))?;
+            let object = item
+                .as_object()
+                .ok_or_else(|| WriteError::invariant("consignment_derived_item"))?;
             if object.len() != 4 {
-                return Err(invariant("consignment_derived_item_keys"));
+                return Err(WriteError::invariant("consignment_derived_item_keys"));
             }
             Ok(DerivedItem {
                 ordinal: item
                     .get("ordinal")
                     .and_then(Value::as_u64)
                     .and_then(|value| u32::try_from(value).ok())
-                    .ok_or_else(|| invariant("consignment_derived_item_ordinal"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_derived_item_ordinal"))?,
                 world: item
                     .get("world")
                     .and_then(Value::as_str)
                     .and_then(auction_domain::consignment::parse_settlement_world)
-                    .ok_or_else(|| invariant("consignment_derived_item_world"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_derived_item_world"))?,
                 tradeable: item
                     .get("tradeable")
                     .and_then(Value::as_bool)
-                    .ok_or_else(|| invariant("consignment_derived_item_tradeable"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_derived_item_tradeable"))?,
                 history_ok: item
                     .get("history_ok")
                     .and_then(Value::as_bool)
-                    .ok_or_else(|| invariant("consignment_derived_item_history"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_derived_item_history"))?,
             })
         })
         .collect::<Result<Vec<_>, WriteError>>()?;

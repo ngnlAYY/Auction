@@ -17,12 +17,11 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{load_quarantine, parse_world};
-use super::{
-    Outcome, conflict, invariant, invariant_decoding, replay_receipt, unavailable_decoding,
-};
+use super::{invariant_decoding, replay_receipt, unavailable_decoding};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{Outcome, conflict};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 
@@ -69,7 +68,7 @@ pub(crate) async fn recheck_quarantine_port(
                         return match replay_receipt::<RecheckReceipt>(&stored)? {
                             Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
                             Outcome::Rejected(_) => {
-                                Err(invariant("consignment_recheck_replay_rejected"))
+                                Err(WriteError::invariant("consignment_recheck_replay_rejected"))
                             }
                         };
                     }

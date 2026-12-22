@@ -19,10 +19,11 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{MailKeyColumns, StoredQuarantine, StoredRelease};
+use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
 use super::release::release_kind_from_db;
-use super::{conflict, invariant, invariant_decoding};
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 
 /// 构造解除分类的锁内事实。
 pub(crate) async fn release_facts(
@@ -135,7 +136,7 @@ async fn release_source(
         | LegacyAuctionOwner::WithdrawnReturn => {
             let return_mail_id = find_return_mail(connection, key)
                 .await?
-                .ok_or_else(|| invariant("consignment_release_return_mail"))?;
+                .ok_or_else(|| WriteError::invariant("consignment_release_return_mail"))?;
             let kind = match owner {
                 LegacyAuctionOwner::SellerPayout => AuctionReturnKind::SellerPayout,
                 LegacyAuctionOwner::BuyerRefund => AuctionReturnKind::BuyerRefund,
@@ -154,7 +155,7 @@ async fn release_source(
         | LegacyAuctionOwner::WinnerEquipmentHandoff => {
             let return_mail_id = find_return_mail(connection, key)
                 .await?
-                .ok_or_else(|| invariant("consignment_release_return_mail"))?;
+                .ok_or_else(|| WriteError::invariant("consignment_release_return_mail"))?;
             // 不变量 6：恢复记录只由入站退件证据里的义务唯一确定。`return_mail_id` 预关联只在
             // 恢复消费时写入，解除不能依赖它；零匹配或多匹配都失败关闭。
             let recoveries = sqlx::query(
@@ -173,14 +174,16 @@ async fn release_source(
             .fetch_all(connection)
             .await?;
             let [row] = recoveries.as_slice() else {
-                return Err(invariant("consignment_release_recovery"));
+                return Err(WriteError::invariant("consignment_release_recovery"));
             };
             // 旧 owner 决定义务腿：main COD 与 isekai 载体付款取付款义务，isekai 交割取交割
             // 义务。不能再用 COALESCE 猜测，否则上游错误形状会被静默修正。
             let obligation_id = match owner {
                 LegacyAuctionOwner::WinnerEquipmentHandoff => {
                     let equipment: Option<Uuid> = row.try_get("equipment_obligation_id")?;
-                    equipment.ok_or_else(|| invariant("consignment_release_recovery_obligation"))?
+                    equipment.ok_or_else(|| {
+                        WriteError::invariant("consignment_release_recovery_obligation")
+                    })?
                 }
                 _ => row.try_get("payment_obligation_id")?,
             };
@@ -188,7 +191,7 @@ async fn release_source(
             let evidence_obligation = Uuid::parse_str(&evidence_obligation)
                 .map_err(invariant_decoding("consignment_release_recovery_obligation"))?;
             if evidence_obligation != obligation_id {
-                return Err(invariant("consignment_release_recovery_obligation"));
+                return Err(WriteError::invariant("consignment_release_recovery_obligation"));
             }
             let kind = match owner {
                 LegacyAuctionOwner::WinnerEquipmentCod => AuctionRecoveryKind::WinnerEquipmentCod,
@@ -395,7 +398,7 @@ pub(crate) async fn release_receipt_from_existing(
             .bind(release.decision_id)
             .fetch_optional(&mut *connection)
             .await?
-            .ok_or_else(|| invariant("consignment_release_intake_missing"))?;
+            .ok_or_else(|| WriteError::invariant("consignment_release_intake_missing"))?;
         receipt.return_intake_id = Some(intake_id);
         receipt.original_round = Some(
             u32::try_from(round).map_err(invariant_decoding("consignment_release_intake_round"))?,
@@ -441,7 +444,7 @@ pub(crate) async fn accepted_listing_changes(
     .fetch_one(&mut *connection)
     .await?;
     if i64::try_from(changes.len()).ok() != Some(total) {
-        return Err(invariant("consignment_release_listing_event_missing"));
+        return Err(WriteError::invariant("consignment_release_listing_event_missing"));
     }
     Ok(changes)
 }

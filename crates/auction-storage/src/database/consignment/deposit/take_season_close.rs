@@ -8,16 +8,15 @@ use auction_domain::{
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::season_end::{EndingCodes, EndingPosition, end_position};
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::delivery::disposition::{DeliveryDispositionFact, append};
 
-struct UnstartedTakeRow {
-    position_id: Uuid,
-    listing_id: Uuid,
-    version: i64,
-    listing_version: i64,
-}
+const TAKE_CLOSE_CODES: EndingCodes = EndingCodes {
+    position: "consignment_season_take_position",
+    claim: "consignment_season_take_claim",
+};
 
 /// 核验定向关季（`Listing` / `Position`）命中的未起写 `awaiting_take` 仓位是否与同封其他未被
 /// 纳入目标的 `awaiting_take` 仓位共用同一个 `work_id`。
@@ -120,9 +119,9 @@ pub(super) async fn close_unstarted_take_work(
     .bind(position_scope)
     .fetch_all(writer.connection())
     .await?;
-    let mut groups: Vec<((Uuid, Uuid), Vec<UnstartedTakeRow>)> = Vec::new();
+    let mut groups: Vec<((Uuid, Uuid), Vec<EndingPosition>)> = Vec::new();
     for (position_id, listing_id, work_id, version, delivery_id, listing_version) in rows {
-        let item = UnstartedTakeRow { position_id, listing_id, version, listing_version };
+        let item = EndingPosition { position_id, listing_id, version, listing_version };
         if let Some((key, list)) = groups.last_mut()
             && *key == (work_id, delivery_id)
         {
@@ -131,7 +130,6 @@ pub(super) async fn close_unstarted_take_work(
             groups.push(((work_id, delivery_id), vec![item]));
         }
     }
-    let command_id = writer.command_id();
     for ((work_id, delivery_id), positions) in groups {
         // 先为组内全部仓位写关闭记录，确保触发器校验任意仓位转 season_ended 时同封其余仓位也已落关闭。
         for row in &positions {
@@ -183,48 +181,7 @@ pub(super) async fn close_unstarted_take_work(
         )
         .await?;
         for row in positions {
-            let updated = sqlx::query(
-                "UPDATE public.consignment_custody_positions
-                 SET state = 'season_ended', version = version + 1, updated_at = $3
-                 WHERE id = $1 AND version = $2",
-            )
-            .bind(row.position_id)
-            .bind(row.version)
-            .bind(now)
-            .execute(writer.connection())
-            .await?
-            .rows_affected();
-            if updated != 1 {
-                return Err(WriteError::invariant("consignment_season_take_position"));
-            }
-            sqlx::query(
-                "INSERT INTO public.consignment_custody_events
-                    (position_id, version, command_id, event_kind, from_state, to_state, proof_id,
-                     listing_id, listing_version, occurred_at)
-                 VALUES ($1, $2, $3, 'season_ended', 'awaiting_take', 'season_ended', NULL, $4, $5, $6)",
-            )
-            .bind(row.position_id)
-            .bind(row.version + 1)
-            .bind(command_id)
-            .bind(row.listing_id)
-            .bind(row.listing_version)
-            .bind(now)
-            .execute(writer.connection())
-            .await?;
-            let released = sqlx::query(
-                "UPDATE public.consignment_equipment_claims
-                 SET reservation_id = NULL, position_id = NULL, revision = revision + 1,
-                     changed_at = $2, last_fact_id = $1
-                 WHERE position_id = $1",
-            )
-            .bind(row.position_id)
-            .bind(now)
-            .execute(writer.connection())
-            .await?
-            .rows_affected();
-            if released != 1 {
-                return Err(WriteError::invariant("consignment_season_take_claim"));
-            }
+            end_position(writer, row, "awaiting_take", now, TAKE_CLOSE_CODES).await?;
         }
     }
     Ok(())

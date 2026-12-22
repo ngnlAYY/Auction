@@ -12,13 +12,14 @@ use uuid::Uuid;
 use super::super::crypto::generate_reservation_token;
 use super::super::outcome::{FirstOutcome, reject};
 use super::super::primitives::{
-    bot_party, claim_holder, current_snapshot, eligible, mail_readiness, next_version,
-    season_state, seller_eligibility, seller_name, service_control,
+    bot_party, claim_holder, eligible, mail_readiness, next_version, season_state, seller_name,
+    service_control,
 };
 use super::super::repository::DepositRepository;
 use super::parse_world;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 use crate::database::consignment::eligibility::claims::hold_reservation;
 use crate::database::consignment::eligibility::history::read_listing_history;
 use crate::database::consignment::eligibility::lots::listing_collision;
@@ -49,7 +50,7 @@ pub(crate) async fn issue_stage(
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<ReservationReceipt, IssueChildren>, WriteError> {
-    let Some(seller) = seller_eligibility(writer.connection(), command.seller_user_id)
+    let Some(seller) = lock_seller_eligibility(writer.connection(), command.seller_user_id)
         .await?
         .filter(|seller| eligible(Some(seller)))
     else {
@@ -169,7 +170,7 @@ pub(crate) async fn issue_stage(
             seller_user_id: command.seller_user_id.as_uuid(),
         },
     )?;
-    let projection = next_version(current_snapshot(&current))?;
+    let projection = next_version(current.snapshot)?;
     writer
         .stage_listing_update(
             &current,

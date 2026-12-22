@@ -132,7 +132,6 @@ pub(super) async fn insert_first_round(
 ) -> Result<FirstRound, WriteError> {
     let round_id = dispatch_round_id(&key);
     let (delivery_id, delivery_command_id) = round_delivery_ids(round_id);
-    let identity_digest = frozen.identity_digest();
 
     // 派发世界在履约行里已由义务形状决定；冻结身份与它不一致就失败关闭。
     let dispatch_world: String = sqlx::query_scalar(
@@ -147,20 +146,8 @@ pub(super) async fn insert_first_round(
         return Err(ConsignmentError::InvalidDepositRequest.into());
     }
 
-    let payload = send_payload(frozen);
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, $3, 'settlement', $4, $5, $6, 'prepared')",
-    )
-    .bind(delivery_id)
-    .bind(delivery_command_id)
-    .bind(identity_digest.as_slice())
-    .bind(key.obligation_id.to_string())
-    .bind(recipient)
-    .bind(&payload)
-    .execute(&mut **tx)
-    .await?;
+    let ids = (delivery_id, delivery_command_id);
+    insert_delivery(tx, ids, key.obligation_id, recipient, frozen, &send_payload(frozen)).await?;
 
     // 履约行保持初始 pending 且不指向投递：`c5_contract_graph` 在提交时要求图内每条履约行仍是 pending。
     // 投递与履约行的衔接（既有 prepare 对同 ID、同摘要、同载荷的投递按 ON CONFLICT 采纳）归 executor 集成。
@@ -194,6 +181,20 @@ pub(super) async fn insert_prepared(
         "body_digest": lower_hex(&frozen.body_digest),
         "d0": frozen.d0,
     });
+    let ids = (delivery_id, command_id);
+    insert_delivery(tx, ids, obligation_id, recipient, frozen, &payload).await?;
+    append_prepare_audit(tx, delivery_id).await
+}
+
+/// 写入一条 `prepared` 结算投递；请求摘要即冻结身份摘要。
+async fn insert_delivery(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    (delivery_id, command_id): (Uuid, Uuid),
+    obligation_id: Uuid,
+    recipient: &str,
+    frozen: &FrozenDispatchIdentity,
+    payload: &Value,
+) -> Result<(), WriteError> {
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
@@ -204,10 +205,10 @@ pub(super) async fn insert_prepared(
     .bind(frozen.identity_digest().as_slice())
     .bind(obligation_id.to_string())
     .bind(recipient)
-    .bind(&payload)
+    .bind(payload)
     .execute(&mut **tx)
     .await?;
-    append_prepare_audit(tx, delivery_id).await
+    Ok(())
 }
 
 /// 投递进入 `prepared` 的系统审计。

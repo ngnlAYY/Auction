@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{Outcome, conflict};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::mail::originals::identity::{MailKeyColumns, parse_world};
@@ -26,9 +27,7 @@ use crate::database::mail::originals::proofs::{
     ProofWrite, existing_proof_receipt, insert_start, load_attempt, load_proof_identity,
     load_start, load_work, upsert_proof,
 };
-use crate::database::mail::originals::{
-    Outcome, conflict, invariant, invariant_decoding, replay_receipt,
-};
+use crate::database::mail::originals::{invariant_decoding, replay_receipt};
 
 impl DispositionStore for DepositRepository {
     fn start_disposition_write(
@@ -81,7 +80,7 @@ async fn start_port(
                                 Ok(StartOutcome::AlreadyCommitted(receipt))
                             }
                             Outcome::Rejected(_) => {
-                                Err(invariant("consignment_start_replay_rejected"))
+                                Err(WriteError::invariant("consignment_start_replay_rejected"))
                             }
                         };
                     }
@@ -246,7 +245,7 @@ async fn apply_port(
                         return match replay_receipt::<ProofReceipt>(&stored)? {
                             Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
                             Outcome::Rejected(_) => {
-                                Err(invariant("consignment_proof_replay_rejected"))
+                                Err(WriteError::invariant("consignment_proof_replay_rejected"))
                             }
                         };
                     }
@@ -402,7 +401,7 @@ async fn apply_port(
                     receipt.listing_changes = writer.listing_changes();
                     receipt.custody_changes = changes;
                     if receipt.custody_changes.is_empty() {
-                        return Err(invariant("consignment_proof_custody_count"));
+                        return Err(WriteError::invariant("consignment_proof_custody_count"));
                     }
                 }
                 let _ = writer.finish(receipt.clone(), now).await?;
@@ -419,7 +418,7 @@ async fn lock_delivery(connection: &mut PgConnection, delivery_id: Uuid) -> Resu
             .bind(delivery_id)
             .fetch_optional(connection)
             .await?;
-    locked.ok_or_else(|| invariant("consignment_work_delivery"))?;
+    locked.ok_or_else(|| WriteError::invariant("consignment_work_delivery"))?;
     Ok(())
 }
 
@@ -530,7 +529,7 @@ async fn pre_read_work_connection(
     .bind(work_id)
     .fetch_optional(&mut *connection)
     .await?
-    .ok_or_else(|| invariant("consignment_work_missing"))?;
+    .ok_or_else(|| WriteError::invariant("consignment_work_missing"))?;
     let world: String = row.try_get("world_id")?;
     let key = OriginalMailKey::new(
         &row.try_get::<String, _>("bot_uid")?,

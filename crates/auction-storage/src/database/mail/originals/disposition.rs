@@ -18,12 +18,13 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{MailKeyColumns, load_quarantine};
+use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
-use super::{Outcome, conflict, replay_receipt};
-use super::{invariant, invariant_decoding};
+use super::replay_receipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{Outcome, conflict};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 
@@ -71,7 +72,7 @@ pub(crate) async fn create_work_in_tx(
         .observation
         .recipient
         .clone()
-        .ok_or_else(|| invariant("consignment_work_recipient"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_work_recipient"))?;
     let manifest = manifest_payload(seed);
     let return_payload = seed.return_manifest.map(return_manifest_payload);
     let payload = json!({
@@ -181,17 +182,17 @@ pub(crate) fn manifest_from_payload(
     manifest_digest: [u8; 32],
 ) -> Result<DispositionManifest, WriteError> {
     let Some(frozen) = payload.get("expected_manifest") else {
-        return Err(invariant("consignment_work_manifest"));
+        return Err(WriteError::invariant("consignment_work_manifest"));
     };
     let world = frozen
         .get("world")
         .and_then(Value::as_str)
         .and_then(auction_domain::consignment::parse_settlement_world)
-        .ok_or_else(|| invariant("consignment_work_manifest_world"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_work_manifest_world"))?;
     let attachments = frozen
         .get("attachments")
         .and_then(Value::as_array)
-        .ok_or_else(|| invariant("consignment_work_manifest_attachments"))?
+        .ok_or_else(|| WriteError::invariant("consignment_work_manifest_attachments"))?
         .iter()
         .map(|item| {
             Ok(DispositionManifestAttachment {
@@ -199,12 +200,12 @@ pub(crate) fn manifest_from_payload(
                     .get("ordinal")
                     .and_then(Value::as_u64)
                     .and_then(|value| u32::try_from(value).ok())
-                    .ok_or_else(|| invariant("consignment_work_manifest_ordinal"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_work_manifest_ordinal"))?,
                 name: item
                     .get("name")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .ok_or_else(|| invariant("consignment_work_manifest_name"))?,
+                    .ok_or_else(|| WriteError::invariant("consignment_work_manifest_name"))?,
                 canonical_eid: item.get("canonical_eid").and_then(Value::as_str).map(str::to_owned),
             })
         })
@@ -228,7 +229,7 @@ pub(crate) fn manifest_from_payload(
             frozen
                 .get("received_at")
                 .cloned()
-                .ok_or_else(|| invariant("consignment_work_manifest_time"))?,
+                .ok_or_else(|| WriteError::invariant("consignment_work_manifest_time"))?,
         )
         .map_err(invariant_decoding("consignment_work_manifest_time"))?,
         attachments,
@@ -237,22 +238,26 @@ pub(crate) fn manifest_from_payload(
 }
 
 fn text(value: &Value, field: &'static str, reason: &'static str) -> Result<String, WriteError> {
-    value.get(field).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| invariant(reason))
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| WriteError::invariant(reason))
 }
 
 fn integer(value: &Value, field: &'static str, reason: &'static str) -> Result<u64, WriteError> {
-    value.get(field).and_then(Value::as_u64).ok_or_else(|| invariant(reason))
+    value.get(field).and_then(Value::as_u64).ok_or_else(|| WriteError::invariant(reason))
 }
 
 fn digest(value: Option<&Value>, reason: &'static str) -> Result<[u8; 32], WriteError> {
     let bytes = value
         .and_then(Value::as_array)
-        .ok_or_else(|| invariant(reason))?
+        .ok_or_else(|| WriteError::invariant(reason))?
         .iter()
         .map(|byte| byte.as_u64().and_then(|value| u8::try_from(value).ok()))
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| invariant(reason))?;
-    bytes.try_into().ok().ok_or_else(|| invariant(reason))
+        .ok_or_else(|| WriteError::invariant(reason))?;
+    bytes.try_into().ok().ok_or_else(|| WriteError::invariant(reason))
 }
 
 /// 写入首次决定；隔离与普通终局都先有这一行。
@@ -392,9 +397,9 @@ pub(crate) async fn append_observation_port(
                     DepositArbitration::Replay(stored) => {
                         return match replay_receipt::<ObservationReceipt>(&stored)? {
                             Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => {
-                                Err(invariant("consignment_observation_replay_rejected"))
-                            }
+                            Outcome::Rejected(_) => Err(WriteError::invariant(
+                                "consignment_observation_replay_rejected",
+                            )),
                         };
                     }
                     DepositArbitration::First(writer) => writer,
@@ -456,7 +461,7 @@ pub(crate) async fn append_observation_port(
                     let first_version = row
                         .try_get::<Option<i64>, _>("quarantine_version")?
                         .and_then(|value| u64::try_from(value).ok())
-                        .ok_or_else(|| invariant("consignment_observation_version"))?;
+                        .ok_or_else(|| WriteError::invariant("consignment_observation_version"))?;
                     let receipt = ObservationReceipt::appended(
                         input.command_id,
                         input.quarantine_id,
@@ -480,7 +485,7 @@ pub(crate) async fn append_observation_port(
                     let version = row
                         .try_get::<Option<i64>, _>("quarantine_version")?
                         .and_then(|value| u64::try_from(value).ok())
-                        .ok_or_else(|| invariant("consignment_observation_version"))?;
+                        .ok_or_else(|| WriteError::invariant("consignment_observation_version"))?;
                     let receipt = ObservationReceipt::appended(
                         input.command_id,
                         input.quarantine_id,
@@ -503,10 +508,9 @@ pub(crate) async fn append_observation_port(
                 {
                     return Err(conflict(DepositBusinessRejection::EvidenceConflict));
                 }
-                let next_version = quarantine
-                    .version
-                    .checked_add(1)
-                    .ok_or_else(|| invariant("consignment_quarantine_version_overflow"))?;
+                let next_version = quarantine.version.checked_add(1).ok_or_else(|| {
+                    WriteError::invariant("consignment_quarantine_version_overflow")
+                })?;
                 let advanced = sqlx::query(
                     "UPDATE public.mail_quarantines
                      SET version = $2, updated_at = $3

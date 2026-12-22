@@ -16,9 +16,9 @@ use super::relist::DispositionRow;
 use super::withdrawal::{WithdrawalPosition, current_generation, unknown_dispatch_open};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, frozen_season_window, quota_available, season_state, seller_eligibility,
-    service_control,
+    active_hold, frozen_season_window, quota_available, season_state, service_control,
 };
+use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 
 /// 锁内读出的重列事实；读不出的事实取失败关闭的值，由领域判定留库。
 pub(super) async fn relist_facts(
@@ -35,7 +35,7 @@ pub(super) async fn relist_facts(
     let window = frozen_season_window(connection, position.season_window_id).await?;
     let control = service_control(connection).await?;
     let seller =
-        seller_eligibility(connection, UserId::from_uuid(disposition.seller_user_id)).await?;
+        lock_seller_eligibility(connection, UserId::from_uuid(disposition.seller_user_id)).await?;
     let open_blocks: bool = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM public.consignment_cash_return_blocks AS block

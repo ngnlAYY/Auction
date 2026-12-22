@@ -15,10 +15,11 @@ use super::disposition::{WorkSeed, create_work_in_tx, insert_final_decision};
 use super::identity::{StoredQuarantine, load_quarantine, load_release};
 use super::observations::{self, StoredObservation};
 use super::reads::{release_facts, release_receipt_from_existing};
-use super::{Outcome, conflict, invariant, replay_receipt};
+use super::replay_receipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
+use crate::database::consignment::deposit::outcome::{Outcome, conflict, domain};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::returns::release_acquire;
@@ -107,7 +108,7 @@ pub(crate) async fn release_quarantine_port(
                         return match replay_receipt::<ReleaseReceipt>(&stored)? {
                             Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
                             Outcome::Rejected(_) => {
-                                Err(invariant("consignment_release_replay_rejected"))
+                                Err(WriteError::invariant("consignment_release_replay_rejected"))
                             }
                         };
                     }
@@ -202,7 +203,7 @@ pub(crate) async fn release_quarantine_port(
                     &facts,
                     input.proposed_kind,
                 )
-                .map_err(|error| conflict(super::domain_rejection(error)))?;
+                .map_err(|error| conflict(domain(error)))?;
                 match plan.kind {
                     ReleaseKind::Accept | ReleaseKind::Return | ReleaseKind::ArchiveEmpty => {
                         release_normal(writer, &quarantine, &observation, &plan, now).await
@@ -288,7 +289,7 @@ async fn release_normal(
         )
         .await?;
         if accepted.len() != plan.matched_items.len() {
-            return Err(invariant("consignment_release_accept_count"));
+            return Err(WriteError::invariant("consignment_release_accept_count"));
         }
         receipt.listing_changes = writer.listing_changes();
     }

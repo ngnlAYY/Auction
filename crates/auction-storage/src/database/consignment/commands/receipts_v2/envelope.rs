@@ -11,17 +11,16 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::DepositReceipt;
-use super::common;
 use super::common_body;
 use super::corrupt;
 use super::corrupt_from;
 use super::decode_listing_changes;
 use super::digest;
-use super::finish_body;
 use super::listing_changes;
 use super::parse_digest;
 use super::receipt_meta;
 use super::require_status;
+use super::versioned_body;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 
@@ -29,27 +28,30 @@ impl DepositReceipt for EnvelopeReceipt {
     receipt_meta!(DepositOperation::DecideEnvelope, 200, .disposition);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition, self.command_id);
-        body.insert("decision_id".into(), json!(self.decision_id.to_string()));
-        body.insert("listing_changes".into(), listing_changes(&self.listing_changes));
-        body.insert(
-            "quarantine".into(),
-            match self.quarantine {
-                Some(quarantine) => json!({
-                    "quarantine_id": quarantine.quarantine_id.to_string(),
-                    "version": quarantine.version,
-                }),
-                None => Value::Null,
-            },
+        let quarantine = self.quarantine.map_or(Value::Null, |quarantine| {
+            json!({
+                "quarantine_id": quarantine.quarantine_id.to_string(),
+                "version": quarantine.version,
+            })
+        });
+        let mut body = versioned_body(
+            self.operation(),
+            self.disposition,
+            self.command_id,
+            json!({
+                "decision_id": self.decision_id.to_string(),
+                "listing_changes": listing_changes(&self.listing_changes),
+                "quarantine": quarantine,
+            }),
         );
         // 接管分支与直接接管的 `return_acquired` 回执同形，字段平铺在正文里。
         if let Some(intake) = self.return_intake {
-            body.insert("return_intake_id".into(), json!(intake.return_intake_id.to_string()));
-            body.insert("original_round".into(), json!(intake.original_round));
-            body.insert("take_work_id".into(), json!(intake.take_work_id.to_string()));
-            body.insert("take_delivery_id".into(), json!(intake.take_delivery_id.to_string()));
+            body["return_intake_id"] = json!(intake.return_intake_id.to_string());
+            body["original_round"] = json!(intake.original_round);
+            body["take_work_id"] = json!(intake.take_work_id.to_string());
+            body["take_delivery_id"] = json!(intake.take_delivery_id.to_string());
         }
-        finish_body(body)
+        body
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {
@@ -132,12 +134,17 @@ impl DepositReceipt for ObservationReceipt {
     );
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("quarantine_id".into(), json!(self.quarantine_id.to_string()));
-        body.insert("quarantine_version".into(), json!(self.quarantine_version));
-        body.insert("observation_id".into(), json!(self.observation_id.to_string()));
-        body.insert("digest".into(), digest(self.digest));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "quarantine_id": self.quarantine_id.to_string(),
+                "quarantine_version": self.quarantine_version,
+                "observation_id": self.observation_id.to_string(),
+                "digest": digest(self.digest),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -168,10 +175,15 @@ impl DepositReceipt for RecheckReceipt {
     receipt_meta!(DepositOperation::RecheckQuarantine, 202, ReceiptDisposition::RecheckQueued);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("quarantine_id".into(), json!(self.quarantine_id.to_string()));
-        body.insert("work_id".into(), json!(self.work_id.to_string()));
-        finish_body(body)
+        versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "quarantine_id": self.quarantine_id.to_string(),
+                "work_id": self.work_id.to_string(),
+            }),
+        )
     }
 
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError> {
@@ -194,24 +206,28 @@ impl DepositReceipt for ReleaseReceipt {
     receipt_meta!(DepositOperation::ReleaseQuarantine, 200, ReceiptDisposition::QuarantineReleased);
 
     fn body(&self) -> Value {
-        let mut body = common(self.operation(), self.disposition(), self.command_id);
-        body.insert("quarantine_id".into(), json!(self.quarantine_id.to_string()));
-        body.insert("release_id".into(), json!(self.release_id.to_string()));
-        body.insert("decision_id".into(), json!(self.decision_id.to_string()));
-        body.insert("decision_kind".into(), json!(self.decision_kind.as_str()));
+        let mut body = versioned_body(
+            self.operation(),
+            self.disposition(),
+            self.command_id,
+            json!({
+                "quarantine_id": self.quarantine_id.to_string(),
+                "release_id": self.release_id.to_string(),
+                "decision_id": self.decision_id.to_string(),
+                "decision_kind": self.decision_kind.as_str(),
+            }),
+        );
         if self.decision_kind == ReleaseKind::Accept {
-            body.insert("listing_changes".into(), listing_changes(&self.listing_changes));
+            body["listing_changes"] = listing_changes(&self.listing_changes);
         }
         if self.decision_kind == ReleaseKind::AuctionReturnCase {
-            body.insert(
-                "obligation_id".into(),
-                self.obligation_id.map_or(Value::Null, |value| json!(value.to_string())),
-            );
+            body["obligation_id"] =
+                self.obligation_id.map_or(Value::Null, |value| json!(value.to_string()));
             if let Some(value) = self.return_mail_id {
-                body.insert("return_mail_id".into(), json!(value.to_string()));
+                body["return_mail_id"] = json!(value.to_string());
             }
             if let Some(value) = self.return_evidence_id {
-                body.insert("return_evidence_id".into(), json!(value.to_string()));
+                body["return_evidence_id"] = json!(value.to_string());
             }
         }
         if self.decision_kind == ReleaseKind::AuctionRecoveryReturn {
@@ -223,25 +239,25 @@ impl DepositReceipt for ReleaseReceipt {
                 ("recovery_handoff_id", self.recovery_handoff_id),
             ] {
                 if let Some(value) = value {
-                    body.insert(name.into(), json!(value.to_string()));
+                    body[name] = json!(value.to_string());
                 }
             }
         }
         if self.decision_kind == ReleaseKind::AcquireReturn {
             if let Some(value) = self.return_intake_id {
-                body.insert("return_intake_id".into(), json!(value.to_string()));
+                body["return_intake_id"] = json!(value.to_string());
             }
             if let Some(value) = self.original_round {
-                body.insert("original_round".into(), json!(value));
+                body["original_round"] = json!(value);
             }
             if let Some(value) = self.take_work_id {
-                body.insert("take_work_id".into(), json!(value.to_string()));
+                body["take_work_id"] = json!(value.to_string());
             }
             if let Some(value) = self.take_delivery_id {
-                body.insert("take_delivery_id".into(), json!(value.to_string()));
+                body["take_delivery_id"] = json!(value.to_string());
             }
         }
-        finish_body(body)
+        body
     }
 
     fn listing_changes(&self) -> Vec<ListingStateChange> {

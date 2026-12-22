@@ -14,8 +14,9 @@ use super::facts::{ChangedOperation, Decision};
 use super::ledger::{Actor, Arbitration, RequestProof, StoredReceipt, Target};
 use super::receipts::{reject, replay};
 use super::session::CommandTransaction;
-use super::target::{lock_seller, lock_target, now};
+use super::target::{lock_seller, lock_target};
 use super::termination::{close_resources, finish_forced_rejection, forced_facts};
+use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::interaction::cancel_pending_offers_above_price_in_tx;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
 use crate::database::consignment::lookup::control::lock_control;
@@ -70,7 +71,7 @@ pub(super) async fn execute<T>(
             .is_none_or(|seller_user_id| seller_user_id == listing.identity.seller_user_id)
     });
     let Some(current) = current else {
-        let now = now(writer.connection()).await?;
+        let now = database_now(writer.connection()).await?;
         return reject(writer, None, ListingBusinessRejection::ListingNotFound, now).await;
     };
     if !cmd.enabled {
@@ -79,7 +80,7 @@ pub(super) async fn execute<T>(
     }
     let control = lock_control(writer.connection()).await?;
     let facts = forced_facts(writer.connection(), &current, seller.as_ref(), &control).await?;
-    let now = now(writer.connection()).await?;
+    let now = database_now(writer.connection()).await?;
     let transition = transition_listing(Some(current.snapshot), cmd.trigger, now, facts);
     if let Ok(ListingTransition::ForcedTermination { listing, change }) = transition {
         return finish_forced_rejection(writer, &current, listing, change, now).await;

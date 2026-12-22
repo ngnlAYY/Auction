@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{Evidence, Facts};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::dispatch::round::StoredRound;
+use crate::database::consignment::eligibility::claims::release_position_claim;
 use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 
 /// 履约证明标签：与 COD 实收认证满足付款腿时同一标签（Sent 详情的领取结论）。
@@ -78,20 +79,14 @@ pub(super) async fn write_handoff(
     .execute(&mut *connection)
     .await?;
     // 释放强占用：最后事实指向本确领证明（`c6_claim_handoff_fact`）。
-    let released = sqlx::query(
-        "UPDATE public.consignment_equipment_claims
-         SET reservation_id = NULL, position_id = NULL, revision = revision + 1,
-             changed_at = $2, last_fact_id = $3
-         WHERE position_id = $1",
+    release_position_claim(
+        connection,
+        facts.position_id,
+        proof_id,
+        now,
+        "consignment_handoff_claim_release",
     )
-    .bind(facts.position_id)
-    .bind(now)
-    .bind(proof_id)
-    .execute(&mut *connection)
     .await?;
-    if released.rows_affected() != 1 {
-        return Err(WriteError::invariant("consignment_handoff_claim_release"));
-    }
     insert_delivered_edge(connection, facts, proof_id, now).await?;
     append_listing_event(
         connection,
