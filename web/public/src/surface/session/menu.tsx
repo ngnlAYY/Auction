@@ -8,7 +8,7 @@ import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Link } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch, useContext } from "solid-js";
+import { createEffect, For, Match, Show, Switch, untrack, useContext } from "solid-js";
 
 import { logoutPublic } from "../../api/session";
 import { consignmentMenuEntries, useConsignmentCapability } from "../consignment/capability";
@@ -25,9 +25,12 @@ type SessionMenuState =
   | { readonly kind: "authenticated"; readonly userId: string; readonly username: string };
 
 /** 页头账号菜单：头像下拉，集中账户、退出与匿名登录入口。 */
-export function SessionMenu(props: { readonly scopedHref: (path: string) => string }): JSX.Element {
+export function SessionMenu(props: {
+  readonly scopedHref: (path: string) => string;
+  /** 退出失败的错误码；由外壳在顶栏下方显示，顶栏内放不下完整说明。 */
+  readonly logoutError: Cell<string | null>;
+}): JSX.Element {
   const session = useContext(PublicSessionResourceContext);
-  const logoutError = createCell<string | null>(null);
   const logoutBusy = createCell(false);
   const menuOpen = createCell(false);
   const tasks = createTaskScope();
@@ -59,6 +62,15 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
     const current = sessionState();
     return current.kind === "authenticated" ? current : null;
   };
+  // 提示只针对退出失败时的账号：确认匿名或换号后清空。读取中与读取失败不能证明已经退出。
+  let failedLogoutUser: string | null = null;
+  const leftAccount = (current: SessionMenuState, userId: string | null): boolean =>
+    current.kind === "anonymous" || (current.kind === "authenticated" && current.userId !== userId);
+  createEffect(sessionState, (current) => {
+    if (props.logoutError.peek() !== null && leftAccount(current, failedLogoutUser)) {
+      props.logoutError.set(null);
+    }
+  });
   const closeMenu = () => closeSessionMenu(menuOpen);
   usePagePanelEscape(() => authenticated() !== null && menuOpen(), {
     triggerId: SESSION_TRIGGER_ID,
@@ -74,12 +86,11 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
           <span role="status">{t("common-loading")}</span>
         </Match>
         <Match when={sessionState().kind === "unavailable"}>
-          <span class="ui-field-message ui-field-message--error" role="alert">
-            {t("session-error")}
-          </span>
+          {/* 顶栏只留重试；完整说明由外壳在顶栏下方显示，避免挤掉场次信息。 */}
           <button
             class="console-ticker__action"
             type="button"
+            title={t("session-error")}
             disabled={session.state() !== "ready"}
             onClick={() => session.restart()}
           >
@@ -164,7 +175,7 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
                           return;
                         }
                         menuOpen.set(false);
-                        logoutError.set(null);
+                        props.logoutError.set(null);
                         logoutBusy.set(true);
                         const userId = identity().userId;
                         tasks.spawn(async (context) => {
@@ -172,8 +183,10 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
                           if (!context.alive()) {
                             return;
                           }
-                          if (!result.ok) {
-                            logoutError.set(result.error);
+                          // 失败后的会话复核可能先一步确认已退出，此时不再提示。
+                          if (!result.ok && !leftAccount(untrack(sessionState), userId)) {
+                            failedLogoutUser = userId;
+                            props.logoutError.set(result.error);
                             focusElementById(SESSION_TRIGGER_ID);
                           }
                           logoutBusy.set(false);
@@ -189,17 +202,20 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
           }}
         </Match>
       </Switch>
-      <Show when={logoutError() !== null}>
-        <span class="ui-field-message ui-field-message--error" role="alert">
-          {logoutError() === "session_lock_unavailable"
-            ? t("session-lock-unavailable")
-            : logoutError() === "session_lock_timeout"
-              ? t("session-lock-timeout")
-              : t("logout-error")}
-        </span>
-      </Show>
     </div>
   );
+}
+
+/** 退出失败的完整说明；会话锁的两种情形明确请求未发出，其余只能提示核对会话。 */
+export function logoutErrorMessage(error: string): string {
+  switch (error) {
+    case "session_lock_unavailable":
+      return t("session-lock-unavailable");
+    case "session_lock_timeout":
+      return t("session-lock-timeout");
+    default:
+      return t("logout-error");
+  }
 }
 
 /** 收起账号面板并把焦点还给入口按钮；面板卸载时焦点不能落到 `body`。 */

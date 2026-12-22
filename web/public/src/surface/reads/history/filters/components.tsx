@@ -323,6 +323,7 @@ export function PriceHistoryFilters(props: {
             />
           </div>
           <div class="public-history-settings-hints">
+            <p class="public-history-date-hint">{t("history-filter-date-hint")}</p>
             <p class="public-history-price-hint">{t("history-filter-price-hint")}</p>
             <p id="public-history-player-hint" class="public-history-player-hint">
               {t("history-filter-player-hint")}

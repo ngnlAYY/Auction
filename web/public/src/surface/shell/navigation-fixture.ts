@@ -107,6 +107,7 @@ const load = solidRenderer({
     "../reads/bid-log/table.tsx",
     "../reads/fulfillment/index.tsx",
     "../reads/invalid-auction.tsx",
+    "../feedback/index.tsx",
     "../compensation/index.tsx",
     "../compensation/table.tsx",
     "../blacklist.tsx",
@@ -124,6 +125,7 @@ const load = solidRenderer({
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
     "../../../../shared/src/ui/components/truncated-text/index.tsx",
+    "../../../../shared/src/ui/build-notice/index.tsx",
     "../../../../shared/src/ui/i18n/index.tsx",
   ],
 });

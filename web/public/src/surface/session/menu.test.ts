@@ -55,7 +55,12 @@ function accountMenuLinks(world: NormalizedWorldQuery, identity: PublicSession |
     const fixture = PublicSessionResourceContext({
       value: session,
       get children() {
-        return untrack(() => SessionMenu({ scopedHref: (path) => worldScopeHref(path, world) }));
+        return untrack(() =>
+          SessionMenu({
+            scopedHref: (path) => worldScopeHref(path, world),
+            logoutError: createCell<string | null>(null),
+          }),
+        );
       },
     });
     children(() => fixture)();

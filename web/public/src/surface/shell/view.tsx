@@ -17,7 +17,7 @@ import { Navigation } from "../presentation/mobile";
 import type { LiveConnectionState } from "../query";
 import { PUBLIC_LOCALE_CATALOG } from "../router/locale-catalog";
 import { NotFoundPage, PUBLIC_PAGES } from "../router/route";
-import { SessionMenu } from "../session";
+import { logoutErrorMessage, SessionMenu } from "../session";
 
 /** 外壳向展示树提供的状态及交互入口。 */
 export interface PublicShellViewProps {
@@ -25,6 +25,8 @@ export interface PublicShellViewProps {
   readonly sidebarCollapsed: Cell<boolean>;
   readonly manualRefreshBusy: Cell<boolean>;
   readonly manualRefreshError: Cell<boolean>;
+  readonly logoutError: Cell<string | null>;
+  readonly sessionUnavailable: () => boolean;
   readonly sessionEndedElsewhere: Cell<boolean>;
   readonly contentLoading: Cell<ReadonlySet<number>>;
   readonly refreshGeneration: Cell<number>;
@@ -175,7 +177,7 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
           </div>
           <span class="console-ticker__sep" aria-hidden="true" />
           <div class="console-ticker__session">
-            <SessionMenu scopedHref={props.scopedHref} />
+            <SessionMenu scopedHref={props.scopedHref} logoutError={props.logoutError} />
           </div>
         </div>
       </header>
@@ -201,6 +203,27 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
         >
           {t("session-ended-elsewhere")}
         </Banner>
+      </Show>
+      {/* 退出失败的说明较长，放在顶栏内会挤掉场次信息并被截断；会话身份变化时由账号菜单清空。 */}
+      <Show when={props.logoutError()}>
+        {(error) => (
+          <Banner
+            tone="danger"
+            dismissLabel={t("catalog-close")}
+            onDismiss={() => {
+              if (document.activeElement?.closest(".ui-banner") != null) {
+                focusElementById("public-content");
+              }
+              props.logoutError.set(null);
+            }}
+          >
+            {logoutErrorMessage(error())}
+          </Banner>
+        )}
+      </Show>
+      {/* 断网或 5xx 时退出失败后的复核通常也会失败；说明同样放在顶栏之外，重试入口留在顶栏会话区。 */}
+      <Show when={props.sessionUnavailable()}>
+        <Banner tone="danger">{t("session-error")}</Banner>
       </Show>
       <div class="console-body">
         <ConsoleSidebar

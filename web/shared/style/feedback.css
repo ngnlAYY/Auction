@@ -583,6 +583,18 @@
       border-inline-start: 0;
     }
 
+    /* 全宽抽屉没有左侧可让：提示移到抽屉标题行下方，不压底部操作区，也不拦截抽屉里的点按。 */
+    @supports selector(:has(*)) {
+      body:has(.ui-drawer--end) .ui-toast-region {
+        --toast-offset-inline-end: var(--space-4);
+        inset-block: calc(var(--size-target) + 2 * var(--space-3) + var(--safe-area-top)) auto;
+      }
+
+      body:has(.ui-drawer--end) .ui-toast {
+        pointer-events: none;
+      }
+    }
+
     .ui-dialog__panel {
       animation: ui-slide-in-bottom var(--motion-base) var(--motion-ease);
     }

@@ -1,5 +1,6 @@
 // Public 反馈页：玩家提交问题或建议。
 // 提交是带 command_id 的写命令：结果未知时锁定表单，只允许原样重试原命令或显式放弃后换新命令。
+// 会话重读失败或到期复核期间保留表单与未决命令，只暂停发送；确认换号或退出才销毁，命令不会串账号。
 
 import type {
   PublicFeedbackCategory,
@@ -8,6 +9,7 @@ import type {
 } from "@auction/contracts/dto/public/feedback";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
+import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -16,11 +18,12 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Notice } from "@auction/web-shared/ui/components/notice";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
+import { registerReloadRisk } from "@auction/web-shared/ui/reload-guard";
 import type { JSX } from "@solidjs/web";
-import { flush, Match, Show, Switch, useContext } from "solid-js";
+import { createMemo, flush, Match, onCleanup, Show, Switch, useContext } from "solid-js";
 
 import { fetchFeedbackPolicy, submitFeedback } from "../../api/feedback";
-import { PublicSessionResourceContext } from "..";
+import { PublicCommandOwnerContext, PublicSessionResourceContext } from "..";
 import { useContentLoading } from "../loading";
 import { loginHrefForCurrentLocation } from "../session";
 import {
@@ -49,9 +52,15 @@ type Viewer =
   | { readonly kind: "anonymous" }
   | { readonly kind: "user"; readonly userId: string };
 
+/** 最近一次由服务端确认的提交身份；访客的 `userId` 为 null。 */
+interface ConfirmedIdentity {
+  readonly userId: string | null;
+}
+
 /** 反馈页入口：先读受理说明与会话，再决定显示表单、需要登录或暂不可用。 */
 export function page(): JSX.Element {
   const session = useContext(PublicSessionResourceContext);
+  const commandOwner = useContext(PublicCommandOwnerContext);
   const generation = createCell(0);
   const policy = createTaskResource(
     () => generation(),
@@ -73,17 +82,33 @@ export function page(): JSX.Element {
       ? { kind: "user", userId: identity.user_id }
       : { kind: "anonymous" };
   });
-  useContentLoading(() => policy() === undefined || viewer().kind === "pending");
+  // 表单按确认过的身份保持挂载。读取中或失败时沿用上次确认；外壳已把命令归属改给别人
+  // （换号、退出）时立即作废，不等新会话读完。
+  const identity = createMemo<ConfirmedIdentity | null>(
+    (previous) => {
+      const current = viewer();
+      const owner = commandOwner();
+      switch (current.kind) {
+        case "user":
+          return { userId: current.userId };
+        case "anonymous":
+          return { userId: null };
+        default:
+          return previous != null && previous.userId === owner ? previous : null;
+      }
+    },
+    { equals: structuralEquals },
+  );
+  const sessionConfirmed = () => viewer().kind === "user" || viewer().kind === "anonymous";
+  useContentLoading(
+    () => policy() === undefined || (identity() === null && viewer().kind === "pending"),
+  );
   const retry = (): void => {
     generation.set(nextGeneration(generation.peek()));
     if (viewer().kind === "error") {
       session.restart();
     }
   };
-  const userId = createValueMemo((): string | null => {
-    const current = viewer();
-    return current.kind === "user" ? current.userId : null;
-  });
   const loaded = createValueMemo(() => {
     const result = policy();
     return result?.ok === true ? result.value : null;
@@ -92,9 +117,9 @@ export function page(): JSX.Element {
   return (
     <section class="ui-page ui-page--form" aria-label={t("page-feedback-title")}>
       <PageHeader title={t("page-feedback-title")} lede={t("feedback-lede")} />
-      <Show when={policy() !== undefined && viewer().kind !== "pending"}>
+      <Show when={policy() !== undefined && (identity() !== null || viewer().kind !== "pending")}>
         <Switch>
-          <Match when={loaded() === null || viewer().kind === "error"}>
+          <Match when={loaded() === null || identity() === null}>
             <AsyncState
               kind="error"
               title={t("feedback-unavailable")}
@@ -102,7 +127,7 @@ export function page(): JSX.Element {
               retry={{ label: t("data-retry"), onRetry: retry }}
             />
           </Match>
-          <Match when={viewer().kind === "anonymous" && loaded()?.anonymous_enabled === false}>
+          <Match when={identity()?.userId === null && loaded()?.anonymous_enabled === false}>
             <AsyncState kind="idle" title={t("feedback-login-required")}>
               <div class="ui-async-state__actions">
                 <Link class="ui-button ui-button--primary" href={loginHrefForCurrentLocation()}>
@@ -112,7 +137,19 @@ export function page(): JSX.Element {
             </AsyncState>
           </Match>
           <Match when={loaded()}>
-            {(policyValue) => <FeedbackForm policy={policyValue()} userId={userId()} />}
+            {(policyValue) => (
+              <Show when={identity()} keyed>
+                {(confirmed) => (
+                  <FeedbackForm
+                    policy={policyValue()}
+                    userId={confirmed.userId}
+                    sessionConfirmed={sessionConfirmed()}
+                    sessionFailed={viewer().kind === "error"}
+                    onRecheckSession={() => session.restart()}
+                  />
+                )}
+              </Show>
+            )}
           </Match>
         </Switch>
       </Show>
@@ -146,6 +183,10 @@ function failureMessage(failure: FeedbackFailure): string {
 function FeedbackForm(props: {
   readonly policy: PublicFeedbackPolicyResponse;
   readonly userId: string | null;
+  /** 当前会话读取已确认该身份；为 false 时保留内容，但不发送新命令或重试。 */
+  readonly sessionConfirmed: boolean;
+  readonly sessionFailed: boolean;
+  readonly onRecheckSession: () => void;
 }): JSX.Element {
   const tasks = createTaskScope();
   const category = createCell<PublicFeedbackCategory>("problem");
@@ -167,7 +208,15 @@ function FeedbackForm(props: {
   );
   const state = () => submission();
   const editing = () => state().kind === "editing";
-  const canSubmit = () => editing() && bodyIssue() === null && guestIssue() === null;
+  const canSubmit = () =>
+    props.sessionConfirmed && editing() && bodyIssue() === null && guestIssue() === null;
+  // 整页重载会丢掉已发出命令的 command_id 与冻结请求，之后只能换新命令重填。
+  onCleanup(
+    registerReloadRisk(() => {
+      const { kind } = submission.peek();
+      return kind === "sending" || kind === "unknown" ? t("feedback-reload-confirm") : null;
+    }),
+  );
   const failure = () => {
     const current = state();
     return current.kind === "editing" ? current.failure : null;
@@ -188,7 +237,9 @@ function FeedbackForm(props: {
     event.preventDefault();
     const current = submission.peek();
     if (current.kind === "unknown") {
-      send(current.pending);
+      if (props.sessionConfirmed) {
+        send(current.pending);
+      }
       return;
     }
     if (current.kind !== "editing" || !canSubmit()) {
@@ -366,6 +417,18 @@ function FeedbackForm(props: {
               {t("feedback-unknown-note")}
             </Notice>
           </Show>
+          <Show when={props.sessionFailed}>
+            <Notice
+              tone="warning"
+              actions={
+                <button class="ui-button" type="button" onClick={() => props.onRecheckSession()}>
+                  {t("data-retry")}
+                </button>
+              }
+            >
+              {t("feedback-session-unconfirmed")}
+            </Notice>
+          </Show>
           <div class="ui-async-state__actions">
             <Show
               when={state().kind === "unknown"}
@@ -380,7 +443,11 @@ function FeedbackForm(props: {
                 </button>
               }
             >
-              <button class="ui-button ui-button--primary" type="submit">
+              <button
+                class="ui-button ui-button--primary"
+                type="submit"
+                disabled={!props.sessionConfirmed}
+              >
                 {t("feedback-retry-same")}
               </button>
               <button class="ui-button" type="button" onClick={abandon}>

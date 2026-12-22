@@ -3,6 +3,8 @@
 import { expect, jest, mock, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { observeServerBuildId } from "@auction/web-shared/ui/build-notice";
+import { resetBuildDriftForTests } from "@auction/web-shared/ui/build-notice/drift";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 import {
@@ -173,6 +175,44 @@ test.each(scenarios)("分块失败保护%s，页头与页内刷新均先确认",
     retry.respond(bidReceipt());
     await waitFor(() => receipt(page) !== null);
   }
+});
+
+test("页面正常时，页头刷新与构建漂移提示条先确认再重载，无记录时直接重载", async () => {
+  cleanupAfterTest(resetBuildDriftForTests);
+  const page = await mountCompetition();
+  const browser = installReloadBrowser(null);
+  observeServerBuildId("another-build");
+  await settle();
+  // 页面没有分块失败，“刷新页面”只属于构建漂移提示条。
+  const clickBanner = () => dispatch(refreshButton(page, "页内"), "Click");
+  const clickHeader = async () => {
+    dispatch(refreshButton(page, "页头"), "Click");
+    await Bun.sleep(100);
+    flush();
+  };
+  clickBanner();
+  expect(browser.ask).not.toHaveBeenCalled();
+  expect(browser.reload).toHaveBeenCalledTimes(1);
+
+  const first = await firstBid(page);
+  first.respond(reject("storage_unavailable", 503));
+  await waitFor(() => unknownNotice(page) !== null);
+  await clickHeader();
+  clickBanner();
+  expect(browser.ask.mock.calls).toEqual([
+    [t("command-reload-confirm")],
+    [t("command-reload-confirm")],
+  ]);
+  expect(browser.reload).toHaveBeenCalledTimes(1);
+  expect(refreshButton(page, "页头").attributes.disabled).toBe(false);
+  // 取消后仍能以原 command_id 与冻结请求重试。
+  const retry = await retryBid(page, first);
+  retry.respond(reject("storage_unavailable", 503));
+  await settle();
+
+  browser.ask.mockReturnValue(true);
+  await clickHeader();
+  expect(browser.reload).toHaveBeenCalledTimes(2);
 });
 
 test.each(["关闭回执", "放弃未知命令"] as const)(

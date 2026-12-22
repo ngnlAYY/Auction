@@ -524,6 +524,15 @@
     gap: var(--space-2);
   }
 
+  /* 行状态的色条画在卡片左缘。桌面把它画在首个单元格上，卡片里会压住编号首字母。 */
+  .public-shell table.public-auction-catalog__table > tbody > tr.public-auction-catalog__watched {
+    box-shadow: inset var(--space-1) 0 0 var(--color-live), var(--shadow-1);
+  }
+
+  .public-shell table.public-auction-catalog__table > tbody > tr > td {
+    box-shadow: none;
+  }
+
   /* 屏外卡片跳过布局与绘制，长列表只为可见卡片付费；auto 让渲染过的卡片沿用实测高度，
      首次占位按常见卡片高度估计。只用于卡片布局：表格行不接受尺寸包含。 */
   @supports (content-visibility: auto) {

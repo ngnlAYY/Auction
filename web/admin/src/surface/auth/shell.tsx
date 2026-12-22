@@ -13,6 +13,7 @@ import type { Result } from "@auction/web-shared/result";
 import { type RouteMatch, RouteOutlet, useRouter } from "@auction/web-shared/router";
 import { Banner } from "@auction/web-shared/ui/components/banner";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
+import { registerReloadRisk } from "@auction/web-shared/ui/reload-guard";
 import type { JSX } from "@solidjs/web";
 import {
   createContext,
@@ -150,6 +151,12 @@ export function AdminAuthenticatedShell(props: {
     configDraft.restartRequired.peek();
   const hasDirtyDraft = () =>
     configDraft.dirty() || rulesDraft.rules.dirty() || rulesDraft.about.dirty();
+  // 构建漂移提示条挂在认证外壳之外，经登记取得同一口径；脏草稿由原生离开确认保护，不重复询问。
+  onCleanup(
+    registerReloadRisk(() =>
+      hasReloadRisk() && !hasDirtyDraft() ? t("admin-reload-confirm") : null,
+    ),
+  );
   // 路由身份与 Rust `Route` 一样不含查询；仅查询变化不收起手机导航，也不刷新侧栏待办数。
   const currentRoute = createValueMemo(() => withoutRouteQuery(router.current()));
   const settlementRoute = (): boolean => {
