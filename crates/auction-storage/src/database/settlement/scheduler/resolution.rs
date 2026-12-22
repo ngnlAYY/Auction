@@ -7,7 +7,7 @@ use serde_json::json;
 use sqlx::{Postgres, Row};
 
 use super::map_storage_error;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::{TrackedPool, repository_error};
 
 pub(super) async fn complete_postgres(
@@ -89,7 +89,7 @@ async fn fail_transaction(
     failure_code: &str,
     safe_detail: &str,
 ) -> Result<(), sqlx::Error> {
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
     // 先取得原 UPDATE 的目标锁，再读取退避起点；仅加锁的竞争者不能耗尽新一轮退避。
     sqlx::query("SELECT id FROM public.auctions WHERE id = $1 FOR UPDATE")
         .bind(claim.auction_id.as_uuid())
@@ -148,38 +148,40 @@ async fn fail_transaction(
         return Err(sqlx::Error::Protocol("结算失败进度结果无效".to_owned()));
     }
 
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                request_id, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-worker', $5,
-                   'auction', $3, 'failure', NULL, 'worker', $4)"#,
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: deterministic_uuid(
+                claim.settlement_command_id,
+                &format!("settlement-retry-audit:{attempt_count}"),
+                1,
+            ),
+            occurred_at: AuditTime::At(observed_at),
+            actor_type: "system",
+            actor_id: "auction-worker",
+            action: if failure_code == "task_panic_terminal" {
+                "auction.settlement_panic_blocked"
+            } else {
+                "auction.settlement_retry_scheduled"
+            },
+            entity_type: "auction",
+            entity_id: &claim.auction_id.to_string(),
+            result: "failure",
+            request_id: None,
+            source: "worker",
+            metadata: json!({
+                "auction_id": claim.auction_id.to_string(),
+                "workflow_id": claim.workflow_id.to_string(),
+                "error_code": failure_code,
+                "safe_detail": safe_detail,
+                "attempt_count": attempt_count,
+                "next_attempt_at": next_attempt_at,
+                "state_version": state_version,
+                "automatic_retry": failure_code != "task_panic_terminal",
+                "manual_required": failure_code == "task_panic_terminal",
+            }),
+        },
     )
-    .bind(deterministic_uuid(
-        claim.settlement_command_id,
-        &format!("settlement-retry-audit:{attempt_count}"),
-        1,
-    ))
-    .bind(observed_at)
-    .bind(claim.auction_id.to_string())
-    .bind(json!({
-        "auction_id": claim.auction_id.to_string(),
-        "workflow_id": claim.workflow_id.to_string(),
-        "error_code": failure_code,
-        "safe_detail": safe_detail,
-        "attempt_count": attempt_count,
-        "next_attempt_at": next_attempt_at,
-        "state_version": state_version,
-        "automatic_retry": failure_code != "task_panic_terminal",
-        "manual_required": failure_code == "task_panic_terminal",
-    }))
-    .bind(if failure_code == "task_panic_terminal" {
-        "auction.settlement_panic_blocked"
-    } else {
-        "auction.settlement_retry_scheduled"
-    })
-    .execute(&mut *transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     transaction.commit().await
 }

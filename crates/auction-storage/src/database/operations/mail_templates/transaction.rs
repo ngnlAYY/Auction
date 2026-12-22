@@ -7,7 +7,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::queries;
-use crate::database::{DatabaseStore, operations::audit_health::AuditWriteResult as _};
+use crate::database::DatabaseStore;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum WriteError {
@@ -72,22 +73,23 @@ pub(super) async fn write(
         "previous_revision": previous.as_ref().map(|previous| previous.revision),
         "body_bytes": event.body.as_ref().map(String::len),
     });
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, $4, 'mail_template', $5, 'success', $6, 'admin', $7)",
+    insert_audit(
+        &mut *tx,
+        AuditRow {
+            id: audit_id,
+            occurred_at: AuditTime::At(now),
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: &format!("mail_template.{}", event.operation.label()),
+            entity_type: "mail_template",
+            entity_id: &event.template_key,
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata,
+        },
     )
-    .bind(audit_id)
-    .bind(now)
-    .bind(&command.actor_id)
-    .bind(format!("mail_template.{}", event.operation.label()))
-    .bind(&event.template_key)
-    .bind(command.request_id.as_deref())
-    .bind(metadata)
-    .execute(&mut *tx)
-    .await
-    .record_audit_failure()?;
+    .await?;
     sqlx::query(
         "INSERT INTO public.mail_template_events
             (command_id, digest_version, request_digest, template_key, revision,

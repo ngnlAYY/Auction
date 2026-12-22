@@ -15,7 +15,7 @@ use super::{REPLAY_COMMAND_KIND, replay_result_from_payload, replay_result_to_pa
 use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::consumer::failure::resolve_failure_postgres_tx;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
@@ -223,33 +223,7 @@ async fn replay_postgres_inner(
     )
     .await?;
 
-    let metadata = json!({
-        "command_id": command.command_id,
-        "failure_id": command.failure_id,
-        "original_event_id": original.event_id,
-        "replay_event_id": replay.event_id,
-        "stream_key": replay.stream_key,
-        "stream_sequence": replay.stream_sequence,
-        "kind": replay.kind,
-        "schema_version": replay.schema_version,
-    });
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-             result, request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, 'realtime.replay', 'realtime_failure', $4,
-                 'success', $5, 'admin', $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(command.created_at)
-    .bind(&command.actor_id)
-    .bind(command.failure_id.to_string())
-    .bind(command.request_id.as_deref())
-    .bind(sqlx::types::Json(metadata))
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()
-    .map_err(|error| storage_error_from(error, "写入 PostgreSQL realtime replay audit 失败"))?;
+    append_replay_audit(transaction, command, original.event_id, &replay).await?;
 
     let result = RealtimeReplayResult {
         command_id: command.command_id,
@@ -277,6 +251,43 @@ async fn replay_postgres_inner(
         return Err(storage_error("PostgreSQL realtime replay 命令结果状态异常"));
     }
     Ok(result)
+}
+
+/// 重放审计与重放事件同事务追加；元数据只记身份与定位字段，不含事件负载。
+async fn append_replay_audit(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    command: &RealtimeReplayCommand,
+    original_event_id: Uuid,
+    replay: &PublicRealtimeEvent,
+) -> Result<(), ApplicationError> {
+    let metadata = json!({
+        "command_id": command.command_id,
+        "failure_id": command.failure_id,
+        "original_event_id": original_event_id,
+        "replay_event_id": replay.event_id,
+        "stream_key": replay.stream_key,
+        "stream_sequence": replay.stream_sequence,
+        "kind": replay.kind,
+        "schema_version": replay.schema_version,
+    });
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(command.created_at),
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: "realtime.replay",
+            entity_type: "realtime_failure",
+            entity_id: &command.failure_id.to_string(),
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata,
+        },
+    )
+    .await
+    .map_err(|error| storage_error_from(error, "写入 PostgreSQL realtime replay audit 失败"))
 }
 
 /// 只在 000118 可证明为历史 recovery relist 来源时，清除 replay 副本上的非竞价命令引用。

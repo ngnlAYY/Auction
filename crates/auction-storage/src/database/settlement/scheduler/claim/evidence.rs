@@ -7,7 +7,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 
@@ -18,21 +18,26 @@ pub(super) async fn insert_settlement_claim_audit(
     state_version: i64,
     occurred_at: Timestamp,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                request_id, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-worker', 'auction.settlement_claim', 'auction',
-                   $3, 'success', NULL, 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: deterministic_uuid(command_id, "settlement-claim-audit", 1),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "auction-worker",
+            action: "auction.settlement_claim",
+            entity_type: "auction",
+            entity_id: &auction_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: json!({
+                "auction_id": auction_id.to_string(),
+                "state_version": state_version,
+            }),
+        },
     )
-    .bind(deterministic_uuid(command_id, "settlement-claim-audit", 1))
-    .bind(occurred_at)
-    .bind(auction_id.to_string())
-    .bind(json!({ "auction_id": auction_id.to_string(), "state_version": state_version }))
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
-    .map(|_| ())
 }
 
 pub(super) async fn insert_settlement_claim_event(

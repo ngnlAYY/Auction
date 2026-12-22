@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::mapping::map_sql_error;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 
@@ -29,20 +29,23 @@ pub(super) async fn append_admin_lot_record_inner(
         "preview_revision": preview_revision,
     });
     let transaction = transaction.transaction_mut();
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
-         VALUES ($1, 'admin', $2, $3, 'lot', $4, 'success', $5, 'admin', $6)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "admin",
+            actor_id: &command.actor_id,
+            action: &format!("lot.{}", command.action.as_str()),
+            entity_type: "lot",
+            entity_id: &result.id.as_uuid().to_string(),
+            result: "success",
+            request_id: command.request_id.as_deref(),
+            source: "admin",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(&command.actor_id)
-    .bind(format!("lot.{}", command.action.as_str()))
-    .bind(result.id.as_uuid().to_string())
-    .bind(&command.request_id)
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
 
     if !changed {

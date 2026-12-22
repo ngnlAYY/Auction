@@ -10,7 +10,7 @@ use serde_json::json;
 use sqlx::{Postgres, Row};
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::account::lock_funding_account;
 use crate::database::settlement::funding::{
     evidence_error, invalid, ledger, lock_funding_liabilities, lock_funding_worlds, storage,
@@ -53,8 +53,7 @@ pub(super) async fn run(
     pool.observe_transaction(auction_observability::DatabaseTransactionOwner::Funding, async {
         command.validate()?;
         for attempt in 0..3 {
-            let mut tx =
-                pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(storage)?;
+            let mut tx = pool.begin_serializable().await.map_err(storage)?;
             let operation = async {
                 if let Some(result) = replay(&mut tx, command).await? {
                     return Ok(result);
@@ -264,21 +263,23 @@ async fn apply(
     .await
     .map_err(storage)?;
     // 显式 CLI 身份决定来源；未携带身份的 Admin 调用保持原来源，不改写历史事实。
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                source, metadata)
-           VALUES ($1, clock_timestamp(), 'admin', $2, 'auction.funding.record_only_initialized',
-                   'funding_account', $3, 'success', $5, $4)"#,
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: command.command_id,
+            occurred_at: AuditTime::Clock,
+            actor_type: "admin",
+            actor_id: &command.actor,
+            action: "auction.funding.record_only_initialized",
+            entity_type: "funding_account",
+            entity_id: &command.expected_uid,
+            result: "success",
+            request_id: None,
+            source: if command.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata,
+        },
     )
-    .bind(command.command_id)
-    .bind(&command.actor)
-    .bind(&command.expected_uid)
-    .bind(metadata)
-    .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
-    .execute(&mut **tx)
     .await
-    .record_audit_failure()
     .map_err(storage)?;
     crate::validate_mail_evidence_time(tx, evidence).await.map_err(evidence_error)?;
     Ok(result)

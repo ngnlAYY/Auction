@@ -10,7 +10,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::RowField;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::payment_default::{RecallClosure, close_payment_recall};
 use crate::database::recovery::scheduler::repository_error;
@@ -44,7 +44,7 @@ async fn record_return_postgres_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryReturnAdvance>, RecoveryActionError> {
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
 
     // 只消费来源可证明为系统 `[RTS]` 的退件：义务 ID 可由公开 ID 推出，旧的无前缀兼容入口留下
     // 的记录由结算退件消费方隔离，不计次数、不改变恢复状态（不变量 6）。两边分区互斥。
@@ -253,26 +253,29 @@ async fn record_return_postgres_once(
         // 时间越界与内容不符，并带上退件身份与时间证据供人工核对。
         let reason =
             if received_in_window { "content_mismatch" } else { "received_outside_window" };
-        sqlx::query(
-            r#"INSERT INTO public.audit_records
-                   (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                    result, source, metadata)
-               VALUES ($1, $2, 'system', 'auction-recovery', 'recovery.return_blocked',
-                       'settlement_recovery', $3, 'success', 'worker', $4)"#,
+        insert_audit(
+            &mut *transaction,
+            AuditRow {
+                id: Uuid::new_v4(),
+                occurred_at: AuditTime::At(now),
+                actor_type: "system",
+                actor_id: "auction-recovery",
+                action: "recovery.return_blocked",
+                entity_type: "settlement_recovery",
+                entity_id: &row.recovery_id.to_string(),
+                result: "success",
+                request_id: None,
+                source: "worker",
+                metadata: serde_json::json!({
+                    "blocking_code": blocking_code,
+                    "reason": reason,
+                    "return_mail_id": row.return_mail_id.to_string(),
+                    "return_received_at": row.return_received_at.to_rfc3339(),
+                    "earliest_received_at": earliest_received_at.to_rfc3339(),
+                }),
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(now)
-        .bind(row.recovery_id.to_string())
-        .bind(serde_json::json!({
-            "blocking_code": blocking_code,
-            "reason": reason,
-            "return_mail_id": row.return_mail_id.to_string(),
-            "return_received_at": row.return_received_at.to_rfc3339(),
-            "earliest_received_at": earliest_received_at.to_rfc3339(),
-        }))
-        .execute(&mut *transaction)
-        .await
-        .record_audit_failure()?;
+        .await?;
     }
 
     // 原付款邮件已退回 Bot：召回动作同事务收口，不再等待 Sent 侧观察；证据不符的退件同样让召回

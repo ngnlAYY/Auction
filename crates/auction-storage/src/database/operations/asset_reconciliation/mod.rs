@@ -20,7 +20,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 mod consignment;
 mod consignment_solvency;
@@ -359,20 +359,23 @@ async fn append_report<T: Serialize>(
         let mut transaction = store.pool().begin().await?;
         sqlx::query("SET LOCAL statement_timeout = '5000ms'").execute(&mut *transaction).await?;
         sqlx::query("SET LOCAL lock_timeout = '1s'").execute(&mut *transaction).await?;
-        sqlx::query(
-            "INSERT INTO public.audit_records
-                 (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-             VALUES ($1, 'worker', 'auction-reconciliation', $2, $3, $4, $5, 'worker', $6)",
+        insert_audit(
+            &mut *transaction,
+            AuditRow {
+                id: Uuid::new_v4(),
+                occurred_at: AuditTime::TransactionDefault,
+                actor_type: "worker",
+                actor_id: "auction-reconciliation",
+                action,
+                entity_type,
+                entity_id: &report_id.to_string(),
+                result,
+                request_id: None,
+                source: "worker",
+                metadata,
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(action)
-        .bind(entity_type)
-        .bind(report_id.to_string())
-        .bind(result)
-        .bind(metadata)
-        .execute(&mut *transaction)
-        .await
-        .record_audit_failure()?;
+        .await?;
         transaction.commit().await
     };
     tokio::time::timeout(Duration::from_secs(APPEND_TIMEOUT_SECONDS), append)

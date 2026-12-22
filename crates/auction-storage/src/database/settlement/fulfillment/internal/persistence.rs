@@ -7,7 +7,7 @@ use auction_application::settlement::{
 use sqlx::{Postgres, Row};
 
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::{evidence_error, storage as sql_error};
 
 // 保留既有 v1 命令摘要。新记录冻结原地址；旧记录仅从同 UUID 的改名历史重建，
@@ -264,31 +264,34 @@ pub(super) async fn complete(
     .execute(&mut **tx)
     .await
     .map_err(sql_error)?;
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-                source, metadata)
-           VALUES ($1, clock_timestamp(), 'system', 'auction-fulfillment', $2,
-                   'settlement_obligation', $3, 'success', 'worker', $4)"#,
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: command.command_id,
+            occurred_at: AuditTime::Clock,
+            actor_type: "system",
+            actor_id: "auction-fulfillment",
+            action: if external_refund {
+                "auction.fulfillment.refund_funded"
+            } else if collected {
+                "auction.fulfillment.collected_funded"
+            } else {
+                "auction.fulfillment.internally_satisfied"
+            },
+            entity_type: "settlement_obligation",
+            entity_id: &command.claim.obligation_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: serde_json::json!({
+                "command_id": command.command_id,
+                "uid": evidence.identity.authenticated_uid,
+                "evidence_digest": evidence.digest,
+                "activated_dependent_count": released
+            }),
+        },
     )
-    .bind(command.command_id)
-    .bind(if external_refund {
-        "auction.fulfillment.refund_funded"
-    } else if collected {
-        "auction.fulfillment.collected_funded"
-    } else {
-        "auction.fulfillment.internally_satisfied"
-    })
-    .bind(command.claim.obligation_id.to_string())
-    .bind(serde_json::json!({
-        "command_id": command.command_id,
-        "uid": evidence.identity.authenticated_uid,
-        "evidence_digest": evidence.digest,
-        "activated_dependent_count": released
-    }))
-    .execute(&mut **tx)
     .await
-    .record_audit_failure()
     .map_err(sql_error)?;
     Ok(())
 }

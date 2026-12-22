@@ -22,7 +22,7 @@ use super::model::{
 };
 use super::{AUDIT_STATEMENT_TIMEOUT, CLOCK_SKEW_SECONDS};
 use crate::database::TrackedPool;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 #[cfg(unix)]
 pub(super) fn load_filesystem_artifact(
@@ -227,18 +227,23 @@ pub(super) async fn consume_filesystem_artifact(
             "filesystem": filesystem,
         }),
     );
-    sqlx::query(
-        "INSERT INTO public.audit_records
-             (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', 'auction-cli', 'auction.retention.purge.artifact_consumed',
-                 'retention_purge_artifact', $2, 'success', 'system', $3)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: "auction-cli",
+            action: "auction.retention.purge.artifact_consumed",
+            entity_type: "retention_purge_artifact",
+            entity_id: &filesystem.artifact_sha256,
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(&filesystem.artifact_sha256)
-    .bind(metadata)
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(|source| RetentionPurgeError::Query { stage: "artifact_consume", source })?;
     transaction
         .commit()

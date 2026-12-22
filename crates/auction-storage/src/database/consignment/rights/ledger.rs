@@ -13,7 +13,11 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use super::TxError;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::consignment::commands::journal::{
+    JournalIdentity, JournalReceipt, JournalTarget, insert_command, read_row, receipt_body,
+    same_actor_and_target,
+};
 
 /// 账本里的 actor 与目标。
 #[derive(Clone, Copy)]
@@ -61,6 +65,25 @@ pub(super) struct LedgerKey {
     pub(super) subject: Subject,
     pub(super) operation: &'static str,
     pub(super) request_digest: [u8; 32],
+}
+
+impl LedgerKey {
+    fn identity(&self) -> JournalIdentity<'static> {
+        JournalIdentity {
+            command_id: self.command_id,
+            actor_kind: self.subject.actor_kind(),
+            actor_ref: self.subject.reference().into(),
+            operation: self.operation,
+            target: JournalTarget {
+                kind: Some(self.subject.target_kind()),
+                request_target: self.subject.reference().into(),
+                id: self.subject.target_id(),
+                mail_key: None,
+                season: None,
+            },
+            digest: self.request_digest,
+        }
+    }
 }
 
 /// 已落账的首次回执。
@@ -132,24 +155,11 @@ pub(super) async fn arbitrate_with_fallbacks(
     key: &LedgerKey,
     fallbacks: &[RequestHash],
 ) -> Result<Option<Replay>, TxError> {
-    let row = sqlx::query(
-        "SELECT actor_kind, actor_ref, operation, request_target, request_digest,
-                result_body
-         FROM public.consignment_commands WHERE command_id = $1",
-    )
-    .bind(key.command_id)
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(row) = row else {
+    let Some(row) = read_row(connection, key.command_id).await? else {
         return Ok(None);
     };
     let digest: &[u8] = row.try_get("request_digest")?;
-    let identity_same = row.try_get::<&str, _>("actor_kind")? == key.subject.actor_kind()
-        && row.try_get::<&str, _>("actor_ref")? == key.subject.reference()
-        && row.try_get::<&str, _>("operation")? == key.operation
-        && row.try_get::<&str, _>("request_target")? == key.subject.reference()
-        && digest.len() == 32;
-    if !identity_same {
+    if !(same_actor_and_target(&row, &key.identity())? && digest.len() == 32) {
         return Err(RightsStoreError::CommandIdConflict.into());
     }
     let current_same = bool::from(digest.ct_eq(key.request_digest.as_slice()));
@@ -168,15 +178,7 @@ pub(super) async fn arbitrate_with_fallbacks(
 
 /// 回执公共头：schema 2、命令 ID、操作名与处置；`extra` 追加业务字段。
 pub(super) fn body(key: &LedgerKey, disposition: &str, extra: Value) -> Value {
-    let mut map = Map::new();
-    map.insert("schema_version".into(), json!(2));
-    map.insert("command_id".into(), json!(key.command_id));
-    map.insert("operation".into(), json!(key.operation));
-    map.insert("disposition".into(), json!(disposition));
-    if let Value::Object(fields) = extra {
-        map.extend(fields);
-    }
-    Value::Object(map)
+    receipt_body(key.operation, key.command_id, disposition, extra)
 }
 
 /// 追加首次回执。成功回执 `code` 为 `ok`；拒绝回执 `disposition` 为 `rejected` 并带固定错误码。
@@ -188,27 +190,16 @@ pub(super) async fn record(
     receipt: Value,
     now: Timestamp,
 ) -> Result<(), TxError> {
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, replay_key_id, listing_id, target_kind, target_id,
-             result_status, result_code, result_body, created_at)
-         VALUES ($1, 2, $2, $3, $4, $5, $6, NULL, NULL, $7, $8, $9, $10, $11, $12)",
-    )
-    .bind(key.command_id)
-    .bind(key.subject.actor_kind())
-    .bind(key.subject.reference())
-    .bind(key.operation)
-    .bind(key.subject.reference())
-    .bind(key.request_digest.as_slice())
-    .bind(key.subject.target_kind())
-    .bind(key.subject.target_id())
-    .bind(i16::try_from(status)?)
-    .bind(code)
-    .bind(&receipt)
-    .bind(now)
-    .execute(&mut *connection)
-    .await?;
+    let columns = JournalReceipt {
+        schema_version: 2,
+        replay_key_id: None,
+        listing_id: None,
+        status: i16::try_from(status)?,
+        code,
+        body: &receipt,
+        created_at: Some(now),
+    };
+    insert_command(connection, &key.identity(), columns).await?;
     audit(connection, key, status, code, &receipt, now).await
 }
 
@@ -246,23 +237,23 @@ async fn audit(
     if let Some(right_id) = right_id {
         metadata.insert("right_id".into(), json!(right_id));
     }
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'public_user', $3, $4, $5, $6, $7, NULL, 'public', $8)",
+    insert_audit(
+        connection,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "public_user",
+            actor_id: &actor_id,
+            action: &format!("consignment.right.{}", key.operation.trim_end_matches("_right")),
+            entity_type,
+            entity_id: &entity_id.to_string(),
+            result: if status < 400 { "success" } else { "rejected" },
+            request_id: None,
+            source: "public",
+            metadata: Value::Object(metadata),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(actor_id)
-    .bind(format!("consignment.right.{}", key.operation.trim_end_matches("_right")))
-    .bind(entity_type)
-    .bind(entity_id.to_string())
-    .bind(if status < 400 { "success" } else { "rejected" })
-    .bind(Value::Object(metadata))
-    .execute(connection)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }
 

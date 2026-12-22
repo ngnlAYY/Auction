@@ -8,7 +8,7 @@ use super::model::{RetentionPurgeError, RetentionPurgeOutcome, RetentionPurgeRep
 use super::{AUDIT_STATEMENT_TIMEOUT, LOCK_TIMEOUT, STATEMENT_TIMEOUT};
 use crate::database::DatabaseStore;
 use crate::database::TrackedPool;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
 /// 执行次序：先清理可能解除事件外键阻断的失败记录，再清理事件，其他族保持政策顺序。
 pub(super) fn execution_rank(dataset_family: &str) -> u8 {
@@ -112,26 +112,31 @@ pub(super) async fn delete_batch(
     // 批次删除与它的审计事实同一事务提交：进程在最终汇总审计前停止，已提交的删除仍有
     // 独立、可对账的批次回执。批次 id 也用于识别“提交成功但响应丢失”的提交错误。
     let batch_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.audit_records
-             (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', 'auction-cli', 'auction.retention.purge_batch',
-                 'retention_purge', $2, 'success', 'system', $3)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id: batch_id,
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: "auction-cli",
+            action: "auction.retention.purge_batch",
+            entity_type: "retention_purge",
+            entity_id: &run_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata: serde_json::json!({
+                "run_id": run_id,
+                "batch_id": batch_id,
+                "dataset_family": dataset_family,
+                "table": table,
+                "cutoff": cutoff.to_string(),
+                "deleted_rows": rows,
+                "deleted_row_bytes": bytes,
+            }),
+        },
     )
-    .bind(batch_id)
-    .bind(run_id.to_string())
-    .bind(serde_json::json!({
-        "run_id": run_id,
-        "batch_id": batch_id,
-        "dataset_family": dataset_family,
-        "table": table,
-        "cutoff": cutoff.to_string(),
-        "deleted_rows": rows,
-        "deleted_row_bytes": bytes,
-    }))
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(|source| RetentionPurgeError::Query { stage: "batch_audit_insert", source })?;
     match transaction.commit().await {
         Ok(()) => Ok((rows, bytes)),
@@ -212,19 +217,27 @@ pub(super) async fn append_audit(
     .execute(&mut *transaction)
     .await
     .map_err(|source| RetentionPurgeError::Query { stage: "audit_timeout", source })?;
-    sqlx::query(
-        "INSERT INTO public.audit_records
-             (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', 'auction-cli', 'auction.retention.purge',
-                 'retention_purge', $2, $3, 'system', $4)",
+    insert_audit(
+        &mut *transaction,
+        AuditRow {
+            id,
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id: "auction-cli",
+            action: "auction.retention.purge",
+            entity_type: "retention_purge",
+            entity_id: &report.run_id.to_string(),
+            result: if report.outcome == RetentionPurgeOutcome::Complete {
+                "success"
+            } else {
+                "failure"
+            },
+            request_id: None,
+            source: "system",
+            metadata,
+        },
     )
-    .bind(id)
-    .bind(report.run_id.to_string())
-    .bind(if report.outcome == RetentionPurgeOutcome::Complete { "success" } else { "failure" })
-    .bind(metadata)
-    .execute(&mut *transaction)
     .await
-    .record_audit_failure()
     .map_err(|source| RetentionPurgeError::Query { stage: "audit_insert", source })?;
     transaction
         .commit()

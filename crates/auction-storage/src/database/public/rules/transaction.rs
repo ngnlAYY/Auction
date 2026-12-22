@@ -13,7 +13,7 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::auction::competition::begin_statement;
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::{DatabaseStore, TrackedTransaction as Transaction};
 
 /// Admin 规则发布使用的 PostgreSQL 事务对象。
@@ -262,22 +262,23 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
                 SiteDocumentKind::Rules => ("rules.publish", "rules_document"),
                 SiteDocumentKind::About => ("about.publish", "about_document"),
             };
-            sqlx::query(
-                "INSERT INTO public.audit_records
-                    (id, actor_type, actor_id, action, entity_type, entity_id, result,
-                     request_id, source, metadata)
-                 VALUES ($1, 'admin', $2, $6, $7, $3, 'success', $4, 'admin', $5)",
+            insert_audit(
+                &mut **self.transaction_mut(),
+                AuditRow {
+                    id: Uuid::new_v4(),
+                    occurred_at: AuditTime::TransactionDefault,
+                    actor_type: "admin",
+                    actor_id: &command.actor_id,
+                    action,
+                    entity_type,
+                    entity_id: &result.locale,
+                    result: "success",
+                    request_id: command.request_id.as_deref(),
+                    source: "admin",
+                    metadata,
+                },
             )
-            .bind(Uuid::new_v4())
-            .bind(command.actor_id)
-            .bind(result.locale)
-            .bind(command.request_id)
-            .bind(metadata)
-            .bind(action)
-            .bind(entity_type)
-            .execute(&mut **self.transaction_mut())
             .await
-            .record_audit_failure()
             .map_err(map_sql_error)?;
             Ok(())
         }

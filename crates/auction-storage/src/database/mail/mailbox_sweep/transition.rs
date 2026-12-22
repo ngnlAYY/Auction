@@ -53,7 +53,7 @@ async fn persist_transition_once(
     delivery_id: Uuid,
     update: &RecoveryUpdate<'_>,
 ) -> Result<bool, RecoveryError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     // 当前观测 generation→world→资金→recovery→credential→case→action→delivery；历史 generation
     // 只作身份。world、案件与动作只在结算退件 Take 时锁定。
     match update {

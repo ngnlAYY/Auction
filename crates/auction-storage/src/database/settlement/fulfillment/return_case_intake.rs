@@ -16,7 +16,7 @@ use super::mapping::map_storage_error;
 use super::returns::{recovery_owned_settlement_return, system_settlement_return_source};
 use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::repository_error;
 use crate::database::settlement::returns::open_case;
 
@@ -458,27 +458,29 @@ pub(crate) async fn hold_for_manual_reconcile(
     if updated.rows_affected() != 1 {
         return Err(repository_error("结算退件对应的履约状态已变化").into());
     }
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-fulfillment',
-                   'auction.fulfillment.manual_reconcile',
-                   'settlement_obligation', $3, 'success', 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "system",
+            actor_id: "auction-fulfillment",
+            action: "auction.fulfillment.manual_reconcile",
+            entity_type: "settlement_obligation",
+            entity_id: &locked.facts.id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata: serde_json::json!({
+                "state": "manual_reconcile",
+                "previous_state": state,
+                "error_code": RETURNED_FAILURE_CODE,
+                "return_mail_id": return_mail_id,
+                "return_reason": decision.reason.as_str(),
+                "delivery_id": locked.facts.delivery.as_ref().map(|delivery| delivery.id),
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(locked.facts.id.to_string())
-    .bind(serde_json::json!({
-        "state": "manual_reconcile",
-        "previous_state": state,
-        "error_code": RETURNED_FAILURE_CODE,
-        "return_mail_id": return_mail_id,
-        "return_reason": decision.reason.as_str(),
-        "delivery_id": locked.facts.delivery.as_ref().map(|delivery| delivery.id),
-    }))
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }

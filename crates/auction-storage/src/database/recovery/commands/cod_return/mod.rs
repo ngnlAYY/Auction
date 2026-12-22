@@ -45,8 +45,7 @@ async fn advance_cod_return_postgres_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_sql_error)?;
+    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
 
     let Some(candidate_scope) = sqlx::query(
         r#"SELECT recovery.id,

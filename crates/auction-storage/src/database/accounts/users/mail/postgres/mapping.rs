@@ -13,7 +13,7 @@ use sqlx::postgres::PgRow;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
 
 pub(super) enum MailUserTxError {
@@ -122,23 +122,23 @@ pub(super) async fn persist_user_mail_result(
         | MailUserResultCode::InvalidKey
         | MailUserResultCode::NotRegistered => "rejected",
     };
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-             result, request_id, source, metadata)
-         VALUES ($1, $2, 'worker', 'mooglemail-worker', $3, 'user_mail', $4,
-                 $5, $6, 'worker', $7)",
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(now),
+            actor_type: "worker",
+            actor_id: "mooglemail-worker",
+            action,
+            entity_type: "user_mail",
+            entity_id: &entity_id,
+            result: audit_result,
+            request_id: Some(&command_id.to_string()),
+            source: "worker",
+            metadata: json!({ "command_kind": kind.as_str(), "result_code": result_code }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(action)
-    .bind(entity_id)
-    .bind(audit_result)
-    .bind(command_id.to_string())
-    .bind(json!({ "command_kind": kind.as_str(), "result_code": result_code }))
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }
 

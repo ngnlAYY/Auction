@@ -39,7 +39,7 @@ async fn register_postgres_once(
     store: &crate::database::DatabaseStore,
     write: &MailUserRegisterWrite,
 ) -> Result<MailUserResult, MailUserTxError> {
-    let mut transaction = store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = store.pool().begin_serializable().await?;
     lock_command(&mut transaction, write.command.command_id).await?;
 
     if let Some(result) = load_mail_command_tx(
@@ -228,7 +228,7 @@ async fn rebind_postgres_once(
     store: &crate::database::DatabaseStore,
     command: &MailUserRebindCommand,
 ) -> Result<MailUserResult, MailUserTxError> {
-    let mut transaction = store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = store.pool().begin_serializable().await?;
     lock_command(&mut transaction, command.command_id).await?;
     if let Some(result) = load_mail_command_tx(
         &mut transaction,
@@ -376,7 +376,7 @@ async fn rekey_postgres_once(
     store: &crate::database::DatabaseStore,
     write: &MailUserRekeyWrite,
 ) -> Result<MailUserResult, MailUserTxError> {
-    let mut transaction = store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = store.pool().begin_serializable().await?;
     lock_command(&mut transaction, write.command.command_id).await?;
 
     if let Some(result) = load_mail_command_tx(

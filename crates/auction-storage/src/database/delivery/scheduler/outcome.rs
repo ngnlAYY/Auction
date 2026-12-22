@@ -148,7 +148,7 @@ async fn persist_once(
     claim: &DeliveryWorkClaim,
     terminal: &Terminal<'_>,
 ) -> Result<(), OutcomeError> {
-    let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = pool.begin_serializable().await?;
     // 无远端身份也只能使用持久关联，frozen/spent/returned均不能丢失绑定。
     let account = funding::lock_funded_delivery_account(&mut tx, claim.delivery_id).await?;
     let status: String =

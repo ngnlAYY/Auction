@@ -7,6 +7,7 @@ mod credentials;
 mod equipment_lease;
 pub(crate) mod errors;
 pub(crate) mod facts;
+pub(crate) mod journal;
 pub(crate) mod ledger;
 mod management;
 mod receipts;

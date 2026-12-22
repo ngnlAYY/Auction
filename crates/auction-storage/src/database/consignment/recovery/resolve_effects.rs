@@ -32,6 +32,7 @@ use crate::database::consignment::recovery::refund_closure::{
     record_refund_closure, refund_command,
 };
 use crate::database::consignment::returns::funding_error;
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 use crate::database::settlement::funding::consignment::cancel_unpaid::{
     CancelUnpaid, cancel_unpaid_in_tx,
 };
@@ -164,19 +165,21 @@ async fn hold_listing(
 ) -> Result<(), WriteError> {
     let current = listing.snapshot.state_version.value();
     let version = current + 1;
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'worker', 'hold_set', 'sale_pending', 'held_off_market',
-                 'unpaid_recovered', $4, $5)",
+    append_listing_event(
+        connection,
+        ListingEvent {
+            listing_id: listing.listing_id,
+            state_version: version.cast_signed(),
+            command_id,
+            actor_kind: "worker",
+            event_kind: "hold_set",
+            from_state: Some("sale_pending"),
+            to_state: "held_off_market",
+            reason_code: Some("unpaid_recovered"),
+            price: listing.snapshot.price.value(),
+            occurred_at: now,
+        },
     )
-    .bind(listing.listing_id)
-    .bind(version.cast_signed())
-    .bind(command_id)
-    .bind(listing.snapshot.price.value())
-    .bind(now)
-    .execute(&mut *connection)
     .await?;
     let moved = sqlx::query(
         "UPDATE public.consignment_listings

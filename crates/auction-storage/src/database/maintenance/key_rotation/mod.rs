@@ -8,6 +8,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use self::errors::{audit_failed, read_failed, replace_failed};
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
 mod admin_commands;
@@ -415,19 +416,24 @@ pub async fn append_reencrypt_audit(
     actor_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), KeyRotationError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'system', $2, 'system.data_key_reencrypt', 'data_key', $3,
-                 'success', 'system', $4)",
+    let mut connection = pool.acquire().await.record_audit_failure().map_err(audit_failed)?;
+    insert_audit(
+        &mut connection,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "system",
+            actor_id,
+            action: "system.data_key_reencrypt",
+            entity_type: "data_key",
+            entity_id: domain.as_str(),
+            result: "success",
+            request_id: None,
+            source: "system",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(actor_id)
-    .bind(domain.as_str())
-    .bind(metadata)
-    .execute(pool)
     .await
-    .record_audit_failure()
     .map_err(audit_failed)?;
     Ok(())
 }

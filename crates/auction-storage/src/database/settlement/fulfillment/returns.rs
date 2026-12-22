@@ -73,7 +73,7 @@ async fn consume_return_postgres_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnConsumption>, ReturnCaseIntakeError> {
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
     let Some(candidate) = sqlx::query(concat!(
         r#"SELECT inbound.id AS return_mail_id
            FROM public.inbound_mail AS inbound

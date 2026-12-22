@@ -45,8 +45,7 @@ async fn attempt<C, T, F>(
 where
     F: for<'a, 'c> Fn(&'a mut Transaction<'c, Postgres>, &'a C) -> TxFuture<'a, T>,
 {
-    let mut tx =
-        store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(storage)?;
+    let mut tx = store.pool().begin_serializable().await.map_err(storage)?;
     match body(&mut tx, command).await {
         Ok(value) => {
             tx.commit().await.map_err(commit_error)?;

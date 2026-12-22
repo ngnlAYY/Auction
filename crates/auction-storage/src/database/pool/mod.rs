@@ -323,6 +323,13 @@ where
 }
 
 impl TrackedPool<sqlx::Postgres> {
+    /// 写事务统一的 Serializable 开启语句；行锁与有界重试仍由调用方负责。
+    pub(crate) fn begin_serializable(
+        &self,
+    ) -> BoxFuture<'static, Result<Transaction<'static, sqlx::Postgres>, sqlx::Error>> {
+        self.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+    }
+
     /// 只读一致快照：同一响应的计数、页与投影共用 Repeatable Read 快照；不持有 SSI 谓词锁，
     /// 高频读取不会放大 Serializable 写事务的序列化冲突，自身也不会因 40001 失败。
     pub(crate) fn begin_read_snapshot(

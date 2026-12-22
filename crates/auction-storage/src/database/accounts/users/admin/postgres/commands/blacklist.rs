@@ -38,11 +38,7 @@ async fn ensure_recovery_blacklist_postgres_once(
     store: &crate::database::DatabaseStore,
     command: &RecoveryBuyerBlacklistCommand,
 ) -> Result<RecoveryBuyerBlacklistResult, ApplicationError> {
-    let mut transaction = store
-        .pool()
-        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-        .await
-        .map_err(map_storage_error)?;
+    let mut transaction = store.pool().begin_serializable().await.map_err(map_storage_error)?;
     let result = ensure_recovery_blacklist_in_tx(&mut transaction, command).await?;
     transaction.commit().await.map_err(map_storage_error)?;
     Ok(result)

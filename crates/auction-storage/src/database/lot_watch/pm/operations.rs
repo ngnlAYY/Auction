@@ -7,6 +7,7 @@ use auction_application::public::{LotWatchError, LotWatchFuture};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::lot_watch::pm::sql_error;
 use crate::database::{DatabaseStore, TrackedTransaction as Transaction};
 
@@ -128,12 +129,26 @@ async fn audit_request(
     command: &RequestLotWatchPmReconcile,
     next: i64,
 ) -> Result<(), LotWatchError> {
-    use crate::database::operations::audit_health::AuditWriteResult as _;
-    sqlx::query("INSERT INTO public.audit_records (id,actor_type,actor_id,action,entity_type,entity_id,result,source,metadata)
-        VALUES ($1,'admin',$2,'lot_watch_pm.reconcile_requested','lot_watch_notification',$3,'success',$5,$4)")
-        .bind(Uuid::new_v4()).bind(&command.actor).bind(command.notification_id.to_string())
-        .bind(auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), serde_json::json!({"command_id":command.command_id,"fencing_version":next})))
-        .bind(if command.operator_identity.is_some() { "cli" } else { "system" })
-        .execute(&mut **tx).await.record_audit_failure().map_err(sql_error)?;
+    insert_audit(
+        &mut **tx,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "admin",
+            actor_id: &command.actor,
+            action: "lot_watch_pm.reconcile_requested",
+            entity_type: "lot_watch_notification",
+            entity_id: &command.notification_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: if command.operator_identity.is_some() { "cli" } else { "system" },
+            metadata: auction_application::core::cli_audit_metadata(
+                command.operator_identity.as_ref(),
+                serde_json::json!({"command_id":command.command_id,"fencing_version":next}),
+            ),
+        },
+    )
+    .await
+    .map_err(sql_error)?;
     Ok(())
 }

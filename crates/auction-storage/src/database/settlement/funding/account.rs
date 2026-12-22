@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::diagnostics::{TARGET, reject};
 use crate::database::TrackedTransaction as Transaction;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::{evidence_error, invalid, storage};
 
 /// 仅本owner可构造的早锁令牌；不得跨事务缓存或在提交后复用。
@@ -262,20 +262,23 @@ pub async fn check_funding_cash(
         .await
         .map_err(storage)
         .map_err(|error| reject("funding_cash_freeze_event_failed", "cash_gate", error))?;
-        sqlx::query(
-            r#"INSERT INTO public.audit_records
-                   (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                    result, source, metadata)
-               VALUES ($1, clock_timestamp(), 'system', 'auction-funding',
-                       'auction.funding.cash_shortfall_frozen', 'funding_account', $2,
-                       'success', 'worker', $3)"#,
+        insert_audit(
+            &mut **tx,
+            AuditRow {
+                id: event_id,
+                occurred_at: AuditTime::Clock,
+                actor_type: "system",
+                actor_id: "auction-funding",
+                action: "auction.funding.cash_shortfall_frozen",
+                entity_type: "funding_account",
+                entity_id: account.uid(),
+                result: "success",
+                request_id: None,
+                source: "worker",
+                metadata: details,
+            },
         )
-        .bind(event_id)
-        .bind(account.uid())
-        .bind(&details)
-        .execute(&mut **tx)
         .await
-        .record_audit_failure()
         .map_err(storage)
         .map_err(|error| reject("funding_cash_freeze_audit_failed", "cash_gate", error))?;
         tracing::warn!(

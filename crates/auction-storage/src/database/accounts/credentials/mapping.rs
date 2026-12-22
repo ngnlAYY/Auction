@@ -16,7 +16,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::errors::{StoredCredentialPayload, admin_error};
-use crate::database::operations::audit_health::AuditWriteResult;
+use crate::database::audit_record::{self, AuditRow, AuditTime};
 
 pub(super) use auction_domain::valid_text;
 
@@ -147,26 +147,26 @@ pub(super) async fn insert_audit(
     credential_id: Uuid,
     context: CredentialAuditContext<'_>,
 ) -> Result<(), ApplicationError> {
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-             result, request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, $4, 'credential', $5, 'success', $6, $8, $7)",
+    audit_record::insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(context.now),
+            actor_type: "admin",
+            actor_id: context.actor_id,
+            action: &format!("credential.{}", kind.as_str()),
+            entity_type: "credential",
+            entity_id: &credential_id.to_string(),
+            result: "success",
+            request_id: context.request_id,
+            source: if context.operator_identity.is_some() { "cli" } else { "admin" },
+            metadata: auction_application::core::cli_audit_metadata(
+                context.operator_identity,
+                json!({ "command_id": command_id, "command_kind": kind.as_str() }),
+            ),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(context.now)
-    .bind(context.actor_id)
-    .bind(format!("credential.{}", kind.as_str()))
-    .bind(credential_id.to_string())
-    .bind(context.request_id)
-    .bind(Json(auction_application::core::cli_audit_metadata(
-        context.operator_identity,
-        json!({ "command_id": command_id, "command_kind": kind.as_str() }),
-    )))
-    .bind(if context.operator_identity.is_some() { "cli" } else { "admin" })
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_storage_error)?;
     Ok(())
 }

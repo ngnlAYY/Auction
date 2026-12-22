@@ -1,18 +1,19 @@
 //! 购买与 v2 改价的账本仲裁与追加：同命令 ID 同请求回放原回执，异请求冲突，确定拒绝只占该次命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! 购买与 v2 改价直接对 `consignment_commands` 做与 `DepositWriter` 同形的仲裁与追加，列与 CHECK 由 000136 定义。
+//! 账本读写经 `commands::journal`；列与 CHECK 由 000136 定义。
 
-use auction_application::consignment::ConsignmentError;
 use auction_application::core::RequestHash;
 use auction_time::Timestamp;
-use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
-use subtle::ConstantTimeEq;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::consignment::commands::journal::{
+    self, JournalIdentity, JournalReceipt, JournalTarget, audit_public_receipt, insert_command,
+    replay_row,
+};
+pub(super) use crate::database::consignment::commands::ledger::StoredReceipt;
 
 auction_domain::closed_enum! {
     /// 账本操作码；与 000136 的 `operation` CHECK 逐项对应。
@@ -35,17 +36,20 @@ pub(super) struct CommandIdentity<'a> {
     pub(super) request_id: Option<&'a str>,
 }
 
-/// 已存回执：状态码、稳定码与 JSON 正文。
-pub(super) struct StoredReceipt {
-    pub(super) status: i16,
-    pub(super) code: String,
-    pub(super) body: Value,
-}
-
 /// 仲裁结果：已有回执原样回放，或本事务首次写入。
-pub(super) enum Arbitration {
-    Replay(StoredReceipt),
-    First,
+pub(super) type Arbitration = journal::Arbitration<StoredReceipt>;
+
+impl CommandIdentity<'_> {
+    fn identity(&self) -> JournalIdentity<'static> {
+        JournalIdentity {
+            command_id: self.command_id,
+            actor_kind: "public_user",
+            actor_ref: self.user_id.to_string().into(),
+            operation: self.operation.as_str(),
+            target: JournalTarget::by_id("listing", self.listing_id),
+            digest: self.digest.as_bytes(),
+        }
+    }
 }
 
 /// 不变量 1：先核演员、操作、目标与摘要，再由调用方判开关、资格与版本。
@@ -54,35 +58,10 @@ pub(super) async fn arbitrate(
     connection: &mut PgConnection,
     command: &CommandIdentity<'_>,
 ) -> Result<Arbitration, WriteError> {
-    let row = sqlx::query(
-        "SELECT schema_version, actor_kind, actor_ref, operation, request_target, request_digest,
-                target_kind, target_id, result_status, result_code, result_body
-         FROM public.consignment_commands WHERE command_id = $1",
-    )
-    .bind(command.command_id)
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(row) = row else {
-        return Ok(Arbitration::First);
-    };
-    let digest: &[u8] = row.try_get("request_digest")?;
-    let same_identity = row.try_get::<i16, _>("schema_version")? == 2
-        && row.try_get::<&str, _>("actor_kind")? == "public_user"
-        && row.try_get::<&str, _>("actor_ref")? == command.user_id.to_string()
-        && row.try_get::<&str, _>("operation")? == command.operation.as_str()
-        && row.try_get::<&str, _>("request_target")? == command.listing_id.to_string()
-        && row.try_get::<Option<&str>, _>("target_kind")? == Some("listing")
-        && row.try_get::<Option<Uuid>, _>("target_id")? == Some(command.listing_id)
-        && digest.len() == 32
-        && bool::from(digest.ct_eq(command.digest.as_bytes().as_slice()));
-    if !same_identity {
-        return Err(ConsignmentError::CommandIdConflict.into());
-    }
-    Ok(Arbitration::Replay(StoredReceipt {
-        status: row.try_get("result_status")?,
-        code: row.try_get("result_code")?,
-        body: row.try_get("result_body")?,
-    }))
+    Ok(match replay_row(connection, &command.identity()).await? {
+        Some(receipt) => Arbitration::Replay(receipt),
+        None => Arbitration::First,
+    })
 }
 
 /// 追加回执行与审计。成功回执的正文须满足 `c4_valid_v2_receipt`；拒绝只给安全码。
@@ -92,48 +71,21 @@ pub(super) async fn insert_receipt(
     receipt: &StoredReceipt,
     now: Timestamp,
 ) -> Result<(), WriteError> {
-    sqlx::query(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, listing_id, result_status, result_code,
-             result_body, created_at)
-         VALUES ($1, 2, 'public_user', $2, $3, $4, $5, 'listing', $6, $6, $7, $8, $9, $10)",
-    )
-    .bind(command.command_id)
-    .bind(command.user_id.to_string())
-    .bind(command.operation.as_str())
-    .bind(command.listing_id.to_string())
-    .bind(command.digest.as_bytes().as_slice())
-    .bind(command.listing_id)
-    .bind(receipt.status)
-    .bind(&receipt.code)
-    .bind(&receipt.body)
-    .bind(now)
-    .execute(&mut *connection)
-    .await?;
+    let identity = command.identity();
+    let columns = JournalReceipt {
+        schema_version: 2,
+        replay_key_id: None,
+        listing_id: Some(command.listing_id),
+        status: receipt.status,
+        code: &receipt.code,
+        body: &receipt.body,
+        created_at: Some(now),
+    };
+    insert_command(connection, &identity, columns).await?;
     // 审计只记命令与处置码，不含装备、价格以外的业务内容或任何凭据。
-    let disposition = receipt.body.get("disposition").and_then(Value::as_str).unwrap_or("unknown");
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-         VALUES ($1, $2, 'public_user', $3, $4, 'consignment_command', $5, $6, $7, 'public', $8)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(now)
-    .bind(command.user_id.to_string())
-    .bind(format!("consignment.{}", command.operation.as_str()))
-    .bind(command.command_id.to_string())
-    .bind(if receipt.status < 400 { "success" } else { "rejected" })
-    .bind(command.request_id)
-    .bind(json!({
-        "command_id": command.command_id,
-        "code": receipt.code,
-        "disposition": disposition,
-    }))
-    .execute(&mut *connection)
-    .await
-    .record_audit_failure()?;
+    let actor_id = command.user_id.to_string();
+    audit_public_receipt(connection, &identity, &actor_id, command.request_id, receipt, now)
+        .await?;
     Ok(())
 }
 
@@ -143,20 +95,7 @@ pub(super) fn rejection_receipt(
     status: u16,
     code: &str,
 ) -> Result<StoredReceipt, WriteError> {
-    let Ok(status) = i16::try_from(status) else {
-        return Err(WriteError::invariant("consignment_rejection_status"));
-    };
-    Ok(StoredReceipt {
-        status,
-        code: code.to_owned(),
-        body: json!({
-            "schema_version": 2,
-            "operation": command.operation.as_str(),
-            "disposition": "rejected",
-            "command_id": command.command_id.to_string(),
-            "code": code,
-        }),
-    })
+    journal::rejection_receipt(command.operation.as_str(), command.command_id, status, code)
 }
 
 #[cfg(test)]

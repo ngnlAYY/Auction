@@ -12,7 +12,7 @@ use sqlx::Row;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::{DatabaseStore, observed_serialization_conflict, retry_serializable};
 
 const COMMAND_KIND: &str = "set_consignment_notification_preference";
@@ -123,7 +123,7 @@ async fn set_once(
     store: &DatabaseStore,
     command: &SetConsignmentNotificationPreferenceCommand,
 ) -> Result<ConsignmentNotificationPreferenceRecord, PrefTxError> {
-    let mut tx = store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut tx = store.pool().begin_serializable().await?;
     let version: Option<i64> = sqlx::query_scalar(
         "SELECT consignment_mm_notify_version FROM public.users WHERE id = $1 FOR UPDATE",
     )
@@ -225,23 +225,29 @@ async fn set_once(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query(
-        "INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
-         VALUES ($1, 'public_user', $2, 'consignment.notification_preference', 'user', $2, 'success', 'public', $3)",
+    insert_audit(
+        &mut *tx,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "public_user",
+            actor_id: &command.user_id.as_uuid().to_string(),
+            action: "consignment.notification_preference",
+            entity_type: "user",
+            entity_id: &command.user_id.as_uuid().to_string(),
+            result: "success",
+            request_id: None,
+            source: "public",
+            metadata: serde_json::json!({
+                "command_id": command.command_id.as_uuid(),
+                "offers": command.preference.offers,
+                "comments": command.preference.comments,
+                "sales": command.preference.sales,
+                "version": next_version,
+            }),
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(command.user_id.as_uuid().to_string())
-    .bind(serde_json::json!({
-        "command_id": command.command_id.as_uuid(),
-        "offers": command.preference.offers,
-        "comments": command.preference.comments,
-        "sales": command.preference.sales,
-        "version": next_version,
-    }))
-    .execute(&mut *tx)
-    .await
-    .record_audit_failure()?;
+    .await?;
 
     tx.commit().await?;
     Ok(ConsignmentNotificationPreferenceRecord {

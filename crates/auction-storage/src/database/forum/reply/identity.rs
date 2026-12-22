@@ -128,7 +128,7 @@ async fn resolve_bidder_once(
 ) -> Result<ForumBidderIdentity, ResolveError> {
     let mut transaction = store
         .pool()
-        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+        .begin_serializable()
         .await
         .map_err(|error| sql_err(error, "开启论坛身份事务失败"))?;
     // 同一 showuser 在 main/isekai 必须串行决定唯一 Users owner；行锁遵循 users -> forum_bidder_identities。

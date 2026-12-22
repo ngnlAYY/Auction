@@ -6,8 +6,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::database::auction::competition::{PostgresCompetitionTransaction, map_sql_error};
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::mail::intake::failed;
-use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 use crate::database::realtime::preview_catalog_changed_payload;
@@ -28,20 +28,23 @@ pub(super) async fn append_mail_auction_record_inner(
         "world_id": record.world_id,
         "mailbox_key": record.mailbox_key,
     });
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result,
-             request_id, source, metadata)
-           VALUES ($1, 'worker', $2, 'auction.mail_intake', 'auction', $3,
-                   'success', NULL, 'worker', $4)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::TransactionDefault,
+            actor_type: "worker",
+            actor_id: &record.mailbox_key,
+            action: "auction.mail_intake",
+            entity_type: "auction",
+            entity_id: &record.result.auction_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(&record.mailbox_key)
-    .bind(record.result.auction_id.to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
     .await
-    .record_audit_failure()
     .map_err(map_sql_error)?;
 
     let stream_key = format!("auction:{}", record.result.auction_id);

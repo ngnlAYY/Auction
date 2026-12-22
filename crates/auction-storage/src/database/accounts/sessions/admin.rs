@@ -37,7 +37,7 @@ pub(super) async fn create_postgres(
         || async {
             let mut transaction = store
                 .pool()
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                .begin_serializable()
                 .await.retryable_context("开始 Admin 会话事务失败")?;
             // 同一 actor 只允许一个未撤销会话；先锁定已有行，再在本事务中轮换旧 token。
             sqlx::query(

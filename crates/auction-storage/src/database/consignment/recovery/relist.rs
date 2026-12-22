@@ -31,6 +31,7 @@ use crate::database::consignment::commands::{LockKeys, with_deposit_transaction}
 use crate::database::consignment::deposit::primitives::{database_now, service_control};
 use crate::database::consignment::listings::projection::lock_listings;
 use crate::database::consignment::scan::{cursor_binds, page_of};
+use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 use crate::database::mail::originals::invariant_decoding;
 
 /// 冻结在处置行里的、决定所需的事实。
@@ -416,18 +417,21 @@ async fn write_relist(
     if updated.rows_affected() != 1 {
         return Err(WriteError::invariant("consignment_relist_listing_version"));
     }
-    sqlx::query(
-        "INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state, to_state,
-             reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'worker', 'relisted', 'held_off_market', 'available', NULL, $4, $5)",
+    append_listing_event(
+        connection,
+        ListingEvent {
+            listing_id: command.listing_id,
+            state_version: listing_version.cast_signed(),
+            command_id: command.command_id.as_uuid(),
+            actor_kind: "worker",
+            event_kind: "relisted",
+            from_state: Some("held_off_market"),
+            to_state: "available",
+            reason_code: None,
+            price,
+            occurred_at: now,
+        },
     )
-    .bind(command.listing_id)
-    .bind(listing_version.cast_signed())
-    .bind(command.command_id.as_uuid())
-    .bind(price)
-    .bind(now)
-    .execute(&mut *connection)
     .await?;
     insert_decision(connection, command, disposition, Some(generation), now).await?;
     Ok(receipt(

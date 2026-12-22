@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::mapping::map_due_recovery_row;
 use super::mapping::map_storage_error;
 use crate::database::RowField;
-use crate::database::operations::audit_health::AuditWriteResult as _;
+use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::recovery::scheduler::payment_default::{
     RecallClosure, close_payment_recall, lift_recall_block,
 };
@@ -73,7 +73,7 @@ async fn advance_postgres_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryCaseAdvance>, AdvanceError> {
-    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let mut transaction = pool.begin_serializable().await?;
 
     let Some(row) = sqlx::query(
         r#"SELECT recovery.id,
@@ -315,20 +315,22 @@ pub(super) async fn insert_advance_audit(
     action: &'static str,
     metadata: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"INSERT INTO public.audit_records
-               (id, occurred_at, actor_type, actor_id, action, entity_type,
-                entity_id, result, source, metadata)
-           VALUES ($1, $2, 'system', 'auction-recovery', $3,
-                   'settlement_recovery', $4, 'success', 'worker', $5)"#,
+    insert_audit(
+        &mut **transaction,
+        AuditRow {
+            id: Uuid::new_v4(),
+            occurred_at: AuditTime::At(occurred_at),
+            actor_type: "system",
+            actor_id: "auction-recovery",
+            action,
+            entity_type: "settlement_recovery",
+            entity_id: &recovery_id.to_string(),
+            result: "success",
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
     )
-    .bind(Uuid::new_v4())
-    .bind(occurred_at)
-    .bind(action)
-    .bind(recovery_id.to_string())
-    .bind(metadata)
-    .execute(&mut **transaction)
-    .await
-    .record_audit_failure()?;
+    .await?;
     Ok(())
 }

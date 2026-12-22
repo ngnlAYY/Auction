@@ -189,7 +189,7 @@ async fn run_transaction(
                     return Err(FenceStop::Faulted(SafeErrorKind::TIMEOUT));
                 }
                 let mut tx = pool
-                    .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                    .begin_serializable()
                     .await
                     .map_err(fence_uncertain("现金 sending fence 开启事务失败"))?;
                 let result = async {
