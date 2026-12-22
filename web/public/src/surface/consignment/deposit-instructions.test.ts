@@ -1,16 +1,26 @@
 // 寄件指引页：none/active、复制、过期刷新、签发重放与结果未知。
 
 import { expect, jest, onTestFinished, test } from "bun:test";
+import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
-import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { depositWriteRejected } from "../../api/consignment-deposit";
 import { publicSessionPrimaryRevision } from "../../api/session/revision";
 import type { TestElement } from "../catalog/command-scope-fixture.test";
 import { ALICE } from "../shell/session-fixture";
 import { mountPublicPage, nativeIntervals, settle, withSecondTicker } from "./page-mount-fixture";
+import { loadPages } from "./pages-fixture";
 import { listing, RECEIPT_V2_PATH } from "./private-fixture.test";
-import { controlEvent, failure, fakeFetch, LISTING_A, response } from "./read-fixture.test";
+import {
+  controlEvent,
+  failure,
+  fakeFetch,
+  LISTING_A,
+  type RequestRecord,
+  response,
+} from "./read-fixture.test";
 
 const PATH = `/consignment/me/${LISTING_A}/deposit-instructions`;
 const OWNED = `/api/v2/me/consignment/listings/${LISTING_A}`;
@@ -18,36 +28,6 @@ const INSTRUCTIONS = `/api/v2/me/consignment/listings/${LISTING_A}/deposit-instr
 const RESERVATIONS = `/api/v2/me/consignment/listings/${LISTING_A}/deposit-reservations`;
 const CODE = `C1-${"A".repeat(43)}`;
 const RESERVATION = "00000000-0000-4000-8000-0000000000b1";
-const load = solidRenderer({
-  namespace: "public-consignment-deposit-render",
-  root: import.meta.dir,
-  runtime: import.meta.path,
-  sources: [
-    "./filter-controls.tsx",
-    "./deposit-instructions.tsx",
-    "./private-page.tsx",
-    "./pending-view.tsx",
-    "./filters.tsx",
-    "../../../../shared/src/router/index.tsx",
-    "../../../../shared/src/router/link.tsx",
-    "../../../../shared/src/ui/components/async-state.tsx",
-    "../../../../shared/src/ui/components/notice.tsx",
-    "../../../../shared/src/ui/components/page-header.tsx",
-    "../../../../shared/src/ui/components/drawer.tsx",
-    "../../../../shared/src/ui/components/dialog.tsx",
-    "../../../../shared/src/ui/components/kv.tsx",
-    "../../../../shared/src/ui/components/time.tsx",
-  ],
-});
-
-export { createEffect as effect, createMemo as memo } from "solid-js";
-export {
-  createComponent,
-  insert,
-  insertNode,
-  setProp,
-} from "../catalog/command-scope-fixture.test";
-export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
 
 function active(expiresAt = "2099-01-01T00:00:00Z") {
   return {
@@ -75,9 +55,7 @@ interface Harness {
 async function mount(storage = new Map<string, string>()): Promise<Harness> {
   const clipboard: string[] = [];
   const confirmation = createCell<{ readonly revision: string | null } | null>({ revision: null });
-  const { DepositInstructionsPage }: typeof import("./deposit-instructions") = await load(
-    "./deposit-instructions.tsx",
-  );
+  const { DepositInstructionsPage } = await loadPages();
   const page = await mountPublicPage({
     url: PATH,
     user: ALICE,
@@ -106,42 +84,66 @@ function write(request: { readonly init: RequestInit | undefined }): Record<stri
   return JSON.parse(body);
 }
 
+/** 201 签发回执。 */
+function reserved(commandId: unknown): Response {
+  return okResponse(
+    {
+      schema_version: 2,
+      operation: "issue_reservation",
+      disposition: "reservation_issued",
+      command_id: commandId,
+      listing_id: LISTING_A,
+      listing_version: 4,
+      state: "awaiting_deposit",
+      reservation_id: RESERVATION,
+      expires_at: "2099-01-01T00:00:00Z",
+    },
+    { status: 201, code: "created" },
+  );
+}
+
+interface ServeOptions {
+  /** 签发写入的应答；缺省时任何签发请求都算未期望请求。 */
+  readonly reserve?: (writes: number, request: RequestRecord) => Response;
+  /** 是否应答原回执查询（重送前先查，查不到才原样重送）。 */
+  readonly replayLookup?: boolean;
+  readonly actions?: OwnedListingV2["allowed_actions"];
+}
+
+/** 本人挂单、寄件指引与签发三条路由的替身；记录签发次数与请求正文。 */
+function serve(instructions: () => Response | Promise<Response>, options: ServeOptions = {}) {
+  const { reserve, replayLookup = false, actions = ["issue_reservation"] } = options;
+  const bodies: string[] = [];
+  fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === OWNED) {
+      return response(listing("awaiting_deposit", { version: 3, allowed_actions: actions }));
+    }
+    if (pathname === INSTRUCTIONS) return instructions();
+    if (replayLookup && pathname.startsWith(RECEIPT_V2_PATH)) {
+      return failure(404, "command_not_found");
+    }
+    if (reserve !== undefined && pathname === RESERVATIONS) {
+      bodies.push(String(request.init?.body));
+      return reserve(bodies.length, request);
+    }
+    throw new Error(`未期望请求 ${pathname}`);
+  });
+  return { bodies };
+}
+
 test("none 签发后读取 active，并只把预约码留在页面内存", async () => {
   let current: unknown = { state: "none" };
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    if (request.url.pathname === RESERVATIONS) {
+  serve(() => response(current), {
+    reserve: (_writes, request) => {
       const body = write(request);
       expect(body.command_id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
       );
       expect(body.expected_version).toBe(3);
       current = active();
-      return Response.json(
-        {
-          code: "created",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "issue_reservation",
-            disposition: "reservation_issued",
-            command_id: body.command_id,
-            listing_id: LISTING_A,
-            listing_version: 4,
-            state: "awaiting_deposit",
-            reservation_id: RESERVATION,
-            expires_at: "2099-01-01T00:00:00Z",
-          },
-        },
-        { status: 201 },
-      );
-    }
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+      return reserved(body.command_id);
+    },
   });
   const page = await mount();
   await settle();
@@ -172,15 +174,7 @@ test("none 签发后读取 active，并只把预约码留在页面内存", async
 
 test("过期后刷新回到 none，不再显示旧预约码", async () => {
   let current: unknown = active("2000-01-01T00:00:00Z");
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    throw new Error(`未期望请求 ${request.url.pathname}`);
-  });
+  serve(() => response(current));
   const page = await mount();
   await settle();
   expect(page.text()).toContain("The deadline for sending the equipment has passed.");
@@ -193,43 +187,13 @@ test("过期后刷新回到 none，不再显示旧预约码", async () => {
 
 test("outcome_unknown 保留同一命令与正文，只允许原样重送", async () => {
   let current: unknown = { state: "none" };
-  let writes = 0;
-  const bodies: string[] = [];
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    // 重送前先查原回执：查不到才原样重送。
-    if (request.url.pathname.startsWith(RECEIPT_V2_PATH)) return failure(404, "command_not_found");
-    if (request.url.pathname === RESERVATIONS) {
-      writes += 1;
-      bodies.push(String(request.init?.body));
+  const { bodies } = serve(() => response(current), {
+    replayLookup: true,
+    reserve: (writes, request) => {
       if (writes === 1) return failure(503, "outcome_unknown");
       current = active();
-      const body = write(request);
-      return Response.json(
-        {
-          code: "created",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "issue_reservation",
-            disposition: "reservation_issued",
-            command_id: body.command_id,
-            listing_id: LISTING_A,
-            listing_version: 4,
-            state: "awaiting_deposit",
-            reservation_id: RESERVATION,
-            expires_at: "2099-01-01T00:00:00Z",
-          },
-        },
-        { status: 201 },
-      );
-    }
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+      return reserved(write(request).command_id);
+    },
   });
   const page = await mount();
   await settle();
@@ -240,7 +204,7 @@ test("outcome_unknown 保留同一命令与正文，只允许原样重送", asyn
   expect(retry).not.toBeNull();
   controlEvent(retry, "onClick");
   await settle();
-  expect(writes).toBe(2);
+  expect(bodies).toHaveLength(2);
   expect(bodies[1]).toBe(bodies[0]);
   expect(page.text()).toContain(CODE);
   expect(page.storage.get(`hv.consignment.pending.${ALICE.user_id}`)).toBe("null");
@@ -248,42 +212,13 @@ test("outcome_unknown 保留同一命令与正文，只允许原样重送", asyn
 
 test("非可信 5xx 仍只允许原命令原样重送", async () => {
   let current: unknown = { state: "none" };
-  let writes = 0;
-  const bodies: string[] = [];
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    if (request.url.pathname.startsWith(RECEIPT_V2_PATH)) return failure(404, "command_not_found");
-    if (request.url.pathname === RESERVATIONS) {
-      writes += 1;
-      bodies.push(String(request.init?.body));
+  const { bodies } = serve(() => response(current), {
+    replayLookup: true,
+    reserve: (writes, request) => {
       if (writes === 1) return failure(500, "unknown_error");
       current = active();
-      const body = write(request);
-      return Response.json(
-        {
-          code: "created",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "issue_reservation",
-            disposition: "reservation_issued",
-            command_id: body.command_id,
-            listing_id: LISTING_A,
-            listing_version: 4,
-            state: "awaiting_deposit",
-            reservation_id: RESERVATION,
-            expires_at: "2099-01-01T00:00:00Z",
-          },
-        },
-        { status: 201 },
-      );
-    }
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+      return reserved(write(request).command_id);
+    },
   });
   const page = await mount();
   await settle();
@@ -292,21 +227,14 @@ test("非可信 5xx 仍只允许原命令原样重送", async () => {
   expect(page.text()).toContain("Retry original request");
   controlEvent(page.button("Retry original request"), "onClick");
   await settle();
-  expect(writes).toBe(2);
+  expect(bodies).toHaveLength(2);
   expect(bodies[1]).toBe(bodies[0]);
   expect(page.text()).toContain(CODE);
 });
 
 test("可信 mail_unavailable 结束首次提交，不保留伪未决", async () => {
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response({ state: "none" });
-    if (request.url.pathname === RESERVATIONS) return failure(503, "mail_unavailable");
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+  serve(() => response({ state: "none" }), {
+    reserve: () => failure(503, "mail_unavailable"),
   });
   const page = await mount();
   await settle();
@@ -339,44 +267,15 @@ test("depositWriteRejected 在重放期间不把前置守卫拒绝误判结案",
 
 test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 command_id 继续重试", async () => {
   let current: unknown = { state: "none" };
-  let writes = 0;
-  const bodies: string[] = [];
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    if (request.url.pathname.startsWith(RECEIPT_V2_PATH)) return failure(404, "command_not_found");
-    if (request.url.pathname === RESERVATIONS) {
-      writes += 1;
-      bodies.push(String(request.init?.body));
+  const { bodies } = serve(() => response(current), {
+    replayLookup: true,
+    reserve: (writes, request) => {
       if (writes === 1) return failure(503, "outcome_unknown");
       if (writes === 2) return failure(429, "rate_limited");
       if (writes === 3) return failure(409, "session_changed");
       current = active();
-      const body = write(request);
-      return Response.json(
-        {
-          code: "created",
-          message: "",
-          data: {
-            schema_version: 2,
-            operation: "issue_reservation",
-            disposition: "reservation_issued",
-            command_id: body.command_id,
-            listing_id: LISTING_A,
-            listing_version: 4,
-            state: "awaiting_deposit",
-            reservation_id: RESERVATION,
-            expires_at: "2099-01-01T00:00:00Z",
-          },
-        },
-        { status: 201 },
-      );
-    }
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+      return reserved(write(request).command_id);
+    },
   });
   const page = await mount();
   await settle();
@@ -403,7 +302,7 @@ test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 comm
   // 第四次（重放）成功。
   controlEvent(page.button("Retry original request"), "onClick");
   await settle();
-  expect(writes).toBe(4);
+  expect(bodies).toHaveLength(4);
   expect(new Set(bodies).size).toBe(1);
   expect(page.storage.get(pendingKey)).toBe("null");
   expect(page.text()).toContain(CODE);
@@ -411,13 +310,7 @@ test("预约重放遇 429 rate_limited 或 409 session_changed 时保留原 comm
 
 test("allowed_actions 不含 issue_reservation 时不渲染签发或重签按钮", async () => {
   let current: unknown = { state: "none" };
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(listing("awaiting_deposit", { version: 3, allowed_actions: [] }));
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(current);
-    throw new Error(`未期望请求 ${request.url.pathname}`);
-  });
+  serve(() => response(current), { actions: [] });
   const page = await mount();
   await settle();
   expect(page.button("Create delivery instructions")).toBeNull();
@@ -434,15 +327,7 @@ test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需�
   const start = Date.parse("2026-11-20T00:00:00Z");
   jest.setSystemTime(start);
   const expiresAt = "2026-11-20T00:00:02Z";
-  fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) return response(active(expiresAt));
-    throw new Error(`未期望请求 ${request.url.pathname}`);
-  });
+  serve(() => response(active(expiresAt)));
   const page = await mount();
   await settle();
   expect(page.text()).toContain(CODE);
@@ -455,32 +340,19 @@ test("活跃指引订阅 SecondTickerContext 与 estimatedNow：到点后无需�
 test("窗口恢复焦点后台刷新不清空已显示的寄件指引", async () => {
   const deferred = Promise.withResolvers<Response>();
   let reads = 0;
-  const transport = fakeFetch((request) => {
-    if (request.url.pathname === OWNED) {
-      return response(
-        listing("awaiting_deposit", { version: 3, allowed_actions: ["issue_reservation"] }),
-      );
-    }
-    if (request.url.pathname === INSTRUCTIONS) {
-      reads += 1;
-      return reads === 1 ? response(active()) : deferred.promise;
-    }
-    throw new Error(`未期望请求 ${request.url.pathname}`);
+  serve(() => {
+    reads += 1;
+    return reads === 1 ? response(active()) : deferred.promise;
   });
   const page = await mount();
-  try {
-    await settle();
-    expect(page.text()).toContain(CODE);
-    window.dispatchEvent(new Event("focus"));
-    await settle();
-    expect(reads).toBe(2);
-    expect(page.text()).toContain(CODE);
-    deferred.resolve(response({ state: "none" }));
-    await settle();
-    expect(page.text()).toContain("No active delivery reservation.");
-  } finally {
-    deferred.resolve(response({ state: "none" }));
-    page.dispose();
-    transport.restore();
-  }
+  cleanupAfterTest(() => deferred.resolve(response({ state: "none" })));
+  await settle();
+  expect(page.text()).toContain(CODE);
+  window.dispatchEvent(new Event("focus"));
+  await settle();
+  expect(reads).toBe(2);
+  expect(page.text()).toContain(CODE);
+  deferred.resolve(response({ state: "none" }));
+  await settle();
+  expect(page.text()).toContain("No active delivery reservation.");
 });

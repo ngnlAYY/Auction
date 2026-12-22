@@ -221,31 +221,28 @@ test("failed_history_writes_keep_state_and_can_be_retried：写入失败不提�
   const next = { ...publicBoardQueryDefault(), world: "isekai" };
   for (const [name, write] of writers) {
     const mounted = mountQueryStates();
-    try {
-      const firstBefore = mounted.first.state.peek();
-      const secondBefore = mounted.second.state.peek();
-      const updates = mounted.secondUpdates();
-      const locationBefore = mounted.location.href;
-      const snapshotUpdates = mounted.snapshotUpdates();
-      mounted.failHistoryWrites(true);
-      write(mounted.first, next);
-      expectCurrentAddress(mounted);
-      expect(mounted.location.href).toBe(locationBefore);
-      flush();
-      expect(mounted.first.state.peek()).toBe(firstBefore);
-      expect(mounted.second.state.peek()).toBe(secondBefore);
-      expect(mounted.secondUpdates()).toBe(updates);
-      expect(mounted.snapshotUpdates()).toBe(snapshotUpdates);
+    const firstBefore = mounted.first.state.peek();
+    const secondBefore = mounted.second.state.peek();
+    const updates = mounted.secondUpdates();
+    const locationBefore = mounted.location.href;
+    const snapshotUpdates = mounted.snapshotUpdates();
+    mounted.failHistoryWrites(true);
+    write(mounted.first, next);
+    expectCurrentAddress(mounted);
+    expect(mounted.location.href).toBe(locationBefore);
+    flush();
+    expect(mounted.first.state.peek()).toBe(firstBefore);
+    expect(mounted.second.state.peek()).toBe(secondBefore);
+    expect(mounted.secondUpdates()).toBe(updates);
+    expect(mounted.snapshotUpdates()).toBe(snapshotUpdates);
 
-      mounted.failHistoryWrites(false);
-      write(mounted.first, next);
-      expectCurrentAddress(mounted);
-      flush();
-      expect(mounted.first.state().world, name).toBe("isekai");
-      expect(mounted.second.state().world, name).toBe("isekai");
-      expect(mounted.secondUpdates(), name).toBe(updates + 1);
-    } finally {
-      mounted.close();
-    }
+    mounted.failHistoryWrites(false);
+    write(mounted.first, next);
+    expectCurrentAddress(mounted);
+    flush();
+    expect(mounted.first.state().world, name).toBe("isekai");
+    expect(mounted.second.state().world, name).toBe("isekai");
+    expect(mounted.secondUpdates(), name).toBe(updates + 1);
+    mounted.close();
   }
 });

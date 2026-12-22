@@ -2,6 +2,7 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -419,17 +420,17 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
     seller_name: "seller",
     world_id: "main",
   };
-  const body = JSON.stringify({
-    code: "ok",
-    message: "价格历史已加载",
-    data: {
+  const body = envelopeText(
+    {
       page: 1,
       page_size: 10,
       rows: [row],
       stats: { count: 1, min: 2000, max: 2000, median: 2000, median_exact: "2000" },
       total: 1,
     },
-  });
+    "ok",
+    "价格历史已加载",
+  );
   const fetcher = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(async () => new Response(body, { status: 200 }), { preconnect() {} }),
   );

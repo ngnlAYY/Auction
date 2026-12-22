@@ -13,6 +13,7 @@ import {
   stubFetch,
   stubGlobal,
 } from "@auction/web-shared/testing/cleanup-fixture";
+import { errorResponse, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { settleMicrotasks } from "@auction/web-shared/testing/settle-fixture";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
@@ -20,6 +21,8 @@ import { children, createComponent, createEffect, createRoot, flush, untrack } f
 
 import { solidRenderer } from "../../../tooling/test-solid-render";
 import { PublicRefreshGenerationContext } from "./board/refresh";
+import { TestElement } from "./catalog/command-scope-fixture.test";
+import { DOMText } from "./consignment/page-mount-fixture";
 import { PublicContentLoadingContext } from "./loading";
 import {
   CurrentAuctionContext,
@@ -29,24 +32,13 @@ import {
 } from "./shell/contexts";
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
-export { createComponent };
-
-class TestElement {
-  readonly nodes: (() => unknown)[] = [];
-
-  constructor(
-    readonly tag: string,
-    readonly attributes: Record<string, unknown>,
-  ) {}
-}
-
-export function createElement(tag: string): TestElement {
-  return new TestElement(tag, {});
-}
-
-export function createTextNode(value: string): () => string {
-  return () => value;
-}
+export {
+  createComponent,
+  createElement,
+  createTextNode,
+  insert,
+  insertNode,
+} from "./catalog/command-scope-fixture.test";
 
 export function setProp(node: TestElement, name: string, value: unknown): void {
   if (name === "classList" && typeof value === "object" && value !== null) {
@@ -57,23 +49,6 @@ export function setProp(node: TestElement, name: string, value: unknown): void {
     return;
   }
   node.attributes[name] = value;
-}
-
-export function insertNode(parent: TestElement, node: unknown): void {
-  parent.nodes.push(() => node);
-}
-
-export function insert(parent: TestElement, accessor: unknown): void {
-  const slot: { value: unknown } = { value: null };
-  parent.nodes.push(() => slot.value);
-  if (typeof accessor === "function") {
-    const read = accessor as () => unknown;
-    createEffect(read, (value) => {
-      slot.value = value;
-    });
-  } else {
-    slot.value = accessor;
-  }
 }
 
 function flatten(node: unknown): unknown[] {
@@ -94,16 +69,6 @@ function collectElements(root: unknown): TestElement[] {
     }
   }
   return found;
-}
-
-function renderText(node: unknown): string {
-  return flatten(node)
-    .map((item) => {
-      if (typeof item === "string" || typeof item === "number") return String(item);
-      if (item instanceof TestElement) return item.nodes.map(renderText).join("");
-      return "";
-    })
-    .join("");
 }
 
 const loadForum = solidRenderer({
@@ -131,14 +96,6 @@ const PREVIEW_AUCTION: CurrentAuctionItemResponse = {
   preview_revision: 1,
   proxy_default_mode: "fast",
 };
-
-function okJson(data: unknown): Response {
-  return Response.json({ code: "ok", message: "ok", data });
-}
-
-function errorJson(status: number, code: string): Response {
-  return Response.json({ code, message: code, data: null, request_id: null }, { status });
-}
 
 async function mountForumPage(handle: (path: string) => Response) {
   installFakeWindow("/forum");
@@ -219,7 +176,7 @@ async function mountForumPage(handle: (path: string) => Response) {
       }),
     );
     createEffect(
-      () => renderText(tree()),
+      () => DOMText(tree()),
       () => {},
     );
     flush();
@@ -231,7 +188,7 @@ async function mountForumPage(handle: (path: string) => Response) {
   await settleMicrotasks(32);
   return {
     paths,
-    text: () => untrack(() => renderText(mountedTree())),
+    text: () => untrack(() => DOMText(mountedTree())),
     elements: () => untrack(() => collectElements(mountedTree())),
   };
 }
@@ -239,25 +196,29 @@ async function mountForumPage(handle: (path: string) => Response) {
 test("Preview 场次已生成论坛帖子时直接展示同步状态与论坛链接", async () => {
   const threadUrl = "https://forums.e-hentai.org/index.php?showtopic=305001";
   const view = await mountForumPage((pathname) => {
-    if (pathname === "/api/v1/forum/sync-status") return okJson({ enabled: true });
+    if (pathname === "/api/v1/forum/sync-status")
+      return okResponse({ enabled: true }, { message: "ok" });
     if (pathname === `/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`) {
-      return okJson({
-        auction_id: PREVIEW_AUCTION.id,
-        status: "published",
-        source_revision: 2,
-        thread_url: threadUrl,
-        title: "[Auction] Main Equipment Auction - Session 042 (Preview)",
-        body: "catalog",
-        content_revision: 1,
-        processed_through_post_number: 2,
-        content_synced_at: "2026-12-06T17:00:00Z",
-        content_last_success_at: "2026-12-06T17:00:00Z",
-        content_last_error_at: null,
-        content_last_error_code: null,
-        updated_at: "2026-12-06T17:00:00Z",
-      });
+      return okResponse(
+        {
+          auction_id: PREVIEW_AUCTION.id,
+          status: "published",
+          source_revision: 2,
+          thread_url: threadUrl,
+          title: "[Auction] Main Equipment Auction - Session 042 (Preview)",
+          body: "catalog",
+          content_revision: 1,
+          processed_through_post_number: 2,
+          content_synced_at: "2026-12-06T17:00:00Z",
+          content_last_success_at: "2026-12-06T17:00:00Z",
+          content_last_error_at: null,
+          content_last_error_code: null,
+          updated_at: "2026-12-06T17:00:00Z",
+        },
+        { message: "ok" },
+      );
     }
-    return errorJson(404, "not_found");
+    return errorResponse(404, "not_found", "not_found");
   });
   expect(view.paths).toContain("/api/v1/forum/sync-status");
   expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
@@ -269,8 +230,9 @@ test("Preview 场次已生成论坛帖子时直接展示同步状态与论坛链
 
 test("Preview 场次尚未建帖（404）时显示等待提示而非错误告警", async () => {
   const view = await mountForumPage((pathname) => {
-    if (pathname === "/api/v1/forum/sync-status") return okJson({ enabled: true });
-    return errorJson(404, "not_found");
+    if (pathname === "/api/v1/forum/sync-status")
+      return okResponse({ enabled: true }, { message: "ok" });
+    return errorResponse(404, "not_found", "not_found");
   });
   expect(view.paths).toContain(`/api/v1/auctions/${PREVIEW_AUCTION.id}/forum`);
   expect(view.text()).toContain("Forum synchronization has not started.");

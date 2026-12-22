@@ -3,6 +3,7 @@
 import { expect, jest, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { flush } from "solid-js";
 
 import {
@@ -85,54 +86,48 @@ test.each([
   ["到期计时已触发且正文带新截止", true, EXTENDED, EXTENDED],
 ] as const)("对账正文跨过登录截止后再读一次（%s）", async (_name, timerFirst, reply, rechecked) => {
   jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
   jest.setSystemTime(START);
   const mounted = fixture(FINITE);
   const body = Promise.withResolvers<void>();
-  try {
+  cleanupAfterTest(() => body.resolve());
+  await settle();
+  expect(mounted.session()).toEqual(ok(FINITE));
+  const from = mounted.requests.length;
+  mounted.server.mutate = () =>
+    success({ user_id: ALICE.user_id, version: 1, duration_seconds: 60, expires_at: DEADLINE });
+  mounted.server.read = () => {
+    mounted.server.read = () => success(rechecked);
+    return new Response(
+      new ReadableStream({
+        async start(controller) {
+          await body.promise;
+          controller.enqueue(new TextEncoder().encode(envelopeText(reply)));
+          controller.close();
+        },
+      }),
+    );
+  };
+  const command = { command_id: BOB.user_id, duration_seconds: 60, expected_version: 0 };
+  expect((await setSessionPreference(ALICE.user_id, command, mounted.signal)).ok).toBe(true);
+  await settle();
+  if (timerFirst) {
+    jest.advanceTimersByTime(2_000);
     await settle();
-    expect(mounted.session()).toEqual(ok(FINITE));
-    const from = mounted.requests.length;
-    mounted.server.mutate = () =>
-      success({ user_id: ALICE.user_id, version: 1, duration_seconds: 60, expires_at: DEADLINE });
-    mounted.server.read = () => {
-      mounted.server.read = () => success(rechecked);
-      return new Response(
-        new ReadableStream({
-          async start(controller) {
-            await body.promise;
-            controller.enqueue(
-              new TextEncoder().encode(JSON.stringify({ code: "ok", message: "", data: reply })),
-            );
-            controller.close();
-          },
-        }),
-      );
-    };
-    const command = { command_id: BOB.user_id, duration_seconds: 60, expected_version: 0 };
-    expect((await setSessionPreference(ALICE.user_id, command, mounted.signal)).ok).toBe(true);
-    await settle();
-    if (timerFirst) {
-      jest.advanceTimersByTime(2_000);
-      await settle();
-    } else {
-      jest.setSystemTime(START + 1_001);
-    }
-    expect(mounted.requests.slice(from).map((request) => request.method)).toEqual(["PUT", "GET"]);
-    body.resolve();
-    await settle();
-    expect(mounted.requests.slice(from).map((request) => request.method)).toEqual([
-      "PUT",
-      "GET",
-      "GET",
-    ]);
-    expect(mounted.session()).toEqual(ok(rechecked));
-    expect(mounted.commandOwner()).toBe(rechecked?.user_id ?? null);
-    expect(mounted.sessionEndedElsewhere()).toBe(false);
-  } finally {
-    body.resolve();
-    mounted.dispose();
-    jest.useRealTimers();
+  } else {
+    jest.setSystemTime(START + 1_001);
   }
+  expect(mounted.requests.slice(from).map((request) => request.method)).toEqual(["PUT", "GET"]);
+  body.resolve();
+  await settle();
+  expect(mounted.requests.slice(from).map((request) => request.method)).toEqual([
+    "PUT",
+    "GET",
+    "GET",
+  ]);
+  expect(mounted.session()).toEqual(ok(rechecked));
+  expect(mounted.commandOwner()).toBe(rechecked?.user_id ?? null);
+  expect(mounted.sessionEndedElsewhere()).toBe(false);
 });
 
 test("到期复核仍返回过期身份时失败关闭，不反复读取", async () => {

@@ -229,43 +229,38 @@ test.each(["回执刚到达", "记录刚清空"] as const)(
   async (record) => {
     const page = await mountCompetition();
     const chunk = await deferLotPage();
-    try {
-      const browser = installReloadBrowser(null);
-      const sent = await firstBid(page);
-      page.go(TARGET);
-      await chunk.started;
-      jest.useFakeTimers();
-      dispatch(refreshButton(page, "页头"), "Click");
+    const browser = installReloadBrowser(null);
+    const sent = await firstBid(page);
+    page.go(TARGET);
+    await chunk.started;
+    jest.useFakeTimers();
+    cleanupAfterTest(() => jest.useRealTimers());
+    dispatch(refreshButton(page, "页头"), "Click");
+    expect(browser.ask).not.toHaveBeenCalled();
+    sent.respond(bidReceipt());
+    chunk.fail();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    flush();
+    expect(failure(page)).not.toBeNull();
+    expect(receipt(page)).not.toBeNull();
+    if (record === "记录刚清空") {
+      dispatch(
+        page.need((element) => hasClass(element, "public-command-notices__receipt-close")),
+        "Click",
+      );
+      expect(receipt(page)).toBeNull();
+    }
+    jest.advanceTimersByTime(80);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    flush();
+    expect(browser.setItem).not.toHaveBeenCalled();
+    if (record === "记录刚清空") {
       expect(browser.ask).not.toHaveBeenCalled();
-      sent.respond(bidReceipt());
-      chunk.fail();
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      flush();
-      expect(failure(page)).not.toBeNull();
+      expect(browser.reload).toHaveBeenCalledTimes(1);
+    } else {
+      expect(browser.ask).toHaveBeenCalledTimes(1);
+      expect(browser.reload).not.toHaveBeenCalled();
       expect(receipt(page)).not.toBeNull();
-      if (record === "记录刚清空") {
-        dispatch(
-          page.need((element) => hasClass(element, "public-command-notices__receipt-close")),
-          "Click",
-        );
-        expect(receipt(page)).toBeNull();
-      }
-      jest.advanceTimersByTime(80);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      flush();
-      expect(browser.setItem).not.toHaveBeenCalled();
-      if (record === "记录刚清空") {
-        expect(browser.ask).not.toHaveBeenCalled();
-        expect(browser.reload).toHaveBeenCalledTimes(1);
-      } else {
-        expect(browser.ask).toHaveBeenCalledTimes(1);
-        expect(browser.reload).not.toHaveBeenCalled();
-        expect(receipt(page)).not.toBeNull();
-      }
-    } finally {
-      jest.useRealTimers();
-      chunk.restore();
-      page.dispose();
     }
   },
 );

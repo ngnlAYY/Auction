@@ -2,10 +2,12 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 
 import { fetchCurrentRight, rightWriteRejected } from "../../api/consignment-rights";
 
+import { loadPages, mountPage, settle } from "./pages-fixture";
 import {
   controlEvent,
   failure,
@@ -13,7 +15,6 @@ import {
   type RequestRecord,
   response,
 } from "./read-fixture.test";
-import { loadPages, mountPage, settle } from "./rights-fixture.test";
 
 const FIXTURES = new URL(
   "../../../../../crates/auction-contracts/tests/fixtures/public/",
@@ -30,7 +31,7 @@ function fixture(name: string): { data: unknown } {
 }
 
 function accepted(data: unknown, status = 202): Response {
-  return Response.json({ code: "accepted", message: "", data }, { status });
+  return okResponse(data, { status, code: "accepted" });
 }
 
 function body(request: RequestRecord | undefined): Record<string, unknown> {
@@ -295,17 +296,14 @@ test("损坏存储与切换另一权利均不得覆盖已占用的未决续办�
     null,
     corruptStorage,
   );
-  try {
-    await verified(page1);
-    expect(page1.button("Claim payment")?.attributes.disabled).toBe(true);
-    controlEvent(page1.button("Claim payment"), "onClick");
-    await settle();
-    expect(posts(transport1.requests, "/current/claim")).toHaveLength(0);
-    expect(page1.storage.get(CLAIM_KEY)).toBe("{broken-json");
-  } finally {
-    page1.dispose();
-    transport1.restore();
-  }
+  await verified(page1);
+  expect(page1.button("Claim payment")?.attributes.disabled).toBe(true);
+  controlEvent(page1.button("Claim payment"), "onClick");
+  await settle();
+  expect(posts(transport1.requests, "/current/claim")).toHaveLength(0);
+  expect(page1.storage.get(CLAIM_KEY)).toBe("{broken-json");
+  page1.dispose();
+  transport1.restore();
 
   // 2. 切换至另一权利（right_id 不同）：不得覆盖原权利的未决槽。
   const switchStorage = new Map<string, string>([[CLAIM_KEY, pendingForRightA]]);

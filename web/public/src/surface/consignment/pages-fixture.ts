@@ -1,4 +1,5 @@
-// 权利、重列、损失回执、购买确认、本人详情与寄件指引页的测试夹具：独立的 Solid 编译与挂载，不经生产路由表。
+// 权利、重列、损失回执、购买确认、订单与本人详情及寄件指引页的测试夹具：独立的 Solid 编译与挂载，
+// 不经生产路由表；渲染运行期与共享组件源码清单供其他寄售页夹具复用。
 
 import type { Element } from "solid-js";
 
@@ -16,6 +17,19 @@ export {
 export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
 export { ALICE };
 
+/** 寄售页编译都要带上的共享组件源码。 */
+export const SHARED_SOURCES: readonly string[] = [
+  "../../../../shared/src/router/index.tsx",
+  "../../../../shared/src/router/link.tsx",
+  "../../../../shared/src/ui/components/async-state.tsx",
+  "../../../../shared/src/ui/components/notice.tsx",
+  "../../../../shared/src/ui/components/page-header.tsx",
+  "../../../../shared/src/ui/components/drawer.tsx",
+  "../../../../shared/src/ui/components/dialog.tsx",
+  "../../../../shared/src/ui/components/kv.tsx",
+  "../../../../shared/src/ui/components/time.tsx",
+];
+
 const load = solidRenderer({
   namespace: "p7p1-render",
   root: import.meta.dir,
@@ -26,6 +40,7 @@ const load = solidRenderer({
     "./relist.tsx",
     "./loss-receipt.tsx",
     "./purchase-confirm.tsx",
+    "./order-detail.tsx",
     "./owned-detail.tsx",
     "./deposit-instructions.tsx",
     "./pending-view.tsx",
@@ -33,15 +48,7 @@ const load = solidRenderer({
     "./read-view.tsx",
     "./filters.tsx",
     "./private-page.tsx",
-    "../../../../shared/src/router/index.tsx",
-    "../../../../shared/src/router/link.tsx",
-    "../../../../shared/src/ui/components/async-state.tsx",
-    "../../../../shared/src/ui/components/notice.tsx",
-    "../../../../shared/src/ui/components/page-header.tsx",
-    "../../../../shared/src/ui/components/drawer.tsx",
-    "../../../../shared/src/ui/components/dialog.tsx",
-    "../../../../shared/src/ui/components/kv.tsx",
-    "../../../../shared/src/ui/components/time.tsx",
+    ...SHARED_SOURCES,
   ],
 });
 
@@ -55,7 +62,9 @@ export async function loadPages() {
   const { DepositInstructionsPage }: typeof import("./deposit-instructions") = await load(
     "./deposit-instructions.tsx",
   );
+  const { OrderDetail }: typeof import("./order-detail") = await load("./order-detail.tsx");
   return {
+    OrderDetail,
     RightsPage,
     RelistPage,
     LossReceiptPage,

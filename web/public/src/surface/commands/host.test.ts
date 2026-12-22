@@ -1,6 +1,7 @@
 // 竞价命令穿过实际表单、外壳路由和 fetch 的生命周期回归。
 
 import { expect, test } from "bun:test";
+import { stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { invalidateCookieSync, logoutPublic, requestPublicSessionCheck } from "../../api/session";
 import type { DomElement } from "../shell/navigation-fixture.test";
@@ -80,25 +81,15 @@ async function retry(page: CompetitionPage, first: SentRequest): Promise<SentReq
 }
 
 function focusAfterDismiss(page: CompetitionPage, dismiss: DomElement): DomElement | null {
-  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const elementDescriptor = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: { getElementById: (id: string) => page.find((element) => element.attributes.id === id) },
+  const restoreDocument = stubGlobal("document", {
+    getElementById: (id: string) => page.find((element) => element.attributes.id === id),
   });
-  Object.defineProperty(globalThis, "HTMLElement", {
-    configurable: true,
-    value: dismiss.constructor,
-  });
-  try {
-    dispatch(dismiss, "Click");
-    return page.find((element) => element.attributes.focused === true);
-  } finally {
-    if (documentDescriptor === undefined) Reflect.deleteProperty(globalThis, "document");
-    else Object.defineProperty(globalThis, "document", documentDescriptor);
-    if (elementDescriptor === undefined) Reflect.deleteProperty(globalThis, "HTMLElement");
-    else Object.defineProperty(globalThis, "HTMLElement", elementDescriptor);
-  }
+  const restoreElement = stubGlobal("HTMLElement", dismiss.constructor);
+  dispatch(dismiss, "Click");
+  const focused = page.find((element) => element.attributes.focused === true);
+  restoreDocument();
+  restoreElement();
+  return focused;
 }
 
 test("已发出的直接出价在生产看板卸载后照常收包，原样重试成功仅回显一次", async () => {

@@ -1,11 +1,13 @@
 // 登记与本人挂单测试：真实 Solid 懒加载、受控身份、浏览器存储和脱敏 HTTP 夹具。
 
+import { resolve } from "node:path";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type { CommandReceipt } from "@auction/contracts/dto/public/consignment";
 import type {
   ListingViewV2,
   OwnedListingV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 
 import { solidRenderer } from "../../../../tooling/test-solid-render";
@@ -13,16 +15,9 @@ import type { createPublicShellSession } from "../shell/session";
 import { ALICE, BOB } from "../shell/session-fixture";
 import { detail } from "./order-fixture.test";
 import { mountPublicPage, settle } from "./page-mount-fixture";
+import { SHARED_SOURCES } from "./pages-fixture";
 import { controlEvent, LISTING_A, LISTINGS_PATH, type RequestRecord } from "./read-fixture.test";
 
-export { createEffect as effect, createMemo as memo } from "solid-js";
-export {
-  createComponent,
-  insert,
-  insertNode,
-  setProp,
-} from "../catalog/command-scope-fixture.test";
-export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
 export { ALICE, BOB };
 
 export const OWNED_PATH = "/api/v2/me/consignment/listings";
@@ -166,7 +161,7 @@ export function receipt(
 }
 
 export function acceptedReceipt(result = receipt()): Response {
-  return Response.json({ code: "accepted", message: "", data: result }, { status: 202 });
+  return okResponse(result, { status: 202, code: "accepted" });
 }
 
 export function expectedUser(request: RequestRecord | undefined): string | null {
@@ -214,7 +209,7 @@ export function pageData(url: URL, items: OwnedListingV2[], total = items.length
 const load = solidRenderer({
   namespace: "private-consignment-render",
   root: import.meta.dir,
-  runtime: import.meta.path,
+  runtime: resolve(import.meta.dir, "./pages-fixture.ts"),
   sources: [
     "./filter-controls.tsx",
     "./pager.tsx",
@@ -237,16 +232,8 @@ const load = solidRenderer({
     "./detail.tsx",
     "./read-view.tsx",
     "../router/route.ts",
-    "../../../../shared/src/router/index.tsx",
+    ...SHARED_SOURCES,
     "../../../../shared/src/router/outlet.tsx",
-    "../../../../shared/src/router/link.tsx",
-    "../../../../shared/src/ui/components/async-state.tsx",
-    "../../../../shared/src/ui/components/notice.tsx",
-    "../../../../shared/src/ui/components/page-header.tsx",
-    "../../../../shared/src/ui/components/drawer.tsx",
-    "../../../../shared/src/ui/components/dialog.tsx",
-    "../../../../shared/src/ui/components/kv.tsx",
-    "../../../../shared/src/ui/components/time.tsx",
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
   ],

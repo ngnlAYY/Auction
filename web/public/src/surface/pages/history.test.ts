@@ -8,6 +8,7 @@ import {
   overrideContext,
   stubFetch,
 } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -127,11 +128,7 @@ test.each([1001, 1002])("往期拍卖第 %i 页在 GET 前收敛到后端偏移�
   resetStoreForTest();
   cleanupAfterTest(resetStoreForTest);
   const fetcher = spyOn(globalThis, "fetch").mockResolvedValue(
-    Response.json({
-      code: "ok",
-      message: "ok",
-      data: { auctions: [], page: 1001, page_size: 10, total: 10_010 },
-    }),
+    okResponse({ auctions: [], page: 1001, page_size: 10, total: 10_010 }, { message: "ok" }),
   );
   cleanupAfterTest(() => fetcher.mockRestore());
   const mounted = mountReadPage(`/auctions?page=${page}&page_size=10`, AuctionList);

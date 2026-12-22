@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
@@ -174,27 +175,23 @@ test("useConsignmentCatalogQuery 序列化省略默认值并回写非默认新�
     handle = useConsignmentCatalogQuery();
     return rootDispose;
   });
-  try {
-    flush();
-    if (handle === null) throw new Error("未挂载寄售查询钩子");
-    const queryHandle: ReturnType<typeof useConsignmentCatalogQuery> = handle;
-    queryHandle.push({
-      ...DEFAULT_CONSIGNMENT_QUERY,
-      state: "available",
-      allowOffers: true,
-      maxLevel: 500,
-      includeUnleveled: false,
-      sort: "price_asc",
-    });
-    expect(installed.fake.location.search).toBe(
-      "?state=available&offers=true&max_level=500&include_unleveled=false&sort=price_asc",
-    );
-    queryHandle.push(DEFAULT_CONSIGNMENT_QUERY);
-    expect(installed.fake.location.search).toBe("");
-  } finally {
-    dispose();
-    installed.restore();
-  }
+  cleanupAfterTest(dispose);
+  flush();
+  if (handle === null) throw new Error("未挂载寄售查询钩子");
+  const queryHandle: ReturnType<typeof useConsignmentCatalogQuery> = handle;
+  queryHandle.push({
+    ...DEFAULT_CONSIGNMENT_QUERY,
+    state: "available",
+    allowOffers: true,
+    maxLevel: 500,
+    includeUnleveled: false,
+    sort: "price_asc",
+  });
+  expect(installed.fake.location.search).toBe(
+    "?state=available&offers=true&max_level=500&include_unleveled=false&sort=price_asc",
+  );
+  queryHandle.push(DEFAULT_CONSIGNMENT_QUERY);
+  expect(installed.fake.location.search).toBe("");
 });
 
 test("Filters 触发状态/可砍价/等级/排序/搜索清除回调与结果统计条和 onClearAll", async () => {
@@ -323,36 +320,34 @@ test("单拍卖世界下 WorldSwitchContext.selectable 为 false 时渲染跨世
     flush();
     return { dispose, tree };
   });
-
-  try {
-    const worldNav = findElement(
-      mounted.tree(),
-      (node) => node.tag === "nav" && node.attributes["aria-label"] === "World",
-    );
-    expect(worldNav).not.toBeNull();
-    const isekaiBtn = findElement(
-      worldNav,
-      (node) => node.tag === "button" && DOMText(node) === "Isekai",
-    );
-    const allBtn = findElement(
-      worldNav,
-      (node) => node.tag === "button" && DOMText(node) === "All worlds",
-    );
-    expect(isekaiBtn).not.toBeNull();
-    expect(allBtn?.attributes["aria-pressed"]).toBe("true");
-
-    controlEvent(isekaiBtn, "onClick");
-    expect(installed.fake.location.searchParams.get("world")).toBe("isekai");
-    expect(installed.fake.location.searchParams.has("consignment_page")).toBe(false);
-    expect(installed.fake.location.searchParams.get("mode")).toBe("direct");
-
-    controlEvent(allBtn, "onClick");
-    expect(installed.fake.location.searchParams.has("world")).toBe(false);
-  } finally {
+  cleanupAfterTest(() => {
     mounted.dispose();
     flush();
-    installed.restore();
-  }
+  });
+
+  const worldNav = findElement(
+    mounted.tree(),
+    (node) => node.tag === "nav" && node.attributes["aria-label"] === "World",
+  );
+  expect(worldNav).not.toBeNull();
+  const isekaiBtn = findElement(
+    worldNav,
+    (node) => node.tag === "button" && DOMText(node) === "Isekai",
+  );
+  const allBtn = findElement(
+    worldNav,
+    (node) => node.tag === "button" && DOMText(node) === "All worlds",
+  );
+  expect(isekaiBtn).not.toBeNull();
+  expect(allBtn?.attributes["aria-pressed"]).toBe("true");
+
+  controlEvent(isekaiBtn, "onClick");
+  expect(installed.fake.location.searchParams.get("world")).toBe("isekai");
+  expect(installed.fake.location.searchParams.has("consignment_page")).toBe(false);
+  expect(installed.fake.location.searchParams.get("mode")).toBe("direct");
+
+  controlEvent(allBtn, "onClick");
+  expect(installed.fake.location.searchParams.has("world")).toBe(false);
 });
 
 test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除与未传 onClearAll 时的缺省重置", async () => {

@@ -4,6 +4,7 @@ import { expect, spyOn, test } from "bun:test";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { PageSizePicker } from "@auction/web-shared/ui/components/pager/size";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
@@ -117,13 +118,10 @@ test("page_level_marker_is_opt_in：页面级标记只在调用方显式传入�
     [base, false],
   ] as const) {
     const mounted = await mountPublicPagerForDiagnostics(props);
-    try {
-      const nav = mounted.find((node) => node.getAttribute("aria-label") === "分页");
-      expect(nav).not.toBeNull();
-      expect(String(nav?.attributes.class).split(" ").includes("ui-pager--page")).toBe(expected);
-    } finally {
-      mounted.dispose();
-    }
+    const nav = mounted.find((node) => node.getAttribute("aria-label") === "分页");
+    expect(nav).not.toBeNull();
+    expect(String(nav?.attributes.class).split(" ").includes("ui-pager--page")).toBe(expected);
+    mounted.dispose();
   }
 });
 
@@ -147,33 +145,27 @@ test("account_pager_is_numbered_with_range_without_size_picker：账户页列表
       locale,
     );
   const multi = await mountAccountPager(25, true);
-  try {
-    const nav = multi.find((node) => node.getAttribute("aria-label") === "分页");
-    expect(nav).not.toBeNull();
-    const classes = String(nav?.attributes.class).split(" ");
-    expect(classes).toContain("ui-pager--numbered");
-    // 不固定到页面底部，也没有每页数量选择器。
-    expect(classes).not.toContain("ui-pager--page");
-    expect(multi.find((node) => node.getAttribute("name") === "page_size")).toBeNull();
-    const range = multi.find((node) => node.getAttribute("class") === "ui-pager__range");
-    expect(range).not.toBeNull();
-    expect(String(range?.nodes[0]?.())).toBe("1–10 / 25 items");
-    expect(range?.nodes).toHaveLength(1);
-    // 多页时外层包装不隐藏。
-    expect(multi.find((node) => node.tag === "div" && node.attributes.hidden === true)).toBeNull();
-  } finally {
-    multi.dispose();
-  }
+  const nav = multi.find((node) => node.getAttribute("aria-label") === "分页");
+  expect(nav).not.toBeNull();
+  const classes = String(nav?.attributes.class).split(" ");
+  expect(classes).toContain("ui-pager--numbered");
+  // 不固定到页面底部，也没有每页数量选择器。
+  expect(classes).not.toContain("ui-pager--page");
+  expect(multi.find((node) => node.getAttribute("name") === "page_size")).toBeNull();
+  const range = multi.find((node) => node.getAttribute("class") === "ui-pager__range");
+  expect(range).not.toBeNull();
+  expect(String(range?.nodes[0]?.())).toBe("1–10 / 25 items");
+  expect(range?.nodes).toHaveLength(1);
+  // 多页时外层包装不隐藏。
+  expect(multi.find((node) => node.tag === "div" && node.attributes.hidden === true)).toBeNull();
+  multi.dispose();
   // 反例：省略 numberedLayout 且无数量选择器时仍是经典布局，没有数字页码与条目范围。
   const classic = await mountAccountPager(25);
-  try {
-    const nav = classic.find((node) => node.getAttribute("aria-label") === "分页");
-    expect(nav).not.toBeNull();
-    expect(String(nav?.attributes.class).split(" ")).not.toContain("ui-pager--numbered");
-    expect(classic.find((node) => node.getAttribute("class") === "ui-pager__range")).toBeNull();
-  } finally {
-    classic.dispose();
-  }
+  const classicNav = classic.find((node) => node.getAttribute("aria-label") === "分页");
+  expect(classicNav).not.toBeNull();
+  expect(String(classicNav?.attributes.class).split(" ")).not.toContain("ui-pager--numbered");
+  expect(classic.find((node) => node.getAttribute("class") === "ui-pager__range")).toBeNull();
+  classic.dispose();
   const single = await mountAccountPager(8, true);
   expect(
     single.find((node) => node.tag === "div" && node.attributes.hidden === true),
@@ -326,43 +318,29 @@ test("开发模式下 Public 分页输入随页码和页长更新且不报非跟
   const page = createCell(2);
   const size = createCell(20);
   const warnings = spyOn(console, "warn");
-  let dispose = () => {};
-  try {
-    const mounted = await mountPublicPagerForDiagnostics({
-      get page() {
-        return page();
-      },
-      get pageSize() {
-        return size();
-      },
-      total: 200,
-      label: "分页",
-      onPageChange: (target) => page.set(target),
-      onPageSizeChange: (target) => size.set(target),
-    });
-    dispose = mounted.dispose;
-    const value = (name: string) =>
-      mounted.find((node) => node.getAttribute("name") === name)?.attributes.value;
-    expect([value("page"), value("page_size"), value("custom_page_size")]).toEqual([
-      "2",
-      "20",
-      "20",
-    ]);
-    page.set(3);
-    size.set(50);
-    flush();
-    expect([value("page"), value("page_size"), value("custom_page_size")]).toEqual([
-      "3",
-      "50",
-      "50",
-    ]);
-    expect(
-      warnings.mock.calls.filter(
-        ([message]) => typeof message === "string" && message.startsWith("[STRICT_READ_UNTRACKED]"),
-      ),
-    ).toEqual([]);
-  } finally {
-    warnings.mockRestore();
-    dispose();
-  }
+  cleanupAfterTest(() => warnings.mockRestore());
+  const mounted = await mountPublicPagerForDiagnostics({
+    get page() {
+      return page();
+    },
+    get pageSize() {
+      return size();
+    },
+    total: 200,
+    label: "分页",
+    onPageChange: (target) => page.set(target),
+    onPageSizeChange: (target) => size.set(target),
+  });
+  const value = (name: string) =>
+    mounted.find((node) => node.getAttribute("name") === name)?.attributes.value;
+  expect([value("page"), value("page_size"), value("custom_page_size")]).toEqual(["2", "20", "20"]);
+  page.set(3);
+  size.set(50);
+  flush();
+  expect([value("page"), value("page_size"), value("custom_page_size")]).toEqual(["3", "50", "50"]);
+  expect(
+    warnings.mock.calls.filter(
+      ([message]) => typeof message === "string" && message.startsWith("[STRICT_READ_UNTRACKED]"),
+    ),
+  ).toEqual([]);
 });

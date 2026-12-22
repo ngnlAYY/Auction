@@ -1,12 +1,14 @@
 // 重新上架：入口只按 allowed_actions 出现；结果未知的命令只能原样重放同一记录。
 
 import { expect, test } from "bun:test";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent } from "solid-js";
 
 import { COMMAND_NOT_SENT } from "../../api/commands";
 import { relistConsignmentListing, relistRejected } from "../../api/consignment-relist";
 
 import { detail } from "./order-fixture.test";
+import { loadPages, mountPage } from "./pages-fixture";
 import {
   ALICE,
   DETAIL,
@@ -27,7 +29,6 @@ import {
   throwingHeaders,
   withStringifyFailure,
 } from "./read-fixture.test";
-import { loadPages, mountPage } from "./rights-fixture.test";
 
 const RELIST_PATH = `/api/v2/consignment/listings/${LISTING_A}/relist`;
 const RECEIPTS = "/api/v2/me/consignment/commands/";
@@ -172,10 +173,8 @@ test("200 回执的 command_id 不符按 invalid_response：记录保留，不�
   const { page, first } = await afterUnknown((request) => {
     const reply = relisted(request);
     return reply.clone().status === 200
-      ? Response.json({
-          code: "ok",
-          message: "ok",
-          data: {
+      ? okResponse(
+          {
             schema_version: 2,
             operation: "relist",
             disposition: "relisted",
@@ -186,7 +185,8 @@ test("200 回执的 command_id 不符按 invalid_response：记录保留，不�
             price: 101,
             generation: 2,
           },
-        })
+          { message: "ok" },
+        )
       : reply;
   });
   expect(page.text()).not.toContain("The item is on sale again.");
@@ -198,19 +198,16 @@ test("重列在置位前抛异常判未发送，fetch 之后抛异常判结果�
   const relist = () =>
     relistConsignmentListing(ALICE.user_id, LISTING_A, command, new AbortController().signal);
   const unsent = fakeFetch(() => response({}));
-  try {
-    const result = await withStringifyFailure(relist);
-    expect(result).toEqual({ ok: false, error: COMMAND_NOT_SENT });
-    expect(unsent.requests).toHaveLength(0);
-    if (!result.ok) expect(relistRejected(result.error, false)).toBe(true);
-  } finally {
-    unsent.restore();
-  }
+  const unsentResult = await withStringifyFailure(relist);
+  expect(unsentResult).toEqual({ ok: false, error: COMMAND_NOT_SENT });
+  expect(unsent.requests).toHaveLength(0);
+  if (!unsentResult.ok) expect(relistRejected(unsentResult.error, false)).toBe(true);
+  unsent.restore();
   const sent = fakeFetch(() => throwingHeaders(response({})));
-  const result = await relist();
-  expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
+  const sentResult = await relist();
+  expect(sentResult).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
   expect(sent.requests).toHaveLength(1);
-  if (!result.ok) expect(relistRejected(result.error, false)).toBe(false);
+  if (!sentResult.ok) expect(relistRejected(sentResult.error, false)).toBe(false);
 });
 
 test("relistRejected 正确区分 404 consignment_disabled 与写前外壳码的首次和重放", () => {
@@ -249,22 +246,19 @@ test("重列软关闭返回 404 consignment_disabled 时结案并清理未决槽
       return failure(404, "consignment_disabled");
     });
     const page = await openRelist();
-    try {
+    await settle();
+    controlEvent(page.button(RELIST), "onClick");
+    await settle();
+    if (replayScenario) {
+      expect(page.storage.get(PENDING_KEY)).not.toBe("null");
+      controlEvent(page.button(RETRY), "onClick");
       await settle();
-      controlEvent(page.button(RELIST), "onClick");
-      await settle();
-      if (replayScenario) {
-        expect(page.storage.get(PENDING_KEY)).not.toBe("null");
-        controlEvent(page.button(RETRY), "onClick");
-        await settle();
-      }
-      expect(page.storage.get(PENDING_KEY)).toBe("null");
-      expect(page.button(RETRY)).toBeNull();
-      expect(page.text()).toContain("The consignment market is disabled.");
-    } finally {
-      page.dispose();
-      transport.restore();
     }
+    expect(page.storage.get(PENDING_KEY)).toBe("null");
+    expect(page.button(RETRY)).toBeNull();
+    expect(page.text()).toContain("The consignment market is disabled.");
+    page.dispose();
+    transport.restore();
   }
 });
 
@@ -272,13 +266,10 @@ test("重放遇写前 400 invalid_listing_request 保留原未决命令，首次
   const { page, transport, first } = await afterUnknown(() =>
     failure(400, "invalid_listing_request"),
   );
-  try {
-    expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
-    expect(page.button(RETRY)).not.toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
+  expect(page.button(RETRY)).not.toBeNull();
+  page.dispose();
+  transport.restore();
 
   fakeFetch((request) =>
     isWrite(request) ? failure(400, "invalid_listing_request") : response(recovered(["relist"])),

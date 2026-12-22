@@ -9,6 +9,7 @@ import { err, ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
 import { openRouter } from "@auction/web-shared/router/test-window";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import {
   type Context,
@@ -277,14 +278,12 @@ test("已有生效代理时直接出价标签带悬停说明，没有代理时�
     [null, undefined],
   ] as const) {
     const mounted = mountBidBoard(proxy);
-    try {
-      await mounted.openFromCurrent();
-      const tab = mounted.directTab();
-      expect(tab?.attributes.disabled).toBe(proxy !== null);
-      expect(tab?.attributes.title).toBe(expected);
-    } finally {
-      mounted.close();
-    }
+    cleanupAfterTest(mounted.close);
+    await mounted.openFromCurrent();
+    const tab = mounted.directTab();
+    expect(tab?.attributes.disabled).toBe(proxy !== null);
+    expect(tab?.attributes.title).toBe(expected);
+    mounted.close();
   }
 });
 
@@ -339,10 +338,8 @@ test("实际宿主跨后退保留在途竞价和原样重试入口", async () =>
   expect(mounted.requests).toHaveLength(2);
   expect(replayed?.body).toBe(first?.body);
   replayed?.respond(
-    Response.json({
-      code: "ok",
-      message: "ok",
-      data: {
+    okResponse(
+      {
         bid: {
           lot_id: LOT_ID,
           current_price: 2000,
@@ -351,7 +348,8 @@ test("实际宿主跨后退保留在途竞价和原样重试入口", async () =>
           leading: true,
         },
       },
-    }),
+      { message: "ok" },
+    ),
   );
   await Bun.sleep(0);
   flush();

@@ -13,6 +13,7 @@ import {
   stubFetch,
   stubGlobal,
 } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createEffect, createRoot, flush } from "solid-js";
 
 import {
@@ -57,7 +58,7 @@ test("supported_worlds_still_returns_disabled_supported_worlds：全部受支持
 });
 
 function worldsReply(worlds: WorldsResponse): Response {
-  return Response.json({ code: "ok", message: "ok", data: worlds });
+  return okResponse(worlds, { message: "ok" });
 }
 
 function worldsUnavailable(): Response {
@@ -164,12 +165,9 @@ test("world_switch_controller_filters_disabled_worlds_and_orders_main_first：�
       },
     },
   });
-  try {
-    await waitFor(() => !onlyMain.controller.selectable());
-    expect(onlyMain.controller.options()).toEqual([{ value: "main", disabled: false }]);
-  } finally {
-    onlyMain.dispose();
-  }
+  await waitFor(() => !onlyMain.controller.selectable());
+  expect(onlyMain.controller.options()).toEqual([{ value: "main", disabled: false }]);
+  onlyMain.dispose();
 
   const both = mountWorldSwitch({
     worlds: {
@@ -222,13 +220,10 @@ test("非法场次的地址不会被自动改成开放世界", async () => {
   ]);
   const search = "?world=isekai&auction=truncated&page=3";
   const invalid = mountWorldSwitch({ worlds, initialUrl: `/${search}` });
-  try {
-    await flushWorlds();
-    expect(invalid.browserSearch()).toBe(search);
-    expect(invalid.selected.peek()).toBe("isekai");
-  } finally {
-    invalid.dispose();
-  }
+  await flushWorlds();
+  expect(invalid.browserSearch()).toBe(search);
+  expect(invalid.selected.peek()).toBe("isekai");
+  invalid.dispose();
 
   const current = mountWorldSwitch({
     worlds,
@@ -420,57 +415,50 @@ test.each([true, false])(
 );
 
 function mobileHref(mounted: ReturnType<typeof mountWorldSwitch>, target: string): string {
-  const jsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-  if (jsx === undefined) {
+  if (!("jsx" in globalThis)) {
     throw new Error("测试 JSX 转译未装配");
   }
   const links: string[] = [];
-  Object.defineProperty(globalThis, "jsx", {
-    ...jsx,
-    value(tag: unknown, attrs: Record<string, unknown> | null) {
-      if ((tag === Link || tag === MenuLink) && typeof attrs?.href === "string") {
-        links.push(attrs.href);
-      }
-      return null;
-    },
+  const restoreJsx = stubGlobal("jsx", (tag: unknown, attrs: Record<string, unknown> | null) => {
+    if ((tag === Link || tag === MenuLink) && typeof attrs?.href === "string") {
+      links.push(attrs.href);
+    }
+    return null;
   });
-  const previousSession = PublicSessionResourceContext.defaultValue;
-  try {
-    createRoot((dispose) => {
-      cleanupAfterTest(dispose);
-      const snapshot = createCell<PublicSessionResult | undefined>(
-        ok({
-          authenticated: true,
-          user_id: "00000000-0000-4000-8000-000000000031",
-          username: "viewer",
-          expires_at: null,
-          absolute_expires_at: null,
-        }),
-      );
-      const session: PublicSessionResource = Object.assign(snapshot, {
-        state: (): "ready" => "ready",
-        restart() {},
-        cancel() {},
-        clear: () => snapshot.set(undefined),
-      });
-      PublicSessionResourceContext.defaultValue = session;
-      const route = mounted.router.current();
-      const world = worldScopeNavigationWorld(
-        mounted.query.peek(),
-        route.kind === "matched" ? route.name : null,
-      );
-      NavigationLinks({
-        auctionHomeHref: worldScopeHref("/", world),
-        currentRoute: route,
-        scopedHref: (path) => worldScopeHref(path, world),
-        resetHomeQuery: false,
-        onHome() {},
-      });
+  let restoreSession = (): void => {};
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const snapshot = createCell<PublicSessionResult | undefined>(
+      ok({
+        authenticated: true,
+        user_id: "00000000-0000-4000-8000-000000000031",
+        username: "viewer",
+        expires_at: null,
+        absolute_expires_at: null,
+      }),
+    );
+    const session: PublicSessionResource = Object.assign(snapshot, {
+      state: (): "ready" => "ready",
+      restart() {},
+      cancel() {},
+      clear: () => snapshot.set(undefined),
     });
-  } finally {
-    PublicSessionResourceContext.defaultValue = previousSession;
-    Object.defineProperty(globalThis, "jsx", jsx);
-  }
+    restoreSession = overrideContext(PublicSessionResourceContext, session);
+    const route = mounted.router.current();
+    const world = worldScopeNavigationWorld(
+      mounted.query.peek(),
+      route.kind === "matched" ? route.name : null,
+    );
+    NavigationLinks({
+      auctionHomeHref: worldScopeHref("/", world),
+      currentRoute: route,
+      scopedHref: (path) => worldScopeHref(path, world),
+      resetHomeQuery: false,
+      onHome() {},
+    });
+  });
+  restoreSession();
+  restoreJsx();
   const href = links.find((link) => new URL(link, mounted.location).pathname === target);
   if (href === undefined) {
     throw new Error(`手机导航缺少链接 ${target}`);

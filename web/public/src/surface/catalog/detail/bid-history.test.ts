@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { PublicBidLogEntryResponse } from "@auction/contracts/dto/public/catalog/history";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush, mapArray } from "solid-js";
 
 import { bidHistoryRows } from "../rows";
@@ -56,32 +57,29 @@ test("插入新出价后复用原论坛记录与落败代理行，删除时释�
   };
   const bids = createCell([FORUM_BID, PROXY_BID]);
   createRoot((dispose) => {
-    try {
-      const mapped = mapArray(
-        () => bidHistoryRows(bids()),
-        (row) => ({ record: row }),
-        { keyed: bidHistoryRowKey },
-      );
-      const [focused, proxy, defeated] = mapped();
-      expect(focused?.record().source_post_url).toBe(FORUM_BID.source_post_url);
-      expect(defeated?.record().id).toBe(`${PROXY_BID.id}-defeated`);
+    cleanupAfterTest(dispose);
+    const mapped = mapArray(
+      () => bidHistoryRows(bids()),
+      (row) => ({ record: row }),
+      { keyed: bidHistoryRowKey },
+    );
+    const [focused, proxy, defeated] = mapped();
+    expect(focused?.record().source_post_url).toBe(FORUM_BID.source_post_url);
+    expect(defeated?.record().id).toBe(`${PROXY_BID.id}-defeated`);
 
-      bids.set([newer, { ...FORUM_BID, valid: false }, { ...PROXY_BID }]);
-      flush();
-      const [newRow, oldRow, oldProxy, oldDefeated] = mapped();
-      expect(oldRow).toBe(focused);
-      expect(oldProxy).toBe(proxy);
-      expect(oldDefeated).toBe(defeated);
-      expect(oldRow?.record().source_post_url).toBe(FORUM_BID.source_post_url);
-      expect(oldRow?.record().valid).toBe(false);
-      expect(newRow?.record().source_post_url).toBe(newer.source_post_url);
+    bids.set([newer, { ...FORUM_BID, valid: false }, { ...PROXY_BID }]);
+    flush();
+    const [newRow, oldRow, oldProxy, oldDefeated] = mapped();
+    expect(oldRow).toBe(focused);
+    expect(oldProxy).toBe(proxy);
+    expect(oldDefeated).toBe(defeated);
+    expect(oldRow?.record().source_post_url).toBe(FORUM_BID.source_post_url);
+    expect(oldRow?.record().valid).toBe(false);
+    expect(newRow?.record().source_post_url).toBe(newer.source_post_url);
 
-      bids.set([newer]);
-      flush();
-      expect(mapped()).toHaveLength(1);
-      expect(mapped()[0]).toBe(newRow);
-    } finally {
-      dispose();
-    }
+    bids.set([newer]);
+    flush();
+    expect(mapped()).toHaveLength(1);
+    expect(mapped()[0]).toBe(newRow);
   });
 });
