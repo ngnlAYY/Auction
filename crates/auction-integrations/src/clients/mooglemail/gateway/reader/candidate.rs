@@ -3,6 +3,7 @@
 //! 运行凭据、会话或账号忙状态。探测分两段：排队到发出边界由调用方等待，发出交给调用方的独立
 //! 任务走完。
 
+use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 
 use super::MoogleMailGateway;
@@ -39,7 +40,7 @@ impl CandidateProbe {
         let mut body = self.read.send().await?;
         // 余额页可能含账号内容；解析后（包括失败）都必须清零，不能把明文留给分配器复用。
         let parsed = self.parser.parse_balance(&body, self.world, Timestamp::now());
-        crate::clients::mooglemail::wipe_bytes(&mut body);
+        zeroize_bytes(&mut body);
         parsed.map(|_| ())
     }
 }

@@ -23,25 +23,18 @@ use auction_application::operations::{
     WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS, WorkerEquipmentReadRequest, WorkerEquipmentReadResponse,
     WorkerRecoveryScanRequest, WorkerRecoveryScanResponse, WorkerRemoteReadError,
     WorkerRemoteReadFuture, WorkerRemoteReadPort, WorkerSentLookupRequest,
-    WorkerSentLookupResponse, valid_control_socket_path,
+    WorkerSentLookupResponse,
 };
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+use control_client::{BoundedReadError, read_bounded, unix_client};
 
 /// 装备读取与凭据检查等小响应的上限。
 const MAX_RESPONSE_BYTES: usize = 1 << 20;
 /// Sent 核查与恢复扫描的合法响应包含数千条摘要与数万个论坛楼层，1 MiB 会误判为不兼容；
 /// 按路由放大，但仍保留硬上界，不能把对端响应当无界缓冲。
 const MAX_RECOVERY_RESPONSE_BYTES: usize = 16 << 20;
-
-/// 构造期错误；运行期错误统一走 `WorkerRemoteReadError`。
-#[derive(Debug, thiserror::Error)]
-pub enum WorkerRemoteReadClientError {
-    #[error("Worker control socket 路径无效")]
-    InvalidSocketPath,
-    #[error("Worker control client 建立失败：{0}")]
-    Client(#[source] std::io::Error),
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,22 +55,10 @@ impl WorkerRemoteReadClient {
     pub fn new(
         socket_path: impl AsRef<Path>,
         request_timeout: Duration,
-    ) -> Result<Self, WorkerRemoteReadClientError> {
-        let socket_path = socket_path.as_ref().to_owned();
-        if !valid_control_socket_path(&socket_path) {
-            return Err(WorkerRemoteReadClientError::InvalidSocketPath);
-        }
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        // 与状态/命令 client 同口径：禁止传输层协议级重放，命令投递次数只由调用方的持久幂等标识决定。
-        let client = reqwest::Client::builder()
-            .unix_socket(socket_path)
-            .no_proxy()
-            .timeout(request_timeout.min(Duration::from_secs(WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS)))
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|error| WorkerRemoteReadClientError::Client(std::io::Error::other(error)))?;
-        Ok(Self { client })
+    ) -> Result<Self, WorkerControlClientBuildError> {
+        let timeout =
+            request_timeout.min(Duration::from_secs(WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS));
+        Ok(Self { client: unix_client(socket_path.as_ref(), timeout)? })
     }
 
     async fn post<I, T>(
@@ -145,17 +126,11 @@ impl WorkerRemoteReadClient {
         {
             return Err(WorkerRemoteReadError::Incompatible);
         }
-        if response.content_length().is_some_and(|length| length > maximum_response_bytes as u64) {
-            return Err(WorkerRemoteReadError::Incompatible);
-        }
-        let mut raw = Vec::new();
-        let mut response = response;
-        while let Some(chunk) = response.chunk().await.map_err(classify_request_error)? {
-            if chunk.len() > maximum_response_bytes - raw.len() {
-                return Err(WorkerRemoteReadError::Incompatible);
-            }
-            raw.extend_from_slice(&chunk);
-        }
+        let raw =
+            read_bounded(response, maximum_response_bytes).await.map_err(|error| match error {
+                BoundedReadError::Transport(error) => classify_request_error(error),
+                BoundedReadError::TooLarge => WorkerRemoteReadError::Incompatible,
+            })?;
         let envelope: Envelope<T> =
             serde_json::from_slice(&raw).ok().ok_or(WorkerRemoteReadError::Incompatible)?;
         if envelope.message.is_empty() {
@@ -236,6 +211,7 @@ mod tests {
     use std::path::PathBuf;
 
     use auction_application::operations::WorkerRemoteReadPort;
+    use auction_application::operations::valid_control_socket_path;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::UnixListener,
@@ -424,11 +400,11 @@ mod tests {
     async fn invalid_socket_paths_are_rejected_before_connecting() {
         assert!(matches!(
             WorkerRemoteReadClient::new("relative/control.sock", Duration::from_secs(1)),
-            Err(WorkerRemoteReadClientError::InvalidSocketPath)
+            Err(WorkerControlClientBuildError::InvalidSocketPath)
         ));
         assert!(matches!(
             WorkerRemoteReadClient::new("/tmp/../etc/control.sock", Duration::from_secs(1)),
-            Err(WorkerRemoteReadClientError::InvalidSocketPath)
+            Err(WorkerControlClientBuildError::InvalidSocketPath)
         ));
         // 与 Worker 绑定同一规则：未规范化或超过 100 字节的路径服务端不会绑定，客户端也不接受。
         let over_limit = format!("/run/{}", "s".repeat(96));
@@ -436,7 +412,7 @@ mod tests {
         {
             assert!(matches!(
                 WorkerRemoteReadClient::new(path, Duration::from_secs(1)),
-                Err(WorkerRemoteReadClientError::InvalidSocketPath)
+                Err(WorkerControlClientBuildError::InvalidSocketPath)
             ));
             assert!(matches!(
                 WorkerControlClient::new(path, Duration::from_secs(1)),

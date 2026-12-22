@@ -2,6 +2,7 @@
 //! 只实现 `WorkerControlPort`：状态、邮件进度、外部账号快照与唤醒命令。协议常量与线上
 //! DTO 由 `auction-application` 拥有；本模块只保留传输、超时与稳定错误分类。
 
+use std::path::Path;
 use std::time::Duration;
 
 use auction_application::core::ApplicationFuture;
@@ -35,7 +36,7 @@ pub enum WorkerControlClientError {
     Rejected,
 }
 
-/// 构造期错误；运行期错误统一走 `WorkerControlClientError`。
+/// 两类 Worker control client 共用的构造期错误；运行期错误各走自己的分类。
 #[derive(Debug, thiserror::Error)]
 pub enum WorkerControlClientBuildError {
     #[error("Worker control socket 路径无效")]
@@ -53,24 +54,10 @@ pub struct WorkerControlClient {
 impl WorkerControlClient {
     /// 创建 client；不会在构造期间连接 socket。
     pub fn new(
-        socket_path: impl AsRef<std::path::Path>,
+        socket_path: impl AsRef<Path>,
         request_timeout: Duration,
     ) -> Result<Self, WorkerControlClientBuildError> {
-        let socket_path = socket_path.as_ref().to_owned();
-        if !valid_control_socket_path(&socket_path) {
-            return Err(WorkerControlClientBuildError::InvalidSocketPath);
-        }
-        // Worker control 使用 reqwest，即使通过 Unix socket 连接也需要先安装 Rustls provider。
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
-            .unix_socket(socket_path)
-            .no_proxy()
-            .timeout(request_timeout)
-            .redirect(Policy::none())
-            .retry(reqwest::retry::never())
-            .build()
-            .map_err(|error| WorkerControlClientBuildError::Client(std::io::Error::other(error)))?;
-        Ok(Self { client })
+        Ok(Self { client: unix_client(socket_path.as_ref(), request_timeout)? })
     }
 
     /// 读取 Worker control 状态；错误只保留稳定分类。
@@ -121,7 +108,7 @@ impl WorkerControlClient {
         request = request
             .header(WORKER_CONTROL_HEADER_REQUEST_ID, &request_id)
             .header(WORKER_CONTROL_HEADER_VERSION, WORKER_CONTROL_PROTOCOL_VERSION);
-        let mut response = request.send().await.map_err(classify_request_error)?;
+        let response = request.send().await.map_err(classify_request_error)?;
         let status = response.status();
         if status == reqwest::StatusCode::GATEWAY_TIMEOUT {
             return Err(WorkerControlClientError::Timeout);
@@ -150,17 +137,11 @@ impl WorkerControlClient {
         {
             return Err(WorkerControlClientError::Incompatible);
         }
-        if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
-            return Err(WorkerControlClientError::Incompatible);
-        }
-        // Content-Length 可以缺失；逐块检查，不能先无界收集正文再拒绝超限响应。
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(classify_request_error)? {
-            if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
-                return Err(WorkerControlClientError::Incompatible);
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body =
+            read_bounded(response, MAX_RESPONSE_BYTES).await.map_err(|error| match error {
+                BoundedReadError::Transport(error) => classify_request_error(error),
+                BoundedReadError::TooLarge => WorkerControlClientError::Incompatible,
+            })?;
         let envelope: WorkerControlEnvelope<T> =
             serde_json::from_slice(&body).map_err(|error| {
                 // 解码错误只记录形状与位置，不记录响应正文。
@@ -172,6 +153,51 @@ impl WorkerControlClient {
         }
         envelope.data.ok_or(WorkerControlClientError::Incompatible)
     }
+}
+
+/// 建立 UDS-only reqwest client；不会在构造期间连接 socket。禁止传输层协议级重放，命令投递
+/// 次数只由调用方的持久幂等标识决定。
+pub(super) fn unix_client(
+    socket_path: &Path,
+    request_timeout: Duration,
+) -> Result<reqwest::Client, WorkerControlClientBuildError> {
+    if !valid_control_socket_path(socket_path) {
+        return Err(WorkerControlClientBuildError::InvalidSocketPath);
+    }
+    // Worker control 使用 reqwest，即使通过 Unix socket 连接也需要先安装 Rustls provider。
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .unix_socket(socket_path.to_owned())
+        .no_proxy()
+        .timeout(request_timeout)
+        .redirect(Policy::none())
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|error| WorkerControlClientBuildError::Client(std::io::Error::other(error)))
+}
+
+/// 限长读正文的失败原因，由调用方映射到各自的错误分类。
+pub(super) enum BoundedReadError {
+    Transport(reqwest::Error),
+    TooLarge,
+}
+
+/// Content-Length 可以缺失；逐块检查，不能先无界收集正文再拒绝超限响应。
+pub(super) async fn read_bounded(
+    mut response: reqwest::Response,
+    maximum: usize,
+) -> Result<Vec<u8>, BoundedReadError> {
+    if response.content_length().is_some_and(|length| length > maximum as u64) {
+        return Err(BoundedReadError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(BoundedReadError::Transport)? {
+        if chunk.len() > maximum - body.len() {
+            return Err(BoundedReadError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 fn classify_request_error(error: reqwest::Error) -> WorkerControlClientError {

@@ -38,6 +38,24 @@ pub(super) enum GatePoll {
     Expired,
 }
 
+/// 前台插到首个后台之前，后台排到队尾；同类保持登记顺序。请求门与单持有者锁共用。
+pub(crate) fn enqueue_by_class<T>(
+    queue: &mut VecDeque<(T, GateClass)>,
+    ticket: T,
+    class: GateClass,
+) {
+    match class {
+        GateClass::Foreground => {
+            let index = queue
+                .iter()
+                .position(|(_, queued)| *queued == GateClass::Background)
+                .unwrap_or(queue.len());
+            queue.insert(index, (ticket, class));
+        }
+        GateClass::Background => queue.push_back((ticket, class)),
+    }
+}
+
 /// 容量为 1 的分级令牌桶状态机：无突发、总量不超过配置间隔、后台请求按保底获得份额。
 #[derive(Debug)]
 pub(super) struct PriorityGateState {
@@ -71,17 +89,7 @@ impl PriorityGateState {
                 break candidate;
             }
         };
-        match class {
-            GateClass::Foreground => {
-                let index = self
-                    .queue
-                    .iter()
-                    .position(|(_, queued)| *queued == GateClass::Background)
-                    .unwrap_or(self.queue.len());
-                self.queue.insert(index, (ticket, class));
-            }
-            GateClass::Background => self.queue.push_back((ticket, class)),
-        }
+        enqueue_by_class(&mut self.queue, ticket, class);
         ticket
     }
 

@@ -33,6 +33,7 @@ use url::Url;
 
 use super::config::EquipmentSourcePolicy;
 use super::parser::{parse_equipment_page, parse_equipment_url};
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::{
     EquipmentKeySealer, EquipmentKeySealerError,
     mooglemail::{MoogleMailClient, MoogleMailCredentialSet, MoogleMailWorld},
@@ -54,12 +55,6 @@ pub struct EquipmentSourceAdapter {
     next_request_at: Mutex<Instant>,
 }
 
-enum EquipmentFetchError {
-    Intake(AdminIntakeError),
-    SessionExpired,
-    Observed(http::EquipmentFetchFailure),
-}
-
 impl EquipmentSourceAdapter {
     async fn read_url_inner(
         &self,
@@ -69,7 +64,7 @@ impl EquipmentSourceAdapter {
         let (target, equipment_id, key) =
             parse_equipment_url(&self.endpoint, &self.policy, &world_id, &equipment_url)?;
         let world = MoogleMailWorld::parse(&world_id).ok_or(AdminIntakeError::InvalidCommand)?;
-        let body = http::SensitiveResponseBody(self.fetch_document_for_world(world, target).await?);
+        let body = SensitiveBytes(self.fetch_document_for_world(world, target).await?);
         let facts = parse_equipment_page(&body.0, &equipment_id)
             .map_err(|reason| diagnostics::source_parse_error("html", reason))?;
         let key = EquipmentKey::new(&key).map_err(|_| AdminIntakeError::InvalidSource)?;

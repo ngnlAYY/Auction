@@ -2,6 +2,7 @@
 
 use std::{collections::HashSet, fmt};
 
+use auction_application::mail::zeroize_bytes;
 use url::form_urlencoded;
 
 use super::{
@@ -253,7 +254,7 @@ fn form_configuration(operation: MoogleMailOperation) -> MoogleMailError {
 
 fn clear_string(value: &mut String) {
     let mut bytes = std::mem::take(value).into_bytes();
-    crate::clients::mooglemail::wipe_bytes(&mut bytes);
+    zeroize_bytes(&mut bytes);
 }
 
 pub(super) fn valid_body(value: &str) -> bool {

@@ -15,7 +15,7 @@ use tokio::time;
 
 mod state;
 
-pub(crate) use state::GateClass;
+pub(crate) use state::{GateClass, enqueue_by_class};
 use state::{GatePoll, GateTicket, LOW_PRIORITY_FLOOR_AFTER, PriorityGateState};
 
 /// 同一账号所有物理请求共享一个门；克隆客户端共享同一份状态。

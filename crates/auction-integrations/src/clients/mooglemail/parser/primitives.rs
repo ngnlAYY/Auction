@@ -6,6 +6,7 @@ use scraper::ElementRef;
 use sha2::{Digest, Sha256};
 
 use super::MAX_MESSAGE_TEXT_BYTES;
+use crate::clients::mooglemail::parser::script::mask_javascript;
 use crate::clients::mooglemail::protocol::valid_opaque_id;
 use crate::clients::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
@@ -39,7 +40,8 @@ pub(crate) fn parse_detail_actions(
         let value = action.value().attr("onclick").unwrap_or_default();
         // 页面可能带 `javascript:`、`; return false` 或不同空白；只按函数调用 token 识别。
         // 注释与字符串字面量是惰性文本，不能当作可执行 handler。
-        let sanitized = strip_inert_script(value);
+        // 只看遮罩后的代码 token；handler 片段是否语法完整不影响按钮判定。
+        let (sanitized, _) = mask_javascript(value);
         let normalized =
             sanitized.chars().filter(|character| !character.is_whitespace()).collect::<String>();
         if let Some(index) = function_call_index(&normalized, "return_mail") {
@@ -92,86 +94,6 @@ fn action_call_boundary(previous: Option<char>) -> bool {
     previous.is_none_or(|character| {
         !(character.is_alphanumeric() || matches!(character, '_' | '$' | '.' | ']' | ')'))
     })
-}
-
-/// 把 `onclick` 处理器里不会执行的注释与字符串字面量替换为空格，只保留代码 token。
-///
-/// 解析器不执行 JS，也不会匹配正则字面量；这里只需保证注释、单双引号与模板字符串中的
-/// 文本（例如 `/* return_mail() */`）不会让预检误以为页面提供了动作按钮。
-fn strip_inert_script(source: &str) -> String {
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum State {
-        Code,
-        LineComment,
-        BlockComment,
-        SingleQuoted,
-        DoubleQuoted,
-        Template,
-    }
-
-    let mut state = State::Code;
-    let mut output = String::with_capacity(source.len());
-    let mut chars = source.chars().peekable();
-    while let Some(character) = chars.next() {
-        match state {
-            State::Code => match character {
-                '/' if chars.peek() == Some(&'/') => {
-                    chars.next();
-                    state = State::LineComment;
-                    output.push_str("  ");
-                }
-                '/' if chars.peek() == Some(&'*') => {
-                    chars.next();
-                    state = State::BlockComment;
-                    output.push_str("  ");
-                }
-                '\'' => {
-                    state = State::SingleQuoted;
-                    output.push(' ');
-                }
-                '"' => {
-                    state = State::DoubleQuoted;
-                    output.push(' ');
-                }
-                '`' => {
-                    state = State::Template;
-                    output.push(' ');
-                }
-                _ => output.push(character),
-            },
-            State::LineComment => {
-                output.push(if character == '\n' { '\n' } else { ' ' });
-                if character == '\n' {
-                    state = State::Code;
-                }
-            }
-            State::BlockComment => {
-                output.push(' ');
-                if character == '*' && chars.peek() == Some(&'/') {
-                    chars.next();
-                    output.push(' ');
-                    state = State::Code;
-                }
-            }
-            State::SingleQuoted | State::DoubleQuoted | State::Template => {
-                output.push(' ');
-                let quote = match state {
-                    State::SingleQuoted => '\'',
-                    State::DoubleQuoted => '"',
-                    State::Template => '`',
-                    _ => unreachable!(),
-                };
-                if character == '\\' {
-                    if let Some(escaped) = chars.next() {
-                        output.push(if escaped == '\n' { '\n' } else { ' ' });
-                    }
-                } else if character == quote {
-                    state = State::Code;
-                }
-            }
-        }
-    }
-    output
 }
 
 pub(crate) fn extract_mid(value: &str) -> Option<String> {
@@ -400,7 +322,7 @@ pub(crate) fn write_digest_string(digest: &mut Sha256, value: &str) {
 mod tests {
     use scraper::Html;
 
-    use super::{parse_detail_actions, strip_inert_script};
+    use super::{mask_javascript, parse_detail_actions};
     use crate::clients::mooglemail::MoogleMailWorld;
 
     fn actions(handler: &str) -> (bool, bool) {
@@ -436,7 +358,7 @@ mod tests {
     #[test]
     fn sanitizer_keeps_code_and_blanks_inert_segments() {
         assert_eq!(
-            strip_inert_script("mooglemail.return_mail()/*x*/;"),
+            mask_javascript("mooglemail.return_mail()/*x*/;").0,
             "mooglemail.return_mail()     ;"
         );
     }

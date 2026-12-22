@@ -1,6 +1,6 @@
 //! MoogleMail 请求、请求门与在途锁的指标守卫。
 
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 
 use auction_application::external_metrics::{
     ExternalMetricsEvent, ExternalMetricsObserver, MailLock, MailLockOutcome, MailOperation,
@@ -10,16 +10,12 @@ use auction_domain::World;
 
 use super::super::mooglemail::{MoogleMailOperation, MoogleMailWorld};
 use super::mapping::mail_operation;
-use super::observation::{observe_dyn_safely, observe_safely};
+use super::observation::{Pending, observe_dyn_safely, observe_safely};
 
-pub(crate) struct MailRequestGuard {
-    observer: Arc<dyn ExternalMetricsObserver>,
-    world: World,
-    operation: MailOperation,
-    completed: bool,
-}
+/// MoogleMail 请求守卫：建立时发开始事件，完成或丢弃时发结束事件。
+pub(crate) type MailRequestGuard = Pending<(World, MailOperation), MailRequestCategory>;
 
-impl MailRequestGuard {
+impl Pending<(World, MailOperation), MailRequestCategory> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
@@ -28,145 +24,68 @@ impl MailRequestGuard {
         let world = World::from(world);
         let operation = mail_operation(operation);
         observe_safely(&observer, ExternalMetricsEvent::MailRequestStarted { world, operation });
-        Self { observer, world, operation, completed: false }
-    }
-
-    pub(crate) fn finish(mut self, category: MailRequestCategory) {
-        self.completed = true;
-        observe_safely(
-            &self.observer,
-            ExternalMetricsEvent::MailRequestFinished {
-                world: self.world,
-                operation: self.operation,
+        Self::new(
+            observer,
+            (world, operation),
+            MailRequestCategory::Canceled,
+            |(world, operation), category, _| ExternalMetricsEvent::MailRequestFinished {
+                world,
+                operation,
                 category,
             },
-        );
+        )
     }
 }
 
-impl Drop for MailRequestGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            observe_safely(
-                &self.observer,
-                ExternalMetricsEvent::MailRequestFinished {
-                    world: self.world,
-                    operation: self.operation,
-                    category: MailRequestCategory::Canceled,
-                },
-            );
-        }
-    }
-}
+/// MoogleMail 请求门排队时长守卫。
+pub(crate) type MailGateWaitGuard = Pending<(World, MailOperation), WaitOutcome>;
 
-pub(crate) struct MailGateWaitGuard {
-    observer: Arc<dyn ExternalMetricsObserver>,
-    world: World,
-    operation: MailOperation,
-    started: Instant,
-    completed: bool,
-}
-
-impl MailGateWaitGuard {
+impl Pending<(World, MailOperation), WaitOutcome> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
         operation: MoogleMailOperation,
     ) -> Self {
-        Self {
+        Self::new(
             observer,
-            world: World::from(world),
-            operation: mail_operation(operation),
-            started: Instant::now(),
-            completed: false,
-        }
-    }
-
-    pub(crate) fn finish(mut self, outcome: WaitOutcome) {
-        self.completed = true;
-        observe_safely(
-            &self.observer,
-            ExternalMetricsEvent::MailGateWait {
-                world: self.world,
-                operation: self.operation,
+            (World::from(world), mail_operation(operation)),
+            WaitOutcome::Canceled,
+            |(world, operation), outcome, waited| ExternalMetricsEvent::MailGateWait {
+                world,
+                operation,
                 outcome,
-                waited: self.started.elapsed(),
+                waited,
             },
-        );
+        )
     }
 }
 
-impl Drop for MailGateWaitGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            observe_safely(
-                &self.observer,
-                ExternalMetricsEvent::MailGateWait {
-                    world: self.world,
-                    operation: self.operation,
-                    outcome: WaitOutcome::Canceled,
-                    waited: self.started.elapsed(),
-                },
-            );
-        }
-    }
-}
+/// 在途锁等待时长守卫；取得锁时调用 `acquired`。
+pub(crate) type MailLockWaitGuard = Pending<(World, MailOperation, MailLock), MailLockOutcome>;
 
-pub(crate) struct MailLockWaitGuard {
-    observer: Arc<dyn ExternalMetricsObserver>,
-    world: World,
-    operation: MailOperation,
-    lock: MailLock,
-    started: Instant,
-    completed: bool,
-}
-
-impl MailLockWaitGuard {
+impl Pending<(World, MailOperation, MailLock), MailLockOutcome> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: MoogleMailWorld,
         operation: MoogleMailOperation,
         lock: MailLock,
     ) -> Self {
-        Self {
+        Self::new(
             observer,
-            world: World::from(world),
-            operation: mail_operation(operation),
-            lock,
-            started: Instant::now(),
-            completed: false,
-        }
-    }
-
-    pub(crate) fn acquired(mut self) {
-        self.completed = true;
-        observe_safely(
-            &self.observer,
-            ExternalMetricsEvent::MailLockWait {
-                world: self.world,
-                operation: self.operation,
-                lock: self.lock,
-                outcome: MailLockOutcome::Acquired,
-                waited: self.started.elapsed(),
+            (World::from(world), mail_operation(operation), lock),
+            MailLockOutcome::Canceled,
+            |(world, operation, lock), outcome, waited| ExternalMetricsEvent::MailLockWait {
+                world,
+                operation,
+                lock,
+                outcome,
+                waited,
             },
-        );
+        )
     }
-}
 
-impl Drop for MailLockWaitGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            observe_safely(
-                &self.observer,
-                ExternalMetricsEvent::MailLockWait {
-                    world: self.world,
-                    operation: self.operation,
-                    lock: self.lock,
-                    outcome: MailLockOutcome::Canceled,
-                    waited: self.started.elapsed(),
-                },
-            );
-        }
+    pub(crate) fn acquired(self) {
+        self.finish(MailLockOutcome::Acquired);
     }
 }
 

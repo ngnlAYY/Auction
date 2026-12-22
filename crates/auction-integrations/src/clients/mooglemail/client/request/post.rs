@@ -12,7 +12,7 @@ use super::super::security::{
     is_state_lock_limited, post_allowed,
 };
 use super::super::{MoogleMailClient, USER_AGENT};
-use super::body::{DiagnosticResponse, SensitiveBytes};
+use super::body::DiagnosticResponse;
 use crate::clients::gate::GateClass;
 use crate::clients::metrics::{MailGateWaitGuard, MailRequestGuard, mail_result, mail_signal};
 use crate::clients::mooglemail::protocol::MoogleMailCookie;
@@ -21,6 +21,7 @@ use crate::clients::mooglemail::{
 };
 use crate::clients::operation_lock::OperationLockGuard;
 use crate::clients::sent_request::SentRequest;
+use crate::cryptobox::secret::SensitiveBytes;
 use crate::safe_diagnostics;
 
 /// 排到发出边界的写入：已取得请求门令牌与在途锁，账号忙与 owner 已复核，写屏障已建立，请求已

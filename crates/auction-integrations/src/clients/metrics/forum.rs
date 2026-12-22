@@ -1,6 +1,6 @@
 //! 论坛请求、私信、写入结果与主题扫描的指标守卫。
 
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 
 use auction_application::external_metrics::{
     ExternalMetricsEvent, ExternalMetricsObserver, ForumOperation, ForumPmCategory, ForumPmOutcome,
@@ -10,97 +10,51 @@ use auction_application::external_metrics::{
 use auction_application::forum::ForumWriteProgress;
 
 use super::super::ehentai::EhentaiError;
-use super::observation::{observe_dyn_safely, observe_safely};
+use super::observation::{Pending, observe_dyn_safely, observe_safely};
 
-pub(crate) struct ForumRequestGuard {
-    observer: Arc<dyn ExternalMetricsObserver>,
-    world: ForumWorld,
-    operation: ForumOperation,
-    completed: bool,
-}
+/// 论坛请求守卫：建立时发开始事件，完成或丢弃时发结束事件。
+pub(crate) type ForumRequestGuard = Pending<(ForumWorld, ForumOperation), ForumRequestCategory>;
 
-impl ForumRequestGuard {
+impl Pending<(ForumWorld, ForumOperation), ForumRequestCategory> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: ForumWorld,
         operation: ForumOperation,
     ) -> Self {
         observe_safely(&observer, ExternalMetricsEvent::ForumRequestStarted { world, operation });
-        Self { observer, world, operation, completed: false }
-    }
-
-    pub(crate) fn finish(mut self, category: ForumRequestCategory) {
-        self.completed = true;
-        observe_safely(
-            &self.observer,
-            ExternalMetricsEvent::ForumRequestFinished {
-                world: self.world,
-                operation: self.operation,
+        Self::new(
+            observer,
+            (world, operation),
+            ForumRequestCategory::Canceled,
+            |(world, operation), category, _| ExternalMetricsEvent::ForumRequestFinished {
+                world,
+                operation,
                 category,
             },
-        );
+        )
     }
 }
 
-impl Drop for ForumRequestGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            observe_safely(
-                &self.observer,
-                ExternalMetricsEvent::ForumRequestFinished {
-                    world: self.world,
-                    operation: self.operation,
-                    category: ForumRequestCategory::Canceled,
-                },
-            );
-        }
-    }
-}
+/// 论坛请求门排队时长守卫。
+pub(crate) type ForumGateWaitGuard = Pending<(ForumWorld, ForumOperation), WaitOutcome>;
 
-pub(crate) struct ForumGateWaitGuard {
-    observer: Arc<dyn ExternalMetricsObserver>,
-    world: ForumWorld,
-    operation: ForumOperation,
-    started: Instant,
-    completed: bool,
-}
-
-impl ForumGateWaitGuard {
+impl Pending<(ForumWorld, ForumOperation), WaitOutcome> {
     pub(crate) fn start(
         observer: Arc<dyn ExternalMetricsObserver>,
         world: ForumWorld,
         operation: ForumOperation,
     ) -> Self {
-        Self { observer, world, operation, started: Instant::now(), completed: false }
-    }
-
-    pub(crate) fn finish(mut self, outcome: WaitOutcome) {
-        self.completed = true;
-        observe_safely(
-            &self.observer,
-            ExternalMetricsEvent::ForumGateWait {
-                world: self.world,
-                operation: self.operation,
+        Self::new(
+            observer,
+            (world, operation),
+            WaitOutcome::Canceled,
+            |(world, operation), outcome, waited| ExternalMetricsEvent::ForumGateWait {
+                world,
+                operation,
                 outcome,
-                waited: self.started.elapsed(),
+                waited,
             },
-        );
-    }
-}
-
-impl Drop for ForumGateWaitGuard {
-    fn drop(&mut self) {
-        if !self.completed {
-            observe_safely(
-                &self.observer,
-                ExternalMetricsEvent::ForumGateWait {
-                    world: self.world,
-                    operation: self.operation,
-                    outcome: WaitOutcome::Canceled,
-                    waited: self.started.elapsed(),
-                },
-            );
-        }
+        )
     }
 }
 
