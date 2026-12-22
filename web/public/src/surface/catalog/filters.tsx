@@ -8,7 +8,6 @@ import { createEffect, For, onCleanup, Show, untrack } from "solid-js";
 import type { CatalogLevelFilter } from "../../api/model";
 import { catalogLevelFilterParse } from "../../api/model";
 import { WorldTabs } from "../board/world";
-import { EquipmentGroupFilter } from "../presentation/mobile";
 import { currentPublicPathname } from "../query";
 import { equipmentGroupLabel } from "./presentation";
 
@@ -53,7 +52,6 @@ export function CatalogGroupFilters(props: {
     <div class="public-auction-group-toolbar">
       {/* 世界切换与装备分组同一行；只有一个世界可选时整组不渲染。 */}
       <WorldTabs />
-      {/* 桌面分组标签与手机原生选择器由 CSS 二选一，共用当前分组与回调。 */}
       <nav
         class="public-auction-filter public-desktop"
         aria-label={t("filter-equipment-group-label")}
@@ -76,10 +74,6 @@ export function CatalogGroupFilters(props: {
           </For>
         </div>
       </nav>
-      <EquipmentGroupFilter
-        active={props.activeEquipmentGroup}
-        onChange={props.onEquipmentGroupChange}
-      />
       <form
         class="public-catalog-level-filter"
         method="get"

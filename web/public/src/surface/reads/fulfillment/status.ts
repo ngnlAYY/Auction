@@ -2,106 +2,51 @@
 
 import type { BadgeTone } from "@auction/web-shared/ui/components/badge";
 
-/** 状态闭集到译文键；解码器已拒绝闭集外的取值，兜底只为不让页面因新状态崩溃。 */
+/** 状态闭集到译文键与语气；颜色只是辅助提示，语义始终由状态文字表达。 */
+const STATUS: Readonly<Record<string, readonly [key: string, tone: BadgeTone]>> = {
+  unsold_return_pending: ["fulfillment-status-unsold-return-pending", "info"],
+  unsold_return_sent: ["fulfillment-status-unsold-return-sent", "info"],
+  unsold_returned: ["fulfillment-status-unsold-returned", "ok"],
+  unsold_return_on_hold: ["fulfillment-status-unsold-return-on-hold", "warn"],
+  payment_mail_pending: ["fulfillment-status-payment-mail-pending", "info"],
+  awaiting_payment: ["fulfillment-status-awaiting-payment", "info"],
+  payment_overdue: ["fulfillment-status-payment-overdue", "warn"],
+  payment_defaulted: ["fulfillment-status-payment-defaulted", "warn"],
+  payment_on_hold: ["fulfillment-status-payment-on-hold", "warn"],
+  returned_by_buyer: ["fulfillment-status-returned-by-buyer", "warn"],
+  returned_on_hold: ["fulfillment-status-returned-on-hold", "warn"],
+  cod_resend_pending: ["fulfillment-status-cod-resend-pending", "info"],
+  cod_resent_awaiting_payment: ["fulfillment-status-cod-resent-awaiting-payment", "info"],
+  cod_return_limit_reached: ["fulfillment-status-cod-return-limit-reached", "warn"],
+  handoff_pending: ["fulfillment-status-handoff-pending", "info"],
+  handoff_sent: ["fulfillment-status-handoff-sent", "info"],
+  handoff_on_hold: ["fulfillment-status-handoff-on-hold", "warn"],
+  handoff_returned_by_buyer: ["fulfillment-status-handoff-returned-by-buyer", "warn"],
+  payout_pending: ["fulfillment-status-payout-pending", "info"],
+  payout_sent: ["fulfillment-status-payout-sent", "info"],
+  payout_on_hold: ["fulfillment-status-payout-on-hold", "warn"],
+  completed: ["fulfillment-status-completed", "ok"],
+  equipment_lost: ["fulfillment-status-equipment-lost", "warn"],
+  voided_return_pending: ["fulfillment-status-voided-return-pending", "danger"],
+  voided_return_sent: ["fulfillment-status-voided-return-sent", "danger"],
+  voided_returned: ["fulfillment-status-voided-returned", "danger"],
+  voided_on_hold: ["fulfillment-status-voided-on-hold", "danger"],
+  voided_refund_pending: ["fulfillment-status-voided-refund-pending", "danger"],
+  voided_relisted: ["fulfillment-status-voided-relisted", "danger"],
+  voided_relist_pending: ["fulfillment-status-voided-relist-pending", "danger"],
+  voided_relist_unavailable: ["fulfillment-status-voided-relist-unavailable", "danger"],
+};
+
+/** 解码器已拒绝闭集外的取值，兜底只为不让页面因新状态崩溃。 */
 export function statusKey(status: string): string {
-  switch (status) {
-    case "unsold_return_pending":
-      return "fulfillment-status-unsold-return-pending";
-    case "unsold_return_sent":
-      return "fulfillment-status-unsold-return-sent";
-    case "unsold_returned":
-      return "fulfillment-status-unsold-returned";
-    case "unsold_return_on_hold":
-      return "fulfillment-status-unsold-return-on-hold";
-    case "payment_mail_pending":
-      return "fulfillment-status-payment-mail-pending";
-    case "awaiting_payment":
-      return "fulfillment-status-awaiting-payment";
-    case "payment_overdue":
-      return "fulfillment-status-payment-overdue";
-    case "payment_defaulted":
-      return "fulfillment-status-payment-defaulted";
-    case "payment_on_hold":
-      return "fulfillment-status-payment-on-hold";
-    case "returned_by_buyer":
-      return "fulfillment-status-returned-by-buyer";
-    case "returned_on_hold":
-      return "fulfillment-status-returned-on-hold";
-    case "cod_resend_pending":
-      return "fulfillment-status-cod-resend-pending";
-    case "cod_resent_awaiting_payment":
-      return "fulfillment-status-cod-resent-awaiting-payment";
-    case "cod_return_limit_reached":
-      return "fulfillment-status-cod-return-limit-reached";
-    case "handoff_pending":
-      return "fulfillment-status-handoff-pending";
-    case "handoff_sent":
-      return "fulfillment-status-handoff-sent";
-    case "handoff_on_hold":
-      return "fulfillment-status-handoff-on-hold";
-    case "handoff_returned_by_buyer":
-      return "fulfillment-status-handoff-returned-by-buyer";
-    case "payout_pending":
-      return "fulfillment-status-payout-pending";
-    case "payout_sent":
-      return "fulfillment-status-payout-sent";
-    case "payout_on_hold":
-      return "fulfillment-status-payout-on-hold";
-    case "completed":
-      return "fulfillment-status-completed";
-    case "equipment_lost":
-      return "fulfillment-status-equipment-lost";
-    case "voided_return_pending":
-      return "fulfillment-status-voided-return-pending";
-    case "voided_return_sent":
-      return "fulfillment-status-voided-return-sent";
-    case "voided_returned":
-      return "fulfillment-status-voided-returned";
-    case "voided_on_hold":
-      return "fulfillment-status-voided-on-hold";
-    case "voided_refund_pending":
-      return "fulfillment-status-voided-refund-pending";
-    case "voided_relisted":
-      return "fulfillment-status-voided-relisted";
-    case "voided_relist_pending":
-      return "fulfillment-status-voided-relist-pending";
-    case "voided_relist_unavailable":
-      return "fulfillment-status-voided-relist-unavailable";
-    default:
-      return "fulfillment-status-unknown";
-  }
+  return tableEntry(status)?.[0] ?? "fulfillment-status-unknown";
 }
 
-/** 颜色只是辅助提示，语义始终由状态文字表达；未知值保留中性样式。 */
+/** 表外的撤销类状态仍按危险色，其余保留中性样式。 */
 export function statusTone(status: string): BadgeTone {
-  switch (status) {
-    case "completed":
-    case "unsold_returned":
-      return "ok";
-    case "unsold_return_pending":
-    case "unsold_return_sent":
-    case "payment_mail_pending":
-    case "awaiting_payment":
-    case "cod_resend_pending":
-    case "cod_resent_awaiting_payment":
-    case "handoff_pending":
-    case "handoff_sent":
-    case "payout_pending":
-    case "payout_sent":
-      return "info";
-    case "unsold_return_on_hold":
-    case "payment_overdue":
-    case "payment_defaulted":
-    case "payment_on_hold":
-    case "returned_by_buyer":
-    case "returned_on_hold":
-    case "cod_return_limit_reached":
-    case "handoff_on_hold":
-    case "handoff_returned_by_buyer":
-    case "payout_on_hold":
-    case "equipment_lost":
-      return "warn";
-    default:
-      return status.startsWith("voided_") ? "danger" : "neutral";
-  }
+  return tableEntry(status)?.[1] ?? (status.startsWith("voided_") ? "danger" : "neutral");
+}
+
+function tableEntry(status: string): readonly [key: string, tone: BadgeTone] | undefined {
+  return Object.hasOwn(STATUS, status) ? STATUS[status] : undefined;
 }

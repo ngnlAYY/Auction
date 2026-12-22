@@ -5,6 +5,9 @@ import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 /** Public 目录与列表的默认每页条数。 */
 export const DEFAULT_PAGE_SIZE = 10;
 
+/** 履约进度接口的每页数量上限；超过时服务端返回 400。页面按上限请求，自定义输入超出时就地提示。 */
+export const MAX_FULFILLMENT_PAGE_SIZE = 100;
+
 /** Public 分页器预设的每页条数选项。 */
 export const PUBLIC_PAGE_SIZES = [10, 20, 50, 100] as const;
 

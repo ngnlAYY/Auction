@@ -130,6 +130,10 @@ function useCatalogLots(readScope: () => CatalogReadScope | null, refreshGenerat
     lots,
     () => readScope() !== null,
     () => readScope()?.auctionId ?? null,
+    () => {
+      const result = lots()?.[2];
+      return result?.ok ? result.value.rows.map((row) => row.lotId) : null;
+    },
   );
   return { lots, lotsRefreshGeneration };
 }

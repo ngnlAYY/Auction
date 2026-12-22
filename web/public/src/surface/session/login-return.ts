@@ -64,13 +64,6 @@ export function safeReturnPath(value: string | null): string {
   return value;
 }
 
-/**
- * 导航里“登录”链接的地址：带“已声明但为空”的查询，显示为裸 `?`。它与地址栏的 `/login`
- * 不相等，所以这条链接在登录页不会被标成当前页。顶栏会话菜单与“会话已在别处结束”提示里的
- * 登录入口直接写 `/login`，它们在登录页会被标成当前页；两者不要混用。
- */
-export const LOGIN_ROUTE_HREF = "/login?";
-
 /** 为需要认证的 CTA 保存当前 pathname 与 search；直接登录入口不携带返回地址。
  *
  * 本函数调用 `useRouter()` / `useContext()`，须在拥有组件宿主的上下文内求值：不能在事件处理器

@@ -29,6 +29,8 @@
 import { createPromiseResolvers } from "@auction/web-shared/platform/promise";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 
+import { noteStaleFallback } from "./stale-reads";
+
 /** 实时视图的缓存有效期：当前拍卖、当前 lots、lot 详情与竞价日志。 */
 export const LIVE_TTL_MILLIS = 60_000;
 /** 目录视图的缓存有效期：拍卖列表、价格历史、历史场次与履约进度。 */
@@ -484,6 +486,7 @@ export async function readOrFetch<T, E>(
           fallbackAllowed(cached.revision)
         ) {
           const fallbackValue = cloneEntryValue<T>(cached.source);
+          noteStaleFallback();
           return ok({
             value: fallbackValue,
             staleFallback: cached.storedAt,

@@ -36,7 +36,6 @@ export interface PublicShellViewProps {
   readonly auctionHomeNeedsQueryReset: () => boolean;
   readonly connectionClass: () => string;
   readonly connectionStateName: () => string;
-  readonly connectionTitle: () => string;
   readonly connectionMessage: () => string;
   readonly tickerTitle: () => string;
   readonly tickerStatus: () => string;
@@ -139,7 +138,7 @@ export function PublicShellView(props: PublicShellViewProps): JSX.Element {
               class={["console-status", props.connectionClass()]}
               data-state={props.connectionStateName()}
               role="status"
-              title={props.connectionTitle()}
+              title={props.connectionMessage()}
             >
               <span class="console-status__label">{props.connectionMessage()}</span>
             </span>

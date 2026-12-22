@@ -5,7 +5,7 @@ import { type Cell, createCell, nextGeneration } from "@auction/web-shared/react
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { escapedSingleLineInput } from "@auction/web-shared/ui/validation";
 import { createEffect } from "solid-js";
 
@@ -33,7 +33,7 @@ function readLotValues(search: string): string[] {
 }
 
 function validLotDraft(value: string): boolean {
-  return !/\p{Cc}/u.test(value) && validLotFilter(rustTrim(value));
+  return !hasControlCharacter(value) && validLotFilter(rustTrim(value));
 }
 
 /** 出价记录与履约共用草稿；延时写入只属于输入时已应用的世界、场次与 lot 筛选。 */

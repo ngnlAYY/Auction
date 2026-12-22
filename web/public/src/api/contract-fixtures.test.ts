@@ -25,15 +25,13 @@ import { decodeBuildHello } from "./decoder/build-hello";
 import {
   decodeAuctionList,
   decodeAuctionListV2,
-  decodeBidLogPage,
-  decodeBlacklist,
-  decodeCompensationLots,
-  decodeCompensationPool,
   decodeCurrentAuction,
-  decodePriceHistoryPage,
-  decodeRules,
   decodeWorlds,
 } from "./decoder/catalog";
+import { decodeBidLogPage } from "./decoder/catalog/bid-log";
+import { decodeCompensationLots, decodeCompensationPool } from "./decoder/catalog/compensation";
+import { decodePriceHistoryPage } from "./decoder/catalog/price-history";
+import { decodeBlacklist, decodeRules } from "./decoder/catalog/rules-blacklist";
 import { decodeFulfillmentPage } from "./decoder/fulfillment";
 import { decodeAuctionRealtimePage, decodeRealtimeEvent } from "./decoder/realtime";
 import { fetchForumSyncEnabled, fetchForumThread } from "./forum";

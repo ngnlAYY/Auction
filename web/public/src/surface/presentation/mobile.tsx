@@ -1,4 +1,4 @@
-// 手机导航、装备分组原生选择、装备类型多选与面板草稿和账户章节折叠入口；不持有查询或命令。
+// 手机导航、装备类型多选与面板草稿和账户章节折叠入口；不持有查询或命令。
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { focusElementById } from "@auction/web-shared/platform/a11y";
@@ -9,7 +9,7 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 
-import { catalogCategoryLabel, equipmentGroupLabel } from "../catalog/presentation";
+import { catalogCategoryLabel } from "../catalog/presentation";
 import {
   catalogCategoryCloseOutcome,
   catalogCategoryCommitValue,
@@ -282,33 +282,6 @@ export function CategoryFilter(props: {
         </Show>
       </div>
     </div>
-  );
-}
-
-/** 手机装备分组使用原生选择器；与桌面分组标签消费同一当前值和回调。 */
-export function EquipmentGroupFilter(props: {
-  active: string;
-  onChange: (group: string) => void;
-}): JSX.Element {
-  return (
-    <label
-      class="public-catalog-category-picker public-mobile"
-      for="public-catalog-equipment-group"
-    >
-      <span>{t("equipment-group")}</span>
-      <select
-        id="public-catalog-equipment-group"
-        class="ui-input ui-input--select"
-        name="equipment_group"
-        value={props.active}
-        onChange={(event) => props.onChange(event.currentTarget.value)}
-      >
-        <option value="all">{t("filter-all")}</option>
-        <For each={["rare", "fusion"] as const} keyed={false}>
-          {(group) => <option value={group()}>{equipmentGroupLabel(group())}</option>}
-        </For>
-      </select>
-    </label>
   );
 }
 

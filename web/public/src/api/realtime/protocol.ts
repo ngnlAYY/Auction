@@ -25,6 +25,8 @@ export interface RealtimePageMerge {
   refresh_required: boolean;
   /** 仅已通过防重、事实和版本校验的竞价通知对应资源失效。 */
   bids_changed: boolean;
+  /** 本页新接受竞价涉及的 lot（去重）；`bids_changed` 为假时为空。 */
+  bid_lot_ids: readonly string[];
   continue_catch_up: boolean;
   degraded: boolean;
 }

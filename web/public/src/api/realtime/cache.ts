@@ -112,13 +112,14 @@ function mergePage(state: CacheState, page: RealtimePage): RealtimePageMerge {
     return {
       refresh_required: true,
       bids_changed: false,
+      bid_lot_ids: [],
       continue_catch_up: false,
       degraded: true,
     };
   }
 
   let refreshRequired = false;
-  let bidsChanged = false;
+  const bidLotIds = new Set<string>();
   for (const event of page.events) {
     const merged = mergeEvent(state, event);
     if (merged.kind === "gap") {
@@ -126,6 +127,7 @@ function mergePage(state: CacheState, page: RealtimePage): RealtimePageMerge {
       return {
         refresh_required: true,
         bids_changed: false,
+        bid_lot_ids: [],
         continue_catch_up: false,
         degraded: true,
       };
@@ -133,7 +135,7 @@ function mergePage(state: CacheState, page: RealtimePage): RealtimePageMerge {
     if (merged.kind === "applied") {
       refreshRequired = refreshRequired || merged.refresh;
     } else if (merged.kind === "bid_applied") {
-      bidsChanged = true;
+      bidLotIds.add(merged.lotId);
     }
   }
   if (page.next_after > state.after) {
@@ -141,7 +143,8 @@ function mergePage(state: CacheState, page: RealtimePage): RealtimePageMerge {
   }
   return {
     refresh_required: refreshRequired,
-    bids_changed: bidsChanged,
+    bids_changed: bidLotIds.size > 0,
+    bid_lot_ids: [...bidLotIds],
     continue_catch_up: true,
     degraded: false,
   };
@@ -150,7 +153,7 @@ function mergePage(state: CacheState, page: RealtimePage): RealtimePageMerge {
 type EventMerge =
   | { kind: "ignored" }
   | { kind: "applied"; refresh: boolean }
-  | { kind: "bid_applied" }
+  | { kind: "bid_applied"; lotId: string }
   | { kind: "gap" };
 
 function mergeEvent(state: CacheState, event: RealtimeEvent): EventMerge {
@@ -251,7 +254,7 @@ function mergeAcceptedBid(state: CacheState, event: RealtimeEvent): EventMerge {
   });
   state.versions.set(lotId, stateVersion);
   state.after = event.stream_sequence;
-  return { kind: "bid_applied" };
+  return { kind: "bid_applied", lotId };
 }
 
 function orderedFactIndex(
