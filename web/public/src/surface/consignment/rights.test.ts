@@ -8,13 +8,7 @@ import { createComponent } from "solid-js";
 import { fetchCurrentRight, rightWriteRejected } from "../../api/consignment-rights";
 
 import { loadPages, mountPage, settle } from "./pages-fixture";
-import {
-  controlEvent,
-  failure,
-  fakeFetch,
-  type RequestRecord,
-  response,
-} from "./read-fixture";
+import { controlEvent, failure, fakeFetch, type RequestRecord, response } from "./read-fixture";
 
 const FIXTURES = new URL(
   "../../../../../crates/auction-contracts/tests/fixtures/public/",

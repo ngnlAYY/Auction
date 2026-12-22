@@ -169,9 +169,9 @@ export async function withAlertsPage(
         expect(findAll(group, (element) => element.tag === "button")).toHaveLength(2);
         const acknowledge = onlyNode(buttonsNamed(group, "确认"), "行确认");
         const silence = onlyNode(buttonsNamed(group, "静默"), "行静默");
-        expect(
-          [acknowledge, silence].map((button) => button.attributes.disabled === true),
-        ).toEqual([disabled, disabled]);
+        expect([acknowledge, silence].map((button) => button.attributes.disabled === true)).toEqual(
+          [disabled, disabled],
+        );
         return [acknowledge, silence];
       },
       async setSilenceHours(hours) {

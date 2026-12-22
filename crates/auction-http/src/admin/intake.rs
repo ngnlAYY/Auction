@@ -17,7 +17,6 @@ use auction_contracts::{
 };
 use auction_domain::{CommandId, MAX_BID_AMOUNT, World};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},

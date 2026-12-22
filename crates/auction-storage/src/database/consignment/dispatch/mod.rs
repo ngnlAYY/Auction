@@ -55,7 +55,7 @@ use self::handoff::prove_handoff_in_tx;
 use self::lock_order::{pre_read_by_contract, pre_read_by_delivery};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::with_deposit_transaction;
+use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 
 impl DispatchStore for DatabaseStore {
     fn authorize_dispatch(

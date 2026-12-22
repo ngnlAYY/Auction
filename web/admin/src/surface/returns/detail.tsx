@@ -57,8 +57,7 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
   const notice = createCell<AdminActionFeedback | null>(null);
   // 动作区会随详情重读而卸载，还焦任务由保留标题的详情页持有。
   const focusTasks = createTaskScope();
-  const restoreFocus = (): void =>
-    restoreFocusIfLost(focusTasks, "settlement-return-detail-title");
+  const restoreFocus = (): void => restoreFocusIfLost(focusTasks, "settlement-return-detail-title");
   const record = useRecordRead(refresh, (signal) => fetchSettlementReturn(host, returnId, signal));
   // 非法标识不会产生可重试请求：无论读取是否完成都直接展示标识错误，不提供无意义的刷新。
   const invalidIdView = createValueMemo(() => !validUuid(returnId));

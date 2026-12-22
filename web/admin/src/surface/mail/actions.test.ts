@@ -8,12 +8,7 @@ import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, createRoot } from "solid-js";
 import { spyOnAfterTest } from "../../test-scope-fixture";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "../deliveries/delivery-dom-fixture";
-import {
-  bodyOf,
-  businessRequests,
-  jsonReply,
-  withHttp,
-} from "../deliveries/delivery-http-fixture";
+import { bodyOf, businessRequests, jsonReply, withHttp } from "../deliveries/delivery-http-fixture";
 import { firstOf } from "../deliveries/sent-proof/sent-proof-fixture";
 import { pausedPollingWire } from "./polling-fixture";
 

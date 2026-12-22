@@ -17,7 +17,7 @@ use auction_application::consignment::{
     SeasonCloseTarget, SeasonNoticeReceipt,
 };
 use auction_application::core::lower_hex;
-use auction_domain::{CommandId, ConsignmentPositionId};
+use auction_domain::{CommandId, ConsignmentPositionId, World};
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};

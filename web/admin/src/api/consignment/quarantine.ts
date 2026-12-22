@@ -16,12 +16,7 @@ import {
 } from "../failure";
 import type { AdminSessionHost } from "../session";
 import { sendGet } from "../transport";
-import {
-  type CommandOperation,
-  consignmentCommand,
-  matchedReceipt,
-  receiptData,
-} from "./command";
+import { type CommandOperation, consignmentCommand, matchedReceipt, receiptData } from "./command";
 
 const DEPOSITS = "/api/v2/admin/consignment/deposits";
 const LISTINGS = "/api/v2/admin/consignment/listings";
@@ -275,7 +270,9 @@ export async function prepareAdminHold(
       if (!decoded.ok) return decoded;
       const data = decoded.value;
       if (
-        response.status !== 200 || data.command_id !== commandId || data.listing_id !== listingId
+        response.status !== 200 ||
+        data.command_id !== commandId ||
+        data.listing_id !== listingId
       ) {
         return err(
           writeOutcomeUnknown(invalidResponseError("admin hold receipt"), response.status),

@@ -7,12 +7,7 @@ import { decode } from "@auction/contracts/wire";
 
 import { parseJsonObject, setAt } from "./api-request-fixture";
 import { fetchAdminRecovery } from "./recovery";
-import {
-  adminContract,
-  checkedContract,
-  readAdminFixture,
-  requireOk,
-} from "./settlement-fixture";
+import { adminContract, checkedContract, readAdminFixture, requireOk } from "./settlement-fixture";
 
 const AUCTION_ID = "00000000-0000-4000-8000-000000000002";
 const REPORT_PATH =

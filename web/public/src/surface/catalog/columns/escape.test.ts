@@ -2,12 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { flush } from "solid-js";
-import {
-  dispatch,
-  hasClass,
-  mountCompetition,
-  waitFor,
-} from "../../commands/competition-fixture";
+import { dispatch, hasClass, mountCompetition, waitFor } from "../../commands/competition-fixture";
 import { checkPagePanelEscape, installDialogFocus } from "../../shell/dialog-focus-fixture";
 
 test("列设置在焦点移出后按 Escape 收起并还焦", () =>

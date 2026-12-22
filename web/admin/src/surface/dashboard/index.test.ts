@@ -9,12 +9,7 @@ import { completePayload } from "../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../solid-render-fixture";
 import { findAll, fireEvent, settle, type TestElement } from "../solid-dom-fixture";
 import { installManualSleep, onlyNode } from "../view-fixture";
-import {
-  buttonsNamed,
-  installPageFetch,
-  pageReply,
-  withAdminPage,
-} from "./admin-page-fixture";
+import { buttonsNamed, installPageFetch, pageReply, withAdminPage } from "./admin-page-fixture";
 
 const DASHBOARD_URL = "/api/v1/admin/dashboard?include=collection_wait";
 const MAIL_URL = "/api/v1/admin/mail/polling";

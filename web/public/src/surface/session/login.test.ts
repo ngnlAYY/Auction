@@ -7,12 +7,7 @@ import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createRoot, flush } from "solid-js";
 
-import {
-  dispatch,
-  mountCompetition,
-  renderedText,
-  waitFor,
-} from "../commands/competition-fixture";
+import { dispatch, mountCompetition, renderedText, waitFor } from "../commands/competition-fixture";
 import { reject } from "../shell/session-fixture";
 import { useRegistrationAccounts } from "./login";
 

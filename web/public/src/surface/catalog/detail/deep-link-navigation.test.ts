@@ -353,7 +353,8 @@ test.each([false, true])("目录加载期间的打开请求只交给目标历史
   await record(page);
   const originalUrl = page.location.href;
   const readCount = page.reads.length;
-  page.server.readDirectory = (url) => url.searchParams.has("category") ? directory.promise : null;
+  page.server.readDirectory = (url) =>
+    url.searchParams.has("category") ? directory.promise : null;
   viewCommandLot(page);
   await waitFor(
     () =>

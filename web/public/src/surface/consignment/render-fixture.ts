@@ -7,7 +7,7 @@ import { createEffect } from "solid-js";
 import { solidRenderer } from "../../../../tooling/test-solid-render";
 import type { TestElement } from "../catalog/command-scope-fixture";
 
-export { createEffect as effect, createMemo as memo } from "solid-js";
+export { createEffect as effect, createMemo as memo, merge as mergeProps } from "solid-js";
 export {
   createComponent,
   createElement,

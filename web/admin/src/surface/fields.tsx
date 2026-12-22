@@ -106,7 +106,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
     if (props.error === undefined) return undefined;
     return props.error === null ? "false" : "true";
   };
-  const describedBy = (): string | undefined => invalid() === "true" ? errorId() : undefined;
+  const describedBy = (): string | undefined => (invalid() === "true" ? errorId() : undefined);
   const controlClass = (): string =>
     props.class === undefined ? "ui-input" : `ui-input ${props.class}`;
   return (

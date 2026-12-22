@@ -2,12 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import {
-  DELIVERY_RENDER,
-  settle,
-  withDeliveryDom,
-  withTestTimezone,
-} from "./delivery-dom-fixture";
+import { DELIVERY_RENDER, settle, withDeliveryDom, withTestTimezone } from "./delivery-dom-fixture";
 import type { DeliveryFiltersDraft } from "./filters";
 
 test("invalid_delivery_time_blocks_submit_and_unedited_prefill_keeps_precision", async () => {

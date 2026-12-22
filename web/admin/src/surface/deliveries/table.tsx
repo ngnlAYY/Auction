@@ -57,9 +57,8 @@ export interface DeliveryTableProps {
 export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
   const columns = deliveryColumns((value) => props.onOpen(value));
   const sortColumns = createValueMemo<readonly (readonly [string, string])[]>(() =>
-    columns.flatMap(
-      (column): (readonly [string, string])[] =>
-        column.sort === undefined ? [] : [[column.sort.key, column.label()]],
+    columns.flatMap((column): (readonly [string, string])[] =>
+      column.sort === undefined ? [] : [[column.sort.key, column.label()]],
     ),
   );
   const isEmpty = createValueMemo(() => props.page.deliveries.length === 0);
@@ -224,9 +223,7 @@ function deliveryColumns(
       label: () => t("delivery-outcome"),
       cellClass: "ui-card-table__full",
       empty: (delivery) => deliveryOutcomeLabel(delivery) === "",
-      cell: (delivery) => (
-        <TruncatedText value={deliveryOutcomeLabel(delivery())} portal={true} />
-      ),
+      cell: (delivery) => <TruncatedText value={deliveryOutcomeLabel(delivery())} portal={true} />,
     },
     {
       label: () => t("common-actions"),
@@ -239,9 +236,7 @@ function deliveryColumns(
 function CategoryText(props: { readonly category: string | null }): JSX.Element {
   return (
     <TruncatedText
-      value={
-        props.category === null ? t("value-empty") : deliveryCategoryLabel(props.category)
-      }
+      value={props.category === null ? t("value-empty") : deliveryCategoryLabel(props.category)}
       portal={true}
     />
   );

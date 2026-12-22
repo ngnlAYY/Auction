@@ -10,14 +10,7 @@ import { is } from "valibot";
 import { parseJsonObject } from "../../api/api-request-fixture";
 import { requireElement, type withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
-import {
-  button,
-  commandIdOf,
-  failure,
-  present,
-  reply,
-  success,
-} from "./consignment-fixture";
+import { button, commandIdOf, failure, present, reply, success } from "./consignment-fixture";
 import { serveRoutes, withConsignmentPage } from "./consignment-page-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];

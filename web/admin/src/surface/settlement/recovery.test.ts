@@ -133,7 +133,7 @@ test("every_recovery_cell_renders_its_card_label", async () => {
     );
     expect(body.querySelectorAll("tr")).toHaveLength(1);
     expect(cardLabels(body)).toEqual(
-      new Set(["拍品", "装备", "恢复阶段", "付款截止", "证据/阻塞原因", "恢复操作", "操作"]),
+      new Set(["拍品", "装备", "恢复阶段", "付款期限", "证据/阻塞原因", "恢复操作", "操作"]),
     );
   });
 });

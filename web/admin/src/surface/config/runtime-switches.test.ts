@@ -210,7 +210,7 @@ test("an_open_pause_confirmation_rejects_clicks_until_its_read_is_current", asyn
   );
   const frozen = {
     expectedRevision: 7,
-    paused: true,
+    target: true,
     expiresAt: 1_795_053_600_000_000_000n,
     reason: "演练",
   };

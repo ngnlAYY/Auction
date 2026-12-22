@@ -304,9 +304,7 @@ function BusinessWorldCard(props: {
           </p>
           <ConfirmActions
             cancelLabel={t("common-cancel")}
-            confirmLabel={
-              actionBusy() ? t("admin-action-working") : t("common-confirm")
-            }
+            confirmLabel={actionBusy() ? t("admin-action-working") : t("common-confirm")}
             onCancel={() => confirmOpen.set(false)}
             onConfirm={() => submit()}
             cancelDisabled={actionBusy()}

@@ -441,7 +441,9 @@ export function DeliveryConfirmationFacts(props: DeliveryConfirmationFactsProps)
   return (
     <>
       <dl class="ui-kv">
-        <KvRow term={t("admin-mail-delivery-id")}><code>{props.delivery.id}</code></KvRow>
+        <KvRow term={t("admin-mail-delivery-id")}>
+          <code>{props.delivery.id}</code>
+        </KvRow>
         <KvRow term={t("delivery-to")}>{props.delivery.recipient}</KvRow>
         <KvRow term={t("common-status")}>{deliveryStatusLabel(props.delivery.status)}</KvRow>
         <KvRow term={t("delivery-template")}>

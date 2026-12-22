@@ -81,7 +81,7 @@ pub(crate) async fn completed_by_same_system_release(
     let version = row
         .try_get::<Option<i64>, _>("quarantine_version")?
         .and_then(|value| u64::try_from(value).ok())
-        .ok_or_else(|| super::invariant("consignment_observation_version"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_observation_version"))?;
     Ok(Some(ObservationReceipt::appended(
         input.command_id,
         input.quarantine_id,
@@ -114,7 +114,7 @@ impl<'a> MailKeyColumns<'a> {
 
 /// 解析世界码；未知值失败关闭。
 pub(crate) fn parse_world(value: &str) -> Result<World, WriteError> {
-    World::from_name(value).ok_or_else(|| super::invariant("consignment_mail_world"))
+    World::from_name(value).ok_or_else(|| WriteError::invariant("consignment_mail_world"))
 }
 
 /// 隔离重读定位。存入 `mail_quarantines.reread_locator`，只描述到哪里重读这封信。
@@ -135,12 +135,12 @@ impl QuarantineMetadata {
             || self.mailbox_key.len() > 256
             || self.mailbox_key.chars().any(char::is_control)
         {
-            return Err(super::invariant("consignment_quarantine_locator_size"));
+            return Err(WriteError::invariant("consignment_quarantine_locator_size"));
         }
         let value = json!({"v": 2, "b": self.mailbox_key});
         let text = value.to_string();
         if text.len() > 512 {
-            return Err(super::invariant("consignment_quarantine_locator_size"));
+            return Err(WriteError::invariant("consignment_quarantine_locator_size"));
         }
         Ok(text)
     }
@@ -151,14 +151,14 @@ impl QuarantineMetadata {
             .map_err(super::invariant_decoding("consignment_quarantine_locator_json"))?;
         let version = value.get("v").and_then(Value::as_u64);
         if !matches!(version, Some(1 | 2)) {
-            return Err(super::invariant("consignment_quarantine_locator_version"));
+            return Err(WriteError::invariant("consignment_quarantine_locator_version"));
         }
         let mailbox_key = text_field(&value, "b")?;
         if mailbox_key.is_empty()
             || mailbox_key.len() > 256
             || mailbox_key.chars().any(char::is_control)
         {
-            return Err(super::invariant("consignment_quarantine_locator_size"));
+            return Err(WriteError::invariant("consignment_quarantine_locator_size"));
         }
         Ok(Self { mailbox_key })
     }
@@ -169,7 +169,7 @@ fn text_field(value: &Value, field: &'static str) -> Result<String, WriteError> 
         .get(field)
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| super::invariant("consignment_quarantine_locator_field"))
+        .ok_or_else(|| WriteError::invariant("consignment_quarantine_locator_field"))
 }
 
 /// 隔离事实读取结果。
@@ -211,7 +211,7 @@ pub(crate) async fn load_quarantine(
         .map_err(super::invariant_decoding("consignment_quarantine_mail_key"))?;
     let reason_text: String = row.try_get("responsibility_code")?;
     let reason = QuarantineReason::parse(&reason_text)
-        .ok_or_else(|| super::invariant("consignment_quarantine_reason"))?;
+        .ok_or_else(|| WriteError::invariant("consignment_quarantine_reason"))?;
     let locator: String = row.try_get("reread_locator")?;
     Ok(Some(StoredQuarantine {
         quarantine_id,
@@ -311,7 +311,7 @@ pub(crate) async fn load_release(
     row.map(|row| {
         let kind: String = row.try_get("kind")?;
         let kind = release_kind_from_db(&kind)
-            .ok_or_else(|| super::invariant("consignment_release_kind"))?;
+            .ok_or_else(|| WriteError::invariant("consignment_release_kind"))?;
         let case_return_mail_id: Option<Uuid> = row.try_get("case_return_mail_id")?;
         let recovery_return_mail_id: Option<Uuid> = row.try_get("recovery_return_mail_id")?;
         // 案件解除的义务来自原退件证据，可为空；恢复解除仍取接管事实的义务。
