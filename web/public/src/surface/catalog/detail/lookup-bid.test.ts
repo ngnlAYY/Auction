@@ -168,11 +168,9 @@ test("lookup_drawer_hides_the_bid_entry_when_the_lot_cannot_be_bid：不可出�
     [{ ...ROW, status: "sold" }, AUCTION],
   ] as const) {
     const mounted = mount(row, auction);
-    try {
-      expect(mounted.detail.peek()?.bid).toEqual({ kind: "unavailable" });
-    } finally {
-      mounted.dispose();
-    }
+    cleanupAfterTest(mounted.dispose);
+    expect(mounted.detail.peek()?.bid).toEqual({ kind: "unavailable" });
+    mounted.dispose();
   }
 });
 

@@ -88,70 +88,63 @@ for (const operation of OPERATIONS) {
       expect(shell.session()).toMatchObject({ ok: true, value: { user_id: user.user_id } });
     }
 
-    try {
-      await settleShell();
-      await login(ALICE);
-      const oldButton = page.button(label);
-      expect(oldButton).not.toBeNull();
-      attemptWrite(page, operation);
-      await settle();
-      expect(writes).toEqual([{ id: expect.any(String), user: ALICE.user_id }]);
-      expect(parseJson(storage.session.get(PENDING_KEY) ?? "")).toMatchObject({
-        ok: true,
-        value: {
-          command_id: writes[0]?.id,
-          expected_user_id: ALICE.user_id,
-          operation: STORED_OPERATION[operation],
-        },
-      });
+    await settleShell();
+    await login(ALICE);
+    const oldButton = page.button(label);
+    expect(oldButton).not.toBeNull();
+    attemptWrite(page, operation);
+    await settle();
+    expect(writes).toEqual([{ id: expect.any(String), user: ALICE.user_id }]);
+    expect(parseJson(storage.session.get(PENDING_KEY) ?? "")).toMatchObject({
+      ok: true,
+      value: {
+        command_id: writes[0]?.id,
+        expected_user_id: ALICE.user_id,
+        operation: STORED_OPERATION[operation],
+      },
+    });
 
-      shell.server.identity = null;
-      observeNotice = true;
-      firstReply.resolve(failure(http, code));
-      await settleShell();
-      observeNotice = false;
-      expect(shell.session()).toEqual({ ok: true, value: null });
-      if (operation === "register") {
-        // 登出后退回免登录非寄售登记页：默认选中非寄售并展示游戏名输入，原登录态按钮已卸载。
-        expect(page.button(label)).not.toBe(oldButton);
-        expect(
-          page.find((node) => node.attributes.id === "direct-seller-game-name"),
-        ).not.toBeNull();
-      } else {
-        expect(page.button(label)).toBeNull();
-      }
-      expect(pendingAtNotice).toEqual(["null"]);
-      expect(storage.session.get(PENDING_KEY)).toBe("null");
-
-      await login(ALICE);
+    shell.server.identity = null;
+    observeNotice = true;
+    firstReply.resolve(failure(http, code));
+    await settleShell();
+    observeNotice = false;
+    expect(shell.session()).toEqual({ ok: true, value: null });
+    if (operation === "register") {
+      // 登出后退回免登录非寄售登记页：默认选中非寄售并展示游戏名输入，原登录态按钮已卸载。
       expect(page.button(label)).not.toBe(oldButton);
-      expect(page.button(label)).not.toBeNull();
-      expect(page.find((node) => node.attributes.id === "direct-seller-game-name")).toBeNull();
-      expect(shell.requests.filter(({ path }) => path.startsWith(COMMAND_PATH))).toEqual([]);
-      attemptWrite(page, operation);
-      await settle();
-      expect(writes).toHaveLength(2);
-      expect(writes[1]).toEqual({ id: expect.any(String), user: ALICE.user_id });
-      expect(writes[1]?.id).not.toBe(writes[0]?.id);
-
-      // 让 Alice 留下一条真实的未知记录，避免换号断言自然通过。
-      const alicePending = storage.session.get(PENDING_KEY);
-      expect(parseJson(alicePending ?? "")).toMatchObject({
-        ok: true,
-        value: { command_id: writes[1]?.id, expected_user_id: ALICE.user_id },
-      });
-      await login(BOB);
-      expect(page.button(label)).not.toBeNull();
-      expect(page.button("Retry")).toBeNull();
-      expect(page.button(RETRY)).toBeNull();
-      expect(page.text()).not.toContain("Checking the result");
-      expect(shell.requests.filter(({ path }) => path.startsWith(COMMAND_PATH))).toEqual([]);
-      expect(storage.session.get(PENDING_KEY)).toBe(alicePending);
-      expect(storage.session.get(`hv.consignment.pending.${BOB.user_id}`)).toBeUndefined();
-      expect(page.errors).toEqual([]);
-    } finally {
-      page.dispose();
-      shell.dispose();
+      expect(page.find((node) => node.attributes.id === "direct-seller-game-name")).not.toBeNull();
+    } else {
+      expect(page.button(label)).toBeNull();
     }
+    expect(pendingAtNotice).toEqual(["null"]);
+    expect(storage.session.get(PENDING_KEY)).toBe("null");
+
+    await login(ALICE);
+    expect(page.button(label)).not.toBe(oldButton);
+    expect(page.button(label)).not.toBeNull();
+    expect(page.find((node) => node.attributes.id === "direct-seller-game-name")).toBeNull();
+    expect(shell.requests.filter(({ path }) => path.startsWith(COMMAND_PATH))).toEqual([]);
+    attemptWrite(page, operation);
+    await settle();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({ id: expect.any(String), user: ALICE.user_id });
+    expect(writes[1]?.id).not.toBe(writes[0]?.id);
+
+    // 让 Alice 留下一条真实的未知记录，避免换号断言自然通过。
+    const alicePending = storage.session.get(PENDING_KEY);
+    expect(parseJson(alicePending ?? "")).toMatchObject({
+      ok: true,
+      value: { command_id: writes[1]?.id, expected_user_id: ALICE.user_id },
+    });
+    await login(BOB);
+    expect(page.button(label)).not.toBeNull();
+    expect(page.button("Retry")).toBeNull();
+    expect(page.button(RETRY)).toBeNull();
+    expect(page.text()).not.toContain("Checking the result");
+    expect(shell.requests.filter(({ path }) => path.startsWith(COMMAND_PATH))).toEqual([]);
+    expect(storage.session.get(PENDING_KEY)).toBe(alicePending);
+    expect(storage.session.get(`hv.consignment.pending.${BOB.user_id}`)).toBeUndefined();
+    expect(page.errors).toEqual([]);
   });
 }

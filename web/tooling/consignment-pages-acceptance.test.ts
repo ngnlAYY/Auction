@@ -34,6 +34,12 @@ import { claimRight, rightWriteRejected } from "../public/src/api/consignment-ri
 import { detail as purchasableDetail } from "../public/src/surface/consignment/order-fixture.test";
 import { orderHref } from "../public/src/surface/consignment/order-labels";
 import {
+  ALICE,
+  loadPages,
+  mountPage,
+  settle,
+} from "../public/src/surface/consignment/pages-fixture";
+import {
   OWNED_PATH,
   listing as ownedListing,
   VIEWS,
@@ -47,12 +53,6 @@ import {
   STATUS_PATH,
   status,
 } from "../public/src/surface/consignment/read-fixture.test";
-import {
-  ALICE,
-  loadPages,
-  mountPage,
-  settle,
-} from "../public/src/surface/consignment/rights-fixture.test";
 import { PUBLIC_PAGES, PUBLIC_ROUTES } from "../public/src/surface/router/route";
 
 const webRoot = resolve(import.meta.dir, "..");

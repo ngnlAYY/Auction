@@ -6,6 +6,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { err, ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import {
   type Context,
@@ -227,7 +228,7 @@ function interceptProxyReads(): ProxyRequest[] {
           userId: new Headers(init.headers).get(PUBLIC_EXPECTED_USER_ID_HEADER),
           reply(authorization) {
             signal.removeEventListener("abort", abort);
-            resolve(Response.json({ code: "ok", message: "ok", data: { authorization } }));
+            resolve(okResponse({ authorization }, { message: "ok" }));
           },
         });
         return promise;

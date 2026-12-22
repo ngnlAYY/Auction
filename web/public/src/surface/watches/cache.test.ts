@@ -4,7 +4,11 @@ import { expect, test } from "bun:test";
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok } from "@auction/web-shared/result";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
 import { createRoot, For, flush } from "solid-js";
 import { object } from "../../api/decoder";
@@ -46,22 +50,18 @@ const PAGE: PublicLotWatchesResponse = {
 };
 
 function mountWatchView(mounted: ReturnType<typeof fixture>) {
-  const jsx = Object.getOwnPropertyDescriptor(globalThis, "jsx");
-  if (jsx === undefined) {
+  if (!("jsx" in globalThis)) {
     throw new Error("测试 JSX 转译未装配");
   }
-  const oldSession = PublicSessionResourceContext.defaultValue;
-  const oldOwner = PublicCommandOwnerContext.defaultValue;
-  const oldRefresh = PublicRefreshGenerationContext.defaultValue;
-  const oldWatchOwner = WatchCommandOwnerContext.defaultValue;
   let readMark: (() => boolean) | null = null;
   let readVersion: (() => readonly [boolean, number] | null) | null = null;
-  PublicSessionResourceContext.defaultValue = mounted.session;
-  PublicCommandOwnerContext.defaultValue = mounted.commandOwner;
-  PublicRefreshGenerationContext.defaultValue = mounted.refreshGeneration;
-  Object.defineProperty(globalThis, "jsx", {
-    ...jsx,
-    value(tag: unknown, props: Record<string, unknown> | null, child: unknown) {
+  const restoreSession = overrideContext(PublicSessionResourceContext, mounted.session);
+  const restoreOwner = overrideContext(PublicCommandOwnerContext, mounted.commandOwner);
+  const restoreRefresh = overrideContext(PublicRefreshGenerationContext, mounted.refreshGeneration);
+  let restoreWatchOwner = (): void => {};
+  const restoreJsx = stubGlobal(
+    "jsx",
+    (tag: unknown, props: Record<string, unknown> | null, child: unknown) => {
       if (tag === For && Array.isArray(props?.each) && typeof child === "function") {
         const scope = props.each[0];
         return child(() => scope);
@@ -93,36 +93,34 @@ function mountWatchView(mounted: ReturnType<typeof fixture>) {
       }
       return null;
     },
+  );
+  const view = createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const commands = useWatchCommandOwner(ALICE.user_id);
+    restoreWatchOwner = overrideContext(WatchCommandOwnerContext, commands);
+    LotWatchScope({ auctionId: AUCTION_ID, children: null });
+    flush();
+    return {
+      dispose,
+      commands,
+      displayed() {
+        if (readMark === null) {
+          throw new Error("标记视图未装配");
+        }
+        return readMark();
+      },
+      toggle() {
+        if (readVersion === null) throw new Error("标记视图未装配");
+        return watchToggleState(commands, readVersion(), commands.commands().has(LOT_ID));
+      },
+    };
   });
-  try {
-    return createRoot((dispose) => {
-      cleanupAfterTest(dispose);
-      const commands = useWatchCommandOwner(ALICE.user_id);
-      WatchCommandOwnerContext.defaultValue = commands;
-      LotWatchScope({ auctionId: AUCTION_ID, children: null });
-      flush();
-      return {
-        dispose,
-        commands,
-        displayed() {
-          if (readMark === null) {
-            throw new Error("标记视图未装配");
-          }
-          return readMark();
-        },
-        toggle() {
-          if (readVersion === null) throw new Error("标记视图未装配");
-          return watchToggleState(commands, readVersion(), commands.commands().has(LOT_ID));
-        },
-      };
-    });
-  } finally {
-    PublicSessionResourceContext.defaultValue = oldSession;
-    PublicCommandOwnerContext.defaultValue = oldOwner;
-    PublicRefreshGenerationContext.defaultValue = oldRefresh;
-    WatchCommandOwnerContext.defaultValue = oldWatchOwner;
-    Object.defineProperty(globalThis, "jsx", jsx);
-  }
+  restoreSession();
+  restoreOwner();
+  restoreRefresh();
+  restoreWatchOwner();
+  restoreJsx();
+  return view;
 }
 
 test.each([false, true])("普通会话复核后在途标记 GET 照常交付（写入后 %s）", async (afterWrite) => {
@@ -195,62 +193,60 @@ test.each(
   let reads = 0;
   let effectsOnNewShell = 0;
   let unregister: (() => void) | null = null;
-  try {
-    await settleTurns();
-    mounted.server.mutate = (_path, method) => {
-      if (method === "POST") return loginReceipt(ALICE);
-      reads += 1;
-      return reads === 1 ? oldRead.promise : newRead.promise;
-    };
-    const view = mountWatchView(mounted);
-    await settleTurns();
-    expect(reads).toBe(1);
-    if (change === "重登") {
-      expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
-    } else if (change === "外壳重新登记") {
-      unregister = registerPublicSessionCheckTrigger(
-        () => {
-          effectsOnNewShell += 1;
-        },
-        () => {
-          effectsOnNewShell += 1;
-          return false;
-        },
-      );
-    } else {
-      mounted.server.identity = change === "换号" ? BOB : null;
-      mounted.browser.focus();
-    }
-    await settleTurns();
-    const identity = change === "换号" ? BOB : change === "退出" ? null : ALICE;
-    expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
-    expect(mounted.session()).toEqual(ok(identity));
-    expect(reads).toBe(change === "重登" ? 2 : 1);
-    const requestCount = mounted.requests.length;
-    const revision = publicSessionPrimaryRevision();
-
-    oldRead.resolve(response());
-    await settleTurns();
-    expect(effectsOnNewShell).toBe(0);
-    expect(mounted.requests).toHaveLength(requestCount);
-    expect(publicSessionPrimaryRevision()).toBe(revision);
-    expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
-    expect(mounted.session()).toEqual(ok(identity));
-    expect(view.displayed()).toBe(false);
-    expect(view.toggle()).toEqual({ disabled: true });
-    expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
-    expect(load(OTHER_USER_ID, AUCTION_ID)).toBeNull();
-    if (change === "重登") {
-      newRead.resolve(success(fresh));
-      await settleTurns();
-      expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
-      expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
-    }
-  } finally {
+  cleanupAfterTest(() => {
     unregister?.();
     oldRead.resolve(response());
     newRead.resolve(success(fresh));
-    mounted.dispose();
+  });
+  await settleTurns();
+  mounted.server.mutate = (_path, method) => {
+    if (method === "POST") return loginReceipt(ALICE);
+    reads += 1;
+    return reads === 1 ? oldRead.promise : newRead.promise;
+  };
+  const view = mountWatchView(mounted);
+  await settleTurns();
+  expect(reads).toBe(1);
+  if (change === "重登") {
+    expect(await loginPublic("one-use", mounted.signal)).toEqual(ok(ALICE));
+  } else if (change === "外壳重新登记") {
+    unregister = registerPublicSessionCheckTrigger(
+      () => {
+        effectsOnNewShell += 1;
+      },
+      () => {
+        effectsOnNewShell += 1;
+        return false;
+      },
+    );
+  } else {
+    mounted.server.identity = change === "换号" ? BOB : null;
+    mounted.browser.focus();
+  }
+  await settleTurns();
+  const identity = change === "换号" ? BOB : change === "退出" ? null : ALICE;
+  expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
+  expect(mounted.session()).toEqual(ok(identity));
+  expect(reads).toBe(change === "重登" ? 2 : 1);
+  const requestCount = mounted.requests.length;
+  const revision = publicSessionPrimaryRevision();
+
+  oldRead.resolve(response());
+  await settleTurns();
+  expect(effectsOnNewShell).toBe(0);
+  expect(mounted.requests).toHaveLength(requestCount);
+  expect(publicSessionPrimaryRevision()).toBe(revision);
+  expect(mounted.commandOwner()).toBe(identity?.user_id ?? null);
+  expect(mounted.session()).toEqual(ok(identity));
+  expect(view.displayed()).toBe(false);
+  expect(view.toggle()).toEqual({ disabled: true });
+  expect(mounted.browser.storage.has(STORAGE_KEY)).toBe(false);
+  expect(load(OTHER_USER_ID, AUCTION_ID)).toBeNull();
+  if (change === "重登") {
+    newRead.resolve(success(fresh));
+    await settleTurns();
+    expect(view.toggle()).toEqual({ disabled: false, snapshot: [false, 0] });
+    expect(load(ALICE.user_id, AUCTION_ID)).toEqual(fresh);
   }
 });
 

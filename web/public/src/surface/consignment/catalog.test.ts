@@ -1,6 +1,7 @@
 // 公开目录的能力门、筛选、分页、数据列表和错误状态测试。
 
 import { afterEach, expect, test } from "bun:test";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { createComponent } from "solid-js";
 import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
@@ -206,41 +207,38 @@ test("切换筛选和离开目录均中止传给 fetch 的在途请求", async (
       ? response(status(true))
       : pending.promise.then(() => pageResponse(url, [])),
   );
+  cleanupAfterTest(async () => {
+    pending.resolve();
+    await settle();
+  });
   const page = await mountConsignment("/consignment", () =>
     createComponent(ConsignmentCatalog, {}),
   );
-  try {
-    await settle();
-    const reads = () => transport.requests.filter(({ url }) => url.pathname === LISTINGS_PATH);
-    expect(reads()).toHaveLength(1);
-    const first = reads()[0]?.init?.signal;
-    expect(first?.aborted).toBe(false);
-    controlEvent(
-      page.find((node) => node.attributes.name === "name"),
-      "onInput",
-      "oak",
-    );
-    controlEvent(
-      page.find((node) => node.attributes.class === "public-consignment-search"),
-      "onSubmit",
-    );
-    await settle();
-    const abortedOnFilterChange = first?.aborted;
-    expect(reads()).toHaveLength(2);
-    const next = reads()[1];
-    expect(next?.url.searchParams.get("q")).toBe("oak");
-    expect(next?.init?.signal?.aborted).toBe(false);
-    page.dispose();
-    expect({ abortedOnFilterChange, abortedOnLeave: next?.init?.signal?.aborted }).toEqual({
-      abortedOnFilterChange: true,
-      abortedOnLeave: true,
-    });
-  } finally {
-    page.dispose();
-    pending.resolve();
-    await settle();
-    transport.restore();
-  }
+  await settle();
+  const reads = () => transport.requests.filter(({ url }) => url.pathname === LISTINGS_PATH);
+  expect(reads()).toHaveLength(1);
+  const first = reads()[0]?.init?.signal;
+  expect(first?.aborted).toBe(false);
+  controlEvent(
+    page.find((node) => node.attributes.name === "name"),
+    "onInput",
+    "oak",
+  );
+  controlEvent(
+    page.find((node) => node.attributes.class === "public-consignment-search"),
+    "onSubmit",
+  );
+  await settle();
+  const abortedOnFilterChange = first?.aborted;
+  expect(reads()).toHaveLength(2);
+  const next = reads()[1];
+  expect(next?.url.searchParams.get("q")).toBe("oak");
+  expect(next?.init?.signal?.aborted).toBe(false);
+  page.dispose();
+  expect({ abortedOnFilterChange, abortedOnLeave: next?.init?.signal?.aborted }).toEqual({
+    abortedOnFilterChange: true,
+    abortedOnLeave: true,
+  });
 });
 
 test("预设、自定义 37、翻页与非法页长只操作寄售分页", async () => {
@@ -596,108 +594,103 @@ test("点击列表预览按钮后才按需请求详情，支持加载、重试�
     }
     return response(detail());
   });
+  cleanupAfterTest(() => pendingDetail.resolve(response(availableListing)));
   const page = await mountConsignment("/consignment", () =>
     createComponent(ConsignmentCatalog, {}),
   );
-  try {
-    await settle();
-    expect(
-      transport.requests.filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`)),
-    ).toEqual([]);
-    expect(page.find((node) => node.attributes.role === "dialog")).toBeNull();
+  await settle();
+  expect(
+    transport.requests.filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`)),
+  ).toEqual([]);
+  expect(page.find((node) => node.attributes.role === "dialog")).toBeNull();
 
-    const previewButton = page.find(
+  const previewButton = page.find(
+    (node) =>
+      node.tag === "button" &&
+      String(node.attributes.class).includes("public-consignment-catalog__preview") &&
+      String(node.attributes["aria-label"]).includes("Fake Obsidian Blade"),
+  );
+  expect(previewButton).not.toBeNull();
+  controlEvent(previewButton, "onClick");
+  await settle();
+
+  // 抽屉开启期间先展示加载中，且只发起 1 次按需详情请求。
+  const dialog = () => page.find((node) => node.attributes.role === "dialog");
+  expect(dialog()?.attributes["aria-modal"]).toBe("true");
+  expect(DOMText(dialog())).toContain("Loading");
+  expect(
+    transport.requests
+      .filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`))
+      .map(({ url }) => url.pathname),
+  ).toEqual([`${LISTINGS_PATH}/${availableId}`]);
+
+  // 点击遮罩关闭并中止在途请求。
+  const firstSignal = transport.requests.at(-1)?.init?.signal;
+  expect(firstSignal?.aborted).toBe(false);
+  controlEvent(
+    page.find((node) => node.attributes.class === "ui-drawer__scrim"),
+    "onClick",
+  );
+  await settle();
+  expect(firstSignal?.aborted).toBe(true);
+  expect(dialog()).toBeNull();
+
+  // 再次点击打开：失败时展示错误并支持重试加载出装备属性、备注、完整价格与 CTA。
+  controlEvent(previewButton, "onClick");
+  await settle();
+  expect(DOMText(dialog())).toContain("The consignment market is temporarily unavailable");
+  const retryButton = page.find(
+    (node) =>
+      node.tag === "button" &&
+      String(node.attributes.class).split(" ").includes("ui-async-state__retry") &&
+      DOMText(node) === "Retry",
+  );
+  controlEvent(retryButton, "onClick");
+  await settle();
+  const loadedText = DOMText(dialog());
+  expect(loadedText).toContain("Fake Obsidian Blade");
+  expect(loadedText).toContain("Fake alternative name");
+  expect(loadedText).toContain("-2.25(0)");
+  expect(loadedText).toContain("100K (100,000)");
+  expect(loadedText).toContain("Preview note text");
+  expect(loadedText).toContain("Offers open");
+  expect(
+    page.find(
       (node) =>
-        node.tag === "button" &&
-        String(node.attributes.class).includes("public-consignment-catalog__preview") &&
-        String(node.attributes["aria-label"]).includes("Fake Obsidian Blade"),
-    );
-    expect(previewButton).not.toBeNull();
-    controlEvent(previewButton, "onClick");
-    await settle();
-
-    // 抽屉开启期间先展示加载中，且只发起 1 次按需详情请求。
-    const dialog = () => page.find((node) => node.attributes.role === "dialog");
-    expect(dialog()?.attributes["aria-modal"]).toBe("true");
-    expect(DOMText(dialog())).toContain("Loading");
-    expect(
-      transport.requests
-        .filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`))
-        .map(({ url }) => url.pathname),
-    ).toEqual([`${LISTINGS_PATH}/${availableId}`]);
-
-    // 点击遮罩关闭并中止在途请求。
-    const firstSignal = transport.requests.at(-1)?.init?.signal;
-    expect(firstSignal?.aborted).toBe(false);
-    controlEvent(
-      page.find((node) => node.attributes.class === "ui-drawer__scrim"),
-      "onClick",
-    );
-    await settle();
-    expect(firstSignal?.aborted).toBe(true);
-    expect(dialog()).toBeNull();
-
-    // 再次点击打开：失败时展示错误并支持重试加载出装备属性、备注、完整价格与 CTA。
-    controlEvent(previewButton, "onClick");
-    await settle();
-    expect(DOMText(dialog())).toContain("The consignment market is temporarily unavailable");
-    const retryButton = page.find(
+        node.tag === "a" &&
+        String(node.attributes.class).includes("public-consignment-preview__action") &&
+        node.attributes.href === `/consignment/listings/${availableId}`,
+    ),
+  ).not.toBeNull();
+  expect(
+    page.find(
       (node) =>
-        node.tag === "button" &&
-        String(node.attributes.class).split(" ").includes("ui-async-state__retry") &&
-        DOMText(node) === "Retry",
-    );
-    controlEvent(retryButton, "onClick");
-    await settle();
-    const loadedText = DOMText(dialog());
-    expect(loadedText).toContain("Fake Obsidian Blade");
-    expect(loadedText).toContain("Fake alternative name");
-    expect(loadedText).toContain("-2.25(0)");
-    expect(loadedText).toContain("100K (100,000)");
-    expect(loadedText).toContain("Preview note text");
-    expect(loadedText).toContain("Offers open");
-    expect(
-      page.find(
-        (node) =>
-          node.tag === "a" &&
-          String(node.attributes.class).includes("public-consignment-preview__action") &&
-          node.attributes.href === `/consignment/listings/${availableId}`,
-      ),
-    ).not.toBeNull();
-    expect(
-      page.find(
-        (node) =>
-          node.tag === "a" &&
-          String(node.attributes.class).includes("public-consignment-preview__action--primary") &&
-          node.attributes.href === `/consignment/listings/${availableId}/purchase`,
-      ),
-    ).not.toBeNull();
+        node.tag === "a" &&
+        String(node.attributes.class).includes("public-consignment-preview__action--primary") &&
+        node.attributes.href === `/consignment/listings/${availableId}/purchase`,
+    ),
+  ).not.toBeNull();
 
-    // Esc 键关闭抽屉。
-    const keyHandler = dialog()?.attributes.onKeyDown;
-    expect(typeof keyHandler).toBe("function");
-    if (typeof keyHandler === "function") {
-      keyHandler({ key: "Escape", repeat: false, preventDefault() {}, stopPropagation() {} });
-    }
-    await settle();
-    expect(dialog()).toBeNull();
-
-    // 再次打开后点击关闭按钮关闭抽屉。
-    controlEvent(previewButton, "onClick");
-    await settle();
-    expect(dialog()).not.toBeNull();
-    const closeButton = page.find(
-      (node) => node.tag === "button" && String(node.attributes.class).includes("ui-overlay-close"),
-    );
-    expect(closeButton?.attributes.autofocus).toBe(true);
-    controlEvent(closeButton, "onClick");
-    await settle();
-    expect(dialog()).toBeNull();
-  } finally {
-    page.dispose();
-    pendingDetail.resolve(response(availableListing));
-    transport.restore();
+  // Esc 键关闭抽屉。
+  const keyHandler = dialog()?.attributes.onKeyDown;
+  expect(typeof keyHandler).toBe("function");
+  if (typeof keyHandler === "function") {
+    keyHandler({ key: "Escape", repeat: false, preventDefault() {}, stopPropagation() {} });
   }
+  await settle();
+  expect(dialog()).toBeNull();
+
+  // 再次打开后点击关闭按钮关闭抽屉。
+  controlEvent(previewButton, "onClick");
+  await settle();
+  expect(dialog()).not.toBeNull();
+  const closeButton = page.find(
+    (node) => node.tag === "button" && String(node.attributes.class).includes("ui-overlay-close"),
+  );
+  expect(closeButton?.attributes.autofocus).toBe(true);
+  controlEvent(closeButton, "onClick");
+  await settle();
+  expect(dialog()).toBeNull();
 });
 
 test("预览抽屉收到 404 时显示不存在空态且不暴露购买入口", async () => {
@@ -1196,27 +1189,24 @@ test("公开寄售目录默认每页 10 条，切换页长缓存到本地且支�
     false,
     storage,
   );
-  try {
-    await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
-    expect(storage.size).toBe(0);
+  await settle();
+  expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
+  expect(storage.size).toBe(0);
 
-    controlEvent(
-      first.find((node) => node.attributes.name === "page_size"),
-      "onChange",
-      "50",
-    );
-    await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
-    expect(storage.get("hv.public.consignment-page-size")).toBe("50");
-    expect(storage.has("hv.public.page-size")).toBe(false);
+  controlEvent(
+    first.find((node) => node.attributes.name === "page_size"),
+    "onChange",
+    "50",
+  );
+  await settle();
+  expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
+  expect(storage.get("hv.public.consignment-page-size")).toBe("50");
+  expect(storage.has("hv.public.page-size")).toBe(false);
 
-    first.back();
-    await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
-  } finally {
-    first.dispose();
-  }
+  first.back();
+  await settle();
+  expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
+  first.dispose();
 
   const reloaded = await mountConsignment(
     "/consignment",
@@ -1224,12 +1214,9 @@ test("公开寄售目录默认每页 10 条，切换页长缓存到本地且支�
     false,
     storage,
   );
-  try {
-    await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
-  } finally {
-    reloaded.dispose();
-  }
+  await settle();
+  expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
+  reloaded.dispose();
 
   const explicitUrl = await mountConsignment(
     "/consignment?consignment_page_size=20",
@@ -1237,13 +1224,10 @@ test("公开寄售目录默认每页 10 条，切换页长缓存到本地且支�
     false,
     storage,
   );
-  try {
-    await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=20");
-    expect(storage.get("hv.public.consignment-page-size")).toBe("50");
-  } finally {
-    explicitUrl.dispose();
-  }
+  await settle();
+  expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=20");
+  expect(storage.get("hv.public.consignment-page-size")).toBe("50");
+  explicitUrl.dispose();
 
   storage.set("hv.public.consignment-page-size", "201");
   await mountConsignment(

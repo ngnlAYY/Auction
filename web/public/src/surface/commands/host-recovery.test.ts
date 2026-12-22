@@ -3,6 +3,7 @@
 import { expect, jest, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { t } from "@auction/web-shared/ui/i18n";
 import { flush } from "solid-js";
 import { installDialogFocus } from "../shell/dialog-focus-fixture.test";
@@ -150,43 +151,39 @@ test.each([false, true])("关闭在途更新过的竞价弹窗后恢复焦点（
 
 test("401 响应头即启动复核，正文超时后继续暂停未知命令的重试", async () => {
   const page = await mountCompetition();
-  try {
-    await openBid(page);
-    const original = await confirm(page, bidForm(page));
-    original.respond(reject("storage_unavailable", 503));
-    await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
-    page.go("/login");
-    page.server.readSession = () => reject("storage_unavailable", 503);
-    const readsBefore = page.reads.filter((url) => url === "/api/v1/session").length;
-    jest.useFakeTimers();
-    dispatch(button(page, "data-retry", notice(page)), "Click");
-    await settleImmediately();
-    const replay = page.commands[1];
-    if (replay === undefined) throw new Error("未重放原命令");
-    expect(replay.body).toBe(original.body);
-    let reading = false;
-    const response = new Response(null, { status: 401 });
-    response.arrayBuffer = () => {
-      reading = true;
-      return new Promise<ArrayBuffer>((_resolve, reject) => {
-        replay.signal.addEventListener("abort", () => reject(replay.signal.reason), { once: true });
-      });
-    };
+  await openBid(page);
+  const original = await confirm(page, bidForm(page));
+  original.respond(reject("storage_unavailable", 503));
+  await waitFor(() => page.find((element) => hasClass(element, NOTICE)) !== null);
+  page.go("/login");
+  page.server.readSession = () => reject("storage_unavailable", 503);
+  const readsBefore = page.reads.filter((url) => url === "/api/v1/session").length;
+  jest.useFakeTimers();
+  cleanupAfterTest(() => jest.useRealTimers());
+  dispatch(button(page, "data-retry", notice(page)), "Click");
+  await settleImmediately();
+  const replay = page.commands[1];
+  if (replay === undefined) throw new Error("未重放原命令");
+  expect(replay.body).toBe(original.body);
+  let reading = false;
+  const response = new Response(null, { status: 401 });
+  response.arrayBuffer = () => {
+    reading = true;
+    return new Promise<ArrayBuffer>((_resolve, reject) => {
+      replay.signal.addEventListener("abort", () => reject(replay.signal.reason), { once: true });
+    });
+  };
 
-    replay.respond(response);
-    await settleImmediately();
-    expect(reading).toBe(true);
-    const readsWhileBodyPending = page.reads.filter((url) => url === "/api/v1/session").length;
-    jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
-    await settleImmediately();
-    const status = page.need((element) => hasClass(element, ENTRY_STATUS), notice(page));
-    expect(renderedText(status)).toContain(t("error-request-timeout"));
-    expect(button(page, "data-retry", notice(page)).attributes.disabled).toBe(true);
-    expect(readsWhileBodyPending).toBeGreaterThan(readsBefore);
-    expect(renderedText(status)).toContain(t("command-retry-session-pending"));
-    expect(page.commands).toHaveLength(2);
-  } finally {
-    jest.useRealTimers();
-    page.dispose();
-  }
+  replay.respond(response);
+  await settleImmediately();
+  expect(reading).toBe(true);
+  const readsWhileBodyPending = page.reads.filter((url) => url === "/api/v1/session").length;
+  jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
+  await settleImmediately();
+  const status = page.need((element) => hasClass(element, ENTRY_STATUS), notice(page));
+  expect(renderedText(status)).toContain(t("error-request-timeout"));
+  expect(button(page, "data-retry", notice(page)).attributes.disabled).toBe(true);
+  expect(readsWhileBodyPending).toBeGreaterThan(readsBefore);
+  expect(renderedText(status)).toContain(t("command-retry-session-pending"));
+  expect(page.commands).toHaveLength(2);
 });

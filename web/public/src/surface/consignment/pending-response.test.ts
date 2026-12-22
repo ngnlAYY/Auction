@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   ALICE,
@@ -151,7 +152,7 @@ for (const operation of OPERATIONS) {
               state: registration ? "resolving" : "displayed",
               price: registration ? 101 : 102,
             });
-        const body = JSON.stringify({ code: registration ? "accepted" : "ok", message: "", data });
+        const body = envelopeText(data, registration ? "accepted" : "ok");
         return new Response(
           body.replace(
             `"listing_version":${version}`,
