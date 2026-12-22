@@ -5,6 +5,7 @@ use crate::ports::mail::{
     MoogleMailboxInboxAssets, MoogleMailboxSentEntry, MoogleMailboxSentState,
     MoogleMailboxUnprovenSend, mail_recipient_is_list_projection, sent_list_minute_start,
 };
+use crate::ports::recovery::subject_is_list_projection;
 
 pub(super) fn frozen_entry_matches(
     candidate: &MoogleMailboxUnprovenSend,
@@ -14,7 +15,7 @@ pub(super) fn frozen_entry_matches(
 ) -> bool {
     candidate.world_id == expectation.world_id
         && mail_recipient_is_list_projection(&entry.recipient, &expectation.recipient)
-        && notice_subject_matches(&expectation.subject, &entry.subject)
+        && subject_is_list_projection(&entry.subject, &expectation.subject)
         // 列表时间仅精确到分钟，发送通常在开始的同一分钟完成，开始围栏按分钟起点比较。
         // 同分钟更早的同内容邮件由详情唯一匹配、MID 绑定唯一和存储侧整分钟歧义检查排除。
         && entry.sent_at >= sent_list_minute_start(candidate.sending_at)
@@ -89,30 +90,6 @@ pub(super) fn recovered_state_matches(
     }
 }
 
-/// 通知主题在列表页会按字节截断；多字节截断点会变成 U+FFFD，也可能带省略号。
-pub(super) fn notice_subject_matches(expected: &str, list_subject: &str) -> bool {
-    if list_subject.is_empty() {
-        return false;
-    }
-    if expected.starts_with(list_subject) {
-        return true;
-    }
-    // 字节截断可能先留下 U+FFFD，再由页面补上省略号；与 mail_recipient_is_list_projection
-    // 一样循环剥离，否则带两种标记的有效截断会被拒。
-    let mut prefix = list_subject;
-    loop {
-        let shorter = prefix
-            .strip_suffix('\u{FFFD}')
-            .or_else(|| prefix.strip_suffix('\u{2026}'))
-            .or_else(|| prefix.strip_suffix("..."));
-        match shorter {
-            Some(shorter) => prefix = shorter,
-            None => break,
-        }
-    }
-    !prefix.is_empty() && expected.starts_with(prefix)
-}
-
 pub(super) fn sent_matches(
     candidate: &MoogleMailboxUnprovenSend,
     entry: &MoogleMailboxSentEntry,
@@ -152,14 +129,5 @@ pub(super) fn take_assets_match(
     candidate: &MoogleMailboxUnprovenSend,
     present: &MoogleMailboxInboxAssets,
 ) -> bool {
-    if candidate.attachment_ids.is_empty()
-        || candidate.attachment_ids.len() != present.equipment_ids.len()
-        || candidate.credits != present.credits
-        || candidate.cod != present.cod
-    {
-        return false;
-    }
-    let mut expected = candidate.attachment_ids.iter().collect::<std::collections::HashSet<_>>();
-    expected.len() == candidate.attachment_ids.len()
-        && present.equipment_ids.iter().all(|id| expected.remove(id))
+    !candidate.attachment_ids.is_empty() && return_take_assets_match(candidate, present)
 }

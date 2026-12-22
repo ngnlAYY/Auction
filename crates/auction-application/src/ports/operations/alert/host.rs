@@ -11,7 +11,7 @@ use super::model::OperationsAlertSourceObservation;
 use super::signals::thresholds::reached;
 use super::signals::{
     OPERATIONS_ALERT_RESTORE_DRILL_MAX_AGE, OPERATIONS_ALERT_WAL_UPLOAD_STALL_AGE,
-    OperationsAlertError, OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource, raise,
+    OperationsAlertError, OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
 
 /// 备份目录文件系统的水位事实；两个下限与定时备份的磁盘门禁使用同一配置。
@@ -90,7 +90,7 @@ const HOST_WAL_SCOPE: &str = "wal";
 pub fn evaluate_host_backup(
     facts: &OperationsAlertHostBackupFacts,
 ) -> Result<OperationsAlertSourceObservation, OperationsAlertError> {
-    let mut signals = Vec::new();
+    let mut signals = SignalSet::new(OperationsAlertSource::Backup);
     if let Some(disk) = facts.disk {
         if disk.min_free_bytes == 0 || !(1..=50).contains(&disk.min_free_percent) {
             return Err(OperationsAlertError::Invalid);
@@ -102,25 +102,23 @@ pub fn evaluate_host_backup(
         // 总大小为 0 说明文件系统快照无效：与定时备份的磁盘门禁相同，按不足处理。
         if disk.total_bytes == 0 || disk.available_bytes < required_bytes {
             let shortfall = required_bytes.saturating_sub(disk.available_bytes);
-            signals.push(OperationsAlertSignal::new(
+            signals.raise(
+                true,
                 OperationsAlertKind::DiskCapacityLow,
                 HOST_BACKUP_SCOPE,
-                OperationsAlertSource::Backup,
                 i64::try_from(shortfall).unwrap_or(i64::MAX),
                 0,
-            )?);
+            )?;
         }
     }
     if let Some(run) = facts.latest_run {
         if run.age_seconds < 0 {
             return Err(OperationsAlertError::Invalid);
         }
-        raise(
-            &mut signals,
+        signals.raise(
             run.outcome != OperationsAlertHostBackupOutcome::Completed,
             OperationsAlertKind::BackupFailed,
             HOST_BACKUP_SCOPE,
-            OperationsAlertSource::Backup,
             1,
             run.age_seconds,
         )?;
@@ -133,12 +131,10 @@ pub fn evaluate_host_backup(
         }
         let overdue = latest_success_age_seconds
             .is_none_or(|age| reached(age, OPERATIONS_ALERT_RESTORE_DRILL_MAX_AGE));
-        raise(
-            &mut signals,
+        signals.raise(
             overdue,
             OperationsAlertKind::RestoreDrillOverdue,
             HOST_BACKUP_SCOPE,
-            OperationsAlertSource::Backup,
             i64::from(latest_success_age_seconds.is_some()),
             latest_success_age_seconds.unwrap_or(0),
         )?;
@@ -147,8 +143,7 @@ pub fn evaluate_host_backup(
         && facts.latest_run.is_some()
         && facts.restore_drill != OperationsAlertHostRestoreDrill::Unreadable;
     if complete {
-        let observation =
-            OperationsAlertSourceObservation::available(OperationsAlertSource::Backup, signals)?;
+        let observation = signals.available()?;
         if facts.restore_drill == OperationsAlertHostRestoreDrill::NotChecked {
             observation.with_unchecked(OperationsAlertKind::RestoreDrillOverdue)
         } else {
@@ -157,7 +152,7 @@ pub fn evaluate_host_backup(
     } else {
         let mut observation =
             OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Backup)?;
-        observation.signals.extend(signals);
+        observation.signals.extend(signals.into_signals());
         observation.validate()?;
         Ok(observation)
     }
@@ -176,16 +171,14 @@ pub fn evaluate_host_wal(
     {
         return Err(OperationsAlertError::Invalid);
     }
-    let mut signals = Vec::new();
-    raise(
-        &mut signals,
+    let mut signals = SignalSet::new(OperationsAlertSource::Wal);
+    signals.raise(
         facts.staged_segments > 0
             && reached(facts.oldest_staged_age_seconds, OPERATIONS_ALERT_WAL_UPLOAD_STALL_AGE),
         OperationsAlertKind::WalUploadStalled,
         HOST_WAL_SCOPE,
-        OperationsAlertSource::Wal,
         facts.staged_segments,
         facts.oldest_staged_age_seconds,
     )?;
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Wal, signals)
+    signals.available()
 }

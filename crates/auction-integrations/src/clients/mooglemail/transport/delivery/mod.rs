@@ -1,11 +1,9 @@
 //! MoogleMail delivery transport 的入口分派与稳定端口适配。
 
-use std::pin::Pin;
 use std::sync::Arc;
 
 use auction_application::delivery::{
-    DeliveryPreparation, DeliveryPreparedSend, DeliverySendResult, DeliveryTransport,
-    DeliveryTransportError, DeliveryWorkClaim,
+    DeliverySendResult, DeliveryTransport, DeliveryTransportError, DeliveryWorkClaim,
 };
 use auction_application::mail::MailLoginKeyReader;
 use auction_application::settlement::SettlementFulfillmentEquipmentSecretReader;
@@ -238,41 +236,12 @@ impl DeliveryTransport for MoogleMailDeliveryTransport {
             .is_some_and(|world| self.credentials.persistent_identity_available(world))
     }
 
-    fn prepare(&self, claim: DeliveryWorkClaim) -> DeliveryPreparation<'_> {
-        Box::pin(async move {
-            let Some(rendered) = self.render_send(&claim).await? else {
-                let take = self.prepare_take(&claim).await?;
-                let send: DeliveryPreparedSend<'_> = Box::pin(self.send_action_claim(claim, take));
-                return Ok(send);
-            };
-            if rendered.request.credits != 0 {
-                return Err(authorization::cash_unproven());
-            }
-            let expectation = rendered.expectation(None)?;
-            let mut session = self.prepare_credentials(rendered.request.world).await?;
-            // 独占 session 与已渲染请求一起移入未 poll 的 future，不重新读取当前 key。
-            let send: DeliveryPreparedSend<'_> = Box::pin(async move {
-                self.send_rendered(rendered, &mut session, &expectation, claim.fencing_version)
-                    .await
-            });
-            Ok(send)
-        })
-    }
-
     fn prepare_authorized(
         &self,
         claim: DeliveryWorkClaim,
         deadline: std::time::Instant,
     ) -> auction_application::delivery::AuthorizedDeliveryPreparation<'_> {
         Box::pin(self.prepare_authorized_claim(claim, deadline))
-    }
-
-    fn send(
-        &self,
-        claim: DeliveryWorkClaim,
-    ) -> Pin<Box<dyn Future<Output = Result<DeliverySendResult, DeliveryTransportError>> + Send + '_>>
-    {
-        Box::pin(async move { self.prepare(claim).await?.await })
     }
 }
 

@@ -4,6 +4,8 @@ use auction_domain::{AuctionStatus, valid_optional_text, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::ports::admin::time_bounds::valid_nonzero_time;
+use crate::ports::admin::time_bounds::valid_optional_nonzero_time;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::valid_page_window;
 use crate::ports::settlement::SettlementAuctionSnapshot;
@@ -53,31 +55,31 @@ impl AdminAuctionSummary {
             && valid_text(&auction.world_id, 64)
             && AuctionStatus::from_name(&auction.status).is_some()
             && auction.sequence > 0
-            && valid_time(auction.preview_scheduled_at)
-            && valid_time(auction.scheduled_open_at)
+            && valid_nonzero_time(auction.preview_scheduled_at)
+            && valid_nonzero_time(auction.scheduled_open_at)
             && auction.preview_scheduled_at <= auction.scheduled_open_at
-            && valid_optional_time(auction.preview_opened_at)
+            && valid_optional_nonzero_time(auction.preview_opened_at)
             && (!auction.preview_manual_open || auction.preview_opened_at.is_some())
             && auction.opened_at.is_none_or(|opened| {
                 auction.preview_opened_at.is_some_and(|preview_opened| opened >= preview_opened)
             })
             && auction.preview_revision >= 0
-            && valid_optional_time(auction.opened_at)
-            && valid_optional_time(auction.final_phase_at)
+            && valid_optional_nonzero_time(auction.opened_at)
+            && valid_optional_nonzero_time(auction.final_phase_at)
             && auction.final_phase_at.is_none_or(|final_phase| {
                 auction.opened_at.is_some_and(|opened| final_phase >= opened)
             })
-            && valid_optional_time(auction.settled_at)
-            && valid_optional_time(auction.cancelled_at)
+            && valid_optional_nonzero_time(auction.settled_at)
+            && valid_optional_nonzero_time(auction.cancelled_at)
             && auction.state_version > 0
-            && valid_optional_time(auction.scheduled_end_at)
-            && valid_optional_time(auction.effective_end_at)
-            && valid_time(auction.created_at)
-            && valid_time(auction.updated_at)
+            && valid_optional_nonzero_time(auction.scheduled_end_at)
+            && valid_optional_nonzero_time(auction.effective_end_at)
+            && valid_nonzero_time(auction.created_at)
+            && valid_nonzero_time(auction.updated_at)
             && auction.created_at <= auction.updated_at
             && valid_lifecycle(auction)
             && valid_cancellation(auction)
-            && valid_optional_time(self.scheduled_ends_at)
+            && valid_optional_nonzero_time(self.scheduled_ends_at)
             && self.lot_count >= 0
     }
 }
@@ -116,14 +118,6 @@ pub trait AdminAuctionReader: Send + Sync {
         &self,
         request: AdminAuctionListRequest,
     ) -> ApplicationFuture<'_, AdminAuctionPage>;
-}
-
-fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
-}
-
-fn valid_optional_time(value: Option<Timestamp>) -> bool {
-    value.is_none_or(valid_time)
 }
 
 /// 状态决定各阶段时刻是否必须存在。

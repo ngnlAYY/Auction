@@ -9,9 +9,9 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::operations::OperationsAlertError;
 use auction_application::operations::{
     MAX_OPERATIONS_ALERT_CONSOLE_PAGE_SIZE, MAX_OPERATIONS_ALERT_WEBHOOK_VIEW,
-    OperationsAlertAcknowledgeCommand, OperationsAlertConsoleEntry, OperationsAlertConsolePage,
-    OperationsAlertConsoleQuery, OperationsAlertFilter, OperationsAlertSilenceCommand,
-    OperationsAlertSource, OperationsAlertWebhookEntry, parse_alert_id,
+    OperationsAlertConsoleEntry, OperationsAlertConsolePage, OperationsAlertConsoleQuery,
+    OperationsAlertFilter, OperationsAlertOperatorCommand, OperationsAlertSource,
+    OperationsAlertWebhookEntry, parse_alert_id,
 };
 use auction_contracts::{
     AdminAlertAcknowledgeRequest, AdminAlertCommandResponse, AdminAlertCommandResultResponse,
@@ -205,7 +205,7 @@ pub(crate) async fn acknowledge(
     let console = state
         .operations_alert_console()
         .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
-    Ok(match console.acknowledge_alert(command).await {
+    Ok(match console.record_operator_fact(command).await {
         Ok(result) => Json(ApiResponse::ok(
             "ok",
             AdminAlertCommandResponse {
@@ -238,7 +238,7 @@ pub(crate) async fn silence(
     let console = state
         .operations_alert_console()
         .ok_or_else(|| storage_unavailable("告警台需要已配置的数据库"))?;
-    Ok(match console.silence_alert(command).await {
+    Ok(match console.record_operator_fact(command).await {
         Ok(result) => Json(ApiResponse::ok(
             "ok",
             AdminAlertCommandResponse {
@@ -259,17 +259,18 @@ fn acknowledge_command(
     body: &[u8],
     fingerprint: [u8; 32],
     actor: String,
-) -> Result<OperationsAlertAcknowledgeCommand, Box<Response>> {
+) -> Result<OperationsAlertOperatorCommand, Box<Response>> {
     let Ok(request) = serde_json::from_slice::<AdminAlertAcknowledgeRequest>(body) else {
         return Err(Box::new(invalid_json()));
     };
     let Ok(command_id) = Uuid::parse_str(&request.command_id) else {
         return Err(Box::new(invalid_alert()));
     };
-    let Ok(command) = OperationsAlertAcknowledgeCommand::new(
+    let Ok(command) = OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
         request.incident_generation,
+        None,
         actor,
         request.reason,
     ) else {
@@ -282,18 +283,18 @@ fn silence_command(
     body: &[u8],
     fingerprint: [u8; 32],
     actor: String,
-) -> Result<OperationsAlertSilenceCommand, Box<Response>> {
+) -> Result<OperationsAlertOperatorCommand, Box<Response>> {
     let Ok(request) = serde_json::from_slice::<AdminAlertSilenceRequest>(body) else {
         return Err(Box::new(invalid_json()));
     };
     let Ok(command_id) = Uuid::parse_str(&request.command_id) else {
         return Err(Box::new(invalid_alert()));
     };
-    let Ok(command) = OperationsAlertSilenceCommand::new(
+    let Ok(command) = OperationsAlertOperatorCommand::new(
         command_id,
         fingerprint,
         request.incident_generation,
-        request.silence_seconds,
+        Some(request.silence_seconds),
         actor,
         request.reason,
     ) else {
@@ -370,11 +371,10 @@ mod tests {
 
     use auction_application::core::ApplicationFuture;
     use auction_application::operations::{
-        AdminPendingCounts, MAX_OPERATIONS_ALERT_SILENCE_SECONDS,
-        OperationsAlertAcknowledgeCommand, OperationsAlertCommandResult, OperationsAlertConsole,
-        OperationsAlertConsoleEntry, OperationsAlertConsolePage, OperationsAlertConsoleQuery,
-        OperationsAlertKind, OperationsAlertSignal, OperationsAlertSilenceCommand,
-        OperationsAlertSource, OperationsAlertWebhookEntry,
+        AdminPendingCounts, MAX_OPERATIONS_ALERT_SILENCE_SECONDS, OperationsAlertCommandResult,
+        OperationsAlertConsole, OperationsAlertConsoleEntry, OperationsAlertConsolePage,
+        OperationsAlertConsoleQuery, OperationsAlertKind, OperationsAlertOperatorCommand,
+        OperationsAlertSignal, OperationsAlertSource, OperationsAlertWebhookEntry,
     };
     use auction_contracts::{AdminAlertAcknowledgeRequest, AdminAlertSilenceRequest};
     use auction_time::{Duration, Timestamp};
@@ -413,41 +413,22 @@ mod tests {
             Box::pin(ready(Ok(page)))
         }
 
-        fn acknowledge_alert(
+        fn record_operator_fact(
             &self,
-            command: OperationsAlertAcknowledgeCommand,
+            command: OperationsAlertOperatorCommand,
         ) -> ApplicationFuture<'_, OperationsAlertCommandResult> {
             assert_eq!(command.reason, worst_case_reason());
             if command.fingerprint == collection_overdue_signal().fingerprint {
                 assert_eq!(command.incident_generation, 1);
-                command.validate().expect("有效告警确认");
+                command.validate().expect("有效告警确认或静默");
             }
             Box::pin(ready(Ok(OperationsAlertCommandResult {
                 command_id: command.command_id,
                 fingerprint: command.fingerprint,
-                action: "acknowledge".to_owned(),
-                silenced_until: None,
-                replayed: false,
-            })))
-        }
-
-        fn silence_alert(
-            &self,
-            command: OperationsAlertSilenceCommand,
-        ) -> ApplicationFuture<'_, OperationsAlertCommandResult> {
-            assert_eq!(command.reason, worst_case_reason());
-            if command.fingerprint == collection_overdue_signal().fingerprint {
-                assert_eq!(command.incident_generation, 1);
-                command.validate().expect("有效告警静默");
-            }
-            Box::pin(ready(Ok(OperationsAlertCommandResult {
-                command_id: command.command_id,
-                fingerprint: command.fingerprint,
-                action: "silence".to_owned(),
-                silenced_until: Some(
-                    crate::server::contract_fixtures::time()
-                        + Duration::seconds(command.silence_seconds),
-                ),
+                action: command.action().to_owned(),
+                silenced_until: command.silence_seconds.map(|seconds| {
+                    crate::server::contract_fixtures::time() + Duration::seconds(seconds)
+                }),
                 replayed: false,
             })))
         }

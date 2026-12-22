@@ -13,22 +13,25 @@ use crate::ports::core::ApplicationFuture;
 /// 原生列表可按字节截断，末尾 U+FFFD 或省略号不属于可证明的身份前缀。
 /// 只借用非空前缀，忽略 ASCII 大小写；不分配，也不作 Unicode 大小写折叠。
 pub fn mail_recipient_is_list_projection(list_recipient: &str, full_recipient: &str) -> bool {
-    let mut prefix = list_recipient;
-    loop {
-        let shorter = prefix
-            .strip_suffix('\u{FFFD}')
-            .or_else(|| prefix.strip_suffix('\u{2026}'))
-            .or_else(|| prefix.strip_suffix("..."));
-        match shorter {
-            Some(shorter) => prefix = shorter,
-            None => break,
-        }
-    }
+    let prefix = strip_list_truncation(list_recipient);
     !prefix.is_empty()
         && full_recipient
             .as_bytes()
             .get(..prefix.len())
             .is_some_and(|full_prefix| full_prefix.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// 剥离列表页的截断标记。字节截断可能同时留下替换符与省略号且顺序不定，因此循环剥离到没有
+/// 标记为止；收件人与标题投影共用。
+pub(crate) fn strip_list_truncation(mut value: &str) -> &str {
+    while let Some(shorter) = value
+        .strip_suffix('\u{FFFD}')
+        .or_else(|| value.strip_suffix('\u{2026}'))
+        .or_else(|| value.strip_suffix("..."))
+    {
+        value = shorter;
+    }
+    value
 }
 
 /// Sent 列表时间只精确到分钟；返回发送开始所在分钟的起点，供列表时间与开始围栏比较。

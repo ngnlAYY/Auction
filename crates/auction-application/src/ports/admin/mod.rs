@@ -15,6 +15,7 @@ pub(crate) mod renames;
 pub(crate) mod rules;
 pub(crate) mod runtime_config;
 pub(crate) mod settlement_catalog;
+mod time_bounds;
 pub(crate) mod users;
 pub(crate) mod worlds;
 

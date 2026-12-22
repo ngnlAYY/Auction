@@ -18,9 +18,9 @@ use auction_application::core::diagnostics::SafeErrorKind;
 use auction_application::core::{ApplicationError, Clock, RepositoryError, RequestHash};
 use auction_application::delivery::{
     AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DeliveryAdminError,
-    DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparation,
-    DeliveryPreparedExpectation, DeliverySendResult, DeliveryTransport, DeliveryTransportError,
-    DeliveryWakeup, DeliveryWorkClaim, DeliveryWorkStore,
+    DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedExpectation, DeliverySendResult,
+    DeliveryTransport, DeliveryTransportError, DeliveryWakeup, DeliveryWorkClaim,
+    DeliveryWorkStore,
 };
 use auction_application::notification_metrics::{
     NotificationFailure, NotificationKind, NotificationRecorder, NotificationStage,
@@ -412,10 +412,6 @@ impl DeliveryTransport for ScriptedTransport {
         !self.unidentified_take_worlds.lock().unwrap().contains(&world)
     }
 
-    fn prepare(&self, claim: DeliveryWorkClaim) -> DeliveryPreparation<'_> {
-        Box::pin(async move { Ok(self.send(claim)) })
-    }
-
     fn prepare_authorized(
         &self,
         claim: DeliveryWorkClaim,
@@ -452,7 +448,10 @@ impl DeliveryTransport for ScriptedTransport {
                 .with_fence_lease(Box::new(probe)))
         })
     }
+}
 
+impl ScriptedTransport {
+    /// 发送句柄：记录被 poll 与完成次数，按脚本挂起。
     fn send(
         &self,
         _claim: DeliveryWorkClaim,

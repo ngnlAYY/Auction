@@ -7,6 +7,7 @@ use super::model::{
     OperationsAlertRecoverySnapshot,
 };
 use super::signals::OPERATIONS_ALERT_QUEUE_LATENCY_AGE;
+use super::signals::thresholds::reached;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DeliveryAssessment {
@@ -58,29 +59,39 @@ pub fn assess_fulfillment(
     snapshot: OperationsAlertFulfillmentSnapshot,
     policy: &OperationsAlertPolicy,
 ) -> FulfillmentAssessment {
-    let actionable = snapshot.pending.saturating_add(snapshot.blocked);
-    let waiting_overdue = snapshot.waiting_prerequisite
-        >= policy.fulfillment_backlog_count_threshold
-        && threshold_reached(
-            snapshot.oldest_prerequisite_wait_age_seconds,
-            policy.fulfillment_backlog_age_threshold,
-        );
-    let backlog = if waiting_overdue {
-        actionable.saturating_add(snapshot.waiting_prerequisite)
-    } else {
-        actionable
-    };
-    let oldest_backlog_age = if waiting_overdue {
-        snapshot.oldest_backlog_age_seconds.max(snapshot.oldest_prerequisite_wait_age_seconds)
-    } else {
-        snapshot.oldest_backlog_age_seconds
-    };
+    let (backlog, oldest_backlog_age) = fulfillment_backlog(&snapshot, policy);
+    // 看板只做分类，加法溢出按最大值处理；扫描器对同一情况失败关闭。
+    let backlog = backlog.unwrap_or(i64::MAX);
     FulfillmentAssessment {
         backlog: backlog >= policy.fulfillment_backlog_count_threshold
             || threshold_reached(oldest_backlog_age, policy.fulfillment_backlog_age_threshold),
         failed: snapshot.failed > 0,
         manual_reconcile: snapshot.manual_reconcile > 0,
         collection_overdue: snapshot.collection_overdue > 0,
+    }
+}
+
+/// 履约积压件数与最久年龄；看板与扫描器共用同一口径。件数在加法溢出时为 `None`。
+///
+/// 等待前置义务超过策略年龄后才计入积压；等待买家付款的 COD 在付款期限内始终不算。
+pub(super) fn fulfillment_backlog(
+    snapshot: &OperationsAlertFulfillmentSnapshot,
+    policy: &OperationsAlertPolicy,
+) -> (Option<i64>, i64) {
+    let actionable = snapshot.pending.checked_add(snapshot.blocked);
+    let waiting_overdue = snapshot.waiting_prerequisite
+        >= policy.fulfillment_backlog_count_threshold
+        && threshold_reached(
+            snapshot.oldest_prerequisite_wait_age_seconds,
+            policy.fulfillment_backlog_age_threshold,
+        );
+    if waiting_overdue {
+        (
+            actionable.and_then(|count| count.checked_add(snapshot.waiting_prerequisite)),
+            snapshot.oldest_backlog_age_seconds.max(snapshot.oldest_prerequisite_wait_age_seconds),
+        )
+    } else {
+        (actionable, snapshot.oldest_backlog_age_seconds)
     }
 }
 
@@ -103,10 +114,6 @@ pub fn assess_recovery(
 
 fn threshold_reached(age_seconds: i64, threshold: Duration) -> bool {
     u64::try_from(age_seconds).is_ok_and(|age| age >= threshold.as_secs())
-}
-
-fn reached(age_seconds: i64, threshold: Duration) -> bool {
-    threshold_reached(age_seconds, threshold)
 }
 
 #[cfg(test)]

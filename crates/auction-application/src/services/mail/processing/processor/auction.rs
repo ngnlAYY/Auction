@@ -82,15 +82,13 @@ where
                     "auction_no_attachments",
                 )
                 .await?;
-            let mut delivery_ids = Vec::new();
-            delivery_ids.extend(notice_id);
             return decision(
                 "equipment",
                 MailIntakeStatus::Rejected,
                 "auction_no_attachments",
                 json!({
                     "attachment_count": 0,
-                    "delivery_ids": delivery_ids,
+                    "delivery_ids": notice_id.into_iter().collect::<Vec<_>>(),
                     "notice_suppressed": notice_id.is_none(),
                 }),
             );
@@ -102,7 +100,8 @@ where
         let start_prices =
             match resolve_start_price_plan(&message.body, &message.attachments, self.start_price) {
                 Ok(prices) => prices,
-                Err(failure) if message.returnable => {
+                // 不可退回的邮件由 `reject_equipment` 直接返回 `UnsafeDisposition`。
+                Err(failure) => {
                     let mut result =
                         self.reject_equipment(&message, attachment_ids, failure.reason).await;
                     if let Ok(decision) = &mut result
@@ -121,7 +120,6 @@ where
                     }
                     return result;
                 }
-                Err(_) => return Err(MailProcessingError::UnsafeDisposition.into()),
             };
 
         let attachments = std::mem::take(&mut message.attachments);
@@ -161,16 +159,12 @@ where
                     // 只有来源明确无效才安排退回；暂时不可用等错误保留给 Jobs 重试，诊断仍留证。
                     let result = match error {
                         ApplicationError::AdminIntake(AdminIntakeError::InvalidSource) => {
-                            if message.returnable {
-                                self.reject_equipment(
-                                    &message,
-                                    attachment_ids,
-                                    EquipmentRejectionReason::Unverified,
-                                )
-                                .await
-                            } else {
-                                Err(MailProcessingError::UnsafeDisposition.into())
-                            }
+                            self.reject_equipment(
+                                &message,
+                                attachment_ids,
+                                EquipmentRejectionReason::Unverified,
+                            )
+                            .await
                         }
                         error => Err(error),
                     };
@@ -192,16 +186,13 @@ where
             let identity_mismatch = snapshot.external_equipment_id != external_equipment_id;
             if identity_mismatch || validation_issue.is_some() {
                 snapshot.clear_secret();
-                let result = if message.returnable {
-                    self.reject_equipment(
+                let result = self
+                    .reject_equipment(
                         &message,
                         attachment_ids,
                         EquipmentRejectionReason::Unverified,
                     )
-                    .await
-                } else {
-                    Err(MailProcessingError::UnsafeDisposition.into())
-                };
+                    .await;
                 let (category, detail) = if identity_mismatch {
                     (MailEquipmentDiagnosticCategory::IdentityMismatch, None)
                 } else {
@@ -222,11 +213,7 @@ where
             if let Some(reason) = self.equipment_filter.evaluate_with(&snapshot, received_qualities)
             {
                 snapshot.clear_secret();
-                let result = if message.returnable {
-                    self.reject_equipment(&message, attachment_ids, reason).await
-                } else {
-                    Err(MailProcessingError::UnsafeDisposition.into())
-                };
+                let result = self.reject_equipment(&message, attachment_ids, reason).await;
                 return self.defer_equipment_diagnostic(
                     result,
                     observation,

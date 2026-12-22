@@ -28,7 +28,7 @@ pub struct AdminAuditCursor {
 impl AdminAuditCursor {
     /// 校验游标不能携带空标识或零时间。
     pub fn validate(self) -> bool {
-        !self.id.is_nil() && !self.occurred_at.timestamp_nanos_opt().is_none()
+        !self.id.is_nil() && self.occurred_at.timestamp_nanos_opt().is_some()
     }
 }
 
@@ -114,7 +114,7 @@ impl AdminAuditRecord {
     #[must_use]
     pub fn validate(&self) -> bool {
         !self.id.is_nil()
-            && !self.occurred_at.timestamp_nanos_opt().is_none()
+            && self.occurred_at.timestamp_nanos_opt().is_some()
             && valid_actor_type(Some(&self.actor_type))
             && valid_source(Some(&self.source))
             && valid_result(Some(&self.result))

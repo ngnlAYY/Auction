@@ -10,9 +10,9 @@
 use std::time::Duration as StdDuration;
 
 use auction_application::operations::{
-    OperationsAlertAcknowledgeCommand, OperationsAlertCollectionOverdueRead,
-    OperationsAlertConsole, OperationsAlertObserveCommand, OperationsAlertRuntimeStatus,
-    OperationsAlertSourceReader, OperationsAlertStore, evaluate_snapshot,
+    OperationsAlertCollectionOverdueRead, OperationsAlertConsole, OperationsAlertObserveCommand,
+    OperationsAlertOperatorCommand, OperationsAlertRuntimeStatus, OperationsAlertSourceReader,
+    OperationsAlertStore, evaluate_snapshot,
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
@@ -173,15 +173,16 @@ async fn postgres_settlement_return_alerts_follow_open_cases_and_close_on_closur
     .one(pool, "读取告警指纹")
     .await;
     let fingerprint: [u8; 32] = fingerprint.try_into().expect("指纹 32 字节");
-    let acknowledge = OperationsAlertAcknowledgeCommand::new(
+    let acknowledge = OperationsAlertOperatorCommand::new(
         Uuid::new_v4(),
         fingerprint,
         incident_generation,
+        None,
         "operator",
         "核对中",
     )
     .expect("构造确认命令");
-    store.acknowledge_alert(acknowledge).await.expect("确认告警");
+    store.record_operator_fact(acknowledge).await.expect("确认告警");
     let detail = store.settlement_return_detail(bound).await.expect("案件详情");
     assert_eq!(detail.summary.status, SettlementReturnCaseStatus::AwaitingDecision);
     scan(&store).await;

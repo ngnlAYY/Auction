@@ -58,29 +58,18 @@ where
             crate::ports::mail::PendingMailEquipmentDiagnostic,
         >,
     ) -> MailProcessingRoute {
-        let routed = self.route_legacy_message(message, pending_equipment_diagnostic).await;
-        match routed {
-            Ok(LegacyMessageRoute::Decision(decision)) => {
-                MailProcessingRoute::Legacy(Box::new(MailProcessingAttempt {
-                    result: Ok(decision),
-                    pending_equipment_diagnostic: pending_equipment_diagnostic.take(),
-                }))
-            }
+        let result = match self.route_legacy_message(message, pending_equipment_diagnostic).await {
+            Ok(LegacyMessageRoute::Decision(decision)) => Ok(decision),
             Ok(LegacyMessageRoute::Unknown(_)) if consignment_candidate => {
-                MailProcessingRoute::ConsignmentCandidate
+                return MailProcessingRoute::ConsignmentCandidate;
             }
-            Ok(LegacyMessageRoute::Unknown(message)) => {
-                let result = self.process_unknown(message).await;
-                MailProcessingRoute::Legacy(Box::new(MailProcessingAttempt {
-                    result,
-                    pending_equipment_diagnostic: pending_equipment_diagnostic.take(),
-                }))
-            }
-            Err(error) => MailProcessingRoute::Legacy(Box::new(MailProcessingAttempt {
-                result: Err(error),
-                pending_equipment_diagnostic: pending_equipment_diagnostic.take(),
-            })),
-        }
+            Ok(LegacyMessageRoute::Unknown(message)) => self.process_unknown(message).await,
+            Err(error) => Err(error),
+        };
+        MailProcessingRoute::Legacy(Box::new(MailProcessingAttempt {
+            result,
+            pending_equipment_diagnostic: pending_equipment_diagnostic.take(),
+        }))
     }
 
     /// 原有世界校验、续办、精确主题与系统结算退件分支；函数体逐项保持原顺序。
@@ -202,8 +191,6 @@ where
                 REGISTER_REPLY_TEMPLATES,
             )
             .await?;
-        let mut delivery_ids = Vec::new();
-        delivery_ids.extend(delivery_id);
         decision(
             "registration",
             status,
@@ -215,7 +202,7 @@ where
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
-                "delivery_ids": delivery_ids,
+                "delivery_ids": delivery_id.into_iter().collect::<Vec<_>>(),
                 "notice_suppressed": delivery_id.is_none(),
             }),
         )
@@ -262,8 +249,6 @@ where
                 REKEY_REPLY_TEMPLATES,
             )
             .await?;
-        let mut delivery_ids = Vec::new();
-        delivery_ids.extend(delivery_id);
         decision(
             "rekey",
             status,
@@ -271,7 +256,7 @@ where
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
-                "delivery_ids": delivery_ids,
+                "delivery_ids": delivery_id.into_iter().collect::<Vec<_>>(),
                 "notice_suppressed": delivery_id.is_none(),
             }),
         )
@@ -295,15 +280,13 @@ where
                         result_code,
                     )
                     .await?;
-                let mut delivery_ids = Vec::new();
-                delivery_ids.extend(notice_id);
                 return decision(
                     "rebind",
                     MailIntakeStatus::Rejected,
                     "rebind_rejected",
                     json!({
                         "owner_result_code": result_code,
-                        "delivery_ids": delivery_ids,
+                        "delivery_ids": notice_id.into_iter().collect::<Vec<_>>(),
                         "notice_suppressed": notice_id.is_none(),
                     }),
                 );
@@ -340,8 +323,6 @@ where
                 result.code.as_str(),
             )
             .await?;
-        let mut delivery_ids = Vec::new();
-        delivery_ids.extend(notice_id);
         decision(
             "rebind",
             status,
@@ -353,7 +334,7 @@ where
             json!({
                 "user_id": result.user_id,
                 "owner_result_code": result.code.as_str(),
-                "delivery_ids": delivery_ids,
+                "delivery_ids": notice_id.into_iter().collect::<Vec<_>>(),
                 "notice_suppressed": notice_id.is_none(),
             }),
         )

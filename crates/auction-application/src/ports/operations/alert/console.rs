@@ -212,95 +212,34 @@ impl AdminPendingCounts {
     }
 }
 
-/// 告警确认命令；只追加事实，不改变 signal 的 kind/scope/count/age/active。
+/// 操作者命令：确认或静默。确认只追加事实，不改变 signal 的 kind/scope/count/age/active；
+/// 静默只抑制重复通知到 `silenced_until`，不改变阈值评估。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperationsAlertAcknowledgeCommand {
+pub struct OperationsAlertOperatorCommand {
     pub command_id: Uuid,
     pub fingerprint: [u8; 32],
     pub incident_generation: i64,
+    /// `None` 为确认；`Some` 为静默秒数。
+    pub silence_seconds: Option<i64>,
     pub actor_id: String,
     pub reason: String,
     pub request_hash: RequestHash,
 }
 
-impl OperationsAlertAcknowledgeCommand {
-    /// 同 ID 同参重放的稳定摘要，绑定操作员看到的事件代数。
+impl OperationsAlertOperatorCommand {
+    /// 同 ID 同参重放的稳定摘要，绑定操作员看到的事件代数；确认按静默 0 秒编码。
     pub fn request_hash(
         fingerprint: &[u8; 32],
         incident_generation: i64,
-        actor_id: &str,
-        reason: &str,
-    ) -> RequestHash {
-        request_digest("acknowledge", fingerprint, incident_generation, 0, actor_id, reason)
-    }
-
-    pub fn new(
-        command_id: Uuid,
-        fingerprint: [u8; 32],
-        incident_generation: i64,
-        actor_id: impl Into<String>,
-        reason: impl Into<String>,
-    ) -> Result<Self, OperationsAlertError> {
-        let actor_id = actor_id.into();
-        let reason = reason.into();
-        let command = Self {
-            command_id,
-            fingerprint,
-            incident_generation,
-            request_hash: Self::request_hash(&fingerprint, incident_generation, &actor_id, &reason),
-            actor_id,
-            reason,
-        };
-        command.validate()?;
-        Ok(command)
-    }
-
-    pub fn validate(&self) -> Result<(), OperationsAlertError> {
-        if self.command_id.is_nil()
-            || self.fingerprint == [0; 32]
-            || self.incident_generation < 0
-            || !valid_alert_actor(&self.actor_id)
-            || !valid_alert_reason(&self.reason)
-            || self.request_hash
-                != Self::request_hash(
-                    &self.fingerprint,
-                    self.incident_generation,
-                    &self.actor_id,
-                    &self.reason,
-                )
-        {
-            return Err(OperationsAlertError::Invalid);
-        }
-        Ok(())
-    }
-}
-
-/// 告警静默命令；只抑制重复通知到 `silenced_until`，不改变阈值评估。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperationsAlertSilenceCommand {
-    pub command_id: Uuid,
-    pub fingerprint: [u8; 32],
-    pub incident_generation: i64,
-    pub silence_seconds: i64,
-    pub actor_id: String,
-    pub reason: String,
-    pub request_hash: RequestHash,
-}
-
-impl OperationsAlertSilenceCommand {
-    /// 同 ID 同参重放的稳定摘要，绑定操作员看到的事件代数。
-    pub fn request_hash(
-        fingerprint: &[u8; 32],
-        incident_generation: i64,
-        silence_seconds: i64,
+        silence_seconds: Option<i64>,
         actor_id: &str,
         reason: &str,
     ) -> RequestHash {
         request_digest(
-            "silence",
+            action_name(silence_seconds),
             fingerprint,
             incident_generation,
-            silence_seconds,
+            silence_seconds.unwrap_or(0),
             actor_id,
             reason,
         )
@@ -310,7 +249,7 @@ impl OperationsAlertSilenceCommand {
         command_id: Uuid,
         fingerprint: [u8; 32],
         incident_generation: i64,
-        silence_seconds: i64,
+        silence_seconds: Option<i64>,
         actor_id: impl Into<String>,
         reason: impl Into<String>,
     ) -> Result<Self, OperationsAlertError> {
@@ -335,12 +274,19 @@ impl OperationsAlertSilenceCommand {
         Ok(command)
     }
 
+    /// 事实表、请求摘要与重放比对使用的动作名。
+    pub fn action(&self) -> &'static str {
+        action_name(self.silence_seconds)
+    }
+
     pub fn validate(&self) -> Result<(), OperationsAlertError> {
         if self.command_id.is_nil()
             || self.fingerprint == [0; 32]
             || self.incident_generation < 0
-            || !(MIN_OPERATIONS_ALERT_SILENCE_SECONDS..=MAX_OPERATIONS_ALERT_SILENCE_SECONDS)
-                .contains(&self.silence_seconds)
+            || self.silence_seconds.is_some_and(|seconds| {
+                !(MIN_OPERATIONS_ALERT_SILENCE_SECONDS..=MAX_OPERATIONS_ALERT_SILENCE_SECONDS)
+                    .contains(&seconds)
+            })
             || !valid_alert_actor(&self.actor_id)
             || !valid_alert_reason(&self.reason)
             || self.request_hash
@@ -356,6 +302,10 @@ impl OperationsAlertSilenceCommand {
         }
         Ok(())
     }
+}
+
+const fn action_name(silence_seconds: Option<i64>) -> &'static str {
+    if silence_seconds.is_some() { "silence" } else { "acknowledge" }
 }
 
 /// 确认/静默命令的稳定结果；`replayed` 表示同 ID 同参重放，不重复追加。
@@ -395,14 +345,10 @@ pub trait OperationsAlertConsole: Send + Sync {
         now: Timestamp,
     ) -> ApplicationFuture<'_, OperationsAlertConsolePage>;
 
-    fn acknowledge_alert(
+    /// 追加一条确认或静默的操作者事实；同命令 ID 同参重放返回原结果。
+    fn record_operator_fact(
         &self,
-        command: OperationsAlertAcknowledgeCommand,
-    ) -> ApplicationFuture<'_, OperationsAlertCommandResult>;
-
-    fn silence_alert(
-        &self,
-        command: OperationsAlertSilenceCommand,
+        command: OperationsAlertOperatorCommand,
     ) -> ApplicationFuture<'_, OperationsAlertCommandResult>;
 
     fn pending_counts(&self) -> ApplicationFuture<'_, AdminPendingCounts>;
@@ -610,42 +556,42 @@ mod tests {
     #[test]
     fn silence_command_bounds_and_request_hash_are_stable() {
         let fingerprint = [1; 32];
-        let command = OperationsAlertSilenceCommand::new(
+        let command = OperationsAlertOperatorCommand::new(
             Uuid::new_v4(),
             fingerprint,
             1,
-            3_600,
+            Some(3_600),
             "admin",
             "维护窗口",
         )
         .expect("valid command");
         assert_eq!(
             command.request_hash,
-            OperationsAlertSilenceCommand::request_hash(
+            OperationsAlertOperatorCommand::request_hash(
                 &fingerprint,
                 1,
-                3_600,
+                Some(3_600),
                 "admin",
                 "维护窗口"
             )
         );
         assert_matches!(
-            OperationsAlertSilenceCommand::new(
+            OperationsAlertOperatorCommand::new(
                 Uuid::new_v4(),
                 fingerprint,
                 1,
-                MIN_OPERATIONS_ALERT_SILENCE_SECONDS - 1,
+                Some(MIN_OPERATIONS_ALERT_SILENCE_SECONDS - 1),
                 "admin",
                 ""
             ),
             Err(OperationsAlertError::Invalid)
         );
         assert_matches!(
-            OperationsAlertSilenceCommand::new(
+            OperationsAlertOperatorCommand::new(
                 Uuid::new_v4(),
                 fingerprint,
                 1,
-                MAX_OPERATIONS_ALERT_SILENCE_SECONDS + 1,
+                Some(MAX_OPERATIONS_ALERT_SILENCE_SECONDS + 1),
                 "admin",
                 ""
             ),
@@ -656,11 +602,11 @@ mod tests {
     #[test]
     fn acknowledge_rejects_empty_actor_and_zero_fingerprint() {
         assert_matches!(
-            OperationsAlertAcknowledgeCommand::new(Uuid::new_v4(), [0; 32], 1, "admin", ""),
+            OperationsAlertOperatorCommand::new(Uuid::new_v4(), [0; 32], 1, None, "admin", ""),
             Err(OperationsAlertError::Invalid)
         );
         assert_matches!(
-            OperationsAlertAcknowledgeCommand::new(Uuid::new_v4(), [2; 32], 1, "", ""),
+            OperationsAlertOperatorCommand::new(Uuid::new_v4(), [2; 32], 1, None, "", ""),
             Err(OperationsAlertError::Invalid)
         );
     }
@@ -671,19 +617,20 @@ mod tests {
         let command_id = Uuid::new_v4();
         let hashes = |incident_generation| {
             (
-                OperationsAlertAcknowledgeCommand::new(
+                OperationsAlertOperatorCommand::new(
                     command_id,
                     fingerprint,
                     incident_generation,
+                    None,
                     "admin",
                     "核对中",
                 )
                 .map(|command| command.request_hash),
-                OperationsAlertSilenceCommand::new(
+                OperationsAlertOperatorCommand::new(
                     command_id,
                     fingerprint,
                     incident_generation,
-                    3_600,
+                    Some(3_600),
                     "admin",
                     "核对中",
                 )

@@ -55,7 +55,7 @@ auction_domain::closed_enum! {
 /// 仅含闭集分类的扫描观测；不携带 MID、正文、错误原文或凭据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailScanEvent {
-    /// 本轮计划；`reason` 为完整扫描原因，增量固定为 `no_checkpoint`。
+    /// 本轮计划；`reason` 为完整扫描原因，增量固定为 `incremental`。
     Plan { stream: MailScanStream, mode: MailScanMode, reason: MailScanReason },
     /// 前缀扫描结论；`Complete` 只表示窗口完整，不是业务证明。
     Prefix { stream: MailScanStream, outcome: MailScanOutcome, reason: Option<MailScanReason> },

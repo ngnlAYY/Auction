@@ -7,6 +7,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::model::{AdminUser, AdminUserStatus, is_recovery_blacklist_identity};
+use crate::ports::admin::time_bounds::valid_time;
 use crate::ports::auction::format_public_time_wire;
 use crate::ports::core::RequestHash;
 use crate::ports::mail::user::{MailLoginKey, MailLoginKeyEnvelope};
@@ -36,7 +37,7 @@ impl RecoveryBuyerBlacklistCommand {
             && !self.action_id.is_nil()
             && !self.buyer_user_id.is_nil()
             && is_recovery_blacklist_identity(&self.public_reason, &self.actor_id)
-            && super::validation::valid_time(self.occurred_at)
+            && valid_time(self.occurred_at)
     }
 }
 
@@ -64,7 +65,7 @@ impl RecoveryBuyerBlacklistResult {
             && self.user.id == self.buyer_user_id
             && self.user.status == AdminUserStatus::Blacklisted
             && is_recovery_blacklist_identity(&self.public_reason, &self.actor_id)
-            && super::validation::valid_time(self.occurred_at)
+            && valid_time(self.occurred_at)
             && self.user.validate()
     }
 

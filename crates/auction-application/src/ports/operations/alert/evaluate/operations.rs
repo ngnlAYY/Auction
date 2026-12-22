@@ -10,7 +10,7 @@ use super::super::model::{
 use super::super::signals::thresholds::reached;
 use super::super::signals::{
     OPERATIONS_ALERT_LIFECYCLE_GRACE, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE,
-    OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource, raise,
+    OperationsAlertKind, OperationsAlertSource, SignalSet,
 };
 
 pub(super) fn evaluate_process(
@@ -23,7 +23,7 @@ pub(super) fn evaluate_process(
         return Err(OperationsAlertError::Invalid);
     }
     let mut seen = [false; 3];
-    let mut signals = Vec::new();
+    let mut signals = SignalSet::new(OperationsAlertSource::Process);
     for process in &snapshot.processes {
         let index = match process.role.as_str() {
             "public" => 0,
@@ -42,28 +42,20 @@ pub(super) fn evaluate_process(
             _ => return Err(OperationsAlertError::Invalid),
         };
         if let Some(kind) = kind {
-            signals.push(OperationsAlertSignal::new(
-                kind,
-                process.role.clone(),
-                OperationsAlertSource::Process,
-                1,
-                0,
-            )?);
+            signals.raise(true, kind, process.role.clone(), 1, 0)?;
         }
     }
     if !seen.into_iter().all(|value| value) {
         return Err(OperationsAlertError::Invalid);
     }
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.audit_failure_count > 0,
         OperationsAlertKind::AuditFailure,
         "audit",
-        OperationsAlertSource::Process,
         snapshot.audit_failure_count,
         0,
     )?;
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Process, signals)
+    signals.available()
 }
 
 pub(super) fn evaluate_lifecycle(
@@ -83,38 +75,32 @@ pub(super) fn evaluate_lifecycle(
     {
         return Err(OperationsAlertError::Invalid);
     }
-    let mut signals = Vec::new();
+    let mut signals = SignalSet::new(OperationsAlertSource::Lifecycle);
     // 宽限期吸收 Worker 的调度抖动；只有到期后仍未推进才算“应进入 Final 而未进入”。
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.phase_overdue_count > 0
             && reached(snapshot.oldest_phase_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE),
         OperationsAlertKind::AuctionPhaseOverdue,
         "auction",
-        OperationsAlertSource::Lifecycle,
         snapshot.phase_overdue_count,
         snapshot.oldest_phase_overdue_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.proxy_expiry_overdue_count > 0
             && reached(snapshot.oldest_proxy_overdue_age_seconds, OPERATIONS_ALERT_LIFECYCLE_GRACE),
         OperationsAlertKind::ProxyExpiryOverdue,
         "auction",
-        OperationsAlertSource::Lifecycle,
         snapshot.proxy_expiry_overdue_count,
         snapshot.oldest_proxy_overdue_age_seconds,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         snapshot.season_obligations_pending > 0,
         OperationsAlertKind::SeasonObligationsPending,
         "isekai",
-        OperationsAlertSource::Lifecycle,
         snapshot.season_obligations_pending,
         0,
     )?;
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Lifecycle, signals)
+    signals.available()
 }
 
 /// 资产对账：报告缺失即来源不可用；有报告时按 world 报告差异与过期。
@@ -150,44 +136,36 @@ pub(super) fn evaluate_reconciliation(
     {
         return Err(OperationsAlertError::Invalid);
     }
-    let mut signals = Vec::new();
-    raise(
-        &mut signals,
+    let mut signals = SignalSet::new(OperationsAlertSource::Reconciliation);
+    signals.raise(
         reached(custody_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
         OperationsAlertKind::ReconciliationStale,
         "custody",
-        OperationsAlertSource::Reconciliation,
         1,
         custody_age,
     )?;
-    raise(
-        &mut signals,
+    signals.raise(
         reached(solvency_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
         OperationsAlertKind::ReconciliationStale,
         "solvency",
-        OperationsAlertSource::Reconciliation,
         1,
         solvency_age,
     )?;
     for world in &snapshot.worlds {
-        raise(
-            &mut signals,
+        signals.raise(
             world.custody_missing_count > 0,
             OperationsAlertKind::CustodyDrift,
             world.world,
-            OperationsAlertSource::Reconciliation,
             world.custody_missing_count,
             custody_age,
         )?;
-        raise(
-            &mut signals,
+        signals.raise(
             world.solvency_shortfall_credits > 0,
             OperationsAlertKind::SolvencyShortfall,
             world.world,
-            OperationsAlertSource::Reconciliation,
             world.solvency_shortfall_credits,
             solvency_age,
         )?;
     }
-    OperationsAlertSourceObservation::available(OperationsAlertSource::Reconciliation, signals)
+    signals.available()
 }

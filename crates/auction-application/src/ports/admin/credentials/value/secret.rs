@@ -1,10 +1,9 @@
 //! Admin 凭据明文值与密文信封。
 
-use std::sync::atomic::{Ordering, compiler_fence};
-
 use auction_domain::valid_text;
 
 use super::{error::AdminCredentialError, limits::MAX_ADMIN_CREDENTIAL_SECRET_BYTES};
+use crate::ports::mail::zeroize_bytes;
 
 /// AES-GCM 认证标签长度；密文 = 标签 + 明文。
 const AES_GCM_TAG_BYTES: usize = 16;
@@ -68,8 +67,8 @@ auction_domain::redacted_debug!(AdminCredentialEnvelope |v| {
 
 impl Drop for AdminCredentialEnvelope {
     fn drop(&mut self) {
-        wipe_bytes(&mut self.ciphertext);
-        wipe_bytes(&mut self.nonce);
+        zeroize_bytes(&mut self.ciphertext);
+        zeroize_bytes(&mut self.nonce);
     }
 }
 
@@ -84,7 +83,7 @@ impl AdminCredentialSecret {
             || bytes.len() > MAX_ADMIN_CREDENTIAL_SECRET_BYTES
             || bytes.iter().any(|byte| matches!(*byte, 0 | b'\r' | b'\n'))
         {
-            wipe_bytes(&mut bytes);
+            zeroize_bytes(&mut bytes);
             return Err(AdminCredentialError::InvalidRequest);
         }
         Ok(Self(bytes))
@@ -98,16 +97,8 @@ impl AdminCredentialSecret {
 
 auction_domain::redacted_debug!(AdminCredentialSecret);
 
-fn wipe_bytes(bytes: &mut [u8]) {
-    for byte in bytes {
-        // SAFETY: `byte` 是已初始化且独占的敏感字节；volatile 写避免清零被优化掉。
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
-    compiler_fence(Ordering::SeqCst);
-}
-
 impl Drop for AdminCredentialSecret {
     fn drop(&mut self) {
-        wipe_bytes(&mut self.0);
+        zeroize_bytes(&mut self.0);
     }
 }
