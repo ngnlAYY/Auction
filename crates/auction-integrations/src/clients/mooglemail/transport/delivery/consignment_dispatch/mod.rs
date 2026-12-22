@@ -180,44 +180,7 @@ impl MoogleMailDeliveryTransport {
             );
             return None;
         }
-        // 与 delivery 可用性闸门同口径：凭据缺失或账号忙熔断时不排队取锁、不发网络。
-        if !self.credentials.available(world) || !self.client.permits_write(world) {
-            return None;
-        }
-        if Instant::now() >= deadline {
-            tracing::warn!(
-                world = world.as_str(),
-                code = "prepare_timeout",
-                "寄售派发写前准备前已达租约截止，未发出"
-            );
-            return None;
-        }
-        let prepare_deadline = deadline.min(Instant::now() + PREPARE_BUDGET);
-        let credentials = match tokio::time::timeout_at(
-            prepare_deadline,
-            self.prepare_credentials(world),
-        )
-        .await
-        {
-            Ok(Ok(credentials)) => credentials,
-            Ok(Err(error)) => {
-                tracing::warn!(
-                    world = world.as_str(),
-                    code = error.failure_code.as_str(),
-                    "寄售派发写前准备失败，未发出"
-                );
-                return None;
-            }
-            Err(elapsed) => {
-                tracing::warn!(
-                    world = world.as_str(),
-                    code = "prepare_timeout",
-                    error = %elapsed,
-                    "寄售派发写前准备超时，未发出"
-                );
-                return None;
-            }
-        };
+        let credentials = self.prepare_within(world, deadline, PREPARE_BUDGET, "寄售派发").await?;
         // 配置 Cookie 没有持久凭据身份（`Unsupported`）时绑定为空；起写锁验要求 active 凭据，调用方
         // 见到空绑定即不起写。其余绑定失败同样按空处理，不在此猜测。
         let credential = credentials.session.internal_credential_binding(world).ok().map(

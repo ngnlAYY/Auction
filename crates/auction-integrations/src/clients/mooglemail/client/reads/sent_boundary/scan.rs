@@ -9,7 +9,10 @@ use super::{SentBoundary, SentBoundaryScan, SentOrder};
 use crate::clients::mooglemail::{
     MoogleMailClient, MoogleMailCookie, MoogleMailError, MoogleMailErrorCategory,
     MoogleMailOperation, MoogleMailParser, MoogleMailSentSummary,
-    client::{MoogleMailReadRound, reads::lists::validate_pages},
+    client::{
+        MoogleMailReadRound,
+        reads::lists::{payload_bytes, validate_pages},
+    },
 };
 use crate::safe_diagnostics;
 
@@ -58,15 +61,7 @@ impl MoogleMailClient {
                 minute = parsed.summaries.first().map(|summary| summary.sent_at);
             }
             let previous_capacity = result.summaries.capacity();
-            let payload = parsed
-                .summaries
-                .iter()
-                .map(|summary| {
-                    summary.external_mail_id.capacity()
-                        + summary.recipient.capacity()
-                        + summary.subject.capacity()
-                })
-                .sum::<usize>();
+            let payload = payload_bytes(&parsed.summaries);
             for summary in &parsed.summaries {
                 let checked = order.observe(summary).and_then(|()| match boundary {
                     Some(boundary) => boundary.check_row(summary),

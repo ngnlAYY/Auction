@@ -10,7 +10,7 @@ use crate::clients::mooglemail::gateway::credentials::MoogleMailCredentialSessio
 use crate::clients::mooglemail::gateway::model::{
     MoogleMailInboundRecoveryScan, MoogleMailSentRecoveryScan,
 };
-use crate::clients::mooglemail::gateway::{configuration, operation_error};
+use crate::clients::mooglemail::gateway::operation_error;
 use crate::clients::mooglemail::protocol::{MoogleMailOperation, MoogleMailWorld};
 use crate::safe_diagnostics;
 
@@ -34,9 +34,7 @@ impl MoogleMailGateway {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::Sent))?;
+        let deadline = self.fetch_deadline(world, MoogleMailOperation::Sent)?;
         let session = tokio::time::timeout_at(
             deadline,
             self.credentials.begin_read(world, MoogleMailOperation::Sent),
@@ -111,9 +109,7 @@ impl MoogleMailGateway {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::ReadMail))?;
+        let deadline = self.fetch_deadline(world, MoogleMailOperation::ReadMail)?;
         let session = tokio::time::timeout_at(
             deadline,
             self.credentials.begin_read(world, MoogleMailOperation::ReadMail),

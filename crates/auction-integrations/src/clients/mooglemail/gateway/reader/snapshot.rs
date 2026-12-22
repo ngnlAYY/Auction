@@ -5,14 +5,13 @@
 use auction_time::Timestamp;
 
 use super::MoogleMailGateway;
-use super::error::fetch_budget_exhausted;
+use super::error::within_budget;
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
-use crate::clients::mooglemail::gateway::{configuration, operation_error};
+use crate::clients::mooglemail::gateway::operation_error;
 use crate::clients::mooglemail::parser::{MoogleMailBalanceSnapshot, MoogleMailInventorySnapshot};
 use crate::clients::mooglemail::protocol::{
     MoogleMailInventoryCategory, MoogleMailOperation, MoogleMailWorld,
 };
-use crate::safe_diagnostics;
 
 impl MoogleMailGateway {
     /// 读取并校验一个 world 的 Item Shop Credits 余额。
@@ -28,11 +27,10 @@ impl MoogleMailGateway {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::Balance))?;
-        let result = tokio::time::timeout_at(deadline, async {
-            let session = self.credentials.begin_read(world, MoogleMailOperation::Balance).await?;
+        let operation = MoogleMailOperation::Balance;
+        let deadline = self.fetch_deadline(world, operation)?;
+        within_budget(deadline, world, operation, "read_balance_timeout", async {
+            let session = self.credentials.begin_read(world, operation).await?;
             let result = async {
                 let target = self.client.balance(world)?;
                 let document = self.client.get(&target, session.cookie()).await?;
@@ -45,30 +43,9 @@ impl MoogleMailGateway {
                     .await
             }
             .await;
-            match result {
-                Ok(snapshot) => {
-                    session.check_current().await?;
-                    Ok(snapshot)
-                }
-                Err(error) if error.category == MoogleMailErrorCategory::SessionExpired => {
-                    // 撤销失败不得替换原始的登录失效错误。
-                    let _ = session.invalidate_current().await;
-                    Err(error)
-                }
-                Err(error) => Err(error),
-            }
+            session.settle_read(result).await
         })
         .await
-        .map_err(safe_diagnostics::warn_map_world(
-            "mooglemail_read",
-            "read_balance_timeout",
-            world.as_str(),
-            || fetch_budget_exhausted(world, MoogleMailOperation::Balance),
-        ))?;
-        if tokio::time::Instant::now() >= deadline {
-            return Err(fetch_budget_exhausted(world, MoogleMailOperation::Balance));
-        }
-        result
     }
 
     /// 只读读取一个 world、一个已批准分类的完整 Armory 装备身份集合。
@@ -85,12 +62,10 @@ impl MoogleMailGateway {
                 MoogleMailErrorCategory::Configuration,
             ));
         }
-        let deadline = tokio::time::Instant::now()
-            .checked_add(self.config.fetch_budget)
-            .ok_or_else(|| configuration(world, MoogleMailOperation::Inventory))?;
-        let result = tokio::time::timeout_at(deadline, async {
-            let session =
-                self.credentials.begin_read(world, MoogleMailOperation::Inventory).await?;
+        let operation = MoogleMailOperation::Inventory;
+        let deadline = self.fetch_deadline(world, operation)?;
+        within_budget(deadline, world, operation, "read_inventory_timeout", async {
+            let session = self.credentials.begin_read(world, operation).await?;
             let result = async {
                 let target = self.client.inventory(world, category);
                 let document = self.client.get(&target, session.cookie()).await?;
@@ -103,29 +78,8 @@ impl MoogleMailGateway {
                     .await
             }
             .await;
-            match result {
-                Ok(snapshot) => {
-                    session.check_current().await?;
-                    Ok(snapshot)
-                }
-                Err(error) if error.category == MoogleMailErrorCategory::SessionExpired => {
-                    // 撤销失败不得替换原始的登录失效错误。
-                    let _ = session.invalidate_current().await;
-                    Err(error)
-                }
-                Err(error) => Err(error),
-            }
+            session.settle_read(result).await
         })
         .await
-        .map_err(safe_diagnostics::warn_map_world(
-            "mooglemail_read",
-            "read_inventory_timeout",
-            world.as_str(),
-            || fetch_budget_exhausted(world, MoogleMailOperation::Inventory),
-        ))?;
-        if tokio::time::Instant::now() >= deadline {
-            return Err(fetch_budget_exhausted(world, MoogleMailOperation::Inventory));
-        }
-        result
     }
 }

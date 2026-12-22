@@ -5,8 +5,8 @@ use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world
 use reqwest::{StatusCode, header};
 
 use super::security::{
-    is_hentaiverse_battle_response, is_html_content_type, is_javascript_content_type,
-    is_session_expired, is_state_lock_limited,
+    exceeds_transfer_contract, is_hentaiverse_battle_response, is_hentaiverse_login_response,
+    is_html_content_type, is_javascript_content_type, is_state_lock_limited,
 };
 use super::{MoogleMailClient, USER_AGENT};
 use crate::clients::gate::GateClass;
@@ -277,17 +277,7 @@ impl MoogleMailClient {
             if response.url().as_str() != target.url.as_str() {
                 return Err(self.protocol(target));
             }
-            if response
-                .headers()
-                .get(header::CONTENT_ENCODING)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| {
-                    !value.trim().is_empty() && !value.eq_ignore_ascii_case("identity")
-                })
-                || response
-                    .content_length()
-                    .is_some_and(|length| length > self.maximum_response_bytes as u64)
-            {
+            if exceeds_transfer_contract(&response, self.maximum_response_bytes) {
                 return Err(self.response_too_large(target));
             }
             let status = response.status();
@@ -302,7 +292,7 @@ impl MoogleMailClient {
             let body = diagnostic.body.as_deref().ok_or_else(|| self.protocol(target))?;
 
             // 名称脚本不是 HTML；避免把装备名中的登录或战斗文字当作页面状态。
-            if !is_javascript && is_session_expired(status, location.as_ref(), body) {
+            if !is_javascript && is_hentaiverse_login_response(status, location.as_ref(), body) {
                 return Err(MoogleMailError::terminal(
                     target.operation,
                     target.world,

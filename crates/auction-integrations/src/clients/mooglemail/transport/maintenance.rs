@@ -82,27 +82,20 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
         Box::pin(async move {
             let world = maintenance_world(world_id)?;
             let session = self.compose_session(world).await?;
-            match self.sender.inspect_compose(session.cookie(), world).await {
-                Ok(state) => {
-                    check_observation_session(&session).await?;
-                    Ok(MoogleMailboxComposeState {
-                        clean: state.is_clean(),
-                        body_digest: canonical_mail_body_digest(&state.body),
-                        recipient: state.recipient,
-                        subject: state.subject,
-                        body: state.body,
-                        credits: state.credits,
-                        cod: state.cod,
-                        attachment_count: state.attachment_count,
-                        equipment_ids: state.equipment_ids,
-                        observation_credential: session.observation_credential_binding(),
-                    })
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "compose 读取失败"))
-                }
-            }
+            let state = self.sender.inspect_compose(session.cookie(), world).await;
+            let state = accept_observation(&session, state, "compose 读取失败").await?;
+            Ok(MoogleMailboxComposeState {
+                clean: state.is_clean(),
+                body_digest: canonical_mail_body_digest(&state.body),
+                recipient: state.recipient,
+                subject: state.subject,
+                body: state.body,
+                credits: state.credits,
+                cod: state.cod,
+                attachment_count: state.attachment_count,
+                equipment_ids: state.equipment_ids,
+                observation_credential: session.observation_credential_binding(),
+            })
         })
     }
 
@@ -143,30 +136,23 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
         Box::pin(async move {
             let world = maintenance_world(world_id)?;
             let session = self.read_session(world, MoogleMailOperation::Sent).await?;
-            match self.sender.scan_sent_summaries(session.cookie(), world).await {
-                Ok(scan) => {
-                    check_observation_session(&session).await?;
-                    Ok(MoogleMailboxSentEntries {
-                        entries: scan
-                            .summaries
-                            .into_iter()
-                            .map(|entry| MoogleMailboxSentEntry {
-                                external_mail_id: entry.external_mail_id,
-                                recipient: entry.recipient,
-                                subject: entry.subject,
-                                sent_at: entry.sent_at,
-                            })
-                            .collect(),
-                        covered_from: scan.covered_from,
-                        complete: scan.complete,
-                        page_observation: scan.page_observation,
+            let scan = self.sender.scan_sent_summaries(session.cookie(), world).await;
+            let scan = accept_observation(&session, scan, "Sent 列表读取失败").await?;
+            Ok(MoogleMailboxSentEntries {
+                entries: scan
+                    .summaries
+                    .into_iter()
+                    .map(|entry| MoogleMailboxSentEntry {
+                        external_mail_id: entry.external_mail_id,
+                        recipient: entry.recipient,
+                        subject: entry.subject,
+                        sent_at: entry.sent_at,
                     })
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "Sent 列表读取失败"))
-                }
-            }
+                    .collect(),
+                covered_from: scan.covered_from,
+                complete: scan.complete,
+                page_observation: scan.page_observation,
+            })
         })
     }
 
@@ -174,17 +160,10 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
         Box::pin(async move {
             let world = maintenance_world(world_id)?;
             let session = self.read_session(world, MoogleMailOperation::ReadMail).await?;
-            match self.sender.scan_read_summaries(session.cookie(), world).await {
-                Ok(entries) => {
-                    check_observation_session(&session).await?;
-                    // 历史 Read Mail 只产生计数，不回灌 inbox journal 或业务命令。
-                    Ok(entries.len())
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "Read Mail 列表读取失败"))
-                }
-            }
+            let entries = self.sender.scan_read_summaries(session.cookie(), world).await;
+            let entries = accept_observation(&session, entries, "Read Mail 列表读取失败").await?;
+            // 历史 Read Mail 只产生计数，不回灌 inbox journal 或业务命令。
+            Ok(entries.len())
         })
     }
 
@@ -203,29 +182,21 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
         Box::pin(async move {
             let world = maintenance_world(world_id)?;
             let session = self.read_session(world, MoogleMailOperation::Detail).await?;
-            match self
+            let assets = self
                 .sender
                 .inspect_inbox_attachments(session.cookie(), world, external_mail_id)
-                .await
-            {
-                Ok(assets) => {
-                    check_observation_session(&session).await?;
-                    Ok(MoogleMailboxInboxObservation {
-                        assets: assets.map(|assets| MoogleMailboxInboxAssets {
-                            sender: assets.sender,
-                            equipment_ids: assets.equipment_ids,
-                            credits: assets.credits,
-                            cod: assets.cod,
-                        }),
-                        // 明确缺失也必须携带原观察会话身份，不能把换号后的缺席当作 Take 证明。
-                        observation_credential: session.observation_credential_binding(),
-                    })
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "收件箱详情读取失败"))
-                }
-            }
+                .await;
+            let assets = accept_observation(&session, assets, "收件箱详情读取失败").await?;
+            Ok(MoogleMailboxInboxObservation {
+                assets: assets.map(|assets| MoogleMailboxInboxAssets {
+                    sender: assets.sender,
+                    equipment_ids: assets.equipment_ids,
+                    credits: assets.credits,
+                    cod: assets.cod,
+                }),
+                // 明确缺失也必须携带原观察会话身份，不能把换号后的缺席当作 Take 证明。
+                observation_credential: session.observation_credential_binding(),
+            })
         })
     }
 
@@ -238,24 +209,16 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
         Box::pin(async move {
             let world = maintenance_world(world_id)?;
             let session = self.read_session(world, MoogleMailOperation::Detail).await?;
-            match self
+            let outcome = self
                 .sender
                 .inspect_returned_take(session.cookie(), world, external_mail_id, identity)
-                .await
-            {
-                Ok(outcome) => {
-                    check_observation_session(&session).await?;
-                    // 结论只在原凭据会话里成立：与资产观察同样携带本次读取的凭据身份。
-                    Ok(MoogleMailboxReturnTakeObservation {
-                        outcome,
-                        observation_credential: session.observation_credential_binding(),
-                    })
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "结算退件详情读取失败"))
-                }
-            }
+                .await;
+            let outcome = accept_observation(&session, outcome, "结算退件详情读取失败").await?;
+            // 结论只在原凭据会话里成立：与资产观察同样携带本次读取的凭据身份。
+            Ok(MoogleMailboxReturnTakeObservation {
+                outcome,
+                observation_credential: session.observation_credential_binding(),
+            })
         })
     }
 
@@ -274,26 +237,20 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                 subject: entry.subject.clone(),
                 sent_at: entry.sent_at,
             };
-            match self.sender.inspect_sent(session.cookie(), world, &summary, observed_at).await {
-                Ok(state) => {
-                    check_observation_session(&session).await?;
-                    Ok(MoogleMailboxSentState {
-                        external_mail_id: state.external_mail_id,
-                        recipient: state.recipient,
-                        subject: state.subject,
-                        collected: state.collected,
-                        cod_pending: state.cod_pending,
-                        remaining_credits: state.remaining_credits,
-                        remaining_equipment_ids: state.remaining_equipment_ids,
-                        body_digest: state.body_digest,
-                        observation_credential: session.observation_credential_binding(),
-                    })
-                }
-                Err(error) => {
-                    session.invalidate_if_expired(&error).await;
-                    Err(maintenance_remote_error(error, "Sent 详情读取失败"))
-                }
-            }
+            let state =
+                self.sender.inspect_sent(session.cookie(), world, &summary, observed_at).await;
+            let state = accept_observation(&session, state, "Sent 详情读取失败").await?;
+            Ok(MoogleMailboxSentState {
+                external_mail_id: state.external_mail_id,
+                recipient: state.recipient,
+                subject: state.subject,
+                collected: state.collected,
+                cod_pending: state.cod_pending,
+                remaining_credits: state.remaining_credits,
+                remaining_equipment_ids: state.remaining_equipment_ids,
+                body_digest: state.body_digest,
+                observation_credential: session.observation_credential_binding(),
+            })
         })
     }
 }
@@ -357,6 +314,24 @@ async fn check_observation_session(
         "check_read_session",
         || maintenance_error("MoogleMail 维护读取会话已失效"),
     ))
+}
+
+/// 只读观察收尾：成功后复核原会话仍有效才采信；失败先回写确认的登录失效，再按远端错误上报。
+async fn accept_observation<T>(
+    session: &MoogleMailCredentialSession,
+    result: Result<T, MoogleMailError>,
+    detail: &str,
+) -> Result<T, ApplicationError> {
+    match result {
+        Ok(value) => {
+            check_observation_session(session).await?;
+            Ok(value)
+        }
+        Err(error) => {
+            session.invalidate_if_expired(&error).await;
+            Err(maintenance_remote_error(error, detail))
+        }
+    }
 }
 
 fn maintenance_world(world_id: &str) -> Result<MoogleMailWorld, ApplicationError> {

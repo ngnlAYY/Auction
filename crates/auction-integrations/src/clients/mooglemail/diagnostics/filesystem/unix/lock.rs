@@ -10,7 +10,10 @@ use std::{
 use auction_application::mail::MailDiagnosticError;
 use uuid::Uuid;
 
-use super::{path::same_file, private::private_directory};
+use super::{
+    path::{READ_FLAGS, same_file},
+    private::private_directory,
+};
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 use crate::safe_diagnostics;
 
@@ -77,13 +80,8 @@ pub(super) fn locked_directory(
     {
         return Err(MailDiagnosticError::Io);
     }
-    let current_lock = super::path::openat_file(
-        &directory,
-        ".lock",
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    )
-    .map_err(diagnostic_failure("verify_lock_file", MailDiagnosticError::Io))?;
+    let current_lock = super::path::openat_file(&directory, ".lock", READ_FLAGS, 0)
+        .map_err(diagnostic_failure("verify_lock_file", MailDiagnosticError::Io))?;
     if !same_file(
         &lock_metadata,
         &current_lock

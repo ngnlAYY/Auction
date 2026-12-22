@@ -1,9 +1,16 @@
 //! Sent 列表摘要的有界扫描与单封实收状态读取；观测本身不证明投递成功。
 
+use auction_application::external_metrics::{MailBudget, MailPhase};
+use auction_application::mail::{
+    MailScanAnchor, MailScanEvent, MailScanMode, MailScanOutcome, MailScanReason, MailScanStream,
+    MailScanWatermark, plan_mail_scan,
+};
 use auction_time::Timestamp;
 use tokio::time::{Instant, timeout_at};
 
+use super::super::scan::sent_watermark;
 use super::super::{MoogleMailSender, proof};
+use crate::clients::mooglemail::client::MoogleMailReadRound;
 use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailError, MoogleMailWorld,
     parser::{MoogleMailSentReceipt, MoogleMailSentSummary},
@@ -83,128 +90,33 @@ impl MoogleMailSender {
             .ok_or_else(|| proof::scan_timeout(world))?;
         // 维护扫描允许复用共享读取轮次，不强制新的请求屏障。
         let round = self.client.read_round(cookie, world, false)?;
-        self.ensure_sent_scan_checkpoint(cookie, world).await;
-        let checkpoint = self.sent_scan_checkpoint(cookie, world);
-        let plan = auction_application::mail::plan_mail_scan(
+        self.ensure_scan_checkpoint(cookie, world, MailScanStream::Sent).await;
+        let checkpoint = self.scan_checkpoint(cookie, world, MailScanStream::Sent);
+        let plan = plan_mail_scan(
             checkpoint.as_ref(),
             Timestamp::now(),
             self.client.mail_scan_daily_full_interval(),
         );
         self.observe_scan(
             world,
-            auction_application::mail::MailScanEvent::Plan {
-                stream: auction_application::mail::MailScanStream::Sent,
+            MailScanEvent::Plan {
+                stream: MailScanStream::Sent,
                 mode: plan.mode,
                 reason: plan.reason,
             },
         );
-        let shadow_anchor = checkpoint.as_ref().and_then(|checkpoint| {
-            checkpoint.watermark.as_ref().map(auction_application::mail::MailScanWatermark::anchor)
-        });
+        let shadow_anchor = checkpoint
+            .as_ref()
+            .and_then(|checkpoint| checkpoint.watermark.as_ref().map(MailScanWatermark::anchor));
         let mut prefix = None;
-        if plan.mode == auction_application::mail::MailScanMode::Incremental
+        if plan.mode == MailScanMode::Incremental
             && let Some(anchor) = plan.after.as_ref()
+            && let Some(scanned) =
+                self.try_incremental_sent_prefix(cookie, world, &round, anchor, deadline).await?
         {
-            match timeout_at(
-                deadline,
-                self.client.observe_sent_prefix_strict(
-                    cookie,
-                    &round,
-                    self.verification_pages,
-                    anchor,
-                ),
-            )
-            .await
-            {
-                Ok(Ok(scan))
-                    if scan.bounded
-                        && scan.anchor_sent_at.is_some()
-                        && scan.anchor_sent_at == anchor.observed_at =>
-                {
-                    self.observe_scan(
-                        world,
-                        auction_application::mail::MailScanEvent::Prefix {
-                            stream: auction_application::mail::MailScanStream::Sent,
-                            outcome: auction_application::mail::MailScanOutcome::Complete,
-                            reason: None,
-                        },
-                    );
-                    self.remember_sent_scan(
-                        cookie,
-                        world,
-                        scan.summaries.first().map(|summary| {
-                            auction_application::mail::MailScanWatermark {
-                                mail_id: summary.external_mail_id.clone(),
-                                observed_at: summary.sent_at,
-                            }
-                        }),
-                        false,
-                    )
-                    .await;
-                    if let Err(error) = proof::check_deadline(deadline, world) {
-                        self.observe_budget_error(
-                            world,
-                            auction_application::external_metrics::MailPhase::SentScan,
-                            &error,
-                        );
-                        return Err(error);
-                    }
-                    return Ok(ScannedSentSummaries {
-                        summaries: sent_entries(&scan.summaries),
-                        covered_from: anchor.observed_at,
-                        complete: true,
-                        page_observation: None,
-                    });
-                }
-                Ok(Ok(_)) => {
-                    self.observe_scan(
-                        world,
-                        auction_application::mail::MailScanEvent::Prefix {
-                            stream: auction_application::mail::MailScanStream::Sent,
-                            outcome: auction_application::mail::MailScanOutcome::Error,
-                            reason: Some(auction_application::mail::MailScanReason::PageLimit),
-                        },
-                    );
-                }
-                Ok(Err(failure)) => {
-                    self.observe_budget_error(
-                        world,
-                        auction_application::external_metrics::MailPhase::SentScan,
-                        &failure.error,
-                    );
-                    // 记录严格前缀的真实回退原因；只有读取类失败才计为 read_unavailable。
-                    self.observe_scan(
-                        world,
-                        auction_application::mail::MailScanEvent::Prefix {
-                            stream: auction_application::mail::MailScanStream::Sent,
-                            outcome: auction_application::mail::MailScanOutcome::Error,
-                            reason: Some(failure.reason),
-                        },
-                    );
-                }
-                Err(tokio::time::error::Elapsed { .. }) => {
-                    self.observe_scan(
-                        world,
-                        auction_application::mail::MailScanEvent::Prefix {
-                            stream: auction_application::mail::MailScanStream::Sent,
-                            outcome: auction_application::mail::MailScanOutcome::Error,
-                            reason: Some(
-                                auction_application::mail::MailScanReason::ReadUnavailable,
-                            ),
-                        },
-                    );
-                }
-            }
-            if let Err(error) = proof::check_deadline(deadline, world) {
-                self.observe_budget_error(
-                    world,
-                    auction_application::external_metrics::MailPhase::SentScan,
-                    &error,
-                );
-                return Err(error);
-            }
+            return Ok(scanned);
         }
-        if plan.mode == auction_application::mail::MailScanMode::Full
+        if plan.mode == MailScanMode::Full
             && let Some(anchor) = shadow_anchor.as_ref()
         {
             // 完整校验轮同时观察前缀，供影子比较；失败只丢弃样本，不改变完整结果。
@@ -226,9 +138,101 @@ impl MoogleMailSender {
                 prefix = Some(scan);
             }
         }
+        // 计划外的完整枚举（前缀回退）以 requested_full 记录，不冒充每日校验。
+        let verification_reason = if plan.mode == MailScanMode::Full {
+            plan.reason
+        } else {
+            MailScanReason::RequestedFull
+        };
+        let shadow = shadow_anchor
+            .as_ref()
+            .map(|anchor| anchor.mail_id.as_str())
+            .zip(prefix.as_ref().map(|prefix| prefix.summaries.as_slice()));
+        self.finish_sent_full_scan(cookie, world, &round, deadline, verification_reason, shadow)
+            .await
+    }
+
+    /// 从水位锚点读严格前缀；`None` 表示本轮须回退完整扫描，回退原因已记入指标。
+    async fn try_incremental_sent_prefix(
+        &self,
+        cookie: &MoogleMailCookie,
+        world: MoogleMailWorld,
+        round: &MoogleMailReadRound,
+        anchor: &MailScanAnchor,
+        deadline: Instant,
+    ) -> Result<Option<ScannedSentSummaries>, MoogleMailError> {
+        match timeout_at(
+            deadline,
+            self.client.observe_sent_prefix_strict(cookie, round, self.verification_pages, anchor),
+        )
+        .await
+        {
+            Ok(Ok(scan))
+                if scan.bounded
+                    && scan.anchor_sent_at.is_some()
+                    && scan.anchor_sent_at == anchor.observed_at =>
+            {
+                self.observe_prefix(world, MailScanStream::Sent, MailScanOutcome::Complete, None);
+                self.remember_scan(
+                    cookie,
+                    world,
+                    MailScanStream::Sent,
+                    sent_watermark(&scan.summaries),
+                    false,
+                )
+                .await;
+                self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
+                return Ok(Some(ScannedSentSummaries {
+                    summaries: sent_entries(&scan.summaries),
+                    covered_from: anchor.observed_at,
+                    complete: true,
+                    page_observation: None,
+                }));
+            }
+            Ok(Ok(_)) => {
+                self.observe_prefix(
+                    world,
+                    MailScanStream::Sent,
+                    MailScanOutcome::Error,
+                    Some(MailScanReason::PageLimit),
+                );
+            }
+            Ok(Err(failure)) => {
+                self.observe_budget_error(world, MailPhase::SentScan, &failure.error);
+                // 记录严格前缀的真实回退原因；只有读取类失败才计为 read_unavailable。
+                self.observe_prefix(
+                    world,
+                    MailScanStream::Sent,
+                    MailScanOutcome::Error,
+                    Some(failure.reason),
+                );
+            }
+            Err(tokio::time::error::Elapsed { .. }) => {
+                self.observe_prefix(
+                    world,
+                    MailScanStream::Sent,
+                    MailScanOutcome::Error,
+                    Some(MailScanReason::ReadUnavailable),
+                );
+            }
+        }
+        self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
+        Ok(None)
+    }
+
+    /// 完整枚举并推进水位；`shadow` 为锚点 MID 与同轮前缀行，只用于影子比较。
+    async fn finish_sent_full_scan(
+        &self,
+        cookie: &MoogleMailCookie,
+        world: MoogleMailWorld,
+        round: &MoogleMailReadRound,
+        deadline: Instant,
+        verification_reason: MailScanReason,
+        shadow: Option<(&str, &[MoogleMailSentSummary])>,
+    ) -> Result<ScannedSentSummaries, MoogleMailError> {
         let list = timeout_at(
             deadline,
-            self.client.observe_sent_list(cookie, &round, self.verification_pages),
+            self.client.observe_sent_list(cookie, round, self.verification_pages),
         )
         .await
         .map_err(|diagnostic_cause| {
@@ -238,45 +242,24 @@ impl MoogleMailSender {
                 &diagnostic_cause,
                 world.as_str(),
             );
-            self.observe_budget(
-                world,
-                auction_application::external_metrics::MailPhase::SentScan,
-                auction_application::external_metrics::MailBudget::Time,
-            );
+            self.observe_budget(world, MailPhase::SentScan, MailBudget::Time);
             proof::scan_timeout(world)
         })??;
-        if let Err(error) = proof::check_deadline(deadline, world) {
-            self.observe_budget_error(
-                world,
-                auction_application::external_metrics::MailPhase::SentScan,
-                &error,
-            );
-            return Err(error);
-        }
+        self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
         if !list.complete {
-            self.observe_budget(
+            self.observe_budget(world, MailPhase::SentScan, MailBudget::Pages);
+            self.observe_verification(
                 world,
-                auction_application::external_metrics::MailPhase::SentScan,
-                auction_application::external_metrics::MailBudget::Pages,
-            );
-            self.observe_scan(
-                world,
-                auction_application::mail::MailScanEvent::Verification {
-                    stream: auction_application::mail::MailScanStream::Sent,
-                    outcome: auction_application::mail::MailScanOutcome::PageLimit,
-                    reason: auction_application::mail::MailScanReason::PageLimit,
-                },
+                MailScanStream::Sent,
+                MailScanOutcome::PageLimit,
+                MailScanReason::PageLimit,
             );
             // 页数受限只推进可见水位，保留完整校验待重试。
-            self.remember_sent_scan(
+            self.remember_scan(
                 cookie,
                 world,
-                list.summaries.first().map(|summary| {
-                    auction_application::mail::MailScanWatermark {
-                        mail_id: summary.external_mail_id.clone(),
-                        observed_at: summary.sent_at,
-                    }
-                }),
+                MailScanStream::Sent,
+                sent_watermark(&list.summaries),
                 false,
             )
             .await;
@@ -293,71 +276,28 @@ impl MoogleMailSender {
             });
         }
         let summaries = sent_entries(&list.summaries);
-        if let Err(error) = proof::check_deadline(deadline, world) {
-            self.observe_budget_error(
-                world,
-                auction_application::external_metrics::MailPhase::SentScan,
-                &error,
-            );
-            return Err(error);
-        }
-        let verification_reason = if plan.mode == auction_application::mail::MailScanMode::Full {
-            plan.reason
-        } else {
-            auction_application::mail::MailScanReason::RequestedFull
-        };
-        self.observe_scan(
+        self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
+        self.observe_verification(
             world,
-            auction_application::mail::MailScanEvent::Verification {
-                stream: auction_application::mail::MailScanStream::Sent,
-                outcome: auction_application::mail::MailScanOutcome::Complete,
-                reason: verification_reason,
-            },
+            MailScanStream::Sent,
+            MailScanOutcome::Complete,
+            verification_reason,
         );
-        self.remember_sent_scan(
+        self.remember_scan(
             cookie,
             world,
-            list.summaries.first().map(|summary| auction_application::mail::MailScanWatermark {
-                mail_id: summary.external_mail_id.clone(),
-                observed_at: summary.sent_at,
-            }),
+            MailScanStream::Sent,
+            sent_watermark(&list.summaries),
             true,
         )
         .await;
-        if let Some(prefix) = prefix {
-            let anchor = shadow_anchor.as_ref().and_then(|anchor| {
-                auction_application::mail::numeric_mail_scan_id(&anchor.mail_id)
-            });
-            let legacy = list
-                .summaries
-                .iter()
-                .filter(|summary| {
-                    anchor.is_none_or(|anchor| {
-                        auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
-                            .is_some_and(|value| value > anchor)
-                    })
-                })
-                .map(|summary| summary.external_mail_id.clone())
-                .collect();
-            let candidate = prefix
-                .summaries
-                .iter()
-                .filter(|summary| {
-                    anchor.is_none_or(|anchor| {
-                        auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
-                            .is_some_and(|value| value > anchor)
-                    })
-                })
-                .map(|summary| summary.external_mail_id.clone())
-                .collect();
-            let shadow = auction_application::mail::compare_mail_scan_mids(&legacy, &candidate);
-            self.observe_scan(
+        if let Some((anchor_mail_id, prefix)) = shadow {
+            let shadow = self.observe_shadow(
                 world,
-                auction_application::mail::MailScanEvent::Shadow {
-                    stream: auction_application::mail::MailScanStream::Sent,
-                    outcome: auction_application::mail::MailScanOutcome::Complete,
-                    mid_sets_equal: shadow.is_match(),
-                },
+                MailScanStream::Sent,
+                anchor_mail_id,
+                list.summaries.iter().map(|summary| summary.external_mail_id.as_str()),
+                prefix.iter().map(|summary| summary.external_mail_id.as_str()),
             );
             if !shadow.is_match() {
                 tracing::warn!(

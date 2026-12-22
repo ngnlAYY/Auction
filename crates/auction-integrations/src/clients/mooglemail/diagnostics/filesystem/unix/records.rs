@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     fs,
-    io::Read,
+    io::{self, Read},
     os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::Path,
 };
@@ -17,7 +17,7 @@ use super::super::{
 };
 use super::{
     lock::LockedDirectory,
-    path::{openat_file, same_file, unlinkat},
+    path::{READ_FLAGS, openat_file, same_file, unlinkat},
 };
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 
@@ -39,13 +39,8 @@ pub(super) fn remove_file(
     path: &Path,
 ) -> Result<(), MailDiagnosticError> {
     let name = path.file_name().and_then(|name| name.to_str()).ok_or(MailDiagnosticError::Io)?;
-    let file = openat_file(
-        &directory.directory,
-        name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    )
-    .map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
+    let file = openat_file(&directory.directory, name, READ_FLAGS, 0)
+        .map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, false)?;
     let metadata =
         file.metadata().map_err(diagnostic_failure("inspect_file", MailDiagnosticError::Io))?;
@@ -57,13 +52,8 @@ fn private_file_at(
     name: &str,
     allow_two_links: bool,
 ) -> Result<fs::Metadata, MailDiagnosticError> {
-    let file = openat_file(
-        &directory.directory,
-        name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    )
-    .map_err(diagnostic_failure("open_file", MailDiagnosticError::Io))?;
+    let file = openat_file(&directory.directory, name, READ_FLAGS, 0)
+        .map_err(diagnostic_failure("open_file", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, allow_two_links)?;
     file.metadata().map_err(diagnostic_failure("inspect_open_file", MailDiagnosticError::Io))
 }
@@ -106,13 +96,8 @@ fn validated_header_id(
     name: &str,
     expected: &fs::Metadata,
 ) -> Result<Uuid, MailDiagnosticError> {
-    let mut file = openat_file(
-        &directory.directory,
-        name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    )
-    .map_err(diagnostic_failure("open_record", MailDiagnosticError::Io))?;
+    let mut file = openat_file(&directory.directory, name, READ_FLAGS, 0)
+        .map_err(diagnostic_failure("open_record", MailDiagnosticError::Io))?;
     validate_file(&file, directory.owner, true)?;
     if !same_file(
         expected,
@@ -122,20 +107,24 @@ fn validated_header_id(
     ) {
         return Err(MailDiagnosticError::Io);
     }
-    let mut header = Vec::new();
-    file.by_ref()
-        .take((MAX_HEADER_BYTES + 1) as u64)
-        .read_to_end(&mut header)
-        .map_err(diagnostic_failure("read_record_header", MailDiagnosticError::Io))?;
-    let split = header
-        .iter()
-        .position(|byte| *byte == b'\n')
-        .filter(|split| *split <= MAX_HEADER_BYTES)
+    let header = read_header_line(&mut file)
+        .map_err(diagnostic_failure("read_record_header", MailDiagnosticError::Io))?
         .ok_or(MailDiagnosticError::Io)?;
-    let parsed: PublicHeader = serde_json::from_slice(&header[..split])
+    let parsed: PublicHeader = serde_json::from_slice(&header)
         .map_err(diagnostic_failure("decode_record_header", MailDiagnosticError::Io))?;
     payload::validate_header(&parsed, parsed.evidence_id)?;
     Ok(parsed.evidence_id)
+}
+
+/// 读取记录首行公开头（不含换行）；读满上限仍无换行返回 `None`，正文不保留。
+fn read_header_line(file: &mut fs::File) -> io::Result<Option<Vec<u8>>> {
+    let mut header = Vec::new();
+    file.by_ref().take((MAX_HEADER_BYTES + 1) as u64).read_to_end(&mut header)?;
+    let Some(split) = header.iter().position(|byte| *byte == b'\n') else {
+        return Ok(None);
+    };
+    header.truncate(split);
+    Ok(Some(header))
 }
 
 /// Recover only one hard-link pair whose final name agrees with its validated evidence header.
@@ -226,25 +215,16 @@ pub(super) fn write_unknown_evidence(directory: &LockedDirectory, path: &Path) -
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return true;
     };
-    let Ok(file) = openat_file(
-        &directory.directory,
-        name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        0,
-    ) else {
+    let Ok(mut file) = openat_file(&directory.directory, name, READ_FLAGS, 0) else {
         return true;
     };
     if validate_file(&file, directory.owner, false).is_err() {
         return true;
     }
-    let mut header = Vec::new();
-    if file.take((MAX_HEADER_BYTES + 1) as u64).read_to_end(&mut header).is_err() {
-        return true;
-    }
-    let Some(split) = header.iter().position(|byte| *byte == b'\n') else {
+    let Ok(Some(header)) = read_header_line(&mut file) else {
         return true;
     };
-    let Ok(parsed) = serde_json::from_slice::<EvictionHeader>(&header[..split]) else {
+    let Ok(parsed) = serde_json::from_slice::<EvictionHeader>(&header) else {
         return true;
     };
     parsed.outcome.failure_code == WRITE_UNKNOWN_FAILURE_CODE

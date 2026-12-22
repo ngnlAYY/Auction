@@ -6,7 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use auction_application::mail::{MailScanCheckpoint, MailScanCheckpointStore, MailScanObserver};
+use auction_application::mail::{
+    MailScanCheckpoint, MailScanCheckpointStore, MailScanObserver, MailScanStream,
+};
 
 mod baseline;
 mod equipment;
@@ -101,24 +103,18 @@ pub struct MoogleMailSender {
     sent_baseline_observer: Arc<dyn auction_application::sent_baseline::SentBaselineObserver>,
     /// 最近一次已完整证明的 Sent 摘要；只作排除集，缺失条目最多增加候选详情读取。
     sent_baselines: Arc<Mutex<HashMap<MoogleMailWorld, CachedSentBaseline>>>,
-    /// Sent 扫描水位；只缩短下一轮前缀，重启即回退完整扫描。
-    sent_scans: Arc<Mutex<HashMap<MoogleMailWorld, CachedSentScan>>>,
-    /// Read Mail 观测水位；独立于投递游标，只用于维护观察计数。
-    read_scans: Arc<Mutex<HashMap<MoogleMailWorld, CachedReadScan>>>,
+    /// 按世界与流保存的扫描水位；只缩短下一轮前缀，重启即回退完整扫描。
+    scans: Arc<Mutex<HashMap<(MoogleMailWorld, MailScanStream), CachedScan>>>,
     /// 可选持久检查点；只缩短重启后的前缀扫描，读取失败仍回退完整扫描。
     scan_checkpoints: Option<Arc<dyn MailScanCheckpointStore>>,
     scan_checkpoint_writes: Arc<tokio::sync::Mutex<()>>,
     scan_observer: Arc<dyn MailScanObserver>,
 }
 
-struct CachedSentScan {
+struct CachedScan {
     credential: uuid::Uuid,
-    scope: super::client::MoogleMailSentScope,
-    checkpoint: MailScanCheckpoint,
-}
-
-struct CachedReadScan {
-    credential: uuid::Uuid,
+    /// 只有 Sent 水位绑定读取作用域；Read Mail 为 `None`。
+    scope: Option<super::client::MoogleMailSentScope>,
     checkpoint: MailScanCheckpoint,
 }
 
@@ -141,8 +137,7 @@ impl MoogleMailSender {
             sent_baseline_observer: auction_application::sent_baseline::noop_sent_baseline_observer(
             ),
             sent_baselines: Arc::new(Mutex::new(HashMap::new())),
-            sent_scans: Arc::new(Mutex::new(HashMap::new())),
-            read_scans: Arc::new(Mutex::new(HashMap::new())),
+            scans: Arc::new(Mutex::new(HashMap::new())),
             scan_checkpoints: None,
             scan_checkpoint_writes: Arc::new(tokio::sync::Mutex::new(())),
             scan_observer: auction_application::mail::noop_mail_scan_observer(),

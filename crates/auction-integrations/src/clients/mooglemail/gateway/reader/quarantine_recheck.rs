@@ -12,7 +12,6 @@ use auction_application::settlement::InternalEvidenceError;
 use super::consignment::{
     ConsignmentReadOutcome, ConsignmentReadPending, pending_from_error, pending_reason,
 };
-use super::inbox::{ConsignmentReadClassification, classify_consignment_read_error};
 use crate::clients::mooglemail::MoogleMailOperation;
 use crate::clients::mooglemail::MoogleMailWorld;
 use crate::clients::mooglemail::gateway::MoogleMailGateway;
@@ -27,10 +26,7 @@ impl MoogleMailGateway {
         locator: &QuarantineMailLocator,
         deadline: Instant,
     ) -> ConsignmentReadOutcome {
-        if deadline <= Instant::now()
-            || !valid_opaque_id(&locator.external_mail_id)
-            || locator.external_mail_id.is_empty()
-        {
+        if deadline <= Instant::now() || !valid_opaque_id(&locator.external_mail_id) {
             return ConsignmentReadOutcome::Pending(
                 ConsignmentReadPending::TransientReadUnavailable,
             );
@@ -93,16 +89,7 @@ impl MoogleMailGateway {
             }
             Ok(Err(error)) => {
                 session.invalidate_if_expired(&error).await;
-                return match classify_consignment_read_error(error) {
-                    ConsignmentReadClassification::Pending(reason) => {
-                        ConsignmentReadOutcome::Pending(reason)
-                    }
-                    ConsignmentReadClassification::ObservedUnclear => {
-                        ConsignmentReadOutcome::Pending(
-                            ConsignmentReadPending::TransientReadUnavailable,
-                        )
-                    }
-                };
+                return pending_from_error(error);
             }
         };
         match tokio::time::timeout_at(
@@ -139,46 +126,26 @@ impl MoogleMailGateway {
             return Err(pending(ConsignmentReadPending::TransientReadUnavailable));
         }
         let tokio_deadline = tokio::time::Instant::from_std(deadline);
-        let session = tokio::time::timeout_at(
+        let session = within(
             tokio_deadline,
+            world,
+            "收件就绪取独占会话",
             self.credentials.begin_exclusive(world, MoogleMailOperation::Detail),
         )
         .await
-        .map_err(|elapsed| {
-            tracing::warn!(
-                world = world.as_str(),
-                error = %elapsed,
-                "收件就绪取独占会话达到预算截止"
-            );
-            pending(ConsignmentReadPending::TransientReadUnavailable)
-        })?
-        .map_err(|error| {
-            super::consignment_candidate::pending_error(
-                world,
-                match classify_consignment_read_error(error) {
-                    ConsignmentReadClassification::Pending(reason) => reason,
-                    ConsignmentReadClassification::ObservedUnclear => {
-                        ConsignmentReadPending::TransientReadUnavailable
-                    }
-                },
-            )
-        })?;
+        .map_err(pending)?
+        .map_err(|error| pending(pending_reason(error)))?;
         if Instant::now() >= deadline {
             return Err(pending(ConsignmentReadPending::TransientReadUnavailable));
         }
-        let binding = tokio::time::timeout_at(
+        let binding = within(
             tokio_deadline,
+            world,
+            "收件就绪读取认证身份",
             self.read_identity_in_session(&session, world, deadline),
         )
         .await
-        .map_err(|elapsed| {
-            tracing::warn!(
-                world = world.as_str(),
-                error = %elapsed,
-                "收件就绪读取认证身份达到预算截止"
-            );
-            pending(ConsignmentReadPending::TransientReadUnavailable)
-        })?
+        .map_err(pending)?
         .map_err(|error| match error {
             InternalEvidenceError::Unsupported
             | InternalEvidenceError::Unproven
@@ -198,17 +165,15 @@ impl MoogleMailGateway {
             tracing::warn!(error = %error, "MoogleMail 运行代次超出可签收范围");
             pending(ConsignmentReadPending::AuthenticatedUidUnavailable)
         })?;
-        tokio::time::timeout_at(tokio_deadline, session.check_internal_current(deadline))
-            .await
-            .map_err(|elapsed| {
-                tracing::warn!(
-                    world = world.as_str(),
-                    error = %elapsed,
-                    "收件就绪复核会话当前性达到预算截止"
-                );
-                pending(ConsignmentReadPending::TransientReadUnavailable)
-            })?
-            .map_err(|error| pending(evidence_pending(error)))?;
+        within(
+            tokio_deadline,
+            world,
+            "收件就绪复核会话当前性",
+            session.check_internal_current(deadline),
+        )
+        .await
+        .map_err(pending)?
+        .map_err(|error| pending(evidence_pending(error)))?;
         Ok(MailEvidenceSessionDraft {
             session_id: uuid::Uuid::new_v4(),
             world: binding.world,
@@ -239,19 +204,13 @@ impl MoogleMailGateway {
             }
             let operation =
                 if read_mail { MoogleMailOperation::ReadMail } else { MoogleMailOperation::Inbox };
-            let session = tokio::time::timeout_at(
+            let session = within(
                 tokio_deadline,
+                world,
+                "隔离重读列表取读会话",
                 self.credentials.begin_read(world, operation),
             )
-            .await
-            .map_err(|elapsed| {
-                tracing::warn!(
-                    world = world.as_str(),
-                    error = %elapsed,
-                    "隔离重读列表取读会话达到预算截止"
-                );
-                ConsignmentReadPending::TransientReadUnavailable
-            })?
+            .await?
             .map_err(pending_reason)?;
             if deadline <= Instant::now() {
                 return Err(ConsignmentReadPending::TransientReadUnavailable);
@@ -294,16 +253,8 @@ impl MoogleMailGateway {
                 }
                 _ => return Err(ConsignmentReadPending::TransientReadUnavailable),
             }
-            tokio::time::timeout_at(tokio_deadline, session.check_current())
-                .await
-                .map_err(|elapsed| {
-                    tracing::warn!(
-                        world = world.as_str(),
-                        error = %elapsed,
-                        "隔离重读列表复核会话当前性达到预算截止"
-                    );
-                    ConsignmentReadPending::TransientReadUnavailable
-                })?
+            within(tokio_deadline, world, "隔离重读列表复核会话当前性", session.check_current())
+                .await?
                 .map_err(pending_reason)?;
             if let Some(row) = row {
                 return Ok(row);
@@ -311,6 +262,19 @@ impl MoogleMailGateway {
         }
         Err(ConsignmentReadPending::TransientReadUnavailable)
     }
+}
+
+/// 让一步准备受同一绝对截止约束；超时只记世界与所在步骤，并归为可重读的暂时不可用。
+async fn within<T>(
+    deadline: tokio::time::Instant,
+    world: MoogleMailWorld,
+    what: &'static str,
+    work: impl Future<Output = T>,
+) -> Result<T, ConsignmentReadPending> {
+    tokio::time::timeout_at(deadline, work).await.map_err(|elapsed| {
+        tracing::warn!(world = world.as_str(), error = %elapsed, "{what}达到预算截止");
+        ConsignmentReadPending::TransientReadUnavailable
+    })
 }
 
 fn evidence_pending(error: InternalEvidenceError) -> ConsignmentReadPending {

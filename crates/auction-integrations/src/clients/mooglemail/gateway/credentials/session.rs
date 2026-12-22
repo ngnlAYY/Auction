@@ -168,6 +168,23 @@ impl MoogleMailCredentialSession {
         self.invalidate_current().await
     }
 
+    /// 只读结果收尾：成功后复核 owner；确认登录失效时回写，回写失败不替换原错误。
+    pub(crate) async fn settle_read<T>(
+        &self,
+        result: Result<T, MoogleMailError>,
+    ) -> Result<T, MoogleMailError> {
+        match result {
+            Ok(value) => {
+                self.check_current().await?;
+                Ok(value)
+            }
+            Err(error) => {
+                self.invalidate_if_expired(&error).await;
+                Err(error)
+            }
+        }
+    }
+
     /// 错误确认登录失效时回写失效；回写失败已在内部告警，调用方保留原始错误。
     pub(crate) async fn invalidate_if_expired(&self, error: &MoogleMailError) {
         if error.is_session_expired() {
