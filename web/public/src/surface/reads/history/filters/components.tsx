@@ -199,7 +199,7 @@ export function PriceHistoryFilters(props: {
         </div>
         {props.children}
       </div>
-      <p id="public-history-name-hint" class="public-history-name-hint">
+      <p id="public-history-name-hint" class="public-history-name-hint ui-sr-only">
         {t("history-filter-name-hint")}
       </p>
       <HistoryFieldError feedback={name} />
@@ -214,7 +214,7 @@ export function PriceHistoryFilters(props: {
           onClearAll={clearAllFilters}
         />
       </Show>
-      <p class="ui-pager__sr-only" role="status" aria-live="polite">
+      <p class="ui-sr-only" role="status" aria-live="polite">
         {announcer()}
       </p>
       <Show when={filters.settingsOpen()}>

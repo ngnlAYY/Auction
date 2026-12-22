@@ -68,8 +68,6 @@
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-base: 0.9375rem;
-  /* 仅用于触控输入防缩放与既有的 1rem。 */
-  --text-md: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.5rem;
   /* 标题阶梯：页面标题在触控断点（本文件末尾 mobile 层）收到 1.25rem。 */
@@ -84,7 +82,6 @@
   --radius-full: 999rem;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 28%);
   --shadow-2: 0 12px 32px rgb(0 0 0 / 35%);
-  --shadow-surface: var(--shadow-2);
   /* z-index 阶梯：表格吸顶 1/2 为局部值，不在此列。 */
   --z-sticky: 70;
   --z-popover-backdrop: 90;
@@ -135,8 +132,6 @@
   --panel-pad: var(--space-4);
   --panel-pad-compact: var(--space-3);
   --page-gap: var(--space-4);
-  --page-gap-tight: 0.625rem;
-  --page-pad-block-start: var(--space-4);
   --page-pad-block-end: var(--space-6);
   --measure-narrow: 32rem;
   --measure-form: 40rem;
@@ -318,7 +313,7 @@ p {
 }
 
 /* 标题处于 flex/grid 容器（自带 gap）时不再叠加下边距。 */
-:where(.ui-page-header, .ui-panel__header, .ui-section__header, .ui-toolbar) > :where(h1, h2, h3, h4) {
+:where(.ui-page-header, .ui-panel__header, .ui-toolbar) > :where(h1, h2, h3, h4) {
   margin-block: 0;
 }
 
@@ -473,38 +468,6 @@ button:disabled {
   from {
     transform: translateY(100%);
   }
-}
-
-/* 刷新提示留在页首文档流中，键盘回到刷新按钮时在顶栏上方显示。 */
-.shared-stale-build {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-block-end: var(--border-width) solid var(--color-warning);
-  color: var(--color-text);
-  background: var(--color-surface-raised);
-  font-size: var(--text-sm);
-}
-
-.shared-stale-build:focus-within {
-  z-index: var(--z-dialog);
-}
-
-.shared-stale-build__message {
-  margin: 0;
-}
-
-.shared-stale-build__refresh {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent-contrast);
-  background: var(--color-accent);
-  font-size: inherit;
 }
 
 .shared-markdown {
@@ -849,18 +812,6 @@ button:disabled {
   font-weight: var(--font-weight-strong);
 }
 
-.ui-pager__sr-only {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 
 /* ===== 表格容器 ===== */
 /* 表格占满容器；列宽归业务组件，单元格密度与截断由 data-display.css 的 ui-table 承担。 */
@@ -975,7 +926,6 @@ table {
 
   /* 弹窗遮罩与悬浮 tooltip 不属于纸面内容。 */
   .ui-dialog,
-  .shared-stale-build,
   .ui-truncated-text__tooltip {
     display: none !important;
   }
@@ -1021,8 +971,6 @@ table {
       --panel-pad: var(--space-3);
       --panel-pad-compact: var(--space-2);
       --page-gap: var(--space-2);
-      --page-gap-tight: var(--space-2);
-      --page-pad-block-start: 0.75rem;
       --page-pad-block-end: 1.5rem;
       --measure-narrow: 100%;
       --measure-form: 100%;
@@ -1152,7 +1100,7 @@ table {
       background: var(--color-surface-raised);
     }
 
-    .ui-dialog__panel :is(.public-auction-bid-form__actions, .admin-shell__dialog-actions) {
+    .ui-dialog__panel .ui-dialog__actions {
       position: sticky;
       inset-block-end: 0;
       z-index: 1;

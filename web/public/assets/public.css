@@ -8,9 +8,7 @@
 }
 
 /* ===== 统一交互控件基线 ===== */
-/* 仅作用于 Public 外壳，不触碰共享 foundation/console，避免影响 Admin。
-   原生 select 自绘纯 CSS 双渐变箭头（遵守严格 CSP，不使用 data: URL），并在强制颜色模式与
-   base-select 顶层弹出层下自动退回。 */
+/* 仅作用于 Public 外壳，不触碰共享 foundation/console，避免影响 Admin。 */
 
 /* 可见复选框与单选框自绘（排除竞价提醒渠道中驱动胶囊标签的隐藏复选框）。 */
 :is(.public-shell, .public-console)
@@ -146,18 +144,6 @@
   }
 }
 
-:is(.public-shell, .public-console) .ui-async-state {
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
-}
-
-:is(.public-shell, .public-console) .ui-async-state__retry {
-  border-radius: var(--radius-control);
-  font-weight: var(--font-weight-semibold);
-}
-
-/* 主按钮统一悬停与焦点反馈（深色提亮、浅色加深，自动适配双主题）。 */
-
 /* ===== 壳层：页头 / 导航 / 世界切换 / 连接与会话控件 ===== */
 
 .public-shell {
@@ -204,10 +190,6 @@
   background-color: var(--color-surface-raised);
   font-size: var(--text-sm);
 }
-
-/* 连接状态只用圆点与文字表达，不占带边框的胶囊；圆点颜色由状态修饰类决定。 */
-
-/* 文字独立收缩，窄栏只显示单行省略号，保留状态圆点与完整可访问名称。 */
 
 /* 整页刷新是常驻的方形图标按钮；名称与提示文字来自 aria-label / title。 */
 .public-connection-refresh {
@@ -693,8 +675,10 @@
 /* ===== 拍卖页骨架与视图切换 ===== */
 
 .public-auction-page {
-  display: grid;
-  gap: var(--space-3);
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  gap: var(--console-page-gap);
 }
 
 .public-auction-view-switch {
@@ -917,7 +901,6 @@
   grid-template-columns: minmax(0, 1fr) 5rem;
 }
 
-.public-history-name-hint,
 .public-history-player-hint,
 .public-history-results-scope,
 .public-history-price-hint {
@@ -1166,41 +1149,6 @@
   font-size: var(--text-sm);
 }
 
-.public-auction-filter__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-block-size: var(--size-control-compact);
-  padding: calc(var(--space-1) / 2) var(--space-2);
-  border: var(--border-width) solid transparent;
-  border-radius: var(--radius-control);
-  color: var(--color-text-muted);
-  background-color: transparent;
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  transition: border-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
-}
-
-.public-auction-filter__tab:focus-visible {
-  color: var(--color-text);
-  border-color: var(--color-accent);
-}
-
-@media (hover: hover) {
-  .public-auction-filter__tab:hover:not(:disabled):not(:is([aria-current="true"], [aria-pressed="true"])) {
-    color: var(--color-text);
-    border-color: var(--color-border-strong);
-    background-color: var(--color-surface-raised);
-  }
-}
-
-.public-auction-filter__tab:is([aria-current="true"], [aria-pressed="true"]) {
-  border-color: var(--color-accent);
-  background-color: var(--color-accent-muted);
-  color: var(--color-accent);
-  font-weight: var(--font-weight-semibold);
-}
-
 .public-auction-filter__count {
   min-inline-size: 1.375rem;
   margin-inline-start: 2px;
@@ -1213,11 +1161,6 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   text-align: center;
-}
-
-.public-auction-filter__tab:is([aria-current="true"], [aria-pressed="true"]) .public-auction-filter__count {
-  color: var(--color-accent);
-  background-color: var(--color-accent-muted);
 }
 
 .public-auction-group-toolbar > .public-auction-filter {
@@ -1285,12 +1228,6 @@
   align-items: center;
   min-block-size: var(--size-control-compact);
 }
-
-/* 列设置：类型工具栏右端的图标按钮，点击后在按钮下方展开下拉面板。 */
-
-/* 与同排筛选控件等高的方形图标按钮；名称来自 aria-label / title。 */
-
-/* 透明遮罩接住面板外的点击；勾选立即生效，没有待提交的输入，点外面即关闭。 */
 
 /* ===== 账户区（登录引导 / 账户表格） ===== */
 
@@ -1390,8 +1327,7 @@
   margin-block-start: var(--space-2);
 }
 
-.public-session-preference__choices > div,
-.public-outbid-preference__choices > div {
+.public-session-preference__choices > div {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1412,12 +1348,6 @@
 
 /* 竞价警告渠道是两个独立开关：各自一枚带边框的切换块，开启时用强调色填充并带勾号；
    两个可以都开，也可以都关。原生复选框视觉隐藏，键盘与读屏语义保留。 */
-.public-outbid-preference__choices {
-  display: flex;
-  gap: var(--space-2);
-  margin-block-start: var(--space-2);
-}
-
 .public-outbid-preference__choices > div {
   position: relative;
   display: block;
@@ -1565,7 +1495,6 @@
 .public-account-amount {
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-semibold);
 }
 
 /* 拍品编号等宽加粗；出价历史里是纯文本，标记与代理列表里的链接继承同一字体。 */
@@ -1830,8 +1759,6 @@
 }
 
 /* ===== 履约进度 ===== */
-/* 状态按语气分组着色：完成、进行中、需关注、已撤销、未知；颜色只作辅助，徽标文字始终给出
-   完整状态。付款期限与 COD 退回次数作为说明行排在徽标下方。 */
 
 /* 重读失败时展示的是旧快照：提示条标明快照的确认时刻，与论坛同步延迟提示同款警示样式。 */
 .public-fulfillment__stale {
@@ -2004,10 +1931,6 @@
   margin-inline: auto;
 }
 
-.public-lot-view[aria-busy="true"] {
-  /* 忙碌时仍可聚焦，图标与焦点环叠加透明度后仍需可辨。 */
-}
-
 .public-auction-catalog__action-icon,
 .public-lot-watch__icon svg {
   inline-size: 0.9375rem;
@@ -2025,21 +1948,6 @@
 }
 
 /* ===== 拍品详情抽屉（方案一：右侧滑出，不离开目录页） ===== */
-/* 抽屉与遮罩位于命令弹窗之下：从抽屉发起出价时，命令弹窗叠在抽屉上方。 */
-
-/* 抽屉自身只在没有可聚焦控件时接收程序化焦点，不需要整块轮廓。 */
-
-@keyframes public-catalog-detail-slide {
-  from {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes public-catalog-detail-fade {
-  from {
-    opacity: 0;
-  }
-}
 
 .public-catalog-detail__eyebrow {
   display: flex;
@@ -2307,15 +2215,6 @@
   box-shadow: var(--shadow-1);
 }
 
-.public-command-notices__status {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .public-command-notices__title {
   margin: 0;
   font-size: var(--text-base);
@@ -2383,9 +2282,6 @@
 }
 
 /* ===== 目录弹窗内直接出价成功后的提示条 ===== */
-/* 常驻的播报区域：空闲时没有内容也不占位；不拦截指针，位于抽屉与遮罩之上。 */
-
-/* 抽屉打开时让开它底部的操作区：窄屏上移到操作区上方，宽屏移到抽屉左侧。 */
 
 .public-toast__code {
   font-family: var(--font-mono);
@@ -2400,13 +2296,6 @@
 .public-toast__detail {
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-@keyframes public-toast-enter {
-  from {
-    opacity: 0;
-    transform: translateY(0.25rem);
-  }
 }
 
 /* ===== 出价表单 ===== */
@@ -2684,10 +2573,6 @@
   white-space: normal;
 }
 
-/* 基础 .action-feedback 规则由 base.css 提供；此处仅保留 public 特有覆盖。 */
-
-/* 表单内段落默认是弱化文字色；错误反馈必须保持 base.css 的危险色，不能读成普通说明。 */
-
 /* ===== 轮次列表 ===== */
 
 /* 计数与金额右对齐、使用正文字体的等宽数字，与目录金额列一致。 */
@@ -2919,8 +2804,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-/* 补偿表与逐件明细使用共享百分比布局，ui-table--fit 保证容器不产生横向滚动。 */
-
 /* 表头允许折行而不是省略：数字列较窄，较长的列名截断后无法辨认；优先在空格处断行。 */
 .public-compensation-table > thead > tr > th,
 .public-compensation-movement-table > thead > tr > th {
@@ -2979,17 +2862,10 @@
   border-block-end: 2px solid currentColor;
   border-inline-end: 2px solid currentColor;
   transform: rotate(-45deg);
-  transition: transform var(--motion-fast) var(--motion-ease)-out;
 }
 
 [aria-expanded="true"] > .public-chevron {
   transform: rotate(45deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .public-chevron {
-    transition: none;
-  }
 }
 
 .public-compensation-details-row > td {
@@ -3407,10 +3283,6 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-1);
 }
-
-/* 黑名单表原先没有容器外观，补成与其他列表相同的卡片；末行不再与卡片下边框叠线。 */
-
-/* 表头底色带：用于全部独立卡片与弹窗内的表格；账户卡片内的嵌套表格沿用自身下划线表头与字号。 */
 
 /* 公开端数据表的时间戳统一使用次要色与等宽数字，突出装备、玩家与金额主信息。 */
 :is(

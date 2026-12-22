@@ -3,7 +3,7 @@
 // `[role="dialog"][aria-modal="true"]`）；本组件只负责 markup 与关闭语义。
 // `busy` 时 Escape 与关闭按钮禁用；内容区取消按钮由调用方同步保护。
 // 头部关闭按钮只显示图标“×”，可访问名称取 closeLabel，避免与内容区底部的取消按钮重复显示两个“取消”。
-// 内容区按需使用 `ui-dialog__body` 与 `DialogActions`（右对齐，主操作放在最后；破坏性弹窗把初始焦点
+// 内容区按需使用 `DialogActions`（右对齐，主操作放在最后；破坏性弹窗把初始焦点
 // 放在“取消”上）；只有取消与确认两个按钮时用 `ConfirmActions`。
 
 import type { JSX } from "@solidjs/web";

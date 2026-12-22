@@ -497,7 +497,7 @@
 }
 
 .admin-runtime-field textarea {
-  min-block-size: 10rem;
+  min-block-size: 5.5rem;
   resize: vertical;
 }
 
@@ -598,10 +598,6 @@
 .admin-runtime-field:focus-within > span,
 .admin-setup__field:focus-within > label {
   color: var(--color-text);
-}
-
-.admin-runtime-field textarea {
-  min-block-size: 5.5rem;
 }
 
 .admin-runtime-field--template textarea {
@@ -1708,10 +1704,10 @@
 
 /* 旧版 Dashboard 的卡片、状态徽章和动作区视觉契约。 */
 .admin-dashboard-page {
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
+  display: flex;
   min-inline-size: 0;
+  flex-direction: column;
+  gap: var(--console-page-gap);
 }
 
 .admin-dashboard-panel {
@@ -2383,10 +2379,6 @@
   font-size: var(--text-xs);
 }
 
-.admin-console .admin-dashboard-page {
-  gap: var(--console-page-gap);
-}
-
 .admin-runtime-switches__entry {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -2705,14 +2697,6 @@
     color: var(--color-text-muted);
     font-size: var(--text-xs);
   }
-}
-
-.admin-command-notices__status {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 .admin-command-notices__receipt {

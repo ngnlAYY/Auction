@@ -227,7 +227,7 @@ export function Pager(props: PagerProps): JSX.Element {
             </For>
           </div>
         </Show>
-        <span class={numbered() ? "ui-pager__sr-only" : "ui-pager__status"} aria-live="polite">
+        <span class={numbered() ? "ui-sr-only" : "ui-pager__status"} aria-live="polite">
           {props.status([appliedPage(), totalPages()])}
         </span>
         <button
