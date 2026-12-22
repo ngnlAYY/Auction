@@ -1,10 +1,5 @@
 //! v2 本人 / Admin 读模型的共用夹具往返与一致性拒绝。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-#[macro_use]
-mod support;
-
 use auction_contracts::AdminListingDetailV2;
 use auction_contracts::AdminListingPageV2;
 use auction_contracts::AdminListingV2;
@@ -14,10 +9,10 @@ use auction_contracts::OwnedListingV2;
 use serde_json::Value;
 use serde_json::json;
 
-use support::assert_rejects;
-use support::data_of;
-use support::decode;
-use support::round_trip;
+use crate::support::assert_rejects;
+use crate::support::data_of;
+use crate::support::decode;
+use crate::support::round_trip;
 
 fn admin_record() -> Value {
     decode::<Value>(admin_fixture!("listing-v2-detail"))["data"]["record"].clone()

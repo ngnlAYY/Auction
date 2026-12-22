@@ -25,6 +25,7 @@ use auction_time::Timestamp;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Method;
+use axum::http::Request;
 use axum::middleware;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -825,6 +826,17 @@ async fn anonymous_comments_support_public_read_guest_post_and_seller_reply() {
     assert_eq!(items[2]["author_verified"], true);
 }
 
+/// 在固定挂单下发一条留言；`login` 为 `None` 即匿名访客。
+fn comment_request(command_id: Uuid, body: &str, login: Option<(&str, Uuid)>) -> Request<Body> {
+    session_request(
+        Method::POST,
+        &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+        json!({ "command_id": command_id, "body": body }),
+        login,
+        None,
+    )
+}
+
 fn app_with_comment_limit(backend: &Arc<Backend>, enabled: bool, comment_limit: u32) -> Router {
     let sessions = Arc::new(TokenSessions {
         username: "Actor",
@@ -856,41 +868,20 @@ async fn soft_closed_consignment_blocks_new_comments_and_replays_recorded_comman
 
     let (status, _) = send_no_store(
         &enabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": buyer_cmd, "body": "已登录首条留言" }),
-            Some(("buyer", BUYER)),
-            None,
-        ),
+        comment_request(buyer_cmd, "已登录首条留言", Some(("buyer", BUYER))),
     )
     .await;
     assert_eq!(status, 201);
 
-    let (status, _) = send_no_store(
-        &enabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": guest_cmd, "body": "匿名访客首条留言" }),
-            None,
-            None,
-        ),
-    )
-    .await;
+    let (status, _) =
+        send_no_store(&enabled_router, comment_request(guest_cmd, "匿名访客首条留言", None)).await;
     assert_eq!(status, 201);
 
     // 软关闭后新留言（含登录玩家与匿名访客）一律 404 consignment_disabled，已入账命令重放继续放行。
     let disabled_router = app(&backend, false, false);
     let (status, buyer_new_err) = send_no_store(
         &disabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": fixture_uuid(0x803), "body": "软关闭后实名新留言" }),
-            Some(("buyer", BUYER)),
-            None,
-        ),
+        comment_request(fixture_uuid(0x803), "软关闭后实名新留言", Some(("buyer", BUYER))),
     )
     .await;
     assert_eq!(status, 404);
@@ -898,13 +889,7 @@ async fn soft_closed_consignment_blocks_new_comments_and_replays_recorded_comman
 
     let (status, guest_new_err) = send_no_store(
         &disabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": fixture_uuid(0x804), "body": "软关闭后匿名新留言" }),
-            None,
-            None,
-        ),
+        comment_request(fixture_uuid(0x804), "软关闭后匿名新留言", None),
     )
     .await;
     assert_eq!(status, 404);
@@ -912,28 +897,13 @@ async fn soft_closed_consignment_blocks_new_comments_and_replays_recorded_comman
 
     let (status, _) = send_no_store(
         &disabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": buyer_cmd, "body": "已登录首条留言" }),
-            Some(("buyer", BUYER)),
-            None,
-        ),
+        comment_request(buyer_cmd, "已登录首条留言", Some(("buyer", BUYER))),
     )
     .await;
     assert_eq!(status, 201);
 
-    let (status, _) = send_no_store(
-        &disabled_router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": guest_cmd, "body": "匿名访客首条留言" }),
-            None,
-            None,
-        ),
-    )
-    .await;
+    let (status, _) =
+        send_no_store(&disabled_router, comment_request(guest_cmd, "匿名访客首条留言", None)).await;
     assert_eq!(status, 201);
 }
 
@@ -960,44 +930,19 @@ async fn anonymous_comment_quota_limits_new_guests_without_blocking_replays_or_l
     }
 
     // 第 3 条新匿名留言触达独立配额上限，返回 429 rate_limited。
-    let (status, err_body) = send_no_store(
-        &router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": fixture_uuid(0x813), "body": "游客超限第三条" }),
-            None,
-            None,
-        ),
-    )
-    .await;
+    let (status, err_body) =
+        send_no_store(&router, comment_request(fixture_uuid(0x813), "游客超限第三条", None)).await;
     assert_eq!(status, 429);
     assert_eq!(err_body["code"], "rate_limited");
 
     // 同来源重试已入账匿名 command_id 不扣独立配额，照常成功。
-    let (status, _) = send_no_store(
-        &router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": guest_one, "body": "游客第一条" }),
-            None,
-            None,
-        ),
-    )
-    .await;
+    let (status, _) = send_no_store(&router, comment_request(guest_one, "游客第一条", None)).await;
     assert_eq!(status, 201);
 
     // 同 IP 的已登录买家不受匿名留言独立配额影响。
     let (status, _) = send_no_store(
         &router,
-        session_request(
-            Method::POST,
-            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
-            json!({ "command_id": fixture_uuid(0x814), "body": "实名买家正常留言" }),
-            Some(("buyer", BUYER)),
-            None,
-        ),
+        comment_request(fixture_uuid(0x814), "实名买家正常留言", Some(("buyer", BUYER))),
     )
     .await;
     assert_eq!(status, 201);

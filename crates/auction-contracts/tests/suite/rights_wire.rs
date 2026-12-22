@@ -1,10 +1,5 @@
 //! 受限权利 DTO 的共享夹具往返、严格性与秘密脱敏回归；TypeScript 解码同一批夹具。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-#[macro_use]
-mod support;
-
 use auction_contracts::ApiResponse;
 use auction_contracts::ChallengeRightRequest;
 use auction_contracts::ClaimRightRequest;

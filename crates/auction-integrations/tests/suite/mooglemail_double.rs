@@ -1,8 +1,5 @@
 //! 用真实 HTTP 客户端对回环替身执行受限邮件读取。
 
-// 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::{collections::HashSet, time::Duration};
 
@@ -122,7 +119,7 @@ async fn reads_captured_mail_routes_and_details() {
         client.sent_detail(MoogleMailWorld::Main, "0").unwrap(),
     ] {
         let bytes = client.get(&target, &cookie).await.unwrap();
-        assert_eq!(bytes, include_bytes!("fixtures/mooglemail/inboxdetail-missing.html"));
+        assert_eq!(bytes, include_bytes!("../fixtures/mooglemail/inboxdetail-missing.html"));
     }
 }
 

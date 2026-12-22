@@ -26,35 +26,9 @@ use crate::state::{PublicApiState, PublicPorts};
 /// 测试唯一允许的跨源写入来源。
 const ORIGIN: &str = "https://fixture.invalid";
 
-/// 只注入会话端口的 Public state：只允许 [`ORIGIN`] 跨源写入，写额度为 `mutation_limit`。
-pub(in crate::public::consignment) fn public_state(
-    session: Option<Arc<dyn PublicSessionPort>>,
-    mutation_limit: u32,
-) -> PublicApiState {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: false,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 20,
-        mutation_limit,
-        anonymous_read_limit: 100,
-        anonymous_read_concurrency: 4,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(5),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("安全策略");
-    PublicApiState::new(PublicPorts { session, ..Default::default() }, security)
-}
-
-/// 在 [`public_state`] 基础上覆写未登录访客留言每来源一小时独立额度，用于限流边界测试。
-pub(in crate::public::consignment) fn public_state_with_comment_limit(
-    session: Option<Arc<dyn PublicSessionPort>>,
-    mutation_limit: u32,
-    comment_limit: u32,
-) -> PublicApiState {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
+/// 测试用安全策略：只允许 [`ORIGIN`] 跨源写入，写额度为 `mutation_limit`。
+fn security(mutation_limit: u32) -> PublicHttpSecurity {
+    PublicHttpSecurity::new(HttpSecurityOptions {
         cookie_secure: false,
         origins_enabled: true,
         allowed_origins: &[ORIGIN.to_owned()],
@@ -68,8 +42,25 @@ pub(in crate::public::consignment) fn public_state_with_comment_limit(
         trusted_unix_proxy: false,
     })
     .expect("安全策略")
-    .with_anonymous_comment_limit(comment_limit)
-    .expect("匿名留言限流策略");
+}
+
+/// 只注入会话端口的 Public state：只允许 [`ORIGIN`] 跨源写入，写额度为 `mutation_limit`。
+pub(in crate::public::consignment) fn public_state(
+    session: Option<Arc<dyn PublicSessionPort>>,
+    mutation_limit: u32,
+) -> PublicApiState {
+    PublicApiState::new(PublicPorts { session, ..Default::default() }, security(mutation_limit))
+}
+
+/// 在 [`public_state`] 基础上覆写未登录访客留言每来源一小时独立额度，用于限流边界测试。
+pub(in crate::public::consignment) fn public_state_with_comment_limit(
+    session: Option<Arc<dyn PublicSessionPort>>,
+    mutation_limit: u32,
+    comment_limit: u32,
+) -> PublicApiState {
+    let security = security(mutation_limit)
+        .with_anonymous_comment_limit(comment_limit)
+        .expect("匿名留言限流策略");
     PublicApiState::new(PublicPorts { session, ..Default::default() }, security)
 }
 

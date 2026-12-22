@@ -1,7 +1,5 @@
 //! 寄售发送模板的公共面回归：规范主题、系统退件认证与拍卖识别互斥，以及正文末行轮引用可被退件解析取回。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 
 use auction_application::consignment::{

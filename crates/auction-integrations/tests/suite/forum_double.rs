@@ -1,7 +1,5 @@
 //! 真实客户端只访问回环替身；通知载荷覆盖层与真实采集结构分开。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::{sync::Arc, time::Duration};
 
 use auction_application::forum::{ForumPmMessage, ForumPmSender, ForumRenderedPost};
@@ -42,7 +40,7 @@ fn gateway(server: &ForumDouble) -> EhentaiGateway {
 /// 在真实 Sent 列表里合成一个带排序参数的第二页链接（st=50），并把同一列表挂为第二页；
 /// 规范化后只应按默认排序读取一次 st=50。
 fn mount_second_pm_sent_page(server: &ForumDouble) {
-    let list = include_str!("fixtures/forum/pm-sent-list.html");
+    let list = include_str!("../fixtures/forum/pm-sent-list.html");
     let pagination = "<a href=\"https://forums.e-hentai.org/index.php?act=Msg&amp;CODE=01\
                       &amp;VID=sent&amp;sort=msg_date&amp;st=50\">2</a><!-- INBOX TABLE -->";
     let first = list.replace("<!-- INBOX TABLE -->", pagination);
@@ -122,7 +120,7 @@ async fn fetches_captured_topic_and_explicit_page_zero() {
 #[tokio::test]
 async fn real_client_follows_st_pagination_and_rejects_deleted_tail_post() {
     let server = ForumDouble::start().await.unwrap();
-    let capture = include_str!("fixtures/forum/topic-302133.html");
+    let capture = include_str!("../fixtures/forum/topic-302133.html");
     let document = scraper::Html::parse_document(capture);
     let selector = scraper::Selector::parse(".postcolor").unwrap();
     let post = document.select(&selector).next().unwrap();

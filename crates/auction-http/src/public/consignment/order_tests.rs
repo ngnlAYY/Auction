@@ -5,7 +5,6 @@
 //! 各自的 503 码，回执答非所问时按结果未知处理。
 
 use std::collections::HashMap;
-use std::fmt;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -32,16 +31,14 @@ use axum::http::{HeaderMap, Method, Request, header};
 use axum::middleware;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use tracing::field::{Field, Visit};
-use tracing::level_filters::LevelFilter;
-use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::{Interest, NoSubscriber};
-use tracing::{Dispatch, Event, Metadata, Subscriber};
+use tracing::Dispatch;
+use tracing::subscriber::NoSubscriber;
 use uuid::Uuid;
 
 use super::orders::mount as mount_orders;
 use super::purchase::mount as mount_purchase;
 use crate::middleware::boundary::{HttpBoundary, enforce};
+use crate::public::consignment::tests::capture::Capture;
 use crate::public::consignment::tests::sessions::{TokenSessions, public_state};
 use crate::server::contract_fixtures::fixture_uuid;
 
@@ -447,40 +444,6 @@ async fn closed_consignment_replays_the_first_201_and_refuses_only_new_commands(
 const FAKE_KEY: &str = "fakekey0123456789abcdef";
 const FAKE_LINK: &str = "https://fixture.invalid/equip/12345?key=fakekey0123456789abcdef";
 const FAKE_CODE: &str = "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-
-#[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<String>>>);
-
-impl Visit for Capture {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.lock().expect("日志记录").push(format!("{}={value:?}", field.name()));
-    }
-}
-
-impl Subscriber for Capture {
-    fn register_callsite(&self, _metadata: &'static Metadata<'static>) -> Interest {
-        Interest::always()
-    }
-    fn max_level_hint(&self) -> Option<LevelFilter> {
-        Some(LevelFilter::TRACE)
-    }
-    fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, attributes: &Attributes<'_>) -> Id {
-        attributes.record(&mut self.clone());
-        Id::from_u64(1)
-    }
-    fn record(&self, _span: &Id, values: &Record<'_>) {
-        values.record(&mut self.clone());
-    }
-    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
-    fn event(&self, event: &Event<'_>) {
-        event.record(&mut self.clone());
-    }
-    fn enter(&self, _span: &Id) {}
-    fn exit(&self, _span: &Id) {}
-}
 
 /// 请求里带着装备 key / 链接 / 预约码形态的输入时，订单读、购买成功、确定拒绝与未知结果的响应
 /// 与 tracing 事件、span 都不含它们（不变量 7）。

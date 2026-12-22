@@ -259,28 +259,9 @@ fn carrier_cod_payload_has_no_equipment_reference() {
 #[test]
 fn new_pricing_payload_requires_the_frozen_line() {
     let mut guard = snapshot();
-    guard.payload = serde_json::json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "main",
-        "template": "settlement_winner_equipment_cod",
-        "variables": {
-            "reference": uuid(PAYMENT).to_string(),
-            "amount": BUYER.to_string(),
-            "item_name": "Legendary Sword",
-            "hold_ppm": "0",
-            "adjustment_ppm": "0",
-            "winning_bid": BUYER.to_string(),
-            "adjusted_price": BUYER.to_string(),
-            "pool_credit": "0",
-        },
-        "credits": 0,
-        "cod": BUYER,
-        "equipment_secret_refs": [{
-            "kind": "auction_equipment_key",
-            "id": uuid(EQUIPMENT).to_string(),
-        }],
-    });
+    // 竞得装备 COD 的价格明细八变量，不带正文付款期限。
+    guard.payload = priced_payload_with_deadline();
+    guard.payload["variables"].as_object_mut().unwrap().remove("payment_deadline");
     assert_eq!(evaluate(&guard), Ok(()));
 
     guard.settlement_line = None;

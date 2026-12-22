@@ -1,10 +1,5 @@
 //! 寄售共用 JSON 夹具的往返、边界和公开字段白名单。
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
-#[macro_use]
-mod support;
-
 use auction_contracts::AdminDelistListing;
 use auction_contracts::AdminListingDetailV2;
 use auction_contracts::AdminListingPageV2;
@@ -44,12 +39,12 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-use support::assert_rejects;
-use support::decode;
-use support::reject_field;
-use support::reject_without;
-use support::with_field;
-use support::without_field;
+use crate::support::assert_rejects;
+use crate::support::decode;
+use crate::support::reject_field;
+use crate::support::reject_without;
+use crate::support::with_field;
+use crate::support::without_field;
 
 fn conflict() -> ListingAuctionConflict {
     serde_json::from_value(json!({
