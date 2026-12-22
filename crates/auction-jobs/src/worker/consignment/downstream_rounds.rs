@@ -7,7 +7,6 @@
 //!
 //! 日志只记错误码，不含身份或装备。
 
-use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,8 +20,7 @@ use auction_observability::WorkerResult;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::next_scan_cursor;
-use crate::worker::loop_control::{round_outcome, run_wake_loop};
+use super::scan::{Round, ScanPages, run_rounds};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
 /// 每页读取的待办数；一次扫描按页走完全部待办。
@@ -54,20 +52,13 @@ pub struct DownstreamRoundRuntime {
     pub service: Arc<DispatchService>,
 }
 
-/// 单轮结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct Round {
-    worked: bool,
-    failed: bool,
-}
-
 impl DownstreamRoundRuntime {
     /// 一次扫描：按 `(updated_at, 义务 ID)` 键集分页走完全部待办。被确定拒绝或轮号不符的项不写任何行、下一轮
     /// 仍会被选中，分页让它们不会占满整页、饿死排在后面的义务；游标只活在本次扫描里，不跨轮、不作事实来源。
     async fn round(&self) -> Round {
         let mut round = Round::default();
-        let mut after = None;
-        loop {
+        let mut pages = ScanPages::new();
+        while let Some(after) = pages.after() {
             let page = match self.source.pending_downstream_rounds(after, PAGE_SIZE).await {
                 Ok(page) => page,
                 Err(error) => {
@@ -76,14 +67,11 @@ impl DownstreamRoundRuntime {
                     return round;
                 }
             };
-            for item in page.items {
+            for item in pages.advance(page) {
                 self.authorize(item, &mut round).await;
             }
-            match next_scan_cursor(after, page.next) {
-                Some(next) => after = Some(next),
-                None => return round,
-            }
         }
+        round
     }
 
     async fn authorize(&self, item: PendingDownstreamRound, round: &mut Round) {
@@ -116,9 +104,5 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
-        let round = runtime.round().await;
-        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
-    })
-    .await;
+    run_rounds(drain, IDLE_POLL, &observe, || runtime.round()).await;
 }

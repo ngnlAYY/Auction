@@ -8,6 +8,7 @@ use std::time::Instant;
 use auction_application::mail::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,
     ConsignmentMailCandidate, MailMessage, MailPollClaim, MailProcessingDecision, MailProcessor,
+    PendingMailEquipmentDiagnostic,
 };
 use auction_time::Timestamp;
 
@@ -22,6 +23,34 @@ use crate::worker::mail::poll::failure::MailPollMetricContext;
 pub(super) struct ConsignmentFailure {
     pub(super) failure_code: String,
     pub(super) safe_detail: String,
+}
+
+impl From<MailProcessFailure> for ConsignmentFailure {
+    fn from(failure: MailProcessFailure) -> Self {
+        Self {
+            failure_code: failure.failure_code.to_owned(),
+            safe_detail: failure.safe_detail.to_owned(),
+        }
+    }
+}
+
+/// 候选的旧路由耗尽批次预算时的固定失败分类。
+const LEGACY_TIMEOUT: MailProcessFailure = MailProcessFailure {
+    failure_code: "consignment_processing_timeout",
+    safe_detail: "寄售候选的旧路由在批次预算内未完成",
+};
+
+/// 旧路由未能归属候选：先按失败结果留证，再让游标停在候选之前。
+async fn fail_legacy(
+    diagnostic: MailMessageDiagnostic,
+    failure: MailProcessFailure,
+    pending_diagnostics: Vec<PendingMailEquipmentDiagnostic>,
+    decision_diagnostic: Option<usize>,
+) -> CandidateStep {
+    let _ =
+        finalize_legacy_result(diagnostic, Err(failure), pending_diagnostics, decision_diagnostic)
+            .await;
+    CandidateStep::Failed(failure.into())
 }
 
 /// 候选处理对批次循环的下一步。
@@ -52,21 +81,8 @@ pub(super) async fn handle_candidate(
     let mut pending_diagnostics = Vec::new();
     let mut decision_diagnostic = None;
     let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-        let failure = MailProcessFailure {
-            failure_code: "consignment_processing_timeout",
-            safe_detail: "寄售候选的旧路由在批次预算内未完成",
-        };
-        let _ = finalize_legacy_result(
-            diagnostic,
-            Err(failure),
-            pending_diagnostics,
-            decision_diagnostic,
-        )
-        .await;
-        return CandidateStep::Failed(ConsignmentFailure {
-            failure_code: failure.failure_code.to_owned(),
-            safe_detail: failure.safe_detail.to_owned(),
-        });
+        return fail_legacy(diagnostic, LEGACY_TIMEOUT, pending_diagnostics, decision_diagnostic)
+            .await;
     };
     let routed = tokio::time::timeout(
         remaining,
@@ -90,10 +106,7 @@ pub(super) async fn handle_candidate(
         .await
         {
             Ok(decision) => CandidateStep::Legacy(decision),
-            Err(failure) => CandidateStep::Failed(ConsignmentFailure {
-                failure_code: failure.failure_code.to_owned(),
-                safe_detail: failure.safe_detail.to_owned(),
-            }),
+            Err(failure) => CandidateStep::Failed(failure.into()),
         },
         Ok(Ok(RoutedMail::ConsignmentCandidate(business))) => {
             // 候选由寄售事务自行落定；只有分类仍判定不适用时才继续旧路径留证。
@@ -120,21 +133,13 @@ pub(super) async fn handle_candidate(
                     let mut pending_diagnostics = Vec::new();
                     let mut decision_diagnostic = None;
                     let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                        let failure = MailProcessFailure {
-                            failure_code: "consignment_processing_timeout",
-                            safe_detail: "寄售候选的旧路由在批次预算内未完成",
-                        };
-                        let _ = finalize_legacy_result(
+                        return fail_legacy(
                             diagnostic,
-                            Err(failure),
+                            LEGACY_TIMEOUT,
                             pending_diagnostics,
                             decision_diagnostic,
                         )
                         .await;
-                        return CandidateStep::Failed(ConsignmentFailure {
-                            failure_code: failure.failure_code.to_owned(),
-                            safe_detail: failure.safe_detail.to_owned(),
-                        });
                     };
                     let processed = tokio::time::timeout(
                         remaining,
@@ -155,10 +160,7 @@ pub(super) async fn handle_candidate(
                                 error = %elapsed,
                                 "寄售候选的旧路由在批次预算内未完成"
                             );
-                            Err(MailProcessFailure {
-                                failure_code: "consignment_processing_timeout",
-                                safe_detail: "寄售候选的旧路由在批次预算内未完成",
-                            })
+                            Err(LEGACY_TIMEOUT)
                         }
                     };
                     match finalize_legacy_result(
@@ -170,45 +172,18 @@ pub(super) async fn handle_candidate(
                     .await
                     {
                         Ok(decision) => CandidateStep::Legacy(decision),
-                        Err(failure) => CandidateStep::Failed(ConsignmentFailure {
-                            failure_code: failure.failure_code.to_owned(),
-                            safe_detail: failure.safe_detail.to_owned(),
-                        }),
+                        Err(failure) => CandidateStep::Failed(failure.into()),
                     }
                 }
                 Err(failure) => CandidateStep::Failed(failure),
             }
         }
         Ok(Err(failure)) => {
-            let _ = finalize_legacy_result(
-                diagnostic,
-                Err(failure),
-                pending_diagnostics,
-                decision_diagnostic,
-            )
-            .await;
-            CandidateStep::Failed(ConsignmentFailure {
-                failure_code: failure.failure_code.to_owned(),
-                safe_detail: failure.safe_detail.to_owned(),
-            })
+            fail_legacy(diagnostic, failure, pending_diagnostics, decision_diagnostic).await
         }
         Err(elapsed) => {
             tracing::warn!(error = %elapsed, "寄售候选的旧路由在批次预算内未完成");
-            let failure = MailProcessFailure {
-                failure_code: "consignment_processing_timeout",
-                safe_detail: "寄售候选的旧路由在批次预算内未完成",
-            };
-            let _ = finalize_legacy_result(
-                diagnostic,
-                Err(failure),
-                pending_diagnostics,
-                decision_diagnostic,
-            )
-            .await;
-            CandidateStep::Failed(ConsignmentFailure {
-                failure_code: "consignment_processing_timeout".to_owned(),
-                safe_detail: "寄售候选的旧路由在批次预算内未完成".to_owned(),
-            })
+            fail_legacy(diagnostic, LEGACY_TIMEOUT, pending_diagnostics, decision_diagnostic).await
         }
     }
 }

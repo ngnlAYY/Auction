@@ -9,7 +9,6 @@
 //! 每类待办一次扫描内按 `(排序键, 主键)` 键集分页走完全部，排在后面的可处置项不会被前面的未就绪项
 //! 饿死；游标只活在本次扫描里，不跨轮、不作事实来源。日志只记种类与错误码，不含身份、装备或凭据。
 
-use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,8 +19,7 @@ use auction_application::consignment::{
 use auction_observability::WorkerResult;
 use tokio::sync::watch;
 
-use super::next_scan_cursor;
-use crate::worker::loop_control::{round_outcome, run_wake_loop};
+use super::scan::{Round, ScanPages, run_rounds};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
 /// 每类工作每页读取的待办数；一次扫描按页走完全部待办。
@@ -36,13 +34,6 @@ pub struct RecoveryRuntime {
     pub auto_relist: AutoRelistSetting,
     /// 额度上限（寄售配置的冻结值）。
     pub max_open_per_user: i64,
-}
-
-/// 单轮是否产生了新的持久工作或可重试的故障。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct Round {
-    worked: bool,
-    failed: bool,
 }
 
 impl Round {
@@ -73,31 +64,27 @@ impl RecoveryRuntime {
     }
 
     async fn scan_resolutions(&self, round: &mut Round) {
-        let mut after = None;
-        loop {
+        let mut pages = ScanPages::new();
+        while let Some(after) = pages.after() {
             let page = match self.resolve.pending(after, PAGE_SIZE).await {
                 Ok(page) => page,
                 Err(error) => return round.record("resolve_return", Err(error)),
             };
-            for item in page.items {
+            for item in pages.advance(page) {
                 let result = self.resolve.resolve(item, self.auto_relist).await.map(|_| true);
                 round.record("resolve_return", result);
-            }
-            match next_scan_cursor(after, page.next) {
-                Some(next) => after = Some(next),
-                None => return,
             }
         }
     }
 
     async fn scan_relists(&self, round: &mut Round) {
-        let mut after = None;
-        loop {
+        let mut pages = ScanPages::new();
+        while let Some(after) = pages.after() {
             let page = match self.relist.pending(after, PAGE_SIZE).await {
                 Ok(page) => page,
                 Err(error) => return round.record("auto_relist", Err(error)),
             };
-            for item in page.items {
+            for item in pages.advance(page) {
                 let result = self
                     .relist
                     .relist(item, self.max_open_per_user)
@@ -105,31 +92,23 @@ impl RecoveryRuntime {
                     .map(|receipt| !matches!(receipt.outcome, AutoRelistOutcome::NotReady));
                 round.record("auto_relist", result);
             }
-            match next_scan_cursor(after, page.next) {
-                Some(next) => after = Some(next),
-                None => return,
-            }
         }
     }
 
     async fn scan_reminders(&self, round: &mut Round) {
-        let mut after = None;
-        loop {
+        let mut pages = ScanPages::new();
+        while let Some(after) = pages.after() {
             let page = match self.reminders.due(after, PAGE_SIZE).await {
                 Ok(page) => page,
                 Err(error) => return round.record("remind", Err(error)),
             };
-            for contract_id in page.items {
+            for contract_id in pages.advance(page) {
                 let result = self
                     .reminders
                     .remind(contract_id)
                     .await
                     .map(|receipt| !matches!(receipt.outcome, ReminderOutcome::NotDue));
                 round.record("remind", result);
-            }
-            match next_scan_cursor(after, page.next) {
-                Some(next) => after = Some(next),
-                None => return,
             }
         }
     }
@@ -141,11 +120,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
-        let round = runtime.round().await;
-        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
-    })
-    .await;
+    run_rounds(drain, IDLE_POLL, &observe, || runtime.round()).await;
 }
 
 #[cfg(test)]

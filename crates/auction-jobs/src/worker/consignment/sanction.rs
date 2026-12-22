@@ -5,7 +5,6 @@
 //! 持久事实自相矛盾（[`SanctionWorkOutcome::Inconsistent`]）失败关闭：记错误并让本轮按失败退避，
 //! 不补写、不重试执行，转人工对账。日志只含固定文案，不含买家身份。
 
-use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,8 +12,8 @@ use auction_application::consignment::{SanctionWorkOutcome, SanctionWorkStore};
 use auction_observability::WorkerResult;
 use tokio::sync::watch;
 
-use super::{error_code, next_scan_cursor};
-use crate::worker::loop_control::{round_outcome, run_wake_loop};
+use super::error_code;
+use super::scan::{Round, ScanPages, run_rounds};
 
 const IDLE_POLL: Duration = Duration::from_secs(60);
 /// 每页读取的待办数；一次扫描按页走完全部待办。
@@ -26,21 +25,14 @@ pub struct SanctionExecutionRuntime {
     pub store: Arc<dyn SanctionWorkStore>,
 }
 
-/// 单轮是否产生了新的持久工作或错误。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Round {
-    worked: bool,
-    failed: bool,
-}
-
 impl SanctionExecutionRuntime {
     /// 处理当前全部待收口工作；单项失败不影响其他项。
     /// 一次扫描：按 `(created_at, id)` 键集分页走完全部未收口工作。矛盾或执行失败的工作不会收口、下一轮仍会
     /// 被选中，分页让它们不会占满整页、饿死排在后面的可执行工作；游标只活在本次扫描里，不跨轮、不作事实来源。
     async fn round(&self) -> Round {
         let mut round = Round { worked: false, failed: false };
-        let mut after = None;
-        loop {
+        let mut pages = ScanPages::new();
+        while let Some(after) = pages.after() {
             let page = match self.store.open_sanction_work(after, PAGE_SIZE).await {
                 Ok(page) => page,
                 Err(error) => {
@@ -49,7 +41,7 @@ impl SanctionExecutionRuntime {
                     return round;
                 }
             };
-            for work in page.items {
+            for work in pages.advance(page) {
                 match self.store.execute_sanction_work(work).await {
                     Ok(SanctionWorkOutcome::Replayed) => {}
                     Ok(SanctionWorkOutcome::Inconsistent) => {
@@ -68,11 +60,8 @@ impl SanctionExecutionRuntime {
                     }
                 }
             }
-            match next_scan_cursor(after, page.next) {
-                Some(next) => after = Some(next),
-                None => return round,
-            }
         }
+        round
     }
 }
 
@@ -82,11 +71,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
-        let round = runtime.round().await;
-        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
-    })
-    .await;
+    run_rounds(drain, IDLE_POLL, &observe, || runtime.round()).await;
 }
 
 #[cfg(test)]

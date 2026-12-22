@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use auction_application::core::Clock;
 use auction_application::core::diagnostics::DiagnosticError;
+use auction_application::external_metrics::{MailBudget, MailPhase};
 use auction_application::mail::{
     MailPollBatch, MailPollClaim, MailPollCompletion, MailPollProgressStage,
 };
@@ -23,6 +24,7 @@ use crate::worker::mail::poll::failure::{
 use crate::worker::mail::poll::mapping::{
     intake_from_message, intake_subject, pending_decision, quarantine_decision, valid_page,
 };
+use crate::worker::mail::poll::types::observe_budget;
 
 pub(super) async fn process_claim_inner<C>(
     context: MailPollProcessContext<C>,
@@ -65,25 +67,26 @@ where
         limit: config.batch_size,
         deadline: None,
     };
+    let observe_time_budget = || {
+        observe_budget(&world_id, external_metrics.as_ref(), MailPhase::PollBatch, MailBudget::Time)
+    };
+    // 返回的 future 只持有自己的克隆，不借用调用处的失败码与详情。
+    let fail = |claim: MailPollClaim, code: &str, detail: &str| {
+        let store = Arc::clone(&store);
+        let clock = Arc::clone(&clock);
+        let context = failure_context.clone();
+        let code = code.to_owned();
+        let detail = detail.to_owned();
+        async move {
+            record_failure(store, clock, claim, code, detail, context).await;
+            WorkerResult::Error
+        }
+    };
     let polled_at = clock.now();
     let Some(fetch_remaining) = batch_deadline.checked_duration_since(std::time::Instant::now())
     else {
-        super::super::types::observe_budget(
-            &world_id,
-            external_metrics.as_ref(),
-            auction_application::external_metrics::MailPhase::PollBatch,
-            auction_application::external_metrics::MailBudget::Time,
-        );
-        record_failure(
-            store,
-            clock,
-            claim,
-            "batch_timeout".to_owned(),
-            "MoogleMail 邮箱批次预算已耗尽，游标保持不变".to_owned(),
-            failure_context,
-        )
-        .await;
-        return WorkerResult::Error;
+        observe_time_budget();
+        return fail(claim, "batch_timeout", "MoogleMail 邮箱批次预算已耗尽，游标保持不变").await;
     };
     let page = match tokio::time::timeout(
         fetch_remaining,
@@ -93,66 +96,32 @@ where
     {
         Ok(Ok(page)) => page,
         Ok(Err(error)) => {
-            record_failure(
-                store,
-                clock,
+            return fail(
                 claim,
-                safe_failure_code(&error.failure_code),
-                safe_failure_detail(&error.safe_detail),
-                failure_context,
+                &safe_failure_code(&error.failure_code),
+                &safe_failure_detail(&error.safe_detail),
             )
             .await;
-            return WorkerResult::Error;
         }
         Err(error) => {
-            super::super::types::observe_budget(
-                &world_id,
-                external_metrics.as_ref(),
-                auction_application::external_metrics::MailPhase::PollBatch,
-                auction_application::external_metrics::MailBudget::Time,
-            );
+            observe_time_budget();
             worker_diagnostics::warn(
                 "mail_poll",
                 "fetch_batch_timeout",
                 worker_diagnostics::timeout_kind(&error),
             );
 
-            record_failure(
-                store,
-                clock,
-                claim,
-                "batch_timeout".to_owned(),
-                "MoogleMail 邮箱批次预算已耗尽，游标保持不变".to_owned(),
-                failure_context,
-            )
-            .await;
-            return WorkerResult::Error;
+            return fail(claim, "batch_timeout", "MoogleMail 邮箱批次预算已耗尽，游标保持不变")
+                .await;
         }
     };
     if !valid_page(&page, &claim, &world_id, config.batch_size) {
-        record_failure(
-            store,
-            clock,
-            claim,
-            "invalid_gateway_page".to_owned(),
-            "MoogleMail gateway 返回的批次不符合安全边界".to_owned(),
-            failure_context,
-        )
-        .await;
-        return WorkerResult::Error;
+        return fail(claim, "invalid_gateway_page", "MoogleMail gateway 返回的批次不符合安全边界")
+            .await;
     }
     metrics.observe_batch(loop_kind, page.messages.len(), usize::from(config.batch_size));
     let Some(next_poll_at) = schedule.next_after(polled_at) else {
-        record_failure(
-            Arc::clone(&store),
-            Arc::clone(&clock),
-            claim,
-            "schedule_failed".to_owned(),
-            "MoogleMail cron 无法计算下一次触发时刻".to_owned(),
-            failure_context,
-        )
-        .await;
-        return WorkerResult::Error;
+        return fail(claim, "schedule_failed", "MoogleMail cron 无法计算下一次触发时刻").await;
     };
     let mut items = Vec::with_capacity(page.messages.len());
     let mut budget_exhausted = false;
@@ -169,12 +138,7 @@ where
         let Some(lookup_remaining) =
             batch_deadline.checked_duration_since(std::time::Instant::now())
         else {
-            super::super::types::observe_budget(
-                &world_id,
-                external_metrics.as_ref(),
-                auction_application::external_metrics::MailPhase::PollBatch,
-                auction_application::external_metrics::MailBudget::Time,
-            );
+            observe_time_budget();
             budget_exhausted = true;
             break;
         };
@@ -190,12 +154,7 @@ where
         .await;
         match completion {
             Err(error) => {
-                super::super::types::observe_budget(
-                    &world_id,
-                    external_metrics.as_ref(),
-                    auction_application::external_metrics::MailPhase::PollBatch,
-                    auction_application::external_metrics::MailBudget::Time,
-                );
+                observe_time_budget();
                 worker_diagnostics::warn(
                     "mail_poll",
                     "lookup_completion_timeout",
@@ -266,51 +225,30 @@ where
                         "commit_before_consignment",
                         error.diagnostic_kind(),
                     );
-                    record_failure(
-                        store,
-                        clock,
-                        claim,
-                        "commit_failed".to_owned(),
-                        "MoogleMail 候选前的入站批次未能确认提交".to_owned(),
-                        failure_context,
-                    )
-                    .await;
-                    return WorkerResult::Error;
+                    return fail(claim, "commit_failed", "MoogleMail 候选前的入站批次未能确认提交")
+                        .await;
                 }
                 return WorkerResult::Success;
             }
             let (Some(processor), Some(service)) = (processor.as_ref(), consignment.as_ref())
             else {
-                record_failure(
-                    store,
-                    clock,
+                return fail(
                     claim,
-                    "consignment_unavailable".to_owned(),
-                    "寄售候选已到达但寄售处理或旧业务处理器未装配".to_owned(),
-                    failure_context,
+                    "consignment_unavailable",
+                    "寄售候选已到达但寄售处理或旧业务处理器未装配",
                 )
                 .await;
-                return WorkerResult::Error;
             };
             // 严格通用解析失败的候选没有业务 envelope，稍后直接交寄售事务。
             let business = message.business.take();
             if batch_deadline.checked_duration_since(std::time::Instant::now()).is_none() {
-                super::super::types::observe_budget(
-                    &world_id,
-                    external_metrics.as_ref(),
-                    auction_application::external_metrics::MailPhase::PollBatch,
-                    auction_application::external_metrics::MailBudget::Time,
-                );
-                record_failure(
-                    store,
-                    clock,
+                observe_time_budget();
+                return fail(
                     claim,
-                    "batch_timeout".to_owned(),
-                    "MoogleMail 邮箱批次预算已耗尽，游标停在候选之前".to_owned(),
-                    failure_context,
+                    "batch_timeout",
+                    "MoogleMail 邮箱批次预算已耗尽，游标停在候选之前",
                 )
                 .await;
-                return WorkerResult::Error;
             }
             if let Some(observer) = &progress_observer {
                 observer.update(
@@ -331,18 +269,7 @@ where
                 .await
                 {
                     Ok(()) => WorkerResult::Success,
-                    Err(failure) => {
-                        record_failure(
-                            store,
-                            clock,
-                            claim,
-                            failure.failure_code,
-                            failure.safe_detail,
-                            failure_context,
-                        )
-                        .await;
-                        WorkerResult::Error
-                    }
+                    Err(failure) => fail(claim, &failure.failure_code, &failure.safe_detail).await,
                 };
             };
             let diagnostic =
@@ -376,28 +303,14 @@ where
                     continue;
                 }
                 CandidateStep::Failed(failure) => {
-                    record_failure(
-                        store,
-                        clock,
-                        claim,
-                        failure.failure_code,
-                        failure.safe_detail,
-                        failure_context,
-                    )
-                    .await;
-                    return WorkerResult::Error;
+                    return fail(claim, &failure.failure_code, &failure.safe_detail).await;
                 }
             }
         }
         let Some(process_remaining) =
             batch_deadline.checked_duration_since(std::time::Instant::now())
         else {
-            super::super::types::observe_budget(
-                &world_id,
-                external_metrics.as_ref(),
-                auction_application::external_metrics::MailPhase::PollBatch,
-                auction_application::external_metrics::MailBudget::Time,
-            );
+            observe_time_budget();
             budget_exhausted = true;
             break;
         };
@@ -424,12 +337,7 @@ where
                 {
                     Ok(result) => (result, false),
                     Err(error) => {
-                        super::super::types::observe_budget(
-                            &world_id,
-                            external_metrics.as_ref(),
-                            auction_application::external_metrics::MailPhase::PollBatch,
-                            auction_application::external_metrics::MailBudget::Time,
-                        );
+                        observe_time_budget();
                         worker_diagnostics::warn(
                             "mail_poll",
                             "process_batch_timeout",
@@ -494,16 +402,7 @@ where
         return WorkerResult::Error;
     }
     if budget_exhausted && last_completed_external_mail_id.is_none() {
-        record_failure(
-            store,
-            clock,
-            claim,
-            "batch_timeout".to_owned(),
-            "MoogleMail 邮箱批次预算已耗尽，未完成任何邮件".to_owned(),
-            failure_context,
-        )
-        .await;
-        return WorkerResult::Error;
+        return fail(claim, "batch_timeout", "MoogleMail 邮箱批次预算已耗尽，未完成任何邮件").await;
     }
     let batch = MailPollBatch {
         mailbox_key: claim.mailbox_key.clone(),
@@ -520,16 +419,7 @@ where
     }
     if let Err(error) = store.commit(claim.clone(), batch).await {
         worker_diagnostics::error("mail_poll", "commit_batch", error.diagnostic_kind());
-        record_failure(
-            store,
-            clock,
-            claim,
-            "commit_failed".to_owned(),
-            "MoogleMail 入站批次未能确认提交".to_owned(),
-            failure_context,
-        )
-        .await;
-        return WorkerResult::Error;
+        return fail(claim, "commit_failed", "MoogleMail 入站批次未能确认提交").await;
     }
     WorkerResult::Success
 }

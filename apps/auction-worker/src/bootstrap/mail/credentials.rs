@@ -105,50 +105,42 @@ pub(super) async fn load_credentials(
             });
         }
         let invalidator: Arc<dyn AdminCredentialRuntimeWriter> = store.clone();
-        (
-            MoogleMailCredentialSet::from_runtime_credentials(
-                cookies,
-                invalidator,
-                ownership.clone(),
-            ),
-            ownership,
+        let credentials = MoogleMailCredentialSet::from_runtime_credentials(
+            cookies,
+            invalidator,
+            ownership.clone(),
         )
+        .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+        (credentials, ownership)
     } else if let Some(path) = &mail_config.keyenv_file {
         let keyenv = load_mooglemail_keyenv(path).context("加载 MoogleMail keyenv 失败")?;
-        let ownership = Arc::new(
-            store
-                .acquire_credential_runtime_ownership(AdminCredentialKind::MailCookie)
-                .await
-                .context("取得配置的 MoogleMail 凭据的运行所有权失败")?,
-        ) as Arc<dyn AdminCredentialRuntimeOwnership>;
-        (
-            MoogleMailCredentialSet::from_owned_cookie(
-                MoogleMailCookie::new(keyenv.bot_cookie())
-                    .map_err(|error| anyhow::Error::msg(error.to_string()))?,
-                ownership.clone(),
-            ),
-            Some(ownership),
-        )
+        owned_cookie_set(&store, keyenv.bot_cookie(), "取得配置的 MoogleMail 凭据的运行所有权失败")
+            .await?
     } else {
         let cookie = config.mooglemail_cookie().context(
             "已启用 MoogleMail，但没有 keyenv_file、凭据记录或敏感配置中的 mooglemail_cookie",
         )?;
-        let ownership = Arc::new(
-            store
-                .acquire_credential_runtime_ownership(AdminCredentialKind::MailCookie)
-                .await
-                .context("取得配置的 MoogleMail 凭据的运行所有权失败")?,
-        ) as Arc<dyn AdminCredentialRuntimeOwnership>;
-        (
-            MoogleMailCredentialSet::from_owned_cookie(
-                MoogleMailCookie::new(cookie)
-                    .map_err(|error| anyhow::Error::msg(error.to_string()))?,
-                ownership.clone(),
-            ),
-            Some(ownership),
-        )
+        owned_cookie_set(&store, cookie, "取得配置的 MoogleMail 凭据的运行所有权失败").await?
     };
-    credentials
-        .map(|credentials| (credentials, ownership))
-        .map_err(|error| anyhow::Error::msg(error.to_string()))
+    Ok((credentials, ownership))
+}
+
+/// 配置来源的单凭据：先取得运行所有权，再构造 Cookie 并建立独占集合。
+async fn owned_cookie_set(
+    store: &DatabaseStore,
+    cookie: &str,
+    context: &'static str,
+) -> anyhow::Result<(MoogleMailCredentialSet, Option<Arc<dyn AdminCredentialRuntimeOwnership>>)> {
+    let ownership = Arc::new(
+        store
+            .acquire_credential_runtime_ownership(AdminCredentialKind::MailCookie)
+            .await
+            .context(context)?,
+    ) as Arc<dyn AdminCredentialRuntimeOwnership>;
+    let credentials = MoogleMailCredentialSet::from_owned_cookie(
+        MoogleMailCookie::new(cookie).map_err(|error| anyhow::Error::msg(error.to_string()))?,
+        ownership.clone(),
+    )
+    .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+    Ok((credentials, Some(ownership)))
 }

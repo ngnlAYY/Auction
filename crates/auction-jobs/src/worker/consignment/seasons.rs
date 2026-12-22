@@ -4,7 +4,6 @@
 //! 只记结构化警告并继续处理已冻结季窗，不退出 Worker。
 
 use std::collections::{HashMap, HashSet};
-use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,7 +18,7 @@ use auction_observability::WorkerResult;
 use tokio::sync::watch;
 
 use super::error_code;
-use crate::worker::loop_control::{round_outcome, run_wake_loop};
+use super::scan::{Round, run_rounds};
 
 const IDLE_POLL: Duration = Duration::from_secs(60);
 
@@ -94,13 +93,6 @@ pub struct SeasonTaskRuntime {
     pub active: bool,
     /// 只把用例给出的绝对时刻换算成等待。
     pub clock: Arc<dyn Clock>,
-}
-
-/// 单轮是否产生了新的持久工作或错误。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Round {
-    worked: bool,
-    failed: bool,
 }
 
 impl SeasonTaskRuntime {
@@ -245,11 +237,7 @@ pub async fn run(
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
     let log = Mutex::new(SeasonCloseLog::default());
-    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
-        let round = runtime.round(&log).await;
-        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
-    })
-    .await;
+    run_rounds(drain, IDLE_POLL, &observe, || runtime.round(&log)).await;
 }
 
 #[cfg(test)]

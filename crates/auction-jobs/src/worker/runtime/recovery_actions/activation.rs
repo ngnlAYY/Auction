@@ -5,7 +5,7 @@ use std::sync::Arc;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::core::{Clock, RequestHash};
 use auction_application::mail::{MailDeliveryActivation, MailDeliveryEnqueuer};
-use auction_application::recovery::RecoveryWorkStore;
+use auction_application::recovery::{RecoveryActionClaim, RecoveryWorkStore};
 use auction_domain::{CommandId, deterministic_uuid};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
@@ -19,22 +19,22 @@ pub(in crate::worker::runtime) async fn activate_recovery_action<C>(
     delivery: Arc<dyn MailDeliveryEnqueuer>,
     clock: Arc<C>,
     retry_delay: TimeDelta,
-    claim: auction_application::recovery::RecoveryActionClaim,
+    claim: RecoveryActionClaim,
 ) -> WorkerResult
 where
     C: Clock + 'static,
 {
+    let release = |claim: RecoveryActionClaim, code: &'static str| {
+        release_recovery_action(Arc::clone(&store), Arc::clone(&clock), claim, retry_delay, code)
+    };
+    let manual = |claim: RecoveryActionClaim, code: &'static str, phase: &'static str| {
+        mark_manual_reconcile(store.as_ref(), claim, code, "recovery_activation", phase)
+    };
     let (Some(delivery_id), Some(prepare_command_id), Some(prepare_request_hash)) =
         (claim.delivery_id, claim.prepare_command_id, claim.prepare_request_hash)
     else {
-        return mark_manual_reconcile(
-            store.as_ref(),
-            claim,
-            "recovery_prepare_identity_missing",
-            "recovery_activation",
-            "persist_missing_identity",
-        )
-        .await;
+        return manual(claim, "recovery_prepare_identity_missing", "persist_missing_identity")
+            .await;
     };
     let legacy_prepare_command_id = CommandId::from_uuid(deterministic_uuid(
         CommandId::from_uuid(claim.action_id.as_uuid()),
@@ -66,14 +66,7 @@ where
         Ok(hash) => hash,
         Err(error) => {
             diagnostics::error("recovery_activation", "hash_activation", error.diagnostic_kind());
-            return mark_manual_reconcile(
-                store.as_ref(),
-                claim,
-                "recovery_activation_hash_failed",
-                "recovery_activation",
-                "persist_hash_failure",
-            )
-            .await;
+            return manual(claim, "recovery_activation_hash_failed", "persist_hash_failure").await;
         }
     };
     let activated_at = clock.now();
@@ -88,25 +81,11 @@ where
     match delivery.activate_recovery(activation).await {
         Ok(result) if result.delivery_id == delivery_id => {}
         Ok(_) => {
-            return release_recovery_action(
-                store,
-                clock,
-                claim,
-                retry_delay,
-                "recovery_activation_result_invalid",
-            )
-            .await;
+            return release(claim, "recovery_activation_result_invalid").await;
         }
         Err(error) => {
             diagnostics::warn("recovery_activation", "activate_delivery", error.diagnostic_kind());
-            return release_recovery_action(
-                store,
-                clock,
-                claim,
-                retry_delay,
-                "recovery_activation_unavailable",
-            )
-            .await;
+            return release(claim, "recovery_activation_unavailable").await;
         }
     }
     let enqueued = match store
@@ -116,14 +95,7 @@ where
         Ok(claim) => claim,
         Err(error) => {
             diagnostics::warn("recovery_activation", "persist_enqueued", error.diagnostic_kind());
-            return release_recovery_action(
-                store,
-                clock,
-                claim,
-                retry_delay,
-                "recovery_activation_link_failed",
-            )
-            .await;
+            return release(claim, "recovery_activation_link_failed").await;
         }
     };
     observe_recovery_action(store, clock, retry_delay, enqueued).await

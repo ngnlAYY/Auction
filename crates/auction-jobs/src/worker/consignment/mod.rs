@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, ListingAdmission, ListingLookupBudget,
-    ListingMaintenanceService, LookupWorkStore, ResolveListingService, ScanCursor,
+    ListingMaintenanceService, LookupWorkStore, ResolveListingService,
 };
 use auction_application::core::Clock;
 use auction_application::operations::ExternalWriteLifecycle;
@@ -29,6 +29,7 @@ mod resolve;
 mod return_take;
 mod rights_notice;
 mod sanction;
+mod scan;
 mod seasons;
 #[cfg(test)]
 mod tests;
@@ -391,14 +392,6 @@ impl ConsignmentWorker {
             collections_loop
         );
     }
-}
-
-/// 一次扫描的下一页游标；来源给出的游标必须严格前进，回退或不变都说明实现有误，
-/// 结束本次扫描而不是重复读取同一页。
-fn next_scan_cursor(after: Option<ScanCursor>, next: Option<ScanCursor>) -> Option<ScanCursor> {
-    next.filter(|next| {
-        after.is_none_or(|after| (next.sort_at, next.tie_id) > (after.sort_at, after.tie_id))
-    })
 }
 
 /// 可选循环：未装配时立即完成。

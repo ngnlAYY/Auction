@@ -157,18 +157,6 @@ impl OperationsAlertRuntime {
         }
     }
 
-    pub async fn dispatch(&self, now: Timestamp) -> Result<(), ApplicationError> {
-        // MoogleMail 内部入队先执行；webhook 是外部 I/O，不能拖慢本地通知通道。
-        let mail_result = self.dispatch_mail(now).await;
-        let webhook_result = if self.webhook.is_some() {
-            self.dispatch_webhook_with_lifecycle(now, &ExternalWriteLifecycle::default()).await
-        } else {
-            Ok(())
-        };
-        mail_result?;
-        webhook_result
-    }
-
     /// 领取并把告警批次入队至普通投递（只写本地数据库，不直接发外部请求）。
     pub async fn dispatch_mail(&self, now: Timestamp) -> Result<(), ApplicationError> {
         let (Some(delivery), Some(target)) = (&self.delivery, &self.target) else {
