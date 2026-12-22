@@ -1,8 +1,5 @@
 // Admin 结算页的选择器、报告与恢复确认视图。
 
-import { focusElementById } from "@auction/web-shared/platform/a11y";
-import { topModal } from "@auction/web-shared/platform/a11y/escape";
-import { sleep } from "@auction/web-shared/platform/timer";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -14,6 +11,7 @@ import { type Accessor, createEffect, For, Show } from "solid-js";
 import type { AdminRecoveryReport } from "../../api/recovery";
 import type { AdminSettlementReport } from "../../api/settlement";
 import type { AdminSettlementCatalogPage } from "../../api/settlement-catalog";
+import { FieldMessage } from "../fields";
 import type { AdminPagination } from "../pagination";
 import { type PendingCommands, PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -23,6 +21,7 @@ import {
   adminActionFeedbackMessage,
   adminApiErrorMessage,
 } from "../presentation";
+import { restoreFocusIfLost } from "../record";
 import { AdminSettlementCatalogPager, AdminSettlementPicker } from "./picker";
 import { type SettlementRead, type SettlementReadError, SettlementReadRetry } from "./read-retry";
 import { AdminRecoveryDialog, type RecoveryConfirmationDraft, type RecoveryRead } from "./recovery";
@@ -74,23 +73,7 @@ export function AdminSettlementPageView(props: {
       if (open || wasOpen !== true) {
         return;
       }
-      focusTasks.spawn(async (context) => {
-        // 先等移除弹窗与焦点陷阱还焦；保留浏览器或用户已放置的焦点。
-        if (
-          !(await sleep(0, context.signal)) ||
-          !context.alive() ||
-          typeof document === "undefined"
-        ) {
-          return;
-        }
-        const focus = document.activeElement;
-        if (
-          (focus === null || focus === document.body || focus === document.documentElement) &&
-          topModal(document) === null
-        ) {
-          focusElementById("settlement-report-panel-title");
-        }
-      });
+      restoreFocusIfLost(focusTasks, "settlement-report-panel-title");
     },
   );
   return (
@@ -196,18 +179,13 @@ export function AdminSettlementPageView(props: {
             </Show>
             <Show when={state.actionFeedback()}>
               {(feedback) => (
-                <p
-                  class={[
-                    "ui-field-message",
-                    {
-                      "ui-field-message--success": adminActionFeedbackIsSuccess(feedback()),
-                      "ui-field-message--error": !adminActionFeedbackIsSuccess(feedback()),
-                    },
-                  ]}
-                  role={adminActionFeedbackIsSuccess(feedback()) ? "status" : "alert"}
-                >
-                  {adminActionFeedbackMessage(feedback(), t("admin-recovery-action-success"))}
-                </p>
+                <FieldMessage
+                  message={adminActionFeedbackMessage(
+                    feedback(),
+                    t("admin-recovery-action-success"),
+                  )}
+                  tone={adminActionFeedbackIsSuccess(feedback()) ? "success" : "error"}
+                />
               )}
             </Show>
           </section>

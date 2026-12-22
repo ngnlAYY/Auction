@@ -2,12 +2,15 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import type { AdminMailIntakeDetail } from "../../api/mail";
 import { tableValue } from "../label-table";
+import { advanceCommandReload } from "../pending/sources";
 import { adminApiErrorMessage, adminWorldLabel, formatAdminTime } from "../presentation";
 import { MailDeliveriesPanel, type MailDeliveryNoticeWriter } from "./deliveries";
 import { mailKindLabel, mailStatusClass, mailStatusLabel } from "./labels";
@@ -33,13 +36,7 @@ export interface MailIntakeDetailPanelProps {
 /** 入站详情面板；加载、错误与空选择各自复用共享异步状态组件。 */
 export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.Element {
   // 投递失败反馈归邮件页所有：切换收件只重建投递面板，不能把页级错误一起丢弃。
-  let pageAlive = true;
-  onCleanup(() => {
-    pageAlive = false;
-  });
-  const nextRefresh = (): void => {
-    props.refresh.set(props.refresh() + 1);
-  };
+  const pageAlive = createAliveFlag();
   return (
     <Show when={props.visible}>
       <Show
@@ -60,7 +57,10 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
                 kind="error"
                 title={t("admin-mail-detail-title")}
                 detail={adminApiErrorMessage(props.error ?? "")}
-                retry={{ label: t("admin-retry"), onRetry: nextRefresh }}
+                retry={{
+                  label: t("admin-retry"),
+                  onRetry: () => advanceCommandReload(props.refresh),
+                }}
               />
               {/* 共享面板只承载一个重试按钮，关闭入口单独保留，行为与旧版一致。 */}
               <button class="ui-button" type="button" onClick={() => props.onClose()}>
@@ -84,7 +84,7 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
                 detail={detail()}
                 refresh={props.refresh}
                 deliveryNotice={props.deliveryNotice}
-                pageAlive={() => pageAlive}
+                pageAlive={pageAlive}
                 onClose={props.onClose}
               />
             )}
@@ -194,100 +194,36 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
         </section>
       </Show>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-id")}</dt>
-          <dd class="ui-kv__value">{detail().id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-external-id")}</dt>
-          <dd class="ui-kv__value">{detail().external_mail_id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-mailbox")}</dt>
-          <dd class="ui-kv__value">{detail().mailbox_key}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-from")}</dt>
-          <dd class="ui-kv__value">{sender()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-subject")}</dt>
-          <dd class="ui-kv__value">{subject()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-world")}</dt>
-          <dd class="ui-kv__value">{adminWorldLabel(detail().world_id)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-kind")}</dt>
-          <dd class="ui-kv__value">{mailKindLabel(detail().kind)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-status")}</dt>
-          <dd class="ui-kv__value">
-            <span class={mailStatusClass(detail().status)}>{mailStatusLabel(detail().status)}</span>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-decision")}</dt>
-          <dd class="ui-kv__value">{decisionMessage()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-intake-received")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(detail().received_at)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-processed")}</dt>
-          <dd class="ui-kv__value">{formatAdminTime(detail().processed_at)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-auction-id")}</dt>
-          <dd class="ui-kv__value">{metadata().auction_id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-submission-id")}</dt>
-          <dd class="ui-kv__value">{metadata().submission_id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-user-id")}</dt>
-          <dd class="ui-kv__value">{metadata().user_id}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-added-count")}</dt>
-          <dd class="ui-kv__value">{metadata().added_count}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-existing-count")}</dt>
-          <dd class="ui-kv__value">{metadata().existing_count}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-preview-revision")}</dt>
-          <dd class="ui-kv__value">{metadata().preview_revision}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-attachment-count")}</dt>
-          <dd class="ui-kv__value">
-            {detail().decision_code === "mail_operator_skipped"
-              ? t("value-empty")
-              : metadata().attachment_count}
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-owner-result")}</dt>
-          <dd class="ui-kv__value">{metadata().owner_result_code}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-reason-code")}</dt>
-          <dd class="ui-kv__value">{reasonMessage()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-warnings")}</dt>
-          <dd class="ui-kv__value">{warnings()}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-delivery-ids")}</dt>
-          <dd class="ui-kv__value">{deliveryIds()}</dd>
-        </div>
+        <KvRow term={t("admin-mail-intake-id")}>{detail().id}</KvRow>
+        <KvRow term={t("admin-mail-external-id")}>{detail().external_mail_id}</KvRow>
+        <KvRow term={t("admin-mail-mailbox")}>{detail().mailbox_key}</KvRow>
+        <KvRow term={t("admin-mail-intake-from")}>{sender()}</KvRow>
+        <KvRow term={t("admin-mail-intake-subject")}>{subject()}</KvRow>
+        <KvRow term={t("admin-mail-intake-world")}>{adminWorldLabel(detail().world_id)}</KvRow>
+        <KvRow term={t("admin-mail-intake-kind")}>{mailKindLabel(detail().kind)}</KvRow>
+        <KvRow term={t("admin-mail-intake-status")}>
+          <span class={mailStatusClass(detail().status)}>{mailStatusLabel(detail().status)}</span>
+        </KvRow>
+        <KvRow term={t("admin-mail-intake-decision")}>{decisionMessage()}</KvRow>
+        <KvRow term={t("admin-mail-intake-received")}>
+          {formatAdminTime(detail().received_at)}
+        </KvRow>
+        <KvRow term={t("admin-mail-processed")}>{formatAdminTime(detail().processed_at)}</KvRow>
+        <KvRow term={t("admin-mail-auction-id")}>{metadata().auction_id}</KvRow>
+        <KvRow term={t("admin-mail-submission-id")}>{metadata().submission_id}</KvRow>
+        <KvRow term={t("admin-mail-user-id")}>{metadata().user_id}</KvRow>
+        <KvRow term={t("admin-mail-added-count")}>{metadata().added_count}</KvRow>
+        <KvRow term={t("admin-mail-existing-count")}>{metadata().existing_count}</KvRow>
+        <KvRow term={t("admin-mail-preview-revision")}>{metadata().preview_revision}</KvRow>
+        <KvRow term={t("admin-mail-attachment-count")}>
+          {detail().decision_code === "mail_operator_skipped"
+            ? t("value-empty")
+            : metadata().attachment_count}
+        </KvRow>
+        <KvRow term={t("admin-mail-owner-result")}>{metadata().owner_result_code}</KvRow>
+        <KvRow term={t("admin-mail-reason-code")}>{reasonMessage()}</KvRow>
+        <KvRow term={t("admin-mail-warnings")}>{warnings()}</KvRow>
+        <KvRow term={t("admin-mail-delivery-ids")}>{deliveryIds()}</KvRow>
       </dl>
       <For each={[deliveryPanel()]} keyed={(panel) => panel.intakeId}>
         {(panel) => (
@@ -311,32 +247,20 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
           {(current) => (
             <>
               <dl class="ui-kv">
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-original-body")}</dt>
-                  <dd class="ui-kv__value">
-                    <pre class="admin-mail-original__body">{current().body}</pre>
-                  </dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-original-attachments")}</dt>
-                  <dd class="ui-kv__value">
-                    <Show when={current().attachment_ids.length > 0} fallback={t("value-empty")}>
-                      <ul class="admin-mail-original__attachments">
-                        <For each={current().attachment_ids} keyed={false}>
-                          {(attachmentId) => <li>{attachmentId()}</li>}
-                        </For>
-                      </ul>
-                    </Show>
-                  </dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-original-credits")}</dt>
-                  <dd class="ui-kv__value">{current().credits}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-original-cod")}</dt>
-                  <dd class="ui-kv__value">{current().cod}</dd>
-                </div>
+                <KvRow term={t("admin-mail-original-body")}>
+                  <pre class="admin-mail-original__body">{current().body}</pre>
+                </KvRow>
+                <KvRow term={t("admin-mail-original-attachments")}>
+                  <Show when={current().attachment_ids.length > 0} fallback={t("value-empty")}>
+                    <ul class="admin-mail-original__attachments">
+                      <For each={current().attachment_ids} keyed={false}>
+                        {(attachmentId) => <li>{attachmentId()}</li>}
+                      </For>
+                    </ul>
+                  </Show>
+                </KvRow>
+                <KvRow term={t("admin-mail-original-credits")}>{current().credits}</KvRow>
+                <KvRow term={t("admin-mail-original-cod")}>{current().cod}</KvRow>
               </dl>
               <p class="admin-mail-original__note">{t("admin-mail-original-redacted")}</p>
             </>
@@ -359,46 +283,28 @@ function MailIntakeDetailContent(props: MailIntakeDetailContentProps): JSX.Eleme
           {(diagnostic) => (
             <>
               <dl class="ui-kv">
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-equipment-id")}</dt>
-                  <dd class="ui-kv__value">{diagnostic().equipment_id}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-attachment-position")}</dt>
-                  <dd class="ui-kv__value">{diagnostic().attachment_position}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-stage")}</dt>
-                  <dd class="ui-kv__value">{diagnosticStage()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-category")}</dt>
-                  <dd class="ui-kv__value">{equipmentCategoryMessage(diagnostic().category)}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-detail")}</dt>
-                  <dd class="ui-kv__value">{diagnosticDetail()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-http-status")}</dt>
-                  <dd class="ui-kv__value">{diagnosticHttpStatus()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-elapsed")}</dt>
-                  <dd class="ui-kv__value">{diagnosticElapsed()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-evidence-id")}</dt>
-                  <dd class="ui-kv__value">{diagnosticEvidenceId()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-evidence-status")}</dt>
-                  <dd class="ui-kv__value">{diagnosticEvidenceStatus()}</dd>
-                </div>
-                <div class="ui-kv__row">
-                  <dt class="ui-kv__term">{t("admin-mail-diagnostic-retention-error")}</dt>
-                  <dd class="ui-kv__value">{diagnosticRetentionError()}</dd>
-                </div>
+                <KvRow term={t("admin-mail-equipment-id")}>{diagnostic().equipment_id}</KvRow>
+                <KvRow term={t("admin-mail-attachment-position")}>
+                  {diagnostic().attachment_position}
+                </KvRow>
+                <KvRow term={t("admin-mail-diagnostic-stage")}>{diagnosticStage()}</KvRow>
+                <KvRow term={t("admin-mail-diagnostic-category")}>
+                  {equipmentCategoryMessage(diagnostic().category)}
+                </KvRow>
+                <KvRow term={t("admin-mail-diagnostic-detail")}>{diagnosticDetail()}</KvRow>
+                <KvRow term={t("admin-mail-diagnostic-http-status")}>
+                  {diagnosticHttpStatus()}
+                </KvRow>
+                <KvRow term={t("admin-mail-diagnostic-elapsed")}>{diagnosticElapsed()}</KvRow>
+                <KvRow term={t("admin-mail-diagnostic-evidence-id")}>
+                  {diagnosticEvidenceId()}
+                </KvRow>
+                <KvRow term={t("admin-mail-diagnostic-evidence-status")}>
+                  {diagnosticEvidenceStatus()}
+                </KvRow>
+                <KvRow term={t("admin-mail-diagnostic-retention-error")}>
+                  {diagnosticRetentionError()}
+                </KvRow>
               </dl>
               <p class="ui-panel__note">{t("admin-mail-evidence-boundary")}</p>
             </>

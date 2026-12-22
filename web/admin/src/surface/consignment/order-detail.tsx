@@ -10,6 +10,7 @@ import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
@@ -22,8 +23,8 @@ import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
-import { RecordLoadFailure } from "../record-load-failure";
-import { isRecoveryEvidence, RecoveryEvidenceFields } from "./evidence-recovery";
+import { byRouteParam, RecordBody, useRecordRead } from "../record";
+import { Field, isRecoveryEvidence, RecoveryEvidenceFields } from "./evidence-recovery";
 import {
   evidenceKeys,
   evidenceKindKey,
@@ -38,10 +39,9 @@ const EVIDENCE_PAGE_SIZE = 20;
 
 /** 路由页内切换订单时卸载旧私有视图与证据页码。 */
 export function detailPage(props: RoutePageProps): JSX.Element {
-  return (
-    <For each={[props.params.contract_id ?? ""]} keyed={(contractId) => contractId}>
-      {(contractId) => <Detail contractId={untrack(contractId)} />}
-    </For>
+  return byRouteParam(
+    () => props.params.contract_id ?? "",
+    (id) => <Detail contractId={id} />,
   );
 }
 
@@ -50,28 +50,10 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
   const contractId = untrack(() => props.contractId);
   const refresh = createCommandReload();
   const entity = `order:${contractId}`;
-  // 宿主、反馈与未决面板留在外层常驻 Detail，避免刷新重读期间 <Match when={order()}> 卸载销毁回执与拒绝原因。
+  // 宿主、反馈与未决面板留在外层常驻 Detail，避免刷新重读期间内容区卸载销毁回执与拒绝原因。
   const commands = usePendingCommands(refresh, (candidate) => candidate === entity);
   const feedback = createCell<ResolveFeedback | null>(null);
-  const read = createTaskResource(
-    () => refresh(),
-    async (generation, context) => ({
-      generation,
-      result: await fetchAdminOrder(host, contractId, context.signal),
-    }),
-  );
-  const loaded = createValueMemo(() => {
-    const current = read();
-    return current?.generation === refresh() ? current.result : null;
-  });
-  const order = createValueMemo(() => {
-    const result = loaded();
-    return result?.ok ? result.value : null;
-  });
-  const loadError = createValueMemo(() => {
-    const result = loaded();
-    return result !== null && !result.ok ? result.error : null;
-  });
+  const record = useRecordRead(refresh, (signal) => fetchAdminOrder(host, contractId, signal));
 
   return (
     <section class="ui-page" aria-labelledby="consignment-order-title">
@@ -81,7 +63,7 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
         focusable={true}
         back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
         actions={
-          <Show when={order()}>
+          <Show when={record.value()}>
             <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
               {t("admin-record-refresh")}
             </button>
@@ -90,34 +72,28 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
       />
       <Show when={feedback()}>{(notice) => <ResolveFeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
-      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
-        <Match when={loadError()}>
-          {(error) => (
-            <RecordLoadFailure
-              code={error()}
-              message={consignmentErrorMessage(error())}
-              back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
-              onRetry={() => advanceCommandReload(refresh)}
+      <RecordBody
+        read={record}
+        loading={t("consignment-loading")}
+        message={consignmentErrorMessage}
+        back={{ label: t("consignment-orders-title"), href: "/consignment/orders" }}
+        onRetry={() => advanceCommandReload(refresh)}
+      >
+        {(current) => (
+          <>
+            <OrderFacts order={current()} />
+            <OrderResolvePanel
+              contractId={contractId}
+              version={current().version}
+              sale={current().kind === "sale"}
+              refresh={refresh}
+              commands={commands}
+              feedback={feedback}
             />
-          )}
-        </Match>
-        <Match when={order()}>
-          {(current) => (
-            <>
-              <OrderFacts order={current()} />
-              <OrderResolvePanel
-                contractId={contractId}
-                version={current().version}
-                sale={current().kind === "sale"}
-                refresh={refresh}
-                commands={commands}
-                feedback={feedback}
-              />
-              <Evidence contractId={contractId} generation={refresh} />
-            </>
-          )}
-        </Match>
-      </Switch>
+            <Evidence contractId={contractId} generation={refresh} />
+          </>
+        )}
+      </RecordBody>
     </section>
   );
 }
@@ -125,84 +101,50 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
 function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
   return (
     <dl class="ui-kv">
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-state")}</dt>
-        <dd class="ui-kv__value">{t(orderStateKey(props.order.order_state))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-kind")}</dt>
-        <dd class="ui-kv__value">{t(orderKindKey(props.order.kind))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-world")}</dt>
-        <dd class="ui-kv__value">{adminWorldLabel(props.order.world)}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-seller")}</dt>
-        <dd class="ui-kv__value">{props.order.seller_name}</dd>
-      </div>
+      <KvRow term={t("consignment-order-state")}>{t(orderStateKey(props.order.order_state))}</KvRow>
+      <KvRow term={t("consignment-order-kind")}>{t(orderKindKey(props.order.kind))}</KvRow>
+      <KvRow term={t("consignment-world")}>{adminWorldLabel(props.order.world)}</KvRow>
+      <KvRow term={t("consignment-seller")}>{props.order.seller_name}</KvRow>
       <Show when={props.order.buyer_name}>
         {(name) => (
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-buyer")}</dt>
-            <dd class="ui-kv__value">{name()}</dd>
-          </div>
+          <KvRow term={t("consignment-buyer")}>{name()}</KvRow>
         )}
       </Show>
       <Show when={props.order.price}>
         {(price) => (
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-price")}</dt>
-            <dd class="ui-kv__value">{formatCreditAmountFull(price())}</dd>
-          </div>
+          <KvRow term={t("consignment-price")}>{formatCreditAmountFull(price())}</KvRow>
         )}
       </Show>
       <Show when={props.order.fee !== null}>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-order-fee")}</dt>
-          <dd class="ui-kv__value">{formatCreditAmountFull(props.order.fee ?? 0)}</dd>
-        </div>
+        <KvRow term={t("consignment-order-fee")}>
+          {formatCreditAmountFull(props.order.fee ?? 0)}
+        </KvRow>
       </Show>
       <Show when={props.order.seller_amount}>
         {(amount) => (
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-order-seller-amount")}</dt>
-            <dd class="ui-kv__value">{formatCreditAmountFull(amount())}</dd>
-          </div>
+          <KvRow term={t("consignment-order-seller-amount")}>
+            {formatCreditAmountFull(amount())}
+          </KvRow>
         )}
       </Show>
       <Show when={props.order.deadline_at}>
         {(deadline) => (
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-order-deadline")}</dt>
-            <dd class="ui-kv__value">
-              <Time value={deadline()} />
-            </dd>
-          </div>
+          <KvRow term={t("consignment-order-deadline")}><Time value={deadline()} /></KvRow>
         )}
       </Show>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-stage-delivery")}</dt>
-        <dd class="ui-kv__value">{t(stageKey(props.order.delivery_stage))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-stage-payment")}</dt>
-        <dd class="ui-kv__value">{t(stageKey(props.order.payment_stage))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-stage-payout")}</dt>
-        <dd class="ui-kv__value">{t(stageKey(props.order.payout_stage))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-order-stage-refund")}</dt>
-        <dd class="ui-kv__value">{t(stageKey(props.order.refund_stage))}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("delivery-detail-updated")}</dt>
-        <dd class="ui-kv__value">
-          <Time value={props.order.updated_at} />
-        </dd>
-      </div>
+      <KvRow term={t("consignment-order-stage-delivery")}>
+        {t(stageKey(props.order.delivery_stage))}
+      </KvRow>
+      <KvRow term={t("consignment-order-stage-payment")}>
+        {t(stageKey(props.order.payment_stage))}
+      </KvRow>
+      <KvRow term={t("consignment-order-stage-payout")}>
+        {t(stageKey(props.order.payout_stage))}
+      </KvRow>
+      <KvRow term={t("consignment-order-stage-refund")}>
+        {t(stageKey(props.order.refund_stage))}
+      </KvRow>
+      <KvRow term={t("delivery-detail-updated")}><Time value={props.order.updated_at} /></KvRow>
     </dl>
   );
 }
@@ -295,14 +237,6 @@ function Evidence(props: {
         </Match>
       </Switch>
     </section>
-  );
-}
-
-function Field(props: { readonly label: string; readonly children: JSX.Element }): JSX.Element {
-  return (
-    <span>
-      {props.label}: {props.children}
-    </span>
   );
 }
 

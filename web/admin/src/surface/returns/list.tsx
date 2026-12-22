@@ -20,14 +20,16 @@ import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text"
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import { fetchSettlementReturns } from "../../api/returns";
 import { useAdminSessionHost } from "../auth/shell";
+import { type Column, DataTable } from "../data-table";
+import { SelectField, SelectFilter } from "../fields";
 import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
+import { ADMIN_WORLDS, adminApiErrorMessage, adminWorldLabel } from "../presentation";
 import {
   type ReturnsQuery,
   returnsQueryCleared,
@@ -122,98 +124,68 @@ export function page(): JSX.Element {
           </button>
         </form>
         <div class="ui-toolbar ui-toolbar--card">
-          <label class="ui-field">
-            <span class="ui-field__label">{t("settlement-return-filter-scope")}</span>
-            <select
-              class="ui-input ui-input--select"
-              value={current().all ? "all" : "open"}
-              onChange={(event) => {
-                pushFilter(query, (next) => {
-                  next.all = event.currentTarget.value === "all";
-                });
-              }}
-            >
-              <option value="open">{t("settlement-return-scope-open")}</option>
-              <option value="all">{t("settlement-return-scope-all")}</option>
-            </select>
-          </label>
-          <label class="ui-field">
-            <span class="ui-field__label">{t("settlement-return-filter-status")}</span>
-            <select
-              id="settlement-return-status"
-              class="ui-input ui-input--select"
-              value={current().status}
-              onChange={(event) => {
-                pushFilter(query, (next) => {
-                  next.status = closedChoice(
-                    ADMIN_SETTLEMENT_RETURN_STATUSES,
-                    event.currentTarget.value,
-                  );
-                });
-              }}
-            >
-              <option value="">{t("settlement-return-filter-any")}</option>
-              <For each={ADMIN_SETTLEMENT_RETURN_STATUSES} keyed={false}>
-                {(status) => <option value={status()}>{label(statusKey, status())}</option>}
-              </For>
-            </select>
-          </label>
-          <label class="ui-field">
-            <span class="ui-field__label">{t("settlement-return-filter-match")}</span>
-            <select
-              class="ui-input ui-input--select"
-              value={current().matchState}
-              onChange={(event) => {
-                pushFilter(query, (next) => {
-                  next.matchState = closedChoice(
-                    ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
-                    event.currentTarget.value,
-                  );
-                });
-              }}
-            >
-              <option value="">{t("settlement-return-filter-any")}</option>
-              <For each={ADMIN_SETTLEMENT_RETURN_MATCH_STATES} keyed={false}>
-                {(state) => <option value={state()}>{label(matchKey, state())}</option>}
-              </For>
-            </select>
-          </label>
-          <label class="ui-field">
-            <span class="ui-field__label">{t("settlement-return-filter-kind")}</span>
-            <select
-              class="ui-input ui-input--select"
-              value={current().obligationKind}
-              onChange={(event) => {
-                pushFilter(query, (next) => {
-                  next.obligationKind = closedChoice(
-                    ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
-                    event.currentTarget.value,
-                  );
-                });
-              }}
-            >
-              <option value="">{t("settlement-return-filter-any")}</option>
-              <For each={ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS} keyed={false}>
-                {(kind) => <option value={kind()}>{label(kindKey, kind())}</option>}
-              </For>
-            </select>
-          </label>
-          <label class="ui-field">
-            <span class="ui-field__label">{t("settlement-return-filter-world")}</span>
-            <select
-              class="ui-input ui-input--select"
-              value={current().world}
-              onChange={(event) => {
-                pushFilter(query, (next) => {
-                  next.world = closedChoice(["main", "isekai"], event.currentTarget.value);
-                });
-              }}
-            >
-              <option value="">{t("settlement-return-filter-any")}</option>
-              <option value="main">{adminWorldLabel("main")}</option>
-              <option value="isekai">{adminWorldLabel("isekai")}</option>
-            </select>
-          </label>
+          <SelectField
+            label={t("settlement-return-filter-scope")}
+            value={current().all ? "all" : "open"}
+            options={[
+              ["open", t("settlement-return-scope-open")],
+              ["all", t("settlement-return-scope-all")],
+            ]}
+            onChange={(value) => {
+              pushFilter(query, (next) => {
+                next.all = value === "all";
+              });
+            }}
+          />
+          <SelectFilter
+            id="settlement-return-status"
+            label={t("settlement-return-filter-status")}
+            value={current().status}
+            options={ADMIN_SETTLEMENT_RETURN_STATUSES}
+            optionLabel={(status) => label(statusKey, status)}
+            allLabel={t("settlement-return-filter-any")}
+            onChange={(value) => {
+              pushFilter(query, (next) => {
+                next.status = closedChoice(ADMIN_SETTLEMENT_RETURN_STATUSES, value);
+              });
+            }}
+          />
+          <SelectFilter
+            label={t("settlement-return-filter-match")}
+            value={current().matchState}
+            options={ADMIN_SETTLEMENT_RETURN_MATCH_STATES}
+            optionLabel={(state) => label(matchKey, state)}
+            allLabel={t("settlement-return-filter-any")}
+            onChange={(value) => {
+              pushFilter(query, (next) => {
+                next.matchState = closedChoice(ADMIN_SETTLEMENT_RETURN_MATCH_STATES, value);
+              });
+            }}
+          />
+          <SelectFilter
+            label={t("settlement-return-filter-kind")}
+            value={current().obligationKind}
+            options={ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS}
+            optionLabel={(kind) => label(kindKey, kind)}
+            allLabel={t("settlement-return-filter-any")}
+            onChange={(value) => {
+              pushFilter(query, (next) => {
+                next.obligationKind = closedChoice(ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS, value);
+              });
+            }}
+          />
+          <SelectFilter
+            label={t("settlement-return-filter-world")}
+            value={current().world}
+            options={ADMIN_WORLDS}
+            optionLabel={adminWorldLabel}
+            allLabel={t("settlement-return-filter-any")}
+            onChange={(value) => {
+              pushFilter(query, (next) => {
+                next.world = closedChoice(ADMIN_WORLDS, value);
+              });
+            }}
+          />
         </div>
         <Switch fallback={<AsyncState kind="loading" title={t("settlement-return-loading")} />}>
           <Match when={loadError()}>
@@ -284,77 +256,82 @@ function ReturnsTable(props: {
         />
       }
     >
-      <div class="ui-table-wrap">
-        <table class="ui-table ui-card-table" aria-label={t("page-settlement-returns-title")}>
-          <thead>
-            <tr>
-              <th scope="col">{t("settlement-return-column-received")}</th>
-              <th scope="col">{t("settlement-return-column-status")}</th>
-              <th scope="col">{t("settlement-return-column-location")}</th>
-              <th scope="col">{t("settlement-return-column-kind")}</th>
-              <th scope="col">{t("settlement-return-column-recipient")}</th>
-              <th scope="col">{t("settlement-return-column-assets")}</th>
-              <th scope="col">{t("settlement-return-column-match")}</th>
-              <th scope="col">{t("settlement-return-column-world")}</th>
-              <th scope="col">{t("settlement-return-column-case")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={props.page.returns} keyed={(item) => item.return_id}>
-              {(item) => <ReturnRow item={item()} />}
-            </For>
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={t("page-settlement-returns-title")}
+        columns={RETURN_COLUMNS}
+        rows={props.page.returns}
+        rowKey={(item) => item.return_id}
+      />
     </Show>
   );
 }
 
-function ReturnRow(props: { readonly item: AdminSettlementReturnSummaryResponse }): JSX.Element {
-  const kind = createValueMemo(() =>
-    props.item.obligation_kind === null
-      ? t("value-empty")
-      : label(kindKey, props.item.obligation_kind),
-  );
-  const recipient = createValueMemo(() => props.item.recipient ?? t("value-empty"));
-  const assets = createValueMemo(() => assetsText(props.item));
-  const classification = createValueMemo(
-    () =>
-      `${label(matchKey, props.item.match_state)} · ${label(reasonKey, props.item.reason_code)}`,
-  );
-  const shortId = createValueMemo(() => Array.from(props.item.return_id).slice(0, 8).join(""));
-  return (
-    <tr>
-      <td data-label={t("settlement-return-column-received")}>
-        <Time value={props.item.received_at} />
-      </td>
-      <td data-label={t("settlement-return-column-status")}>
-        <span class={returnStatusBadgeClass(props.item.status)}>
-          {label(statusKey, props.item.status)}
-        </span>
-      </td>
-      <td data-label={t("settlement-return-column-location")}>
-        {showsAssetLocation(props.item.status)
-          ? label(locationKey, props.item.asset_location)
+const RETURN_COLUMNS: readonly Column<AdminSettlementReturnSummaryResponse>[] = [
+  {
+    label: () => t("settlement-return-column-received"),
+    cell: (item) => <Time value={item().received_at} />,
+  },
+  {
+    label: () => t("settlement-return-column-status"),
+    cell: (item) => (
+      <span class={returnStatusBadgeClass(item().status)}>{label(statusKey, item().status)}</span>
+    ),
+  },
+  {
+    label: () => t("settlement-return-column-location"),
+    cell: (item) => (
+      <>
+        {showsAssetLocation(item().status)
+          ? label(locationKey, item().asset_location)
           : t("settlement-return-location-resent-in-transit")}
-      </td>
-      <td data-label={t("settlement-return-column-kind")}>{kind()}</td>
-      <td data-label={t("settlement-return-column-recipient")}>
-        <TruncatedText value={recipient()} portal={true} />
-      </td>
-      <td data-label={t("settlement-return-column-assets")}>{assets()}</td>
-      <td data-label={t("settlement-return-column-match")}>
-        <TruncatedText value={classification()} size="wide" portal={true} />
-      </td>
-      <td data-label={t("settlement-return-column-world")}>
-        {adminWorldLabel(props.item.world_id)}
-      </td>
-      <td class="ui-card-table__wide" data-label={t("settlement-return-column-case")}>
-        <Link href={`/settlement-returns/${props.item.return_id}`} title={props.item.return_id}>
-          {shortId()}
-        </Link>
-      </td>
-    </tr>
+      </>
+    ),
+  },
+  {
+    label: () => t("settlement-return-column-kind"),
+    cell: (item) => <KindText item={item()} />,
+  },
+  {
+    label: () => t("settlement-return-column-recipient"),
+    cell: (item) => <TruncatedText value={item().recipient ?? t("value-empty")} portal={true} />,
+  },
+  {
+    label: () => t("settlement-return-column-assets"),
+    cell: (item) => <>{assetsText(item())}</>,
+  },
+  {
+    label: () => t("settlement-return-column-match"),
+    cell: (item) => (
+      <TruncatedText
+        value={`${label(matchKey, item().match_state)} · ${label(reasonKey, item().reason_code)}`}
+        size="wide"
+        portal={true}
+      />
+    ),
+  },
+  {
+    label: () => t("settlement-return-column-world"),
+    cell: (item) => <>{adminWorldLabel(item().world_id)}</>,
+  },
+  {
+    label: () => t("settlement-return-column-case"),
+    cellClass: "ui-card-table__wide",
+    cell: (item) => (
+      <Link href={`/settlement-returns/${item().return_id}`} title={item().return_id}>
+        {Array.from(item().return_id).slice(0, 8).join("")}
+      </Link>
+    ),
+  },
+];
+
+/** 义务种类；尚无义务时显示占位。 */
+function KindText(props: { readonly item: AdminSettlementReturnSummaryResponse }): JSX.Element {
+  return (
+    <>
+      {props.item.obligation_kind === null
+        ? t("value-empty")
+        : label(kindKey, props.item.obligation_kind)}
+    </>
   );
 }
 

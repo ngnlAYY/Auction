@@ -9,12 +9,11 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import { LISTING_MAX_OFFSET } from "../../api/consignment/list";
 import {
@@ -23,14 +22,17 @@ import {
   type OrderFilters,
 } from "../../api/consignment/orders";
 import { useAdminSessionHost } from "../auth/shell";
+import { type Column, DataTable } from "../data-table";
+import { SelectFilter } from "../fields";
+import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import { parseChoice, parsePage, pushPage, pushText } from "../query/primitives";
+import { useSectionReads } from "../section-reads";
 import { orderKindKey, orderStateBadgeClass, orderStateKey } from "./order-labels";
 import {
   ConsignmentListHeader,
-  ConsignmentSelectFilter,
   consignmentErrorMessage,
 } from "./presentation";
 
@@ -83,14 +85,7 @@ export function page(): JSX.Element {
         ? Promise.resolve(err("invalid_query"))
         : fetchAdminOrders(host, request, request.page, size, signal),
   );
-  const loadedPage = createValueMemo(() => {
-    const result = orders();
-    return result?.ok ? result.value : null;
-  });
-  const loadError = createValueMemo(() => {
-    const result = orders();
-    return result !== null && !result.ok ? result.error : null;
-  });
+  const { page: loadedPage, error: loadError } = useSectionReads(orders, createValueMemo);
   const applyFilter = (filter: Partial<OrderFilters>): void => {
     query.push({ ...query.state.peek(), ...filter, page: 1n, duplicate: false });
   };
@@ -106,14 +101,16 @@ export function page(): JSX.Element {
     <section class="ui-page" aria-labelledby="consignment-orders-title">
       <ConsignmentListHeader active="orders" titleId="consignment-orders-title" />
       <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
-        <ConsignmentSelectFilter
+        <SelectFilter
+          allLabel={t("admin-audit-all")}
           label={t("consignment-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
-        <ConsignmentSelectFilter
+        <SelectFilter
+          allLabel={t("admin-audit-all")}
           label={t("consignment-order-state")}
           value={query.state().state}
           options={OrderStateV2Schema.options}
@@ -135,12 +132,12 @@ export function page(): JSX.Element {
           {(error) => (
             <AsyncState
               kind="error"
-              title={consignmentErrorMessage(error())}
+              title={consignmentErrorMessage(error().code)}
               retry={{
                 label: t("admin-retry"),
                 onRetry: () => {
                   // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
-                  if (loadError() === "invalid_query") {
+                  if (loadError()?.code === "invalid_query") {
                     query.push({ ...query.state.peek(), page: 1n, duplicate: false });
                     return;
                   }
@@ -186,69 +183,60 @@ function OrderTable(props: {
     <Show
       when={props.orderPage.items.length > 0}
       fallback={
-        <Show
-          when={props.onClearFilters}
-          fallback={<AsyncState kind="empty" title={t("consignment-orders-empty-unfiltered")} />}
-        >
-          {(clear) => (
-            <AsyncState
-              kind="empty"
-              title={t("consignment-orders-empty")}
-              action={{ label: t("admin-audit-clear"), onClick: clear() }}
-            />
-          )}
-        </Show>
+        <FilterEmptyState
+          filtered={props.onClearFilters !== null}
+          title={t("consignment-orders-empty-unfiltered")}
+          filteredTitle={t("consignment-orders-empty")}
+          onClear={() => props.onClearFilters?.()}
+        />
       }
     >
-      <div class="ui-table-wrap">
-        <table class="ui-table ui-card-table" aria-label={t("consignment-orders-title")}>
-          <TableColumns layout="admin-consignment-orders" widths={[14, 17, 17, 10, 12, 16, 14]} />
-          <thead>
-            <tr>
-              <th scope="col">{t("consignment-order-kind")}</th>
-              <th scope="col">{t("consignment-seller")}</th>
-              <th scope="col">{t("consignment-buyer")}</th>
-              <th scope="col">{t("consignment-world")}</th>
-              <th scope="col" class="ui-table__num">
-                {t("consignment-price")}
-              </th>
-              <th scope="col">{t("consignment-order-state")}</th>
-              <th scope="col">{t("delivery-detail-updated")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={props.orderPage.items} keyed={(row) => row.contract_id}>
-              {(row) => <OrderRow order={row()} />}
-            </For>
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label={t("consignment-orders-title")}
+        layout="admin-consignment-orders"
+        widths={[14, 17, 17, 10, 12, 16, 14]}
+        columns={ORDER_COLUMNS}
+        rows={props.orderPage.items}
+        rowKey={(row) => row.contract_id}
+      />
     </Show>
   );
 }
 
-function OrderRow(props: { readonly order: AdminOrderV2 }): JSX.Element {
-  return (
-    <tr>
-      <td data-label={t("consignment-order-kind")}>
-        <Link href={`/consignment/orders/${props.order.contract_id}`}>
-          {t(orderKindKey(props.order.kind))}
-        </Link>
-      </td>
-      <td data-label={t("consignment-seller")}>{props.order.seller_name}</td>
-      <td data-label={t("consignment-buyer")}>{props.order.buyer_name ?? "—"}</td>
-      <td data-label={t("consignment-world")}>{adminWorldLabel(props.order.world)}</td>
-      <td class="ui-table__num" data-label={t("consignment-price")}>
-        {props.order.price === null ? "—" : formatCreditAmountFull(props.order.price)}
-      </td>
-      <td data-label={t("consignment-order-state")}>
-        <span class={orderStateBadgeClass(props.order.order_state)}>
-          {t(orderStateKey(props.order.order_state))}
-        </span>
-      </td>
-      <td data-label={t("delivery-detail-updated")}>
-        <Time value={props.order.updated_at} />
-      </td>
-    </tr>
-  );
-}
+const ORDER_COLUMNS: readonly Column<AdminOrderV2>[] = [
+  {
+    label: () => t("consignment-order-kind"),
+    cell: (order) => (
+      <Link href={`/consignment/orders/${order().contract_id}`}>
+        {t(orderKindKey(order().kind))}
+      </Link>
+    ),
+  },
+  { label: () => t("consignment-seller"), cell: (order) => <>{order().seller_name}</> },
+  {
+    label: () => t("consignment-buyer"),
+    cell: (order) => <>{order().buyer_name ?? t("value-empty")}</>,
+  },
+  { label: () => t("consignment-world"), cell: (order) => <>{adminWorldLabel(order().world)}</> },
+  {
+    label: () => t("consignment-price"),
+    class: "ui-table__num",
+    cell: (order) => (
+      <>
+        {order().price === null ? t("value-empty") : formatCreditAmountFull(order().price ?? 0)}
+      </>
+    ),
+  },
+  {
+    label: () => t("consignment-order-state"),
+    cell: (order) => (
+      <span class={orderStateBadgeClass(order().order_state)}>
+        {t(orderStateKey(order().order_state))}
+      </span>
+    ),
+  },
+  {
+    label: () => t("delivery-detail-updated"),
+    cell: (order) => <Time value={order().updated_at} />,
+  },
+];

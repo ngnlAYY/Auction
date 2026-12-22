@@ -250,19 +250,8 @@ function parseOptionalDeliveryTime(value: string | null): Result<bigint | null, 
   return parsed === null ? err(null) : ok(parsed);
 }
 
-/** 当前五个动作的映射参数；`DeliveryAction` 新增成员时调用处会编译失败。 */
-type KnownDeliveryAction =
-  | "release"
-  | "retry"
-  | "reconcile_retry"
-  | "reconcile_succeeded"
-  | "reconcile_failed";
-
+/** 动作对应的回执状态；`DeliveryAction` 新增成员时这里会编译失败。 */
 function commandStatusForAction(action: DeliveryAction): string {
-  return commandStatusForKnownAction(action);
-}
-
-function commandStatusForKnownAction(action: KnownDeliveryAction): string {
   switch (action) {
     case "release":
     case "retry":

@@ -193,10 +193,6 @@ export function sentProofReviewDefault(): SentProofReview {
   return { revision: 0n, pending: false, outcome: null };
 }
 
-export function sentProofReviewRevision(review: SentProofReview): bigint {
-  return review.revision;
-}
-
 /** 只在修订号仍匹配且已有成功预览时更新责任勾选。 */
 export function sentProofReviewAcceptance(
   review: SentProofReview,

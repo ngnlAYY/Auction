@@ -8,10 +8,8 @@ import type {
   QuarantineReleaseReceipt,
 } from "@auction/contracts/dto/admin/consignment/quarantine";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { RoutePageProps } from "@auction/web-shared/router";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -24,9 +22,11 @@ import {
   prepareAdminQuarantineRelease,
 } from "../../api/consignment/quarantine";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { RecordLoadFailure } from "../record-load-failure";
+import { adminWorldLabel } from "../presentation";
+import { byRouteParam, RecordBody, useRecordRead } from "../record";
 import { consignmentErrorMessage } from "./presentation";
 import {
   boolLabel,
@@ -49,10 +49,9 @@ interface Feedback {
 
 /** 路由页内切换隔离时卸载旧观察、草稿和回执。 */
 export function quarantinePage(props: RoutePageProps): JSX.Element {
-  return (
-    <For each={[props.params.quarantine_id ?? ""]} keyed={(id) => id}>
-      {(id) => <Quarantine untrackedId={untrack(id)} />}
-    </For>
+  return byRouteParam(
+    () => props.params.quarantine_id ?? "",
+    (id) => <Quarantine untrackedId={id} />,
   );
 }
 
@@ -64,28 +63,12 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
   const commands = usePendingCommands(refresh, (candidate) => candidate === entity);
   const feedback = createCell<Feedback | null>(null);
   const preparing = createCell(false);
-  const detail = createTaskResource(
-    () => refresh(),
-    async (generation, context) => ({
-      generation,
-      result: await fetchAdminQuarantine(host, quarantineId, context.signal),
-    }),
+  const record = useRecordRead(refresh, (signal) =>
+    fetchAdminQuarantine(host, quarantineId, signal),
   );
-  const loaded = createValueMemo(() => {
-    const read = detail();
-    return read?.generation === refresh() ? read.result : null;
-  });
-  const projection = createValueMemo(() => {
-    const result = loaded();
-    return result?.ok ? result.value : null;
-  });
-  const loadError = createValueMemo(() => {
-    const result = loaded();
-    return result !== null && !result.ok ? result.error : null;
-  });
 
   const submitRecheck = async () => {
-    const current = projection();
+    const current = record.value();
     if (current === null || preparing() || commands.contains(entity) || commands.anyBusy()) {
       return;
     }
@@ -94,7 +77,7 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
     try {
       const operation = await prepareAdminQuarantineRecheck(host, quarantineId, current.version);
       // 准备期间刷新可能已替换投影；旧版本的命令不能覆盖新的权威状态。
-      const latest = projection();
+      const latest = record.value();
       if (latest === null || latest.version !== current.version) return;
       commands.submit(
         entity,
@@ -112,7 +95,7 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
   };
 
   const submitRelease = async (observationId: string, kind: QuarantineDecisionKind) => {
-    const current = projection();
+    const current = record.value();
     if (current === null || preparing() || commands.contains(entity) || commands.anyBusy()) {
       return;
     }
@@ -127,7 +110,7 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
         kind,
       );
       // 版本或观察在准备期间变化时，旧详情构造的命令不再成立。
-      const latest = projection();
+      const latest = record.value();
       if (
         latest === null ||
         latest.version !== current.version ||
@@ -155,7 +138,7 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
         focusable={true}
         back={{ label: t("consignment-admin-title"), href: "/consignment" }}
         actions={
-          <Show when={projection()}>
+          <Show when={record.value()}>
             <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
               {t("admin-record-refresh")}
             </button>
@@ -164,32 +147,26 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
       />
       <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
-      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
-        <Match when={loadError()}>
-          {(error) => (
-            <RecordLoadFailure
-              code={error()}
-              message={quarantineErrorMessage(error(), consignmentErrorMessage)}
-              back={{ label: t("consignment-admin-title"), href: "/consignment" }}
-              onRetry={() => advanceCommandReload(refresh)}
+      <RecordBody
+        read={record}
+        loading={t("consignment-loading")}
+        message={(code) => quarantineErrorMessage(code, consignmentErrorMessage)}
+        back={{ label: t("consignment-admin-title"), href: "/consignment" }}
+        onRetry={() => advanceCommandReload(refresh)}
+      >
+        {(current) => (
+          <>
+            <QuarantineSummary detail={current()} />
+            <ObservationList detail={current()} />
+            <QuarantineActions
+              detail={current()}
+              disabled={preparing() || commands.contains(entity) || commands.anyBusy()}
+              onRecheck={submitRecheck}
+              onRelease={submitRelease}
             />
-          )}
-        </Match>
-        <Match when={projection()}>
-          {(current) => (
-            <>
-              <QuarantineSummary detail={current()} />
-              <ObservationList detail={current()} />
-              <QuarantineActions
-                detail={current()}
-                disabled={preparing() || commands.contains(entity) || commands.anyBusy()}
-                onRecheck={submitRecheck}
-                onRelease={submitRelease}
-              />
-            </>
-          )}
-        </Match>
-      </Switch>
+          </>
+        )}
+      </RecordBody>
     </section>
   );
 }
@@ -197,36 +174,11 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
 function QuarantineSummary(props: { readonly detail: QuarantineDetail }): JSX.Element {
   return (
     <dl class="ui-kv">
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-quarantine-id")}</dt>
-        <dd class="ui-kv__value">
-          <code>{props.detail.quarantine_id}</code>
-        </dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-quarantine-state")}</dt>
-        <dd class="ui-kv__value">{t(STATE_KEYS[props.detail.state])}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-quarantine-reason")}</dt>
-        <dd class="ui-kv__value">{t(REASON_KEYS[props.detail.reason])}</dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-quarantine-world")}</dt>
-        <dd class="ui-kv__value">
-          {t(
-            props.detail.world === "main"
-              ? "admin-runtime-world-main"
-              : "admin-runtime-world-isekai",
-          )}
-        </dd>
-      </div>
-      <div class="ui-kv__row">
-        <dt class="ui-kv__term">{t("consignment-quarantine-mid")}</dt>
-        <dd class="ui-kv__value">
-          <code>{props.detail.external_mid}</code>
-        </dd>
-      </div>
+      <KvRow term={t("consignment-quarantine-id")}><code>{props.detail.quarantine_id}</code></KvRow>
+      <KvRow term={t("consignment-quarantine-state")}>{t(STATE_KEYS[props.detail.state])}</KvRow>
+      <KvRow term={t("consignment-quarantine-reason")}>{t(REASON_KEYS[props.detail.reason])}</KvRow>
+      <KvRow term={t("consignment-quarantine-world")}>{adminWorldLabel(props.detail.world)}</KvRow>
+      <KvRow term={t("consignment-quarantine-mid")}><code>{props.detail.external_mid}</code></KvRow>
     </dl>
   );
 }
@@ -256,55 +208,38 @@ function Observation(props: { readonly observation: QuarantineObservation }): JS
   return (
     <li>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-observation")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.observation.observation_id}</code>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-observed-at")}</dt>
-          <dd class="ui-kv__value">
-            <Time value={props.observation.observed_at} />
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-parser")}</dt>
-          <dd class="ui-kv__value">{props.observation.parser_version}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-digest")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.observation.digest}</code>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-attachments")}</dt>
-          <dd class="ui-kv__value">{props.observation.attachment_count}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-returnable")}</dt>
-          <dd class="ui-kv__value">{boolLabel(props.observation.returnable)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-takeable")}</dt>
-          <dd class="ui-kv__value">{boolLabel(props.observation.takeable)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-credits")}</dt>
-          <dd class="ui-kv__value">{props.observation.credits ?? "—"}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-cod")}</dt>
-          <dd class="ui-kv__value">{props.observation.cod ?? "—"}</dd>
-        </div>
+        <KvRow term={t("consignment-quarantine-observation")}>
+          <code>{props.observation.observation_id}</code>
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-observed-at")}>
+          <Time value={props.observation.observed_at} />
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-parser")}>{props.observation.parser_version}</KvRow>
+        <KvRow term={t("consignment-quarantine-digest")}>
+          <code>{props.observation.digest}</code>
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-attachments")}>
+          {props.observation.attachment_count}
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-returnable")}>
+          {boolLabel(props.observation.returnable)}
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-takeable")}>
+          {boolLabel(props.observation.takeable)}
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-credits")}>
+          {props.observation.credits ?? t("value-empty")}
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-cod")}>
+          {props.observation.cod ?? t("value-empty")}
+        </KvRow>
       </dl>
       <ul>
         <For each={props.observation.items} keyed={(item) => item.ordinal}>
           {(item) => (
             <li>
               <span>{t(ITEM_KEYS[item().kind])}</span>
-              <span>{item().external_equipment_id ?? item().amount ?? "—"}</span>
+              <span>{item().external_equipment_id ?? item().amount ?? t("value-empty")}</span>
             </li>
           )}
         </For>
@@ -396,9 +331,12 @@ function FeedbackPanel(props: { readonly feedback: Feedback }): JSX.Element {
   return (
     <Switch>
       <Match when={props.feedback.kind === "error"}>
-        <p role="alert" class="ui-field-message ui-field-message--error">
-          {quarantineErrorMessage(props.feedback.code ?? "unknown_error", consignmentErrorMessage)}
-        </p>
+        <FieldMessage
+          message={quarantineErrorMessage(
+            props.feedback.code ?? "unknown_error",
+            consignmentErrorMessage,
+          )}
+        />
       </Match>
       <Match when={props.feedback.recheck}>
         {(receipt) => (
@@ -419,48 +357,35 @@ function ReleaseReceiptPanel(props: { readonly receipt: QuarantineReleaseReceipt
     <section aria-label={t("consignment-quarantine-release-result")}>
       <p role="status">{t("consignment-quarantine-released")}</p>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-release-result")}</dt>
-          <dd class="ui-kv__value">{t(DECISION_KEYS[props.receipt.decision_kind])}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-release-id")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.receipt.release_id}</code>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("consignment-quarantine-decision-id")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.receipt.decision_id}</code>
-          </dd>
-        </div>
+        <KvRow term={t("consignment-quarantine-release-result")}>
+          {t(DECISION_KEYS[props.receipt.decision_kind])}
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-release-id")}>
+          <code>{props.receipt.release_id}</code>
+        </KvRow>
+        <KvRow term={t("consignment-quarantine-decision-id")}>
+          <code>{props.receipt.decision_id}</code>
+        </KvRow>
         <Show when={props.receipt.decision_kind === "accept"}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("consignment-quarantine-release-accept")}</dt>
-            <dd class="ui-kv__value">
-              <For
-                each={props.receipt.decision_kind === "accept" ? props.receipt.listing_changes : []}
-                keyed={(listing) => listing.listing_id}
-              >
-                {(listing) => (
-                  <p>
-                    <code>{listing().listing_id}</code> · {listing().listing_version} ·{" "}
-                    {listing().state}
-                  </p>
-                )}
-              </For>
-            </dd>
-          </div>
+          <KvRow term={t("consignment-quarantine-release-accept")}>
+            <For
+              each={props.receipt.decision_kind === "accept" ? props.receipt.listing_changes : []}
+              keyed={(listing) => listing.listing_id}
+            >
+              {(listing) => (
+                <p>
+                  <code>{listing().listing_id}</code> · {listing().listing_version} ·{" "}
+                  {listing().state}
+                </p>
+              )}
+            </For>
+          </KvRow>
         </Show>
         <For each={releaseReceiptFields(props.receipt)} keyed={(field) => field.labelKey}>
           {(field) => (
-            <div class="ui-kv__row">
-              <dt class="ui-kv__term">{t(field().labelKey)}</dt>
-              <dd class="ui-kv__value">
-                {field().code ? <code>{field().value}</code> : field().value}
-              </dd>
-            </div>
+            <KvRow term={t(field().labelKey)}>
+              {field().code ? <code>{field().value}</code> : field().value}
+            </KvRow>
           )}
         </For>
       </dl>

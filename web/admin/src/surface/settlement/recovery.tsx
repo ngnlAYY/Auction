@@ -291,14 +291,7 @@ export function AdminRecoveryDialog(props: {
         novalidate={true}
         onSubmit={(event) => {
           event.preventDefault();
-          const draft: RecoveryConfirmationDraft = {
-            auctionId: props.draft.auctionId,
-            recoveryId: props.draft.recoveryId,
-            stateVersion: props.draft.stateVersion,
-            action: props.draft.action,
-            equipmentName: props.draft.equipmentName,
-            lotCode: props.draft.lotCode,
-          };
+          const draft: RecoveryConfirmationDraft = { ...props.draft };
           const frozenEntity = settlementRecoveryEntity(draft.recoveryId);
           // 首次提交只作用于打开确认时选中的场次，重试继续使用冻结的意图。
           if (
@@ -327,8 +320,14 @@ export function AdminRecoveryDialog(props: {
             action: draft.action,
             reason: reasonValue,
           });
-          const successAuctionId = draft.auctionId;
-          const failureAuctionId = draft.auctionId;
+          const stillSelected = (): boolean =>
+            sameRecoverySelection(
+              selectionAlive,
+              selectedAuctionId,
+              selectionGeneration,
+              draft.auctionId,
+              submittedGeneration,
+            );
           const submitted = pending.submitWithReceipt(
             frozenEntity,
             recoveryCommandLabel(draft.action),
@@ -340,13 +339,7 @@ export function AdminRecoveryDialog(props: {
               if (
                 !result.ok &&
                 observedResponseStatus(result.error) === 409 &&
-                sameRecoverySelection(
-                  selectionAlive,
-                  selectedAuctionId,
-                  selectionGeneration,
-                  draft.auctionId,
-                  submittedGeneration,
-                )
+                stillSelected()
               ) {
                 recoveryReloadGeneration.set(nextGeneration(recoveryReloadGeneration.peek()));
               }
@@ -355,26 +348,12 @@ export function AdminRecoveryDialog(props: {
             (_value, sourceAlive) => {
               const delivered =
                 sourceAlive &&
-                sameRecoverySelection(
-                  selectionAlive,
-                  selectedAuctionId,
-                  selectionGeneration,
-                  successAuctionId,
-                  submittedGeneration,
-                ) &&
+                stillSelected() &&
                 trySetIfAlive(feedback, { kind: "success" }, selectionAlive);
               return commandDeliveryReported(delivered, () => null);
             },
             (code) => {
-              if (
-                sameRecoverySelection(
-                  selectionAlive,
-                  selectedAuctionId,
-                  selectionGeneration,
-                  failureAuctionId,
-                  submittedGeneration,
-                )
-              ) {
+              if (stillSelected()) {
                 setIfAlive(feedback, { kind: "error", code }, selectionAlive);
               }
             },
