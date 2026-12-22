@@ -1,7 +1,8 @@
 // 当前会话中挂载的读取视图；按实体分发命令了结后的失效通知。
 
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { getOwner, onCleanup } from "solid-js";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
+import { onCleanup } from "solid-js";
 
 import {
   type CommandNotice,
@@ -20,38 +21,21 @@ export interface CommandSource {
   readonly matchesEntity: (entity: string) => boolean;
 }
 
-/** 一份作用域绑定的存活标记；标记随绑定时的 owner 清理失效。 */
-interface LifetimeToken {
-  readonly active: () => boolean;
-}
+/** `createAliveFlag` 返回的存活标记，随绑定时的 owner 清理失效；每次登记各得一个新函数，
+ * 集合按它的身份区分。 */
+type AliveFlag = () => boolean;
 
 /** 读取世代的创建作用域；登记组件只借用世代，不能代表它自己的生命周期。 */
 interface ReloadLifetime {
   /** 最近一次显式登记创建作用域得到的标记；快照取得后继续使用它自己那份。 */
-  creation: LifetimeToken | null;
+  creation: AliveFlag | null;
   /** 仍在使用该世代的登记组件；只用于没有创建绑定时直接推进的兜底。 */
-  readonly registrations: Set<LifetimeToken>;
+  readonly registrations: Set<AliveFlag>;
 }
 
 const RELOAD_LIFETIMES = new WeakMap<Cell<number>, ReloadLifetime>();
 /** 每个登记组件自己的存活标记；旧快照只认取得它的那一次登记。 */
-const SOURCE_LIFETIMES = new WeakMap<CommandSource, LifetimeToken>();
-
-/**
- * 绑定当前作用域的存活标记。
- *
- * 用本次创建的 `onCleanup` 而不是 `isDisposed()`：响应式计算重跑时旧 owner 不一定被标为
- * disposed，但它的 `onCleanup` 会执行。没有作用域的模块级绑定保持永久存活。
- */
-function createLifetimeToken(): LifetimeToken {
-  let active = true;
-  if (getOwner() !== null) {
-    onCleanup(() => {
-      active = false;
-    });
-  }
-  return { active: () => active };
-}
+const SOURCE_LIFETIMES = new WeakMap<CommandSource, AliveFlag>();
 
 function lifetimeFor(reload: Cell<number>): ReloadLifetime {
   let lifetime = RELOAD_LIFETIMES.get(reload);
@@ -82,7 +66,7 @@ export function createCommandReload(): Cell<number> {
  * 它自己的标记，不会因为同一世代再次登记而恢复存活。
  */
 function trackCommandReload(reload: Cell<number>): void {
-  lifetimeFor(reload).creation = createLifetimeToken();
+  lifetimeFor(reload).creation = createAliveFlag();
 }
 
 /**
@@ -98,11 +82,11 @@ function reloadAlive(reload: Cell<number>): () => boolean {
   }
   const creation = lifetime.creation;
   if (creation !== null) {
-    return creation.active;
+    return creation;
   }
   return () => {
     for (const registration of lifetime.registrations) {
-      if (registration.active()) {
+      if (registration()) {
         return true;
       }
     }
@@ -119,11 +103,11 @@ function reloadAlive(reload: Cell<number>): () => boolean {
 function snapshotAlive(host: PendingCommandHost, source: CommandSource): () => boolean {
   const creation = RELOAD_LIFETIMES.get(source.reload)?.creation ?? null;
   if (creation !== null) {
-    return creation.active;
+    return creation;
   }
   const registration = SOURCE_LIFETIMES.get(source);
   if (registration !== undefined) {
-    return registration.active;
+    return registration;
   }
   // 外部构造的来源没有登记标记；只认它自己仍在登记表中。
   return () => host.sources.peek().some((candidate) => candidate.deref() === source);
@@ -162,7 +146,7 @@ export function usePendingCommandsWithGate(
   const registration = new WeakRef(registered);
   // 登记组件与世代创建作用域可能不同：运行配置的世代由认证外壳创建，页面只登记。
   // 这次登记产生独立的存活标记，快照持有标记本身；注销后旧快照不能靠重新登记恢复。
-  const registrationAlive = createLifetimeToken();
+  const registrationAlive = createAliveFlag();
   SOURCE_LIFETIMES.set(registered, registrationAlive);
   const lifetime = lifetimeFor(reload);
   lifetime.registrations.add(registrationAlive);

@@ -3,7 +3,7 @@
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { PublicLotEnvelopeResponse } from "@auction/contracts/dto/public/catalog/lot";
 import { type BaseErrorKind, baseApiErrorMessage } from "@auction/web-shared/net/errors";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -218,7 +218,7 @@ export function useAuctionCatalog(
       : null;
   });
   const retry = () => {
-    lotsRefreshGeneration.update((generation) => Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+    lotsRefreshGeneration.update(nextGeneration);
     refreshPublicReads(refreshGeneration);
   };
   const reading = () =>

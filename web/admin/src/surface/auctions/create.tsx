@@ -3,12 +3,13 @@
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { createAdminAuction, prepareAdminAuctionCreateOnce } from "../../api/auctions";
 import { MAX_JSON_SAFE_INTEGER } from "../../api/validation";
@@ -170,10 +171,7 @@ function AdminAuctionCreateFields(props: {
   const frozen = () => pending.contains("create-auction");
   const feedback = createCell<AdminActionFeedback | null>(null);
   const fieldErrors = createCell<CreateFieldErrors>(EMPTY_FIELD_ERRORS);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
 
   const worldIssue = createValueMemo(() => fieldErrors().world);
   const sequenceIssue = createValueMemo(() => fieldErrors().sequence);
@@ -277,7 +275,7 @@ function AdminAuctionCreateFields(props: {
         props.open.set(false);
       },
       (code) => {
-        if (!alive) {
+        if (!alive()) {
           return;
         }
         if (code === "world_not_found") {
@@ -286,7 +284,7 @@ function AdminAuctionCreateFields(props: {
             world: "world_not_found",
           }));
         }
-        setIfAlive(feedback, { kind: "error", code }, () => alive);
+        setIfAlive(feedback, { kind: "error", code }, alive);
       },
     );
   };

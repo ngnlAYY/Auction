@@ -4,6 +4,7 @@
 // 没有任何已应用筛选条件时不自动查询，展示引导提示以减少无意义的数据库扫描。
 
 import type { PublicPriceHistoryListResponse } from "@auction/contracts/dto/public/catalog/history";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -216,9 +217,7 @@ export function History(): JSX.Element {
                   retry={{
                     label: t("data-retry"),
                     onRetry: () => {
-                      refreshGeneration.set(
-                        Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
-                      );
+                      refreshGeneration.set(nextGeneration(refreshGeneration.peek()));
                     },
                   }}
                 />

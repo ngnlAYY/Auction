@@ -2,12 +2,12 @@
 
 import { expect, test } from "bun:test";
 import { createEffect, createRoot, flush } from "solid-js";
-import { createCell } from "./cell";
+import { createCell, nextGeneration } from "./cell";
 import { structuralEquals } from "./equality";
 import { createValueMemo } from "./memo";
 import { createTaskResource, type TaskResource } from "./resource";
 import { createKeyedMapReader, createKeySelector } from "./selector";
-import { createTaskScope } from "./tasks";
+import { createAliveFlag, createTaskScope } from "./tasks";
 
 const sleep = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -378,4 +378,22 @@ test("createKeyedMapReader：Map 局部更新时只唤醒值真正变化的键",
     expect(seenB).toEqual([2, 3]);
     dispose();
   });
+});
+
+test("createAliveFlag：作用域清理后为 false，没有作用域时永久存活", () => {
+  const { alive, dispose } = createRoot((disposeRoot) => ({
+    alive: createAliveFlag(),
+    dispose: disposeRoot,
+  }));
+  expect(alive()).toBe(true);
+  dispose();
+  flush();
+  expect(alive()).toBe(false);
+  expect(createAliveFlag()()).toBe(true);
+});
+
+test("nextGeneration 到安全整数上限后停住", () => {
+  expect(nextGeneration(0)).toBe(1);
+  expect(nextGeneration(Number.MAX_SAFE_INTEGER - 1)).toBe(Number.MAX_SAFE_INTEGER);
+  expect(nextGeneration(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
 });

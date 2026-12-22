@@ -1,7 +1,12 @@
 // 价格历史筛选器的错误文案、日期边界和金额规范化。
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { isRustWhitespaceCode, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import {
+  hasControlCharacter,
+  isRustWhitespaceCode,
+  rustTrim,
+  utf8ByteLength,
+} from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { historyDateParts, historyDaysInMonth, historyIsValidDate } from "../values";
@@ -59,10 +64,6 @@ export function parseUnsignedDecimal(value: string, maximum: bigint): bigint | n
 export function parseU32Decimal(value: string): number | null {
   const parsed = parseUnsignedDecimal(value, 4_294_967_295n);
   return parsed === null ? null : Number(parsed);
-}
-
-function hasControlCharacter(value: string): boolean {
-  return /\p{Cc}/u.test(value);
 }
 
 /** 名称字段复用 HTTP 的空白/逗号拆词和应用端口字节边界；缩写片段均须命中装备名。 */

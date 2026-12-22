@@ -2,7 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase, rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -14,7 +14,6 @@ import {
   runtimeConfigFormResolveEquipmentColorSelection,
   runtimeConfigFormSetEquipmentColorField,
 } from "../../model";
-import { eqIgnoreAsciiCase } from "../../model/nested";
 
 /** 复选框均有原生名称和可见标签；空过滤集合表示任意，词缀集合仍保留原有空值语义。 */
 export function ColorMultiSelect(props: {
@@ -35,7 +34,7 @@ export function ColorMultiSelect(props: {
   const choices = createValueMemo(() => {
     const result = [...props.options];
     for (const value of selected()) {
-      if (!result.some((option) => eqIgnoreAsciiCase(option, value))) {
+      if (!result.some((option) => asciiEqualsIgnoreCase(option, value))) {
         result.push(value);
       }
     }
@@ -114,10 +113,10 @@ export function ColorMultiSelect(props: {
               const value = option();
               if (
                 props.field === "equipment_type" &&
-                (props.materialNames ?? []).some((name) => eqIgnoreAsciiCase(name, value))
+                (props.materialNames ?? []).some((name) => asciiEqualsIgnoreCase(name, value))
               ) {
                 const legacy = props.legacyExactType ?? null;
-                if (legacy !== null && eqIgnoreAsciiCase(legacy, value)) {
+                if (legacy !== null && asciiEqualsIgnoreCase(legacy, value)) {
                   return t("admin-runtime-color-material-legacy", { material: value });
                 }
                 return t("admin-runtime-color-material-all", { material: value });
@@ -134,7 +133,7 @@ export function ColorMultiSelect(props: {
                   name={name()}
                   type="checkbox"
                   value={option()}
-                  checked={selected().some((value) => eqIgnoreAsciiCase(value, option()))}
+                  checked={selected().some((value) => asciiEqualsIgnoreCase(value, option()))}
                   disabled={hasConflict()}
                   aria-describedby={hintId()}
                   onChange={(event) => {
@@ -199,7 +198,7 @@ function updateSelection(
   if (option === null) {
     selected.length = 0;
   } else {
-    const kept = selected.filter((value) => !eqIgnoreAsciiCase(value, option));
+    const kept = selected.filter((value) => !asciiEqualsIgnoreCase(value, option));
     selected.length = 0;
     selected.push(...kept);
     if (checked) {

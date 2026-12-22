@@ -1,6 +1,6 @@
 // Markdown 块级语法解析。
 
-import { rustTrim, rustTrimStart, utf8ByteLength } from "../../../text";
+import { rustLines, rustTrim, rustTrimStart, utf8ByteLength } from "../../../text";
 import { isEscapedAt, parseInline } from "./inline";
 import type { Inline, MarkdownBlock } from "./model";
 
@@ -351,20 +351,4 @@ function parseUsize(value: string): number | null {
     index += 1;
   }
   return result;
-}
-
-/** 按 Rust `str::lines` 语义按行切分，统一剥离行尾 `\r\n` / `\n`。 */
-export function rustLines(value: string): string[] {
-  if (value.length === 0) {
-    return [];
-  }
-  const pieces = value.split("\n");
-  const endsWithNewline = value.endsWith("\n");
-  if (endsWithNewline) {
-    pieces.pop();
-  }
-  return pieces.map((line, index) => {
-    const terminated = index < pieces.length - 1 || endsWithNewline;
-    return terminated && line.endsWith("\r") ? line.slice(0, -1) : line;
-  });
 }

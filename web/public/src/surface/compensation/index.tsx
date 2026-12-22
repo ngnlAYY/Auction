@@ -1,5 +1,6 @@
 // Public 补偿池页面装配：余额、场次批次与逐件结算明细。
 
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result } from "@auction/web-shared/result";
@@ -181,7 +182,7 @@ export function poolPage(): JSX.Element {
       : null;
   };
   const retry = () => {
-    refreshGeneration.set(Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER));
+    refreshGeneration.set(nextGeneration(refreshGeneration.peek()));
   };
   const writeRoundSelection = (auctionId: string | null) =>
     routeStillOnPage() &&

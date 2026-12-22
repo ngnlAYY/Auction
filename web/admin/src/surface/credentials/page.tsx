@@ -2,12 +2,13 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
 
 import {
   type AdminCredential,
@@ -69,10 +70,7 @@ export function page(): JSX.Element {
       return fetchAdminCredentials(host, "", "", "", Number(page), size, signal);
     },
   );
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   const view = createValueMemo((): CredentialsView => {
     const current = credentials();
     if (current === null) {
@@ -164,7 +162,7 @@ export function page(): JSX.Element {
             trySetIfAlive(
               deleteFeedback,
               { kind: "success", restartRequired: result.restart_required },
-              () => alive,
+              alive,
             );
           return commandDeliveryReported(delivered, () =>
             result.restart_required
@@ -172,7 +170,7 @@ export function page(): JSX.Element {
               : null,
           );
         },
-        (code) => setIfAlive(deleteFeedback, { kind: "error", code }, () => alive),
+        (code) => setIfAlive(deleteFeedback, { kind: "error", code }, alive),
       )
     ) {
       pendingDelete.set(null);

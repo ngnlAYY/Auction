@@ -5,7 +5,7 @@ import type {
   AuctionListResponse,
   AuctionSummaryV2Response,
 } from "@auction/contracts/dto/public/catalog/auction";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
@@ -109,7 +109,7 @@ export function useAuctionHistory(requested: Accessor<HistoryRequest | null>) {
   );
   const retry = (): void => {
     const generation = retryGeneration.peek();
-    retryGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+    retryGeneration.set(nextGeneration(generation));
   };
   return { currentResult, retry };
 }

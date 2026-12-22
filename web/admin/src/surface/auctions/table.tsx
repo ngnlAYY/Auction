@@ -127,8 +127,7 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
             <AsyncState
               kind="error"
               title={error().code}
-              retryLabel={t("admin-retry")}
-              onRetry={() => props.onRetry()}
+              retry={{ label: t("admin-retry"), onRetry: () => props.onRetry() }}
             />
           )}
         </Match>

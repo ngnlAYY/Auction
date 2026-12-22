@@ -3,12 +3,13 @@
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
 
 import {
   fetchRealtimeEventPage,
@@ -83,10 +84,7 @@ function pageWithCopy(): JSX.Element {
   const replayInvalid = createCell(false);
   const replayProcessed = createCell(false);
   const replayBusy = (): boolean => pending.anyBusy();
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
 
   // 已应用的事件/failure 筛选与三个分区的分页跟地址栏双向同步；筛选输入框草稿（留在
   // 筛选组件本地）、replay 对话框与负载输入是瞬态，不入 URL。
@@ -543,7 +541,7 @@ function pageWithCopy(): JSX.Element {
               readError={failureAllowed() ? (failureError()?.code ?? null) : null}
               readPending={failuresStatus() !== "ready"}
               onRetryRead={retryFailureRead}
-              pageAlive={() => alive}
+              pageAlive={alive}
               onClose={() => selectedFailure.set(null)}
               onSubmitted={() => selectedFailure.set(null)}
             />

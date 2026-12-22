@@ -1,7 +1,14 @@
 // 文本原语：排序与后端的 UTF-8 字节序一致，长度按字节计。
 
 import { expect, test } from "bun:test";
-import { compareText, formatOneDecimal, utf8ByteLength } from ".";
+import {
+  asciiEqualsIgnoreCase,
+  compareText,
+  formatOneDecimal,
+  hasControlCharacter,
+  rustLines,
+  utf8ByteLength,
+} from ".";
 
 const ENCODER = new TextEncoder();
 
@@ -66,4 +73,31 @@ test.each([
   [1e21, "1000000000000000000000.0"],
 ])("formatOneDecimal(%p) 恰好平分时取偶，输出 %s", (value, expected) => {
   expect(formatOneDecimal(value)).toBe(expected);
+});
+
+test("hasControlCharacter 只认 Unicode 类别 Cc", () => {
+  for (const value of ["a\u0000", "\t", "x\ny", "\u007f", "\u009f"]) {
+    expect(hasControlCharacter(value)).toBe(true);
+    // 正则不带全局标志，重复判定结果不变。
+    expect(hasControlCharacter(value)).toBe(true);
+  }
+  for (const value of ["", "abc", "中文", "\u00a0", "\u2028", "\ufeff"]) {
+    expect(hasControlCharacter(value)).toBe(false);
+  }
+});
+
+test("asciiEqualsIgnoreCase 只折叠 ASCII 字母", () => {
+  expect(asciiEqualsIgnoreCase("No-Store", "no-STORE")).toBe(true);
+  expect(asciiEqualsIgnoreCase("é", "É")).toBe(false);
+  expect(asciiEqualsIgnoreCase("k", "\u212a")).toBe(false);
+  expect(asciiEqualsIgnoreCase("[", "{")).toBe(false);
+  expect(asciiEqualsIgnoreCase("ab", "abc")).toBe(false);
+});
+
+test("rustLines 与 str::lines 的换行语义一致", () => {
+  expect(rustLines("")).toEqual([]);
+  expect(rustLines("\n")).toEqual([""]);
+  expect(rustLines("a\r\nb\n")).toEqual(["a", "b"]);
+  expect(rustLines("a\n\nb")).toEqual(["a", "", "b"]);
+  expect(rustLines("a\r")).toEqual(["a\r"]);
 });

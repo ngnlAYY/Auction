@@ -3,7 +3,7 @@
 // `AuctionData` 调用；组件调度测试用可控的读取替身驱动真实资源、父组件读取状态与两个刷新代号。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
@@ -66,9 +66,9 @@ export function useAlignmentReread(
         alignmentAttempt.set(null);
         break;
       case "reread": {
-        const nextGeneration = Math.min(lotsRefreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER);
-        alignmentAttempt.set([current.alignmentKey, nextGeneration]);
-        lotsRefreshGeneration.set(nextGeneration);
+        const advanced = nextGeneration(lotsRefreshGeneration.peek());
+        alignmentAttempt.set([current.alignmentKey, advanced]);
+        lotsRefreshGeneration.set(advanced);
         refreshPublicReads(refreshGeneration);
         break;
       }

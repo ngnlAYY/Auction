@@ -68,8 +68,10 @@ export function ConsignmentReadNotice(props: {
           title={title()}
           detail={props.error.kind === "invalid-query" ? t("history-empty-hint") : ""}
           variant={props.variant ?? "card"}
-          retryLabel={props.error.kind === "invalid-query" ? t("filter-clear") : t("data-retry")}
-          onRetry={props.onRetry}
+          retry={{
+            label: props.error.kind === "invalid-query" ? t("filter-clear") : t("data-retry"),
+            onRetry: props.onRetry,
+          }}
         />
       </Match>
     </Switch>
@@ -123,8 +125,7 @@ export function ConsignmentCapabilityGate(props: {
           kind="error"
           title={t("consignment-unavailable")}
           detail=""
-          retryLabel={t("data-retry")}
-          onRetry={props.onRetry}
+          retry={{ label: t("data-retry"), onRetry: props.onRetry }}
         />
       </Match>
     </Switch>

@@ -1,13 +1,13 @@
 // 论坛装备标色规则的编辑状态与不可变更新。
 
 import { unreachable } from "@auction/web-shared/result";
+import { asciiEqualsIgnoreCase } from "@auction/web-shared/text";
 
 import type { RuntimeConfigForm } from "./index";
 import {
   type ColorSelection,
   colorSelectionResolve,
   colorSelectionUsesLegacySyntax,
-  eqIgnoreAsciiCase,
 } from "./nested";
 
 /** 论坛装备标色规则的前端编辑状态；多选列表按行保存，兼容旧单值规则回填。 */
@@ -126,7 +126,7 @@ export function runtimeConfigFormSetEquipmentColorField(
     field === "equipment_type" &&
     colorSelectionUsesLegacySyntax(rule.equipmentType) &&
     rule.legacyEquipmentType !== null &&
-    eqIgnoreAsciiCase(rule.legacyEquipmentType, nextValue)
+    asciiEqualsIgnoreCase(rule.legacyEquipmentType, nextValue)
   ) {
     // 选回同一材质时恢复旧单值的拼写与精确匹配，避免临时换选扩大规则。
     nextValue = rule.legacyEquipmentType;

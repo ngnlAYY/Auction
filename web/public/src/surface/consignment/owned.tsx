@@ -132,8 +132,7 @@ function OwnedListings(props: {
             kind="error"
             title={t("history-filter-settings")}
             detail=""
-            retryLabel={t("filter-clear")}
-            onRetry={location.clear}
+            retry={{ label: t("filter-clear"), onRetry: location.clear }}
           />
         </Match>
         <Match when={query()}>

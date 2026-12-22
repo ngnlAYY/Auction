@@ -3,7 +3,8 @@
 // `[role="dialog"][aria-modal="true"]`）；本组件只负责 markup 与关闭语义。
 // `busy` 时 Escape 与关闭按钮禁用；内容区取消按钮由调用方同步保护。
 // 头部关闭按钮只显示图标“×”，可访问名称取 closeLabel，避免与内容区底部的取消按钮重复显示两个“取消”。
-// 内容区按需使用 `ui-dialog__body` 与 `DialogActions`（右对齐，主操作放在最后；破坏性弹窗把初始焦点放在“取消”上）。
+// 内容区按需使用 `ui-dialog__body` 与 `DialogActions`（右对齐，主操作放在最后；破坏性弹窗把初始焦点
+// 放在“取消”上）；只有取消与确认两个按钮时用 `ConfirmActions`。
 
 import type { JSX } from "@solidjs/web";
 
@@ -77,6 +78,53 @@ export function Dialog(props: DialogProps): JSX.Element {
 /** 弹窗操作区：右对齐、主操作在后；触控断点改为整行双按钮。 */
 export function DialogActions(props: { readonly children: JSX.Element }): JSX.Element {
   return <div class="ui-dialog__actions">{props.children}</div>;
+}
+
+/** 取消与确认两个按钮的文案、动作与状态。 */
+export interface ConfirmActionsProps {
+  readonly cancelLabel: string;
+  readonly confirmLabel: string;
+  readonly onCancel: (event: MouseEvent) => void;
+  /** 省略时确认键是所在表单的提交键（`type="submit"`），给出时是普通按钮。 */
+  readonly onConfirm?: () => void;
+  readonly cancelDisabled?: boolean;
+  readonly confirmDisabled?: boolean;
+  /** 确认键语气，默认 `primary`；`default` 不加语气类。 */
+  readonly tone?: "primary" | "danger" | "default";
+  readonly autofocusCancel?: boolean;
+  readonly autofocusConfirm?: boolean;
+}
+
+/** “取消 + 确认”操作区：取消在前、确认在后；破坏性弹窗给 `autofocusCancel`。 */
+export function ConfirmActions(props: ConfirmActionsProps): JSX.Element {
+  return (
+    <DialogActions>
+      <button
+        type="button"
+        class="ui-button"
+        disabled={props.cancelDisabled === true}
+        autofocus={props.autofocusCancel === true}
+        onClick={(event) => props.onCancel(event)}
+      >
+        {props.cancelLabel}
+      </button>
+      <button
+        type={props.onConfirm === undefined ? "submit" : "button"}
+        class={[
+          "ui-button",
+          {
+            "ui-button--primary": props.tone === undefined || props.tone === "primary",
+            "ui-button--danger": props.tone === "danger",
+          },
+        ]}
+        disabled={props.confirmDisabled === true}
+        autofocus={props.autofocusConfirm === true}
+        onClick={() => props.onConfirm?.()}
+      >
+        {props.confirmLabel}
+      </button>
+    </DialogActions>
+  );
 }
 
 // 关闭键放在本文件而非独立模块：测试夹具按源码名单加载 dialog.tsx，独立模块会落到名单外而渲染为空。

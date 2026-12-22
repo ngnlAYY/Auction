@@ -2,7 +2,7 @@
 // 只在浏览器中读取，宿主构建不参与这里的地址栏状态。
 
 import { parseQuerySearch } from "@auction/web-shared/net/query";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { MAX_FULFILLMENT_PAGE_SIZE } from "../../api/fulfillment";
 import { DEFAULT_PAGE_SIZE, parsePublicPageSize } from "../pagination";
@@ -10,17 +10,6 @@ import { publicOffsetLastPage, readPublicPageParameters } from "../pagination/pa
 import { parseAuctionParameter } from "./auction";
 import { normalizeWorldQuery, type PublicBoardQuery, publicBoardQueryDefault } from "./board";
 import { normalizeCatalogCategories } from "./category";
-
-/** Rust `char::is_control` 对应 Unicode Cc：C0、DEL 与 C1。 */
-function hasUnicodeControl(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /** 只交给页面可表示的有界页码；超限的原值仍由分页门禁从同一地址取值并写回。 */
 function boundedPage(page: bigint | null, maximum: number): number {
@@ -34,7 +23,7 @@ function isHistoryStatus(value: string): boolean {
 
 function normalizeOptionalQuery(value: string, maximum: number): string | null {
   const trimmed = rustTrim(value);
-  if (trimmed === "" || utf8ByteLength(trimmed) > maximum || hasUnicodeControl(trimmed)) {
+  if (trimmed === "" || utf8ByteLength(trimmed) > maximum || hasControlCharacter(trimmed)) {
     return null;
   }
   return trimmed;

@@ -7,7 +7,12 @@ import {
 import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { jsonExactObject } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import {
+  asciiEqualsIgnoreCase,
+  hasControlCharacter,
+  rustTrim,
+  utf8ByteLength,
+} from "@auction/web-shared/text";
 import { sendGet } from "./clock";
 import { decodeErrorCode, decodeSuccess } from "./decoder";
 
@@ -53,40 +58,10 @@ function validRegistrationInfo(value: unknown): boolean {
     }
     for (let previousIndex = 0; previousIndex < index; previousIndex += 1) {
       const previous = players[previousIndex];
-      if (typeof previous === "string" && equalsAsciiIgnoreCase(previous, name)) {
+      if (typeof previous === "string" && asciiEqualsIgnoreCase(previous, name)) {
         return false;
       }
     }
     return true;
   });
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function equalsAsciiIgnoreCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    let leftCode = left.charCodeAt(index);
-    let rightCode = right.charCodeAt(index);
-    if (leftCode >= 65 && leftCode <= 90) {
-      leftCode += 32;
-    }
-    if (rightCode >= 65 && rightCode <= 90) {
-      rightCode += 32;
-    }
-    if (leftCode !== rightCode) {
-      return false;
-    }
-  }
-  return true;
 }

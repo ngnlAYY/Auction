@@ -7,7 +7,9 @@ import { Link } from "../../router/link";
 import { AsyncState, type AsyncStateKind, asyncStateBusy, asyncStateRole } from "./async-state";
 import { badgeClass } from "./badge";
 import { Banner, bannerRole } from "./banner";
+import { ConfirmActions } from "./dialog";
 import { Drawer } from "./drawer";
+import { KvRow } from "./kv";
 import { Notice, noticeRole } from "./notice";
 import { PageHeader } from "./page-header";
 
@@ -93,7 +95,7 @@ test("AsyncState 标题默认是段落，指定 headingLevel 才是标题；embe
   expect(embedded.some((call) => call.tag === "h3")).toBe(true);
 });
 
-test("AsyncState 兼容旧的 retryLabel 与 onRetry，只给其一时不渲染重试", () => {
+test("AsyncState 只在给了 retry 时渲染重试入口", () => {
   const retryOf = (props: Props): unknown =>
     capture(() => AsyncState({ kind: "error", title: "失败", ...props })).find(
       (call) =>
@@ -101,8 +103,7 @@ test("AsyncState 兼容旧的 retryLabel 与 onRetry，只给其一时不渲染�
         call.props.when !== null &&
         "onRetry" in call.props.when,
     )?.props.when;
-  expect(retryOf({ retryLabel: "重试", onRetry: () => {} })).toMatchObject({ label: "重试" });
-  expect(retryOf({ retryLabel: "重试" })).toBeUndefined();
+  expect(retryOf({})).toBeUndefined();
   expect(retryOf({ retry: { label: "再试", onRetry: () => {} } })).toMatchObject({ label: "再试" });
 });
 
@@ -264,4 +265,31 @@ test("Drawer 的 busy 阻止 Escape 与遮罩关闭，dismissOnScrim=false 时�
   const stickyScrim = sticky.find((call) => classes(call.props.class).includes("ui-drawer__scrim"));
   clickOf(stickyScrim)(click);
   expect(closed).toBe(0);
+});
+
+test("KvRow 的类名与手写行一致，追加类排在基类之后", () => {
+  const plain = capture(() => KvRow({ term: "术语", children: "值" }));
+  expect(host(plain, "div").class).toBe("ui-kv__row");
+  expect(host(plain, "dd").class).toBe("ui-kv__value");
+  const extra = capture(() =>
+    KvRow({ term: "术语", class: "row-x", valueClass: "value-x", children: "值" }),
+  );
+  expect(host(extra, "div").class).toBe("ui-kv__row row-x");
+  expect(host(extra, "dd").class).toBe("ui-kv__value value-x");
+});
+
+test("ConfirmActions 按是否给出 onConfirm 决定确认键类型，取消键总是普通按钮", () => {
+  const buttons = (onConfirm?: () => void): Props[] =>
+    capture(() =>
+      ConfirmActions({
+        cancelLabel: "取消",
+        confirmLabel: "确认",
+        onCancel: () => {},
+        ...(onConfirm === undefined ? {} : { onConfirm }),
+      }),
+    )
+      .filter((call) => call.tag === "button")
+      .map((call) => call.props);
+  expect(buttons().map((props) => props.type)).toEqual(["button", "submit"]);
+  expect(buttons(() => {}).map((props) => props.type)).toEqual(["button", "button"]);
 });

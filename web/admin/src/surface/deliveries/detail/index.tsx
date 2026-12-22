@@ -10,6 +10,7 @@ import {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -17,7 +18,7 @@ import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show, untrack } from "solid-js";
+import { For, Show, untrack } from "solid-js";
 
 import {
   acknowledgeDelivery,
@@ -99,10 +100,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
     return note === null ? ACKNOWLEDGE_REASON_ERROR_ID : `${ACKNOWLEDGE_REASON_ERROR_ID} ${note}`;
   };
   const acknowledged = createCell(false);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
 
   const detail = createTaskResource(
     () => [deliveryId, refresh()] as const,
@@ -168,15 +166,15 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
         return result;
       },
       () => {
-        setIfAlive(actionError, null, () => alive);
-        setIfAlive(sentOpen, false, () => alive);
-        setIfAlive(sentSubmitted, true, () => alive);
+        setIfAlive(actionError, null, alive);
+        setIfAlive(sentOpen, false, alive);
+        setIfAlive(sentSubmitted, true, alive);
       },
       (code) => {
         if (code === "stale_delivery_state" || code === "stale_state_version") {
           advanceCommandReload(refresh);
         }
-        setIfAlive(actionError, code, () => alive);
+        setIfAlive(actionError, code, alive);
       },
     );
     if (submitted) {
@@ -219,16 +217,16 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
         return result.ok ? ok(null) : result;
       },
       () => {
-        setIfAlive(actionError, null, () => alive);
-        setIfAlive(acknowledged, true, () => alive);
-        setIfAlive(acknowledgeReason, "", () => alive);
+        setIfAlive(actionError, null, alive);
+        setIfAlive(acknowledged, true, alive);
+        setIfAlive(acknowledgeReason, "", alive);
         advanceCommandReload(refresh);
       },
       (code) => {
         if (code === "stale_delivery_state" || code === "stale_state_version") {
           advanceCommandReload(refresh);
         }
-        setIfAlive(actionError, code, () => alive);
+        setIfAlive(actionError, code, alive);
       },
     );
   };

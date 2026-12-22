@@ -599,6 +599,19 @@ button:disabled {
   block-size: auto;
 }
 
+/* 只给辅助技术的内容（状态播报、名称提示）：用于无条件隐藏的元素，仅某断点隐藏的仍写在所属样式表。 */
+.ui-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ui-truncated-text {
   display: inline-block;
   inline-size: fit-content;

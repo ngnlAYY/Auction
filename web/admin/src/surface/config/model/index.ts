@@ -7,7 +7,7 @@ import type {
 } from "@auction/contracts/dto/admin/rules";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { compareText } from "@auction/web-shared/text";
+import { compareText, rustLines } from "@auction/web-shared/text";
 
 import { MAX_JSON_SAFE_INTEGER } from "../../../api/validation";
 import { inputs as earlyBirdInputs } from "../early-bird";
@@ -29,7 +29,6 @@ import {
   listText,
   nestedValueFound,
   objectString,
-  rustLines,
 } from "./nested";
 import type { RuntimeConfigEquipmentTaxonomy, RuntimeConfigForm } from "./state";
 

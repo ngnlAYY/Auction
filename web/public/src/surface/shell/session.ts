@@ -1,6 +1,6 @@
 // 外壳会话资源与路由焦点标识。旧宿主在确认 Cookie 不再属于它时销毁，不等待后续请求。
 
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import type { RouteMatch } from "@auction/web-shared/router";
@@ -232,7 +232,7 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
       }
       // Cookie 变更后同一账号的读取就地重验；复核结果不改变已由证据确认的归属。
       if (kind === "cookie_changed" && identity !== null && previousUser === identity.user_id) {
-        refreshGeneration.update((value) => Math.min(value + 1, Number.MAX_SAFE_INTEGER));
+        refreshGeneration.update(nextGeneration);
       }
     }
     checkPendingExpiry();

@@ -2,7 +2,7 @@
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { sleepWhileVisible } from "@auction/web-shared/platform/visibility";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -47,7 +47,7 @@ export function page(): JSX.Element {
       if (!context.alive()) {
         return null;
       }
-      statusGeneration.set(Math.min(generation + 1, Number.MAX_SAFE_INTEGER));
+      statusGeneration.set(nextGeneration(generation));
       return null;
     },
   );
@@ -89,7 +89,7 @@ export function page(): JSX.Element {
 
 /** 重试只推进共享刷新代数，读取仍由各自资源发起。 */
 function advanceRefreshGeneration(generation: Cell<number>): void {
-  generation.set(Math.min(generation.peek() + 1, Number.MAX_SAFE_INTEGER));
+  generation.set(nextGeneration(generation.peek()));
 }
 
 function ForumCurrentAuction(): JSX.Element {
@@ -188,8 +188,8 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
       if (!context.alive()) {
         return null;
       }
-      const nextGeneration = Math.min(pollGeneration.peek() + 1, Number.MAX_SAFE_INTEGER);
-      pollGeneration.set(nextGeneration);
+      const advanced = nextGeneration(pollGeneration.peek());
+      pollGeneration.set(advanced);
       return null;
     },
   );
@@ -204,7 +204,7 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
   useContentLoading(() => threadState() === null);
   // 明确失败后轮询已暂停；重试只递增代数，让线程读取重新发起，不改变任何服务端状态。
   const retryThread = () => {
-    pollGeneration.set(Math.min(pollGeneration.peek() + 1, Number.MAX_SAFE_INTEGER));
+    pollGeneration.set(nextGeneration(pollGeneration.peek()));
   };
   const threadNotFound = createValueMemo(() => {
     const result = threadState();

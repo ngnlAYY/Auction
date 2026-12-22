@@ -65,8 +65,10 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                retryLabel={t("admin-lots-retry")}
-                onRetry={() => advanceCommandReload(props.reloadGeneration)}
+                retry={{
+                  label: t("admin-lots-retry"),
+                  onRetry: () => advanceCommandReload(props.reloadGeneration),
+                }}
               />
             )}
           </Match>

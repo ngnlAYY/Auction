@@ -2,7 +2,7 @@
 
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -244,7 +244,7 @@ function ScopedLotWatches(props: {
       return readCached(lotId)?.[0] ?? false;
     },
     invalidate: () => {
-      const next = saturatingAddOne(revision.peek());
+      const next = nextGeneration(revision.peek());
       revision.set(next);
     },
   };
@@ -302,10 +302,6 @@ function watchSnapshot(page: PublicLotWatchesResponse): WatchSnapshot {
     snapshot.set(watch.lot_id, [watch.watched, watch.version]);
   }
   return snapshot;
-}
-
-function saturatingAddOne(value: number): number {
-  return value === Number.MAX_SAFE_INTEGER ? value : value + 1;
 }
 
 /** 可选上下文：不在标记作用域内时目录行按未标记处理。 */

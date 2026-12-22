@@ -5,9 +5,10 @@ import { useRouteFocus } from "@auction/web-shared/platform/a11y";
 import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "@auction/web-shared/platform/sidebar";
 import { ThemePicker } from "@auction/web-shared/platform/theme";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import { type RouteMatch, RouteOutlet, useRouter } from "@auction/web-shared/router";
 import { Banner } from "@auction/web-shared/ui/components/banner";
@@ -109,17 +110,14 @@ export function AdminAuthenticatedShell(props: {
   readonly onRecheck: () => void;
 }): JSX.Element {
   // 已确认身份、写许可与重查入口随本外壳登记；退出或换代时移除，不沿用父组件后续的视图。
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   // 写许可在渲染的跟踪上下文里读取 props，命令按钮才能随同代会话复核恢复；
   // 命令发出前仍由传输层或未决宿主同步再读一次。
   const writeReview = untrack(() => props.writeReview);
   const registration = registerAdminSessionHost({
     check: () => props.onRecheck(),
-    writesAllowed: () => alive && props.sessionConfirmed,
-    confirmed: () => (alive ? props.session : null),
+    writesAllowed: () => alive() && props.sessionConfirmed,
+    confirmed: () => (alive() ? props.session : null),
     ...(writeReview === undefined ? {} : { writeReview }),
   });
   // 句柄随本次已认证外壳登记；未决命令宿主持有同一句柄并通过既有 Context 交给子树。
@@ -278,7 +276,7 @@ export function AdminAuthenticatedShell(props: {
                           if (toggle !== null) {
                             // 菜单收起的 DOM 更新完成后归还焦点；宿主已卸载时丢弃。
                             onSettled(() => {
-                              if (alive) {
+                              if (alive()) {
                                 toggle.focus();
                               }
                             });
@@ -299,7 +297,7 @@ export function AdminAuthenticatedShell(props: {
                       <Show when={currentPageLoadFailure()} keyed>
                         {(failure) => (
                           <AdminPageLoadFailure
-                            isCurrent={() => alive && currentPageLoadFailure() === failure}
+                            isCurrent={() => alive() && currentPageLoadFailure() === failure}
                             canAutoReload={() => !hasReloadRisk() && !hasDirtyDraft()}
                             confirmManualReload={() => hasReloadRisk() && !hasDirtyDraft()}
                           />
@@ -345,8 +343,8 @@ function refreshAfterNavigation(
   }
   refreshRoute.set(route);
   // 使用 peek，读取代数并回写时不会让当前 effect 因订阅了自身再跑一轮。
-  pendingRefresh.set(saturatingIncrement(pendingRefresh.peek()));
-  readinessRefresh.set(saturatingIncrement(readinessRefresh.peek()));
+  pendingRefresh.set(nextGeneration(pendingRefresh.peek()));
+  readinessRefresh.set(nextGeneration(readinessRefresh.peek()));
 }
 
 /** 路由匹配结果不含查询参数；查询变化不构成一次导航。 */
@@ -384,9 +382,4 @@ function routeFocusToken(route: RouteMatch): string {
   return route.kind === "matched"
     ? JSON.stringify([route.name, route.params])
     : JSON.stringify([route.kind, route.segments]);
-}
-
-/** Rust u64 的饱和加一；JavaScript 计数器在安全整数上限停止。 */
-function saturatingIncrement(value: number): number {
-  return Math.min(value + 1, Number.MAX_SAFE_INTEGER);
 }

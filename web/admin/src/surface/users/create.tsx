@@ -2,10 +2,11 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show, useContext } from "solid-js";
+import { Show, useContext } from "solid-js";
 
 import { createAdminUser, prepareAdminUserCreateOnce } from "../../api/users";
 import { KeyVisibilityContext } from "../auth/key-visibility";
@@ -99,11 +100,7 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
   const focusField = useFocusField();
   const feedback = createCell<AdminActionFeedback | null>(null);
   const fieldErrors = createCell<UserFieldErrors>(EMPTY_USER_FIELD_ERRORS);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const feedbackAlive = () => alive;
+  const alive = createAliveFlag();
   const feedbackError = () => {
     const current = feedback();
     return current !== null && current.kind === "error" ? current : null;
@@ -167,13 +164,13 @@ export function AdminUserCreateForm(props: AdminUserCreateFormProps): JSX.Elemen
                 keyVisibility,
               ),
             (code) => {
-              if (code === "user_conflict" && alive) {
+              if (code === "user_conflict" && alive()) {
                 fieldErrors.update((current) => ({
                   ...current,
                   username: "username_conflict",
                 }));
               }
-              setIfAlive(feedback, { kind: "error", code }, feedbackAlive);
+              setIfAlive(feedback, { kind: "error", code }, alive);
             },
           );
           if (submitted) {

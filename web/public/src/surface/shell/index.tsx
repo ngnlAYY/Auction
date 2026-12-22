@@ -7,7 +7,12 @@ import { useSecondTicker } from "@auction/web-shared/platform/clock";
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "@auction/web-shared/platform/sidebar";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { createPageVisibility, sleepWhileVisible } from "@auction/web-shared/platform/visibility";
-import { type Cell, createCell, createMutableState } from "@auction/web-shared/reactive/cell";
+import {
+  type Cell,
+  createCell,
+  createMutableState,
+  nextGeneration,
+} from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -181,7 +186,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
     // 的条目可能仍在 TTL 内：补读与轮询一样先失效公开读缓存，否则只会原样返回旧快照。
     pageVisibility.install(() => {
       worldSwitch.revalidateIfNeeded();
-      readinessGeneration.update((value) => Math.min(value + 1, Number.MAX_SAFE_INTEGER));
+      readinessGeneration.update(nextGeneration);
       refreshPublicReads(refreshGeneration);
       checkSession("refresh");
     });
@@ -402,7 +407,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
     navigationOpen.set(false);
     if (written) {
       // 写入失败时地址没有变化，不能唤醒位置订阅者重读。
-      locationGeneration.set(Math.min(locationGeneration() + 1, Number.MAX_SAFE_INTEGER));
+      locationGeneration.set(nextGeneration(locationGeneration()));
     }
   };
   const manualRefresh = (): void => {

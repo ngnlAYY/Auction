@@ -4,7 +4,7 @@
 
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
+import { rustLines, rustTrim } from "@auction/web-shared/text";
 
 import { MAX_JSON_SAFE_INTEGER } from "../../api/validation";
 
@@ -227,25 +227,4 @@ function parseRustU64(value: string): number | null {
   }
   const number = Number(value);
   return Number.isSafeInteger(number) && number <= MAX_JSON_SAFE_INTEGER ? number : null;
-}
-
-/** Rust `str::lines`：按 `\n` 分行，`\r\n` 去掉 `\r`，末尾换行不产生空行。 */
-function rustLines(value: string): string[] {
-  const lines: string[] = [];
-  let start = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    if (value.charAt(index) !== "\n") {
-      continue;
-    }
-    let line = value.slice(start, index);
-    if (line.endsWith("\r")) {
-      line = line.slice(0, -1);
-    }
-    lines.push(line);
-    start = index + 1;
-  }
-  if (start < value.length) {
-    lines.push(value.slice(start));
-  }
-  return lines;
 }
