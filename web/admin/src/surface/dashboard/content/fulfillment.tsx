@@ -12,7 +12,7 @@ import { tableValue } from "../../label-table";
 import { adminLotCodeFor } from "../../lots/presentation";
 import { adminWorldLabel } from "../../presentation";
 import type { DashboardDerived } from "./derived";
-import { Badge, Card, DashboardNote, DurationValue, SemanticCard } from "./widgets";
+import { Badge, Card, CountBadge, DashboardNote, DurationValue, SemanticCard } from "./widgets";
 
 /** 等待领取按整天展示寄出后的等待时长（向下取整）。 */
 const SECONDS_PER_DAY = 86_400;
@@ -60,39 +60,19 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-pending")}
-                value={
-                  <Badge
-                    state={current().pending > 0 ? "warn" : "ok"}
-                    value={current().pending.toString()}
-                  />
-                }
+                value={<CountBadge count={current().pending} alert="warn" />}
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-blocked")}
-                value={
-                  <Badge
-                    state={current().blocked > 0 ? "error" : "ok"}
-                    value={current().blocked.toString()}
-                  />
-                }
+                value={<CountBadge count={current().blocked} alert="error" />}
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-failed")}
-                value={
-                  <Badge
-                    state={current().failed > 0 ? "error" : "ok"}
-                    value={current().failed.toString()}
-                  />
-                }
+                value={<CountBadge count={current().failed} alert="error" />}
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-manual-reconcile")}
-                value={
-                  <Badge
-                    state={current().manual_reconcile > 0 ? "error" : "ok"}
-                    value={current().manual_reconcile.toString()}
-                  />
-                }
+                value={<CountBadge count={current().manual_reconcile} alert="error" />}
               />
               <Card
                 label={t("dashboard-legacy-fulfillment-waiting-payment")}
@@ -113,12 +93,7 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
             <div class="admin-dashboard-cards">
               <Card
                 label={t("dashboard-fulfillment-awaiting-overdue")}
-                value={
-                  <Badge
-                    state={current().collection_overdue_count > 0 ? "warn" : "ok"}
-                    value={current().collection_overdue_count.toString()}
-                  />
-                }
+                value={<CountBadge count={current().collection_overdue_count} alert="warn" />}
               />
               <Card
                 label={t("dashboard-fulfillment-awaiting-total")}
@@ -134,12 +109,7 @@ export function FulfillmentPanel(props: FulfillmentPanelProps): JSX.Element {
               />
               <Card
                 label={t("dashboard-fulfillment-awaiting-unreadable")}
-                value={
-                  <Badge
-                    state={current().awaiting_collection_unreadable > 0 ? "warn" : "ok"}
-                    value={current().awaiting_collection_unreadable.toString()}
-                  />
-                }
+                value={<CountBadge count={current().awaiting_collection_unreadable} alert="warn" />}
               />
             </div>
             <p class="ui-panel__note">{t("dashboard-fulfillment-awaiting-note")}</p>

@@ -150,14 +150,14 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
         selectedAuctionId.set(query.value.auctionId);
         requestedSequence.set(query.value.sequence);
         catalogPage.set(query.value.page);
-        resetDetailState(
+        resetDetailState({
           lotPage,
           recoveryPage,
           confirmation,
           reason,
           actionFeedback,
           selectionGeneration,
-        );
+        });
       }
       appliedLocationRevision.set(revision);
     },

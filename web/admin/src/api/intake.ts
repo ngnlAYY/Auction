@@ -17,9 +17,9 @@ import { compareText, rustTrim } from "@auction/web-shared/text";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   invalidRequestError,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -28,7 +28,6 @@ import {
   type PreparedJsonCommand,
   preparedCommandFields,
   prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
 } from "./transport";
 import { MAX_JSON_SAFE_INTEGER, validTrimmedText } from "./validation";
 
@@ -121,22 +120,16 @@ export async function addAdminIntake(
     return err(prepared.error);
   }
   const url = `/api/v1/admin/worlds/${worldId}/auction-intake/items`;
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url, method: "POST", endpoint: "general" },
     prepared.value,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminIntakeResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const result = decodeIntakeResult(payload.value.data);
   if (!result.ok) {

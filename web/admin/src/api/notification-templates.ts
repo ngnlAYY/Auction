@@ -14,15 +14,15 @@ import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidRequestError,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import { type PreparedJsonCommand, prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommand } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 
 /** 单个模板正文的字节上限，与服务端一致。 */
@@ -174,7 +174,7 @@ export async function submitMailTemplate(
   if (!validTemplateKey(attempt.key)) {
     return err(writeNotSent(invalidRequestError(attempt.key)));
   }
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     {
       url: `/api/v1/admin/mail-templates/${attempt.key}`,
@@ -182,18 +182,12 @@ export async function submitMailTemplate(
       endpoint: "mail-template",
     },
     prepared.body,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminMailTemplateUpdateResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const accepted = payload.value.data.template;
   // 重放返回的是原结果，版本恰好是期望版本加一；正文与“是否自定义”必须与命令一致。

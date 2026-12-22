@@ -7,16 +7,14 @@ import {
 } from "@auction/contracts/dto/admin/settlement-catalog";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { isWorld } from "@auction/contracts/dto/world";
-import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText, rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
+import { getLiveAdminReceipt, invalidResponseError } from "./failure";
 import { validate, validPageEcho } from "./pagination";
-import { type AdminSessionHost, adminSessionHostLive } from "./session";
+import type { AdminSessionHost } from "./session";
 import { parseStrictRfc3339 } from "./session-time";
-import { sendGet } from "./transport";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
 /** contracts DTO 拒绝未知字段；此处补充排序、去重与筛选回显等跨字段校验。 */
@@ -64,22 +62,12 @@ export async function fetchAdminSettlementCatalog(
     query.append("sequence", sequence.toString());
   }
   const url = `/api/v1/admin/settlement-catalog?${query.toString()}`;
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  // 传输层最后一次存活检查与本次恢复之间仍可能取消或注销；不再消费缓冲的成功响应。
-  if (signal.aborted || !adminSessionHostLive(host)) {
-    return err("network_error");
-  }
-  const received = response.value;
-  if (!isResponseOk(received.status)) {
-    return err(await responseError(received, signal, host));
-  }
-  const payload = decodeAdminReceipt(
-    received,
+  const payload = await getLiveAdminReceipt(
+    host,
+    url,
     apiResponseSchema(AdminSettlementCatalogResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
     return err(payload.error);

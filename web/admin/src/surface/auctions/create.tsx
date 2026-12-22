@@ -14,6 +14,7 @@ import { Show } from "solid-js";
 import { createAdminAuction, prepareAdminAuctionCreateOnce } from "../../api/auctions";
 import { MAX_JSON_SAFE_INTEGER } from "../../api/validation";
 import { useAdminSessionHost } from "../auth/shell";
+import { TextField } from "../fields";
 import { requirePendingCommands, setIfAlive } from "../pending";
 import {
   type AdminActionFeedback,
@@ -175,9 +176,6 @@ function AdminAuctionCreateFields(props: {
 
   const worldIssue = createValueMemo(() => fieldErrors().world);
   const sequenceIssue = createValueMemo(() => fieldErrors().sequence);
-  const previewIssue = createValueMemo(() => scheduleIssueOf(fieldErrors(), "preview"));
-  const openIssue = createValueMemo(() => scheduleIssueOf(fieldErrors(), "open"));
-  const endIssue = createValueMemo(() => scheduleIssueOf(fieldErrors(), "end"));
   const worldMessage = createValueMemo(() => {
     const issue = worldIssue();
     return issue === null ? null : createFieldIssueMessage(issue);
@@ -186,24 +184,25 @@ function AdminAuctionCreateFields(props: {
     const issue = sequenceIssue();
     return issue === null ? null : createFieldIssueMessage(issue);
   });
-  const previewMessage = createValueMemo(() => {
-    const issue = previewIssue();
-    return issue === null ? null : scheduleIssueMessage(issue);
-  });
-  const openMessage = createValueMemo(() => {
-    const issue = openIssue();
-    return issue === null ? null : scheduleIssueMessage(issue);
-  });
-  const endMessage = createValueMemo(() => {
-    const issue = endIssue();
-    return issue === null ? null : scheduleIssueMessage(issue);
-  });
+  const scheduleMessage = (field: ScheduleField) =>
+    createValueMemo(() => {
+      const issue = scheduleIssueOf(fieldErrors(), field);
+      return issue === null ? null : scheduleIssueMessage(issue);
+    });
+  const previewMessage = scheduleMessage("preview");
+  const openMessage = scheduleMessage("open");
+  const endMessage = scheduleMessage("end");
 
-  const clearScheduleIssue = (field: ScheduleField) => {
+  const editSchedule = (field: ScheduleField, cell: Cell<string>, value: string) => {
+    if (frozen()) {
+      return;
+    }
+    cell.set(value);
     const current = fieldErrors.peek();
     if (scheduleIssueOf(current, field) !== null) {
       fieldErrors.set({ ...current, schedule: null });
     }
+    feedback.set(null);
   };
 
   const onSubmit = (event: SubmitEvent) => {
@@ -351,72 +350,45 @@ function AdminAuctionCreateFields(props: {
           }}
         />
         <FieldError id="create-sequence-error" message={sequenceMessage()} />
-        <label for="create-preview">{t("admin-auctions-create-preview")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="create-preview"
+          label={t("admin-auctions-create-preview")}
           name="preview_scheduled_at"
-          autocomplete="off"
           type="datetime-local"
-          required
+          autocomplete="off"
+          required={true}
           disabled={frozen()}
-          aria-invalid={previewIssue() !== null ? "true" : "false"}
-          aria-describedby={previewIssue() !== null ? "create-preview-error" : undefined}
+          error={previewMessage()}
+          errorClass="ui-field__error"
           value={previewScheduledAt()}
-          onInput={(event) => {
-            if (frozen()) {
-              return;
-            }
-            previewScheduledAt.set(event.currentTarget.value);
-            clearScheduleIssue("preview");
-            feedback.set(null);
-          }}
+          onInput={(value) => editSchedule("preview", previewScheduledAt, value)}
         />
-        <FieldError id="create-preview-error" message={previewMessage()} />
-        <label for="create-open">{t("admin-auctions-create-open")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="create-open"
+          label={t("admin-auctions-create-open")}
           name="scheduled_open_at"
-          autocomplete="off"
           type="datetime-local"
-          required
+          autocomplete="off"
+          required={true}
           disabled={frozen()}
-          aria-invalid={openIssue() !== null ? "true" : "false"}
-          aria-describedby={openIssue() !== null ? "create-open-error" : undefined}
+          error={openMessage()}
+          errorClass="ui-field__error"
           value={scheduledOpenAt()}
-          onInput={(event) => {
-            if (frozen()) {
-              return;
-            }
-            scheduledOpenAt.set(event.currentTarget.value);
-            clearScheduleIssue("open");
-            feedback.set(null);
-          }}
+          onInput={(value) => editSchedule("open", scheduledOpenAt, value)}
         />
-        <FieldError id="create-open-error" message={openMessage()} />
-        <label for="create-end">{t("admin-auctions-create-end")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="create-end"
+          label={t("admin-auctions-create-end")}
           name="scheduled_end_at"
-          autocomplete="off"
           type="datetime-local"
-          required
+          autocomplete="off"
+          required={true}
           disabled={frozen()}
-          aria-invalid={endIssue() !== null ? "true" : "false"}
-          aria-describedby={endIssue() !== null ? "create-end-error" : undefined}
+          error={endMessage()}
+          errorClass="ui-field__error"
           value={scheduledEndAt()}
-          onInput={(event) => {
-            if (frozen()) {
-              return;
-            }
-            scheduledEndAt.set(event.currentTarget.value);
-            clearScheduleIssue("end");
-            feedback.set(null);
-          }}
+          onInput={(value) => editSchedule("end", scheduledEndAt, value)}
         />
-        <FieldError id="create-end-error" message={endMessage()} />
         <button class="ui-button" type="submit" disabled={frozen()}>
           {busy() ? t("admin-action-working") : t("admin-auctions-create-submit")}
         </button>

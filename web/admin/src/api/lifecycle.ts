@@ -11,12 +11,13 @@ import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy"
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
+import { type AdminAuctionCommandPreparation, decodeAuctionCommandResponse } from "./auctions";
 import {
-  type AdminAuctionCommandPreparation,
-  decodeAuctionCommandResponse,
-  sendAuctionEdit,
-} from "./auctions";
-import { type AdminWriteFailure, writeNotSent, writeOutcomeUnknown } from "./failure";
+  type AdminWriteFailure,
+  writeAdminReceipt,
+  writeNotSent,
+  writeOutcomeUnknown,
+} from "./failure";
 import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
@@ -79,10 +80,9 @@ export async function executeAdminAuctionLifecycle(
     return err(writeNotSent("invalid_request"));
   }
   const url = `/api/v1/admin/auctions/${auctionId}/${action}`;
-  const payload = await sendAuctionEdit(
+  const payload = await writeAdminReceipt(
     host,
-    "POST",
-    url,
+    { url, method: "POST", endpoint: "general" },
     prepared.value,
     apiResponseSchema(AdminAuctionLifecycleResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,

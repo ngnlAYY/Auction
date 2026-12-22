@@ -16,12 +16,11 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, Show, Switch } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { is } from "valibot";
 
 import { LISTING_MAX_OFFSET } from "../../api/consignment/list";
@@ -30,6 +29,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { type Column, DataTable } from "../data-table";
 import { FieldMessage, SelectFilter } from "../fields";
 import { FilterEmptyState } from "../filter-empty";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
@@ -178,39 +178,34 @@ export function page(): JSX.Element {
           </button>
         </Show>
       </div>
-      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
-        <Match when={loadError()}>
-          {(error) => (
-            <AsyncState
-              kind="error"
-              title={consignmentErrorMessage(error().code)}
-              retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
+      <PageStates
+        loading={t("consignment-loading")}
+        error={loadError()}
+        message={consignmentErrorMessage}
+        onRetry={() => advanceCommandReload(refresh)}
+        ready={loadedPage()}
+      >
+        {(ready) => (
+          <>
+            <ListingTable
+              listingPage={ready()}
+              onClearFilters={hasActiveFilters() ? clearFilters : null}
             />
-          )}
-        </Match>
-        <Match when={loadedPage()}>
-          {(ready) => (
-            <>
-              <ListingTable
-                listingPage={ready()}
-                onClearFilters={hasActiveFilters() ? clearFilters : null}
+            <Show when={ready().total > 0}>
+              <AdminPager
+                pagination={pagination}
+                page={ready().page}
+                pageSize={ready().page_size}
+                total={ready().total}
+                label={t("consignment-admin-title")}
+                onPageChange={(nextPage) =>
+                  query.push({ ...query.state.peek(), page: BigInt(nextPage) })
+                }
               />
-              <Show when={ready().total > 0}>
-                <AdminPager
-                  pagination={pagination}
-                  page={ready().page}
-                  pageSize={ready().page_size}
-                  total={ready().total}
-                  label={t("consignment-admin-title")}
-                  onPageChange={(nextPage) =>
-                    query.push({ ...query.state.peek(), page: BigInt(nextPage) })
-                  }
-                />
-              </Show>
-            </>
-          )}
-        </Match>
-      </Switch>
+            </Show>
+          </>
+        )}
+      </PageStates>
     </section>
   );
 }

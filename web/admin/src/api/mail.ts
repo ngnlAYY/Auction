@@ -31,6 +31,7 @@ import {
   getAdminReceipt,
   getOkResponse,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -245,22 +246,16 @@ export async function setMailPaused(
   prepared: PreparedMailPauseCommand,
   signal: AbortSignal,
 ): Promise<Result<AdminMailPolling, AdminWriteFailure>> {
-  const response = await sendPreparedJsonWrite(
+  const payload = await writeAdminReceipt(
     host,
     { url: "/api/v1/admin/mail/polling", method: "PUT", endpoint: "general" },
     prepared.body,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const payload = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(StrictMailStateSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!payload.ok) {
-    return err(writeOutcomeUnknown(payload.error));
+    return err(payload.error);
   }
   const updated = decodeMailState(payload.value.data);
   if (!updated.ok) {

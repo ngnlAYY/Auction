@@ -5,11 +5,10 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, Match, Show, Switch } from "solid-js";
+import { createEffect, Show } from "solid-js";
 
 import {
   fetchRealtimeEventPage,
@@ -21,6 +20,7 @@ import {
 } from "../../api/realtime";
 import { ActionFeedbackNotice } from "../action-feedback";
 import { useAdminSessionHost } from "../auth/shell";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPageWithState, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -361,29 +361,22 @@ function pageWithCopy(): JSX.Element {
             onLoad={loadEvents}
           />
           <Show when={eventAllowed()}>
-            <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
-              <Match when={eventError()}>
-                {(error) => (
-                  <AsyncState
-                    kind="error"
-                    title={adminApiErrorMessage(error().code)}
-                    // 错误态提供页内重试入口：仅重载事件分区（含总览计数）。
-                    retry={{ label: t("admin-retry"), onRetry: () => bumpRefresh(eventRefresh) }}
-                  />
-                )}
-              </Match>
-              <Match when={eventPage()}>
-                {(page) => (
-                  <RealtimeEventTable
-                    page={page()}
-                    filtered={realtimeQueryEventFiltered(queryState())}
-                    onClearFilters={() =>
-                      query.push(realtimeQueryWithoutEventFilters(queryState()))
-                    }
-                  />
-                )}
-              </Match>
-            </Switch>
+            <PageStates
+              loading={t("realtime-loading")}
+              error={eventError()}
+              message={adminApiErrorMessage}
+              // 错误态提供页内重试入口：仅重载事件分区（含总览计数）。
+              onRetry={() => bumpRefresh(eventRefresh)}
+              ready={eventPage()}
+            >
+              {(page) => (
+                <RealtimeEventTable
+                  page={page()}
+                  filtered={realtimeQueryEventFiltered(queryState())}
+                  onClearFilters={() => query.push(realtimeQueryWithoutEventFilters(queryState()))}
+                />
+              )}
+            </PageStates>
             <Show when={eventPage()}>
               {(page) => (
                 <AdminPager
@@ -409,35 +402,30 @@ function pageWithCopy(): JSX.Element {
               <p>{t("realtime-lag-note")}</p>
             </div>
           </div>
-          <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
-            <Match when={lagError()}>
-              {(error) => (
-                <AsyncState
-                  kind="error"
-                  title={adminApiErrorMessage(error().code)}
-                  // 错误态提供页内重试入口：仅重载 lag 分区。
-                  retry={{ label: t("admin-retry"), onRetry: () => bumpRefresh(lagRefresh) }}
+          <PageStates
+            loading={t("realtime-loading")}
+            error={lagError()}
+            message={adminApiErrorMessage}
+            // 错误态提供页内重试入口：仅重载 lag 分区。
+            onRetry={() => bumpRefresh(lagRefresh)}
+            ready={lagPage()}
+          >
+            {(page) => (
+              <>
+                <RealtimeLagTable page={page()} />
+                <AdminPager
+                  pagination={lagPagination}
+                  page={page().pagination.page}
+                  pageSize={page().pagination.page_size}
+                  total={page().pagination.total}
+                  label={t("realtime-lag-title")}
+                  onPageChange={(nextPage) => {
+                    query.push({ ...queryState(), lagPage: BigInt(nextPage) });
+                  }}
                 />
-              )}
-            </Match>
-            <Match when={lagPage()}>
-              {(page) => (
-                <>
-                  <RealtimeLagTable page={page()} />
-                  <AdminPager
-                    pagination={lagPagination}
-                    page={page().pagination.page}
-                    pageSize={page().pagination.page_size}
-                    total={page().pagination.total}
-                    label={t("realtime-lag-title")}
-                    onPageChange={(nextPage) => {
-                      query.push({ ...queryState(), lagPage: BigInt(nextPage) });
-                    }}
-                  />
-                </>
-              )}
-            </Match>
-          </Switch>
+              </>
+            )}
+          </PageStates>
         </section>
 
         <section class="admin-realtime-section" aria-labelledby="realtime-failures-title">
@@ -459,30 +447,25 @@ function pageWithCopy(): JSX.Element {
             />
           </div>
           <Show when={failureAllowed()}>
-            <Switch fallback={<AsyncState kind="loading" title={t("realtime-loading")} />}>
-              <Match when={failureError()}>
-                {(error) => (
-                  <AsyncState
-                    kind="error"
-                    title={adminApiErrorMessage(error().code)}
-                    retry={{ label: t("admin-retry"), onRetry: retryFailureRead }}
-                  />
-                )}
-              </Match>
-              <Match when={failurePage()}>
-                {(page) => (
-                  <RealtimeFailureTable
-                    page={page()}
-                    onSelect={selectFailure}
-                    filtered={realtimeQueryFailureFiltered(queryState())}
-                    onClearFilters={() => {
-                      query.push(realtimeQueryWithoutFailureFilters(queryState()));
-                      selectedFailure.set(null);
-                    }}
-                  />
-                )}
-              </Match>
-            </Switch>
+            <PageStates
+              loading={t("realtime-loading")}
+              error={failureError()}
+              message={adminApiErrorMessage}
+              onRetry={retryFailureRead}
+              ready={failurePage()}
+            >
+              {(page) => (
+                <RealtimeFailureTable
+                  page={page()}
+                  onSelect={selectFailure}
+                  filtered={realtimeQueryFailureFiltered(queryState())}
+                  onClearFilters={() => {
+                    query.push(realtimeQueryWithoutFailureFilters(queryState()));
+                    selectedFailure.set(null);
+                  }}
+                />
+              )}
+            </PageStates>
           </Show>
           <Show when={notice()}>
             {(feedback) => (

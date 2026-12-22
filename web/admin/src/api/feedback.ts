@@ -17,19 +17,15 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  decodeAdminReceipt,
   getAdminReceipt,
   invalidResponseError,
+  writeAdminReceipt,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
 import { validate as validatePagination, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import {
-  type PreparedJsonCommand,
-  prepareJsonCommandOnce,
-  sendPreparedJsonWrite,
-} from "./transport";
+import { type PreparedJsonCommand, prepareJsonCommandOnce } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
 import { validAdminTime, validCount, validSafeText } from "./validation";
 
@@ -204,7 +200,7 @@ export async function submitAdminFeedbackDisposition(
   if (!prepared.ok) {
     return err(prepared.error);
   }
-  const response = await sendPreparedJsonWrite(
+  const decoded = await writeAdminReceipt(
     host,
     {
       url: `/api/v1/admin/feedback/${canonicalFeedbackId}/disposition`,
@@ -212,18 +208,12 @@ export async function submitAdminFeedbackDisposition(
       endpoint: "general",
     },
     prepared.value,
-    signal,
-  );
-  if (!response.ok) {
-    return err(response.error);
-  }
-  const decoded = decodeAdminReceipt(
-    response.value,
     apiResponseSchema(AdminFeedbackDispositionResponseSchema),
     ADMIN_INTEGER_FIELD_POLICY,
+    signal,
   );
   if (!decoded.ok) {
-    return err(writeOutcomeUnknown(decoded.error));
+    return err(decoded.error);
   }
   const result = decoded.value.data.feedback;
   if (

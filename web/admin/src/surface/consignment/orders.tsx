@@ -8,12 +8,11 @@ import { type QueryPair, type QueryState, useQueryState } from "@auction/web-sha
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 
 import { LISTING_MAX_OFFSET } from "../../api/consignment/list";
 import {
@@ -25,16 +24,14 @@ import { useAdminSessionHost } from "../auth/shell";
 import { type Column, DataTable } from "../data-table";
 import { SelectFilter } from "../fields";
 import { FilterEmptyState } from "../filter-empty";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import { parseChoice, parsePage, pushPage, pushText } from "../query/primitives";
 import { useSectionReads } from "../section-reads";
 import { orderKindKey, orderStateBadgeClass, orderStateKey } from "./order-labels";
-import {
-  ConsignmentListHeader,
-  consignmentErrorMessage,
-} from "./presentation";
+import { ConsignmentListHeader, consignmentErrorMessage } from "./presentation";
 
 const FILTER_KEYS = ["order_world", "order_state", "order_page"] as const;
 
@@ -127,49 +124,41 @@ export function page(): JSX.Element {
           </button>
         </Show>
       </div>
-      <Switch fallback={<AsyncState kind="loading" title={t("consignment-loading")} />}>
-        <Match when={loadError()}>
-          {(error) => (
-            <AsyncState
-              kind="error"
-              title={consignmentErrorMessage(error().code)}
-              retry={{
-                label: t("admin-retry"),
-                onRetry: () => {
-                  // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
-                  if (loadError()?.code === "invalid_query") {
-                    query.push({ ...query.state.peek(), page: 1n, duplicate: false });
-                    return;
-                  }
-                  advanceCommandReload(refresh);
-                },
-              }}
+      <PageStates
+        loading={t("consignment-loading")}
+        error={loadError()}
+        message={consignmentErrorMessage}
+        onRetry={() => {
+          // 重复筛选键由地址本身决定，重取同一地址只会再次失败；改写为规范地址。
+          if (loadError()?.code === "invalid_query") {
+            query.push({ ...query.state.peek(), page: 1n, duplicate: false });
+            return;
+          }
+          advanceCommandReload(refresh);
+        }}
+        ready={loadedPage()}
+      >
+        {(ready) => (
+          <>
+            <OrderTable
+              orderPage={ready()}
+              onClearFilters={hasActiveFilters() ? clearFilters : null}
             />
-          )}
-        </Match>
-        <Match when={loadedPage()}>
-          {(ready) => (
-            <>
-              <OrderTable
-                orderPage={ready()}
-                onClearFilters={hasActiveFilters() ? clearFilters : null}
+            <Show when={ready().total > 0}>
+              <AdminPager
+                pagination={pagination}
+                page={ready().page}
+                pageSize={ready().page_size}
+                total={ready().total}
+                label={t("consignment-orders-title")}
+                onPageChange={(nextPage) =>
+                  query.push({ ...query.state.peek(), page: BigInt(nextPage) })
+                }
               />
-              <Show when={ready().total > 0}>
-                <AdminPager
-                  pagination={pagination}
-                  page={ready().page}
-                  pageSize={ready().page_size}
-                  total={ready().total}
-                  label={t("consignment-orders-title")}
-                  onPageChange={(nextPage) =>
-                    query.push({ ...query.state.peek(), page: BigInt(nextPage) })
-                  }
-                />
-              </Show>
-            </>
-          )}
-        </Match>
-      </Switch>
+            </Show>
+          </>
+        )}
+      </PageStates>
     </section>
   );
 }
@@ -222,9 +211,7 @@ const ORDER_COLUMNS: readonly Column<AdminOrderV2>[] = [
     label: () => t("consignment-price"),
     class: "ui-table__num",
     cell: (order) => (
-      <>
-        {order().price === null ? t("value-empty") : formatCreditAmountFull(order().price ?? 0)}
-      </>
+      <>{order().price === null ? t("value-empty") : formatCreditAmountFull(order().price ?? 0)}</>
     ),
   },
   {

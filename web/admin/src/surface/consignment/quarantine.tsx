@@ -10,7 +10,6 @@ import type {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { KvRow } from "@auction/web-shared/ui/components/kv";
-import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -26,7 +25,7 @@ import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
-import { byRouteParam, RecordBody, useRecordRead } from "../record";
+import { byRouteParam, RecordBody, RecordHeader, useRecordRead } from "../record";
 import { consignmentErrorMessage } from "./presentation";
 import {
   boolLabel,
@@ -132,18 +131,12 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
 
   return (
     <section class="ui-page" aria-labelledby="admin-quarantine-title">
-      <PageHeader
+      <RecordHeader
         title={t("consignment-quarantine-title")}
         headingId="admin-quarantine-title"
-        focusable={true}
         back={{ label: t("consignment-admin-title"), href: "/consignment" }}
-        actions={
-          <Show when={record.value()}>
-            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
-              {t("admin-record-refresh")}
-            </button>
-          </Show>
-        }
+        read={record}
+        refresh={refresh}
       />
       <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
       <PendingCommandPanel owner={commands} />
@@ -174,11 +167,15 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
 function QuarantineSummary(props: { readonly detail: QuarantineDetail }): JSX.Element {
   return (
     <dl class="ui-kv">
-      <KvRow term={t("consignment-quarantine-id")}><code>{props.detail.quarantine_id}</code></KvRow>
+      <KvRow term={t("consignment-quarantine-id")}>
+        <code>{props.detail.quarantine_id}</code>
+      </KvRow>
       <KvRow term={t("consignment-quarantine-state")}>{t(STATE_KEYS[props.detail.state])}</KvRow>
       <KvRow term={t("consignment-quarantine-reason")}>{t(REASON_KEYS[props.detail.reason])}</KvRow>
       <KvRow term={t("consignment-quarantine-world")}>{adminWorldLabel(props.detail.world)}</KvRow>
-      <KvRow term={t("consignment-quarantine-mid")}><code>{props.detail.external_mid}</code></KvRow>
+      <KvRow term={t("consignment-quarantine-mid")}>
+        <code>{props.detail.external_mid}</code>
+      </KvRow>
     </dl>
   );
 }

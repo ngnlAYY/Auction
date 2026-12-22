@@ -10,23 +10,21 @@ import {
 } from "@auction/contracts/dto/admin/returns";
 import { WORLDS } from "@auction/contracts/dto/world";
 import type { QueryState } from "@auction/web-shared/net/query";
-import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Link, useRouter } from "@auction/web-shared/router";
-import { rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Link } from "@auction/web-shared/router";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
-import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { Show } from "solid-js";
 import { fetchSettlementReturns } from "../../api/returns";
 import { useAdminSessionHost } from "../auth/shell";
 import { type Column, DataTable } from "../data-table";
 import { SelectField, SelectFilter } from "../fields";
 import { FilterEmptyState } from "../filter-empty";
+import { IdLookupForm } from "../id-lookup";
+import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
@@ -39,7 +37,6 @@ import {
   useReturnsQueryState,
 } from "../query/returns";
 import { useSectionReads } from "../section-reads";
-import { useFocusField } from "../validation";
 import {
   kindKey,
   label,
@@ -58,21 +55,6 @@ export function page(): JSX.Element {
   const queryState = query.state;
   const refresh = createCommandReload();
   const commands = usePendingCommands(refresh, (entity) => entity.startsWith("settlement-return:"));
-  const lookup = createCell("");
-  const lookupInvalid = createCell(false);
-  const focusField = useFocusField();
-  const router = useRouter();
-  const openLookup = (event: SubmitEvent): void => {
-    event.preventDefault();
-    const target = rustTrim(lookup());
-    if (!validUuid(target)) {
-      lookupInvalid.set(true);
-      focusField("settlement-return-lookup-id");
-      return;
-    }
-    lookupInvalid.set(false);
-    router.push(`/settlement-returns/${target}`);
-  };
   const pagination = useAdminPagination("settlement-returns", ["page_size"], 100, 10_000);
   const returns = useAdminPage(
     pagination,
@@ -97,33 +79,13 @@ export function page(): JSX.Element {
           <summary class="ui-disclosure__summary">{t("settlement-return-intro-toggle")}</summary>
           <p class="ui-panel__note">{t("settlement-return-intro")}</p>
         </details>
-        <form class="ui-toolbar" onSubmit={openLookup}>
-          <div class="ui-field admin-lookup-field">
-            <label class="ui-field__label" for="settlement-return-lookup-id">
-              {t("settlement-return-lookup-label")}
-            </label>
-            <input
-              class="ui-input admin-lookup-input"
-              id="settlement-return-lookup-id"
-              type="text"
-              value={lookup()}
-              aria-invalid={lookupInvalid() ? "true" : "false"}
-              aria-describedby={lookupInvalid() ? "settlement-return-lookup-error" : undefined}
-              onInput={(event) => {
-                lookup.set(event.currentTarget.value);
-                lookupInvalid.set(false);
-              }}
-            />
-            <Show when={lookupInvalid()}>
-              <p id="settlement-return-lookup-error" class="ui-field__error" role="alert">
-                {t("settlement-return-lookup-invalid")}
-              </p>
-            </Show>
-          </div>
-          <button class="ui-button" type="submit">
-            {t("settlement-return-lookup-open")}
-          </button>
-        </form>
+        <IdLookupForm
+          id="settlement-return-lookup"
+          label={t("settlement-return-lookup-label")}
+          invalidMessage={t("settlement-return-lookup-invalid")}
+          submitLabel={t("settlement-return-lookup-open")}
+          base="/settlement-returns"
+        />
         <div class="ui-toolbar ui-toolbar--card">
           <SelectField
             label={t("settlement-return-filter-scope")}
@@ -188,38 +150,33 @@ export function page(): JSX.Element {
             }}
           />
         </div>
-        <Switch fallback={<AsyncState kind="loading" title={t("settlement-return-loading")} />}>
-          <Match when={loadError()}>
-            {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
+        <PageStates
+          loading={t("settlement-return-loading")}
+          error={loadError()}
+          message={adminApiErrorMessage}
+          onRetry={() => advanceCommandReload(refresh)}
+          ready={readyPage()}
+        >
+          {(page) => (
+            <>
+              <ReturnsTable
+                page={page()}
+                filtered={returnsQueryFiltered(current())}
+                onClearFilters={() => query.push(returnsQueryCleared(queryState()))}
               />
-            )}
-          </Match>
-          <Match when={readyPage()}>
-            {(page) => (
-              <>
-                <ReturnsTable
-                  page={page()}
-                  filtered={returnsQueryFiltered(current())}
-                  onClearFilters={() => query.push(returnsQueryCleared(queryState()))}
-                />
-                <AdminPager
-                  pagination={pagination}
-                  page={page().pagination.page}
-                  pageSize={page().pagination.page_size}
-                  total={page().pagination.total}
-                  label={t("settlement-return-pagination")}
-                  onPageChange={(nextPage) => {
-                    query.push({ ...queryState(), page: BigInt(nextPage) });
-                  }}
-                />
-              </>
-            )}
-          </Match>
-        </Switch>
+              <AdminPager
+                pagination={pagination}
+                page={page().pagination.page}
+                pageSize={page().pagination.page_size}
+                total={page().pagination.total}
+                label={t("settlement-return-pagination")}
+                onPageChange={(nextPage) => {
+                  query.push({ ...queryState(), page: BigInt(nextPage) });
+                }}
+              />
+            </>
+          )}
+        </PageStates>
       </section>
     </PendingCommandsContext>
   );

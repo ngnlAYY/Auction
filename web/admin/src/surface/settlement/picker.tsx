@@ -1,7 +1,6 @@
 // Admin 结算报表的世界、期号选择器与目录分页。
 
 import { isWorld } from "@auction/contracts/dto/world";
-import type { Cell } from "@auction/web-shared/reactive/cell";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -11,25 +10,15 @@ import type {
   AdminSettlementCatalogPage,
 } from "../../api/settlement-catalog";
 import { AdminPager, type AdminPagination } from "../pagination";
-import { type AdminActionFeedback, adminWorldLabel, formatAdminTime } from "../presentation";
-import { resetDetailState } from "./page-model";
+import { adminWorldLabel, formatAdminTime } from "../presentation";
+import { resetDetailState, type SettlementSelectionCells } from "./page-model";
 import { pushSettlementQuery, settlementQueryDefault } from "./query";
-import type { RecoveryConfirmationDraft } from "./recovery";
 
 interface AdminSettlementPickerProps {
   readonly catalog: AdminSettlementCatalogPage | null;
   /** 事件发生时页面仍接纳当前地址；前进/后退后的恢复 effect 可能尚未应用。 */
   readonly isCurrent: () => boolean;
-  readonly worldFilter: Cell<string>;
-  readonly requestedSequence: Cell<number | null>;
-  readonly selectedAuctionId: Cell<string>;
-  readonly catalogPage: Cell<number>;
-  readonly lotPage: Cell<number>;
-  readonly recoveryPage: Cell<number>;
-  readonly confirmation: Cell<RecoveryConfirmationDraft | null>;
-  readonly reason: Cell<string>;
-  readonly actionFeedback: Cell<AdminActionFeedback | null>;
-  readonly selectionGeneration: Cell<number>;
+  readonly cells: SettlementSelectionCells;
 }
 
 /** 世界与期号选择器；切换任一项都会复位详情上下文并写入新的地址。 */
@@ -44,7 +33,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
         <select
           class="ui-input ui-input--select"
           id="settlement-world"
-          value={props.worldFilter()}
+          value={props.cells.worldFilter()}
           onChange={(event) => {
             if (!props.isCurrent()) {
               return;
@@ -53,18 +42,11 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
             if (nextWorld !== "all" && !isWorld(nextWorld)) {
               return;
             }
-            props.worldFilter.set(nextWorld);
-            props.requestedSequence.set(null);
-            props.selectedAuctionId.set("");
-            props.catalogPage.set(1);
-            resetDetailState(
-              props.lotPage,
-              props.recoveryPage,
-              props.confirmation,
-              props.reason,
-              props.actionFeedback,
-              props.selectionGeneration,
-            );
+            props.cells.worldFilter.set(nextWorld);
+            props.cells.requestedSequence.set(null);
+            props.cells.selectedAuctionId.set("");
+            props.cells.catalogPage.set(1);
+            resetDetailState(props.cells);
             pushSettlementQuery({ ...settlementQueryDefault(), worldId: nextWorld });
           }}
         >
@@ -79,7 +61,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
           class="ui-input ui-input--select"
           id="settlement-period"
           disabled={periodDisabled()}
-          value={props.selectedAuctionId()}
+          value={props.cells.selectedAuctionId()}
           onChange={(event) => {
             if (!props.isCurrent()) {
               return;
@@ -89,21 +71,14 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
             if (selected === undefined) {
               return;
             }
-            props.selectedAuctionId.set(selected.auctionId);
-            props.requestedSequence.set(selected.sequence);
-            resetDetailState(
-              props.lotPage,
-              props.recoveryPage,
-              props.confirmation,
-              props.reason,
-              props.actionFeedback,
-              props.selectionGeneration,
-            );
+            props.cells.selectedAuctionId.set(selected.auctionId);
+            props.cells.requestedSequence.set(selected.sequence);
+            resetDetailState(props.cells);
             pushSettlementQuery({
-              worldId: props.worldFilter(),
+              worldId: props.cells.worldFilter(),
               auctionId: selected.auctionId,
               sequence: selected.sequence,
-              page: props.catalogPage(),
+              page: props.cells.catalogPage(),
             });
           }}
         >
@@ -116,9 +91,9 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
                 // 补查可能在 select 的值已应用之后才把目标场次加入选项。
                 <option
                   value={entry().auctionId}
-                  selected={entry().auctionId === props.selectedAuctionId()}
+                  selected={entry().auctionId === props.cells.selectedAuctionId()}
                 >
-                  {periodOptionLabel(entry(), props.worldFilter() === "all")}
+                  {periodOptionLabel(entry(), props.cells.worldFilter() === "all")}
                 </option>
               )}
             </For>
@@ -135,16 +110,7 @@ interface AdminSettlementCatalogPagerProps {
   readonly total: number;
   readonly pagination: AdminPagination;
   readonly isCurrent: () => boolean;
-  readonly worldFilter: Cell<string>;
-  readonly requestedSequence: Cell<number | null>;
-  readonly selectedAuctionId: Cell<string>;
-  readonly catalogPage: Cell<number>;
-  readonly lotPage: Cell<number>;
-  readonly recoveryPage: Cell<number>;
-  readonly confirmation: Cell<RecoveryConfirmationDraft | null>;
-  readonly reason: Cell<string>;
-  readonly actionFeedback: Cell<AdminActionFeedback | null>;
-  readonly selectionGeneration: Cell<number>;
+  readonly cells: SettlementSelectionCells;
 }
 
 /** 目录分页器；数量变化只重置目录页，翻页则清空场次选择。 */
@@ -160,11 +126,11 @@ export function AdminSettlementCatalogPager(props: AdminSettlementCatalogPagerPr
       onSizeReset={() => {
         // 数量只重置目录页；返回 true 让 AdminPager 跳过常规翻页回调，
         // 保持选定场次、两个报告分页及未结束的命令上下文。
-        props.catalogPage.set(1);
+        props.cells.catalogPage.set(1);
         pushSettlementQuery({
-          worldId: props.worldFilter(),
-          auctionId: props.selectedAuctionId(),
-          sequence: props.requestedSequence(),
+          worldId: props.cells.worldFilter(),
+          auctionId: props.cells.selectedAuctionId(),
+          sequence: props.cells.requestedSequence(),
           page: 1,
         });
         return true;
@@ -173,20 +139,13 @@ export function AdminSettlementCatalogPager(props: AdminSettlementCatalogPagerPr
         if (!props.isCurrent()) {
           return;
         }
-        props.catalogPage.set(nextPage);
-        props.requestedSequence.set(null);
-        props.selectedAuctionId.set("");
-        resetDetailState(
-          props.lotPage,
-          props.recoveryPage,
-          props.confirmation,
-          props.reason,
-          props.actionFeedback,
-          props.selectionGeneration,
-        );
+        props.cells.catalogPage.set(nextPage);
+        props.cells.requestedSequence.set(null);
+        props.cells.selectedAuctionId.set("");
+        resetDetailState(props.cells);
         pushSettlementQuery({
           ...settlementQueryDefault(),
-          worldId: props.worldFilter(),
+          worldId: props.cells.worldFilter(),
           page: nextPage,
         });
       }}

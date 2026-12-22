@@ -282,51 +282,29 @@ export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
 
 export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Element {
   return (
-    <SupportSection
+    <TableSection
       id="support-bids-title"
       title={t("support-bids-title")}
-      count={bids.length}
       open
-    >
-      <Show
-        when={bids.length === 0}
-        fallback={
-          <ColumnTable
-            layout="admin-support-bids"
-            widths={[18, 10, 10, 12, 12, 18, 20]}
-            rows={bids}
-            columns={BID_COLUMNS}
-          />
-        }
-      >
-        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
-      </Show>
-    </SupportSection>
+      layout="admin-support-bids"
+      widths={[18, 10, 10, 12, 12, 18, 20]}
+      rows={bids}
+      columns={BID_COLUMNS}
+    />
   );
 }
 
 export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Element {
   return (
-    <SupportSection
+    <TableSection
       id="support-deals-title"
       title={t("support-deals-title")}
-      count={deals.length}
       open
-    >
-      <Show
-        when={deals.length === 0}
-        fallback={
-          <ColumnTable
-            layout="admin-support-deals"
-            widths={[18, 26, 10, 10, 14, 22]}
-            rows={deals}
-            columns={DEAL_COLUMNS}
-          />
-        }
-      >
-        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
-      </Show>
-    </SupportSection>
+      layout="admin-support-deals"
+      widths={[18, 26, 10, 10, 14, 22]}
+      rows={deals}
+      columns={DEAL_COLUMNS}
+    />
   );
 }
 
@@ -334,49 +312,27 @@ export function obligations(
   obligations: readonly AdminPlayerSupportObligationResponse[],
 ): JSX.Element {
   return (
-    <SupportSection
+    <TableSection
       id="support-obligations-title"
       title={t("support-obligations-title")}
-      count={obligations.length}
-    >
-      <Show
-        when={obligations.length === 0}
-        fallback={
-          <ColumnTable
-            layout="admin-support-obligations"
-            widths={[18, 16, 10, 12, 12, 14, 18]}
-            rows={obligations}
-            columns={OBLIGATION_COLUMNS}
-          />
-        }
-      >
-        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
-      </Show>
-    </SupportSection>
+      layout="admin-support-obligations"
+      widths={[18, 16, 10, 12, 12, 14, 18]}
+      rows={obligations}
+      columns={OBLIGATION_COLUMNS}
+    />
   );
 }
 
 export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
   return (
-    <SupportSection
+    <TableSection
       id="support-deliveries-title"
       title={t("support-deliveries-title")}
-      count={deliveries.length}
-    >
-      <Show
-        when={deliveries.length === 0}
-        fallback={
-          <ColumnTable
-            layout="admin-support-deliveries"
-            widths={[10, 20, 14, 12, 12, 12, 20]}
-            rows={deliveries}
-            columns={DELIVERY_COLUMNS}
-          />
-        }
-      >
-        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
-      </Show>
-    </SupportSection>
+      layout="admin-support-deliveries"
+      widths={[10, 20, 14, 12, 12, 12, 20]}
+      rows={deliveries}
+      columns={DELIVERY_COLUMNS}
+    />
   );
 }
 
@@ -384,25 +340,14 @@ export function notifications(
   notifications: readonly AdminPlayerSupportNotificationResponse[],
 ): JSX.Element {
   return (
-    <SupportSection
+    <TableSection
       id="support-notifications-title"
       title={t("support-notifications-title")}
-      count={notifications.length}
-    >
-      <Show
-        when={notifications.length === 0}
-        fallback={
-          <ColumnTable
-            layout="admin-support-notifications"
-            widths={[18, 10, 14, 12, 12, 18, 16]}
-            rows={notifications}
-            columns={NOTIFICATION_COLUMNS}
-          />
-        }
-      >
-        <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
-      </Show>
-    </SupportSection>
+      layout="admin-support-notifications"
+      widths={[18, 10, 14, 12, 12, 18, 16]}
+      rows={notifications}
+      columns={NOTIFICATION_COLUMNS}
+    />
   );
 }
 
@@ -447,24 +392,36 @@ function ColumnTable<R>(props: {
   );
 }
 
-interface SupportSectionProps {
+/** 支持分区外壳：details 折叠，summary 里显示标题与条数；手机上只默认展开出价与成交。 */
+function TableSection<R>(props: {
   readonly id: string;
   readonly title: string;
-  readonly count: number;
   readonly open?: boolean;
-  readonly children: JSX.Element;
-}
-
-/** 支持分区外壳：details 折叠，summary 里显示标题与条数；手机上只默认展开出价与成交。 */
-function SupportSection(props: SupportSectionProps): JSX.Element {
+  readonly layout: string;
+  readonly widths: readonly number[];
+  readonly rows: readonly R[];
+  readonly columns: readonly Column<R>[];
+}): JSX.Element {
   return (
     <section class="ui-section admin-support-section" aria-labelledby={props.id}>
       <details class="admin-support-section__details" open={props.open === true}>
         <summary class="admin-support-section__summary">
           <h2 id={props.id}>{props.title}</h2>
-          <span class="admin-support-section__count">{props.count}</span>
+          <span class="admin-support-section__count">{props.rows.length}</span>
         </summary>
-        {props.children}
+        <Show
+          when={props.rows.length === 0}
+          fallback={
+            <ColumnTable
+              layout={props.layout}
+              widths={props.widths}
+              rows={props.rows}
+              columns={props.columns}
+            />
+          }
+        >
+          <AsyncState kind="empty" variant="embedded" title={t("support-empty")} />
+        </Show>
       </details>
     </section>
   );

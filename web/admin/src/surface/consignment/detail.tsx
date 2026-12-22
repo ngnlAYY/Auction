@@ -5,7 +5,6 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { type RoutePageProps, useRouter } from "@auction/web-shared/router";
-import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show, untrack } from "solid-js";
@@ -15,7 +14,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import { FieldMessage } from "../fields";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
-import { byRouteParam, RecordBody, useRecordRead } from "../record";
+import { byRouteParam, RecordBody, RecordHeader, useRecordRead } from "../record";
 import { DelistAction, type DelistFeedback } from "./actions";
 import { ListingDetailSections } from "./detail-sections";
 import { lossCasePath, PositionLossEntry } from "./position-loss";
@@ -51,18 +50,12 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
 
   return (
     <section class="ui-page" aria-labelledby="consignment-detail-title">
-      <PageHeader
+      <RecordHeader
         title={heading()}
         headingId="consignment-detail-title"
-        focusable={true}
         back={{ label: t("consignment-admin-title"), href: "/consignment" }}
-        actions={
-          <Show when={record.value()}>
-            <button type="button" class="ui-button" onClick={() => advanceCommandReload(refresh)}>
-              {t("admin-record-refresh")}
-            </button>
-          </Show>
-        }
+        read={record}
+        refresh={refresh}
       />
       <Show when={feedback()}>
         {(notice) => {
