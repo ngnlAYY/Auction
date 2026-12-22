@@ -1,6 +1,6 @@
 // 排期草稿的版本冻结、原始时间精度与清空行为。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { AdminAuctionResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
@@ -8,6 +8,7 @@ import { err } from "@auction/web-shared/result";
 import { writeFailureFromReply } from "../../../api/api-request-fixture";
 import { success } from "../../../api/auction-contract-fixture.test";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../../test-scope-fixture";
 import { createComponent } from "../../solid-dom-fixture";
 import { withUtc } from "../auction-time-fixture.test";
 import {
@@ -46,48 +47,40 @@ async function withSchedule(
   );
   const initial = success(decode(AdminAuctionResponseSchema, auctionInput()));
   const submitted: (readonly [string, string, string, string, number])[] = [];
-  const clock = spyOn(Date, "now");
-  try {
-    const auctionsApi = await import("../../../api/auctions");
-    const update = spyOn(auctionsApi, "updateAdminAuctionSchedule");
-    try {
-      clock.mockReturnValue(Date.parse("2099-04-01T10:00:00Z"));
-      // Rust 的纯草稿测试没有 HTTP UUID 验证。用同一个 ID 驱动表单，并在该边界观察实际解析结果。
-      update.mockImplementation(async (_host, _command, id, preview, open, end, version) => {
-        submitted.push([id, preview, open, end, version]);
-        return err(
-          await writeFailureFromReply(
-            409,
-            '{"code":"invalid_auction_state","message":"场次状态不允许排期","data":null,"request_id":null}',
-          ),
-        );
-      });
-      await withUtc(async () => {
-        let mounted: Cell<ScheduleDraft | null> | undefined;
-        await withEditor(
-          ({ reload }) => {
-            const draft = createCell(schedule.scheduleDraftFromAuction(initial));
-            mounted = draft;
-            return createComponent(schedule.AdminAuctionScheduleDialog, {
-              draft,
-              // Rust 直接测试两个各自有效的草稿。用对应的版本解锁真实表单中的私有时间解析。
-              get latestVersion() {
-                return draft()?.stateVersion ?? null;
-              },
-              read: { kind: "ready" },
-              notice: createCell<AdminAuctionNotice | null>(null),
-              reloadGeneration: reload,
-            });
+  const clock = spyOnAfterTest(Date, "now");
+  const auctionsApi = await import("../../../api/auctions");
+  const update = spyOnAfterTest(auctionsApi, "updateAdminAuctionSchedule");
+  clock.mockReturnValue(Date.parse("2099-04-01T10:00:00Z"));
+  // Rust 的纯草稿测试没有 HTTP UUID 验证。用同一个 ID 驱动表单，并在该边界观察实际解析结果。
+  update.mockImplementation(async (_host, _command, id, preview, open, end, version) => {
+    submitted.push([id, preview, open, end, version]);
+    return err(
+      await writeFailureFromReply(
+        409,
+        '{"code":"invalid_auction_state","message":"场次状态不允许排期","data":null,"request_id":null}',
+      ),
+    );
+  });
+  await withUtc(async () => {
+    let mounted: Cell<ScheduleDraft | null> | undefined;
+    await withEditor(
+      ({ reload }) => {
+        const draft = createCell(schedule.scheduleDraftFromAuction(initial));
+        mounted = draft;
+        return createComponent(schedule.AdminAuctionScheduleDialog, {
+          draft,
+          // Rust 直接测试两个各自有效的草稿。用对应的版本解锁真实表单中的私有时间解析。
+          get latestVersion() {
+            return draft()?.stateVersion ?? null;
           },
-          (page) => run(page, present(mounted, "排期草稿"), schedule, submitted),
-        );
-      });
-    } finally {
-      update.mockRestore();
-    }
-  } finally {
-    clock.mockRestore();
-  }
+          read: { kind: "ready" },
+          notice: createCell<AdminAuctionNotice | null>(null),
+          reloadGeneration: reload,
+        });
+      },
+      (page) => run(page, present(mounted, "排期草稿"), schedule, submitted),
+    );
+  });
 }
 
 test("a_refresh_does_not_rebase_values_or_version", () =>

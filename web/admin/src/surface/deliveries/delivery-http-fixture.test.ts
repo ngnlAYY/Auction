@@ -7,6 +7,7 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { envelope } from "@auction/web-shared/testing/envelope-fixture";
 import {
   installBrowserRequest,
   installFixtureFetch,
@@ -73,7 +74,7 @@ export function jsonReply(data: unknown, status = 200): Response {
 
 /** 只为决定结果的预览读路径构造替身回执。 */
 export function previewReply(preview: AdminDeliverySentProofPreviewResponse): Response {
-  return jsonReply({ code: "ok", message: "预览准入", data: preview });
+  return jsonReply(envelope(preview, "ok", "预览准入"));
 }
 
 /** 预览的请求与详情相符，默认没有附加责任位。 */

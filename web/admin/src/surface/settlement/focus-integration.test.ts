@@ -2,6 +2,8 @@
 
 import { expect, jest, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { envelope, errorResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   installFixtureFetch,
@@ -10,6 +12,7 @@ import {
 } from "../../api/api-request-fixture";
 import { adminContract } from "../../api/settlement-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { spyOnAfterTest } from "../../test-scope-fixture";
 import { createComponent, createElement, insert, insertNode, settle } from "../solid-dom-fixture";
 import { currentTestDocument } from "../test-dom-fixture";
 import { requireElement, withAdminTree } from "./settlement-tree-fixture.test";
@@ -22,10 +25,8 @@ const RECOVERY = `/api/v1/admin/auctions/${AUCTION_ID}/recovery-report`;
 const RECOVERY_BODY = adminContract("recovery-report")
   .replaceAll("00000000-0000-4000-8000-000000000002", AUCTION_ID)
   .replace('"allowed_commands": []', '"allowed_commands": ["reclaimed"]');
-const CATALOG_REPLY = {
-  code: "ok",
-  message: "结算目录已加载",
-  data: {
+const CATALOG_REPLY = envelope(
+  {
     auctions: [
       {
         auction_id: AUCTION_ID,
@@ -36,7 +37,9 @@ const CATALOG_REPLY = {
     ],
     pagination: { page: 1, page_size: 10, total: 1 },
   },
-};
+  "ok",
+  "结算目录已加载",
+);
 
 for (const foregroundModal of [false, true]) {
   test(
@@ -169,7 +172,7 @@ for (const focusEntered of [false, true]) {
       const pending = Promise.withResolvers<Response>();
       const requests: ReturnType<typeof recordRequest>[] = [];
       let reportReads = 0;
-      const restore = installFixtureFetch(async (input, init) => {
+      tree.requests.installFetchHandler(async (input, init) => {
         const request = recordRequest(input, init);
         requests.push(request);
         switch (new URL(request.url, "https://auction.test").pathname) {
@@ -178,15 +181,7 @@ for (const focusEntered of [false, true]) {
           case REPORT:
             reportReads += 1;
             return reportReads === 1
-              ? Response.json(
-                  {
-                    code: "temporarily_unavailable",
-                    message: "暂不可用",
-                    data: null,
-                    request_id: null,
-                  },
-                  { status: 503 },
-                )
+              ? errorResponse(503, "temporarily_unavailable", "暂不可用")
               : pending.promise;
           case RECOVERY:
             return new Response(RECOVERY_BODY);
@@ -197,7 +192,7 @@ for (const focusEntered of [false, true]) {
       const document = currentTestDocument();
       if (document === null) throw new Error("没有内存文档");
       const query = document.querySelectorAll.bind(document);
-      const modalList = spyOn(document, "querySelectorAll").mockImplementation((selector) => {
+      spyOnAfterTest(document, "querySelectorAll").mockImplementation((selector) => {
         const matches =
           selector === '[role="dialog"][aria-modal="true"]'
             ? tree.elements(
@@ -208,57 +203,55 @@ for (const focusEntered of [false, true]) {
             : query(selector);
         return Object.assign(matches, { item: (index: number) => matches[index] ?? null });
       });
-      try {
-        const open = createCell(false);
-        const dialog = createElement("section", { role: "dialog", "aria-modal": "true" });
-        const modalButton = createElement("button");
-        insertNode(dialog, modalButton);
-        tree.mount(() => {
-          const foreground = createElement("div");
-          insert(foreground, () => (open() ? dialog : null));
-          return [createComponent(page, {}), foreground];
-        });
-        await settle();
-        const retry = requireElement(
-          tree.find((node) => node.id === "settlement-report-retry"),
-          "结算报告重试按钮",
-        );
-        const heading = requireElement(
-          tree.find((node) => node.id === "settlement-report-panel-title"),
-          "结算报告标题",
-        );
-        retry.focus();
-        retry.click();
-        await settle();
-        expect(reportReads).toBe(2);
-        expect(retry.getAttribute("aria-disabled")).toBe("true");
-        open.set(true);
-        await settle();
-        expect(tree.find((node) => node === dialog)).toBe(dialog);
-        // 遮罩挂载比焦点交接早时，旧按钮仍可能持有焦点；这时也不能把焦点交给背景标题。
-        if (focusEntered) modalButton.focus();
-        expect(document.activeElement).toBe(focusEntered ? modalButton : retry);
+      // 断言中途失败时也放行在途读取并让它落定。
+      cleanupAfterTest(async () => {
         pending.resolve(new Response(adminContract("settlement-report")));
         await settle();
-        expect(tree.find((node) => node.id === "settlement-report-retry")).toBeNull();
-        expect(
-          tree.find((node) => node.tag === "td" && node.textContent === "1h 00m"),
-        ).not.toBeNull();
-        expect(heading.focusCount).toBe(0);
-        if (focusEntered) {
-          expect(document.activeElement).toBe(modalButton);
-          expect(modalButton.parentElement).toBe(dialog);
-        }
-        expect(requests.filter(({ url }) => url === REPORT)).toEqual([
-          { method: "GET", url: REPORT, body: "" },
-          { method: "GET", url: REPORT, body: "" },
-        ]);
-      } finally {
-        pending.resolve(new Response(adminContract("settlement-report")));
-        await settle();
-        modalList.mockRestore();
-        restore();
+      });
+      const open = createCell(false);
+      const dialog = createElement("section", { role: "dialog", "aria-modal": "true" });
+      const modalButton = createElement("button");
+      insertNode(dialog, modalButton);
+      tree.mount(() => {
+        const foreground = createElement("div");
+        insert(foreground, () => (open() ? dialog : null));
+        return [createComponent(page, {}), foreground];
+      });
+      await settle();
+      const retry = requireElement(
+        tree.find((node) => node.id === "settlement-report-retry"),
+        "结算报告重试按钮",
+      );
+      const heading = requireElement(
+        tree.find((node) => node.id === "settlement-report-panel-title"),
+        "结算报告标题",
+      );
+      retry.focus();
+      retry.click();
+      await settle();
+      expect(reportReads).toBe(2);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      open.set(true);
+      await settle();
+      expect(tree.find((node) => node === dialog)).toBe(dialog);
+      // 遮罩挂载比焦点交接早时，旧按钮仍可能持有焦点；这时也不能把焦点交给背景标题。
+      if (focusEntered) modalButton.focus();
+      expect(document.activeElement).toBe(focusEntered ? modalButton : retry);
+      pending.resolve(new Response(adminContract("settlement-report")));
+      await settle();
+      expect(tree.find((node) => node.id === "settlement-report-retry")).toBeNull();
+      expect(
+        tree.find((node) => node.tag === "td" && node.textContent === "1h 00m"),
+      ).not.toBeNull();
+      expect(heading.focusCount).toBe(0);
+      if (focusEntered) {
+        expect(document.activeElement).toBe(modalButton);
+        expect(modalButton.parentElement).toBe(dialog);
       }
+      expect(requests.filter(({ url }) => url === REPORT)).toEqual([
+        { method: "GET", url: REPORT, body: "" },
+        { method: "GET", url: REPORT, body: "" },
+      ]);
     });
   });
 }

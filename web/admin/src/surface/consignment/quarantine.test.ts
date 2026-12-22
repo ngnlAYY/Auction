@@ -3,10 +3,10 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { envelopeText, okResponse } from "@auction/web-shared/testing/envelope-fixture";
 
 import {
   createAdminRequestHarness,
-  installFixtureFetch,
   installWriteFetch,
   type RecordedRequest,
   recordRequest,
@@ -67,10 +67,7 @@ function detail(total = 3) {
 }
 
 function success(data: unknown, status = 200, code = "ok") {
-  return {
-    status,
-    body: JSON.stringify({ code, message: "", data }),
-  };
+  return { status, body: envelopeText(data, code) };
 }
 
 const SESSION_RESPONSE = { body: JSON.stringify(TEST_SESSION_BODY) };
@@ -150,18 +147,29 @@ async function withPage(
 ) {
   await withQuarantineTree(`/consignment/deposits/${ID}`, async (tree) => {
     const { quarantinePage } = await loadPage();
-    const restore = installFixtureFetch(async (input, init) => {
+    tree.requests.installFetchHandler(async (input, init) => {
       const reply = route(recordRequest(input, init));
       return new Response(reply.body, { status: reply.status ?? 200 });
     });
-    try {
-      await run(tree, () =>
-        tree.mount(() => quarantinePage({ params: { quarantine_id: ID }, query: {} })),
-      );
-    } finally {
-      restore();
-    }
+    await run(tree, () =>
+      tree.mount(() => quarantinePage({ params: { quarantine_id: ID }, query: {} })),
+    );
   });
+}
+
+/** 详情 GET 与会话复核固定应答；路径以 `suffix` 结尾的 POST 交给 `post`，其余抛错。 */
+function quarantineRoute(suffix: string, post: PageRoute): PageRoute {
+  return (request) => {
+    if (
+      pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
+      request.method === "GET"
+    ) {
+      return success(detail());
+    }
+    if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
+    if (request.method === "POST" && pathOf(request).endsWith(suffix)) return post(request);
+    throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
+  };
 }
 
 function findButton(tree: TreeFixture, text: string) {
@@ -185,31 +193,20 @@ test("观察总数大于返回条数时提示只显示最新一页", async () =>
 
 test("重检回执显示 work ID，并推进详情读取世代", async () => {
   await withPage(
-    (request) => {
-      if (
-        pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
-        request.method === "GET"
-      ) {
-        return success(detail());
-      }
-      if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
-      if (request.method === "POST" && pathOf(request).endsWith("/recheck")) {
-        const commandId = commandIdOf(request);
-        return success(
-          {
-            schema_version: 2,
-            operation: "recheck_quarantine",
-            disposition: "recheck_queued",
-            command_id: commandId,
-            quarantine_id: ID,
-            work_id: "00000000-0000-4000-8000-0000000000e2",
-          },
-          202,
-          "accepted",
-        );
-      }
-      throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
-    },
+    quarantineRoute("/recheck", (request) =>
+      success(
+        {
+          schema_version: 2,
+          operation: "recheck_quarantine",
+          disposition: "recheck_queued",
+          command_id: commandIdOf(request),
+          quarantine_id: ID,
+          work_id: "00000000-0000-4000-8000-0000000000e2",
+        },
+        202,
+        "accepted",
+      ),
+    ),
     async (tree, mount) => {
       mount();
       await settle();
@@ -240,19 +237,9 @@ const BRANCHES = [
 for (const [kind, label, expected] of BRANCHES) {
   test(`${kind} 回执按分支字段展示`, async () => {
     await withPage(
-      (request) => {
-        if (
-          pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
-          request.method === "GET"
-        ) {
-          return success(detail());
-        }
-        if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
-        if (request.method === "POST" && pathOf(request).endsWith("/release-quarantine")) {
-          return success(releaseReceipt(kind, commandIdOf(request)));
-        }
-        throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
-      },
+      quarantineRoute("/release-quarantine", (request) =>
+        success(releaseReceipt(kind, commandIdOf(request))),
+      ),
       async (tree, mount) => {
         mount();
         await settle();
@@ -282,35 +269,27 @@ test("止售与解除止售复用 Admin 写宿主并核对原命令", async () =
   const { writes, restore } = installWriteFetch((request) => {
     const commandId = commandIdOf(request);
     if (request.path.endsWith("/delist")) {
-      return Response.json({
-        code: "ok",
-        message: "",
-        data: {
-          schema_version: 2,
-          operation: "admin_delist",
-          disposition: "hold_set",
-          command_id: commandId,
-          listing_id: LISTING,
-          listing_version: 4,
-          state: "held_off_market",
-          hold_id: HOLD,
-        },
+      return okResponse({
+        schema_version: 2,
+        operation: "admin_delist",
+        disposition: "hold_set",
+        command_id: commandId,
+        listing_id: LISTING,
+        listing_version: 4,
+        state: "held_off_market",
+        hold_id: HOLD,
       });
     }
     if (request.path.endsWith("/release-hold")) {
-      return Response.json({
-        code: "ok",
-        message: "",
-        data: {
-          schema_version: 2,
-          operation: "release_hold",
-          disposition: "hold_released",
-          command_id: commandId,
-          listing_id: LISTING,
-          listing_version: 4,
-          state: "held_off_market",
-          hold_id: HOLD,
-        },
+      return okResponse({
+        schema_version: 2,
+        operation: "release_hold",
+        disposition: "hold_released",
+        command_id: commandId,
+        listing_id: LISTING,
+        listing_version: 4,
+        state: "held_off_market",
+        hold_id: HOLD,
       });
     }
     throw new Error(`未预期的 Admin 写入 ${request.path}`);
@@ -336,18 +315,14 @@ test("下架命令把 v2 closed 回执识别为关闭", async () => {
     if (!request.path.endsWith("/delist")) {
       throw new Error(`未预期的 Admin 写入 ${request.path}`);
     }
-    return Response.json({
-      code: "ok",
-      message: "",
-      data: {
-        schema_version: 2,
-        operation: "admin_delist",
-        disposition: "closed",
-        command_id: commandIdOf(request),
-        listing_id: LISTING,
-        listing_version: 4,
-        state: "closed",
-      },
+    return okResponse({
+      schema_version: 2,
+      operation: "admin_delist",
+      disposition: "closed",
+      command_id: commandIdOf(request),
+      listing_id: LISTING,
+      listing_version: 4,
+      state: "closed",
     });
   });
   const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
@@ -367,19 +342,15 @@ for (const [label, mismatch] of [
     harness.installBrowserRequest();
     const { host } = harness.registerHost();
     installWriteFetch((request) =>
-      Response.json({
-        code: "ok",
-        message: "",
-        data: {
-          schema_version: 2,
-          operation: "admin_delist",
-          disposition: "closed",
-          command_id: commandIdOf(request),
-          listing_id: LISTING,
-          listing_version: 4,
-          state: "closed",
-          ...mismatch,
-        },
+      okResponse({
+        schema_version: 2,
+        operation: "admin_delist",
+        disposition: "closed",
+        command_id: commandIdOf(request),
+        listing_id: LISTING,
+        listing_version: 4,
+        state: "closed",
+        ...mismatch,
       }),
     );
     const command = await prepareAdminHold(host, LISTING, 3, "运营夹具");
@@ -391,27 +362,10 @@ for (const [label, mismatch] of [
 
 test("解除隔离遇 409 season_closed 确定结案并释放隔离操作，不卡死为 outcome_unknown", async () => {
   await withPage(
-    (request) => {
-      if (
-        pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
-        request.method === "GET"
-      ) {
-        return success(detail());
-      }
-      if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
-      if (request.method === "POST" && pathOf(request).endsWith("/release-quarantine")) {
-        return {
-          status: 409,
-          body: JSON.stringify({
-            code: "season_closed",
-            message: "",
-            data: null,
-            request_id: null,
-          }),
-        };
-      }
-      throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
-    },
+    quarantineRoute("/release-quarantine", () => ({
+      status: 409,
+      body: JSON.stringify({ code: "season_closed", message: "", data: null, request_id: null }),
+    })),
     async (tree, mount) => {
       mount();
       await settle();
@@ -430,27 +384,10 @@ test("解除隔离遇 409 season_closed 确定结案并释放隔离操作，不�
 
 test("解除隔离遇 400 invalid_request 在首次提交时确定结案并显示请求无效提示", async () => {
   await withPage(
-    (request) => {
-      if (
-        pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
-        request.method === "GET"
-      ) {
-        return success(detail());
-      }
-      if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
-      if (request.method === "POST" && pathOf(request).endsWith("/release-quarantine")) {
-        return {
-          status: 400,
-          body: JSON.stringify({
-            code: "invalid_request",
-            message: "",
-            data: null,
-            request_id: null,
-          }),
-        };
-      }
-      throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
-    },
+    quarantineRoute("/release-quarantine", () => ({
+      status: 400,
+      body: JSON.stringify({ code: "invalid_request", message: "", data: null, request_id: null }),
+    })),
     async (tree, mount) => {
       mount();
       await settle();

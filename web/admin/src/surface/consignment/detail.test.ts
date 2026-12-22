@@ -32,26 +32,28 @@ import {
   failure,
   holdSetReceipt,
   LISTING_ID,
+  reply,
   SNAPSHOT,
   success,
 } from "./consignment-fixture";
+import { SESSION, serveRoutes, withConsignmentPage } from "./consignment-page-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 type View = Pick<Tree, "find">;
 const REASON = "Reviewed by operations";
-const SESSION = "/api/v1/admin/session";
 
 function loadDetail() {
   return loadRenderModule<typeof import("./detail")>(`${import.meta.dir}/detail.tsx`, "detailPage");
 }
 
 function withDetail(run: (tree: Tree, mount: () => void) => Promise<void>): Promise<void> {
-  return withAdminTree(DETAIL_PAGE, async (tree) => {
-    const { detailPage } = await loadDetail();
-    await run(tree, () =>
-      tree.mount(() => detailPage({ params: { listing_id: LISTING_ID }, query: {} })),
-    );
-  });
+  return withConsignmentPage<typeof import("./detail")>(
+    DETAIL_PAGE,
+    "detail.tsx",
+    "detailPage",
+    ({ detailPage }) => detailPage({ params: { listing_id: LISTING_ID }, query: {} }),
+    run,
+  );
 }
 
 function present(tree: View, text: string): boolean {
@@ -80,14 +82,10 @@ function address(request: ReturnType<typeof recordRequest>): string {
   return new URL(request.url, "https://auction.test").pathname;
 }
 
-function emit(reply: ReturnType<typeof success>): Response {
-  return new Response(reply.body, { status: reply.status ?? 200 });
-}
-
 function receiptFor(body: string): Response {
   const commandId = parseJsonObject(body, "内存下架命令").command_id;
   if (typeof commandId !== "string") throw new Error("内存下架命令没有 ID");
-  return emit(success(delistReceipt(commandId)));
+  return reply(success(delistReceipt(commandId)));
 }
 
 test("已记录与有效状态同时显示；乱序 lot 原样、50 条截断标志由服务端控制", async () => {
@@ -293,28 +291,19 @@ for (const [disposition, feedbackText] of [
 ] as const) {
   test(`下架走 v2 ${disposition} 回执并显示对应成功反馈`, async () => {
     await withDetail(async (tree, mount) => {
-      tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        switch (address(request)) {
-          case DETAIL:
-            return emit(success(adminDetail(adminListing())));
-          case SESSION:
-            return Response.json(TEST_SESSION_BODY);
-          case DELIST: {
-            posts.push(request.body);
-            const commandId = parseJsonObject(request.body, "v2 下架命令").command_id;
-            if (typeof commandId !== "string") throw new Error("内存下架命令没有 ID");
-            return emit(
-              success(
-                disposition === "closed" ? delistReceipt(commandId) : holdSetReceipt(commandId),
-              ),
-            );
-          }
-          default:
-            throw new Error("未预期的内存请求");
-        }
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => reply(success(adminDetail(adminListing()))),
+        [DELIST]: (request) => {
+          posts.push(request.body);
+          const commandId = parseJsonObject(request.body, "v2 下架命令").command_id;
+          if (typeof commandId !== "string") throw new Error("内存下架命令没有 ID");
+          return reply(
+            success(
+              disposition === "closed" ? delistReceipt(commandId) : holdSetReceipt(commandId),
+            ),
+          );
+        },
       });
       mount();
       await settle();
@@ -364,36 +353,27 @@ test("下架表单拒绝空、超出 UTF-8 字节上限、换行和装备链接"
 for (const outcome of ["success", "stale_version", "listing_not_active"] as const) {
   test(`下架 ${outcome} 重读详情；按新版本重新确认或保持只读`, async () => {
     await withDetail(async (tree, mount) => {
-      tree.requests.installBrowserRequest();
-      const calls: string[] = [];
       const posts: string[] = [];
       let reads = 0;
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        const url = address(request);
-        calls.push(url);
-        switch (url) {
-          case DETAIL:
-            reads += 1;
-            if (reads === 1) return emit(success(adminDetail(adminListing())));
-            if (outcome === "stale_version" && reads === 2) {
-              return emit(success(adminDetail(adminListing({ version: 4 }))));
-            }
-            return emit(success(adminDetail(delistedListing(REASON))));
-          case SESSION:
-            return Response.json(TEST_SESSION_BODY);
-          case DELIST:
-            posts.push(request.body);
-            if (outcome !== "success" && posts.length === 1) return emit(failure(409, outcome));
-            if (outcome === "stale_version") {
-              const commandId = parseJsonObject(request.body, "内存命令").command_id;
-              if (typeof commandId !== "string") throw new Error("缺少命令 ID");
-              return emit(success(delistReceipt(commandId, 5)));
-            }
-            return receiptFor(request.body);
-          default:
-            throw new Error("未预期的内存请求");
-        }
+      const { calls } = serveRoutes(tree.requests, {
+        [DETAIL]: () => {
+          reads += 1;
+          if (reads === 1) return reply(success(adminDetail(adminListing())));
+          if (outcome === "stale_version" && reads === 2) {
+            return reply(success(adminDetail(adminListing({ version: 4 }))));
+          }
+          return reply(success(adminDetail(delistedListing(REASON))));
+        },
+        [DELIST]: (request) => {
+          posts.push(request.body);
+          if (outcome !== "success" && posts.length === 1) return reply(failure(409, outcome));
+          if (outcome === "stale_version") {
+            const commandId = parseJsonObject(request.body, "内存命令").command_id;
+            if (typeof commandId !== "string") throw new Error("缺少命令 ID");
+            return reply(success(delistReceipt(commandId, 5)));
+          }
+          return receiptFor(request.body);
+        },
       });
       mount();
       await settle();
@@ -433,31 +413,28 @@ for (const outcome of ["success", "stale_version", "listing_not_active"] as cons
 for (const unknown of ["timeout", "outcome_unknown"] as const) {
   test(`${unknown} 后只允许同一 ID 和字节完全相同的显式重试`, async () => {
     await withDetail(async (tree, mount) => {
-      tree.requests.installBrowserRequest();
       const posts: string[] = [];
       let reads = 0;
       let reviews = 0;
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        switch (address(request)) {
-          case DETAIL:
-            reads += 1;
-            return emit(
-              success(adminDetail(reads === 1 ? adminListing() : delistedListing(REASON))),
-            );
-          case SESSION:
-            reviews += 1;
-            return Response.json(TEST_SESSION_BODY);
-          case DELIST:
-            posts.push(request.body);
-            if (posts.length === 1) {
-              if (unknown === "timeout") throw new TypeError("内存传输中断");
-              return emit(failure(503, "outcome_unknown"));
-            }
-            return receiptFor(request.body);
-          default:
-            throw new Error("未预期的内存请求");
-        }
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => {
+          reads += 1;
+          return reply(
+            success(adminDetail(reads === 1 ? adminListing() : delistedListing(REASON))),
+          );
+        },
+        [SESSION]: () => {
+          reviews += 1;
+          return Response.json(TEST_SESSION_BODY);
+        },
+        [DELIST]: (request) => {
+          posts.push(request.body);
+          if (posts.length === 1) {
+            if (unknown === "timeout") throw new TypeError("内存传输中断");
+            return reply(failure(503, "outcome_unknown"));
+          }
+          return receiptFor(request.body);
+        },
       });
       mount();
       await settle();
@@ -707,12 +684,14 @@ for (const [code, message] of [
           switch (address(request)) {
             case DETAIL:
               reads += 1;
-              return emit(success(adminDetail(reads === 1 ? adminListing() : refreshed)));
+              return reply(success(adminDetail(reads === 1 ? adminListing() : refreshed)));
             case SESSION:
               return new Response(session.body, { status: session.status });
             case DELIST:
               posts.push(request.body);
-              return emit(posts.length <= 2 ? failure(503, "outcome_unknown") : failure(409, code));
+              return reply(
+                posts.length <= 2 ? failure(503, "outcome_unknown") : failure(409, code),
+              );
             default:
               return shellFetch(input, init);
           }
@@ -768,21 +747,13 @@ test("准备下架期间刷新或卸载后，不再提交已冻结的下架命�
   for (const scenario of ["refresh", "unmount"] as const) {
     await withAdminTree(DETAIL_PAGE, async (tree) => {
       const { detailPage } = await loadDetail();
-      tree.requests.installBrowserRequest();
       const posts: string[] = [];
-      tree.requests.installFetchHandler(async (input, init) => {
-        const request = recordRequest(input, init);
-        switch (address(request)) {
-          case DETAIL:
-            return emit(success(adminDetail(adminListing())));
-          case SESSION:
-            return Response.json(TEST_SESSION_BODY);
-          case DELIST:
-            posts.push(request.body);
-            return receiptFor(request.body);
-          default:
-            throw new Error(`未预期请求 ${address(request)}`);
-        }
+      serveRoutes(tree.requests, {
+        [DETAIL]: () => reply(success(adminDetail(adminListing()))),
+        [DELIST]: (request) => {
+          posts.push(request.body);
+          return receiptFor(request.body);
+        },
       });
       const mounted = createCell(true);
       tree.mount(() =>
