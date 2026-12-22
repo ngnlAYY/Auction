@@ -166,13 +166,11 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
 
 新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本须带 `--receipt` 运行，回执随包带到服务器，缺失或不符在停机前拒绝（规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）；请保存该回执文件，以便与成功回执的 `deploy.source_verification` 比对。
 
-**失败与未知结果**（各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）：
+**失败与未知结果**（各失败步骤的系统状态与处置见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)，回执与回滚记录的对应关系见[apps/auction-cli/README.md#部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)）：
 
-- 停机前失败（含磁盘空间不足）只输出错误，不停止、不安装、不写回执。安装目录、祖先或程序不归 root 或允许他人写入时同样在停机前拒绝：按[重建安装目录信任](deploy/RECOVERY.md#重建安装目录信任)从已验证的 Release 重装，不要只改属主；属主与写权限可信、只是运行账号无法进入目录或执行程序（如目录被收紧为 0700），或执行部署的账号无法执行安装目录中的 `auction-cli`（如它被改为 0644）时，按错误点名的路径补回标准 0755 即可。部署状态目录或它的任一级父目录不归 root、允许他人写入，或在持锁期间被改名替换时，在取锁时或停机前拒绝，按[目录与账号](#目录与账号)处理。
-- 停机后失败追加一条 `action=deploy`、`outcome=failed` 回执并退出非零；除安装中途换回外命令不自动回滚或重启，用 `service status` 确认实际状态；回执写不进去时错误含“部署回执也未写入”。回执与回滚记录的对应关系见[apps/auction-cli/README.md#部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)。
-- 停机备份、双 CLI 校验、保留旧程序或安装中途失败：各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)。共同要点：恢复旧版只用安装目录中的 CLI 执行 `service start --owner-secrets …`（沿用本次的 `--config-dir`、`--state-dir` 与 unit 参数），**不要用制品 CLI**；错误含“已复核为部署前的旧程序”时同样如此，此时 `rollback` 会因目标与当前程序相同而拒绝；含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)逐个换回并核对摘要，安装目录恢复一致之前不要重跑 `deploy`。
-- 迁移已提交但角色未就绪：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …`（它照常执行内嵌迁移，数据库已是该版本时为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份。
-- 回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态，按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)核对 catalog 与程序摘要后再决定。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动；`deploy` 失败后的手工换回只在自动换回未完成时走[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)。
+- 停机前失败不停止、不安装、不写回执。安装目录属主或写权限不可信时按[重建安装目录信任](deploy/RECOVERY.md#重建安装目录信任)从已验证的 Release 重装，不要只改属主；只缺执行位时补回标准 0755；部署状态目录或其父目录不可信时按[目录与账号](#目录与账号)处理。
+- 停机备份、双 CLI 校验、保留旧程序或安装中途失败时，恢复旧版只用安装目录中的 CLI 执行 `service start --owner-secrets …`，**不要用制品 CLI**；含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)处理，安装目录恢复一致之前不要重跑 `deploy`。回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动。
+- 启动或运行核对失败（新程序已安装、迁移可能已提交）：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …` 完成升级（数据库已是该版本时迁移为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份。
 
 **容量**：CLI 不自动清理回滚记录与停机备份，规划与人工清理步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
 

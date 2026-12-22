@@ -243,10 +243,10 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
 - 必须由安装目录中的 `auction-cli` 执行（运行程序摘要必须等于 `<install-dir>/auction-cli`），它的内嵌 schema 必须等于数据库版本：较高（部署在迁移完成前失败）时回退后的任何 `service start/restart`（含开机的 auction-stack）都会先执行回退要避开的迁移，较低时它无法管理数据库，两种情况都在停机前拒绝，前者按错误提示修复后完成升级或按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)整体换回。
 - 先取得部署锁并固定状态目录，再经它读取回滚记录、部署回执与保留程序（见[部署状态目录](#部署状态目录)）。回滚记录必须存在且保留程序摘要仍与记录一致；安装目录中的三个角色程序必须仍是该记录对应部署回执里的版本，否则拒绝（先核对安装目录与 unit `ExecStart`）。回滚记录保留的三个角色程序就是安装目录当前的程序时同样拒绝：回退不会改变任何程序，常见于安装中途失败并已换回后省略 `--receipt-id` 选中了带失败回执的记录，恢复运行用 `service start`，重试原来的回退须显式指定原记录。安装目录同样先过[安装目录信任](#安装目录信任)。
 - 省略 `--receipt-id` 时，先只读取每条记录的 `record.json` 并按 `created_at` 选出最新一条，再只散列它的保留程序；较旧记录缺少保留程序不影响默认选择。`record.json` 是保留旧程序的最后一步，缺少它的目录是保留中途失败的残留、从未成为回退目标，跳过并在 stderr 点名；`record.json` 存在但读不出、损坏或无效时点名该目录失败关闭（不静默跳过），创建时间并列时同样拒绝，此时用 `--receipt-id` 指定目标。
-- 时段门禁与在途发送门禁与 `deploy` 相同。磁盘空间门禁没有停机备份需求，只估算反向回滚记录（安装目录当前三个角色程序）与安装临时文件（口径同第 5 步，只计三个角色），余量**不使用** `[backup]` 的 `min_free_bytes`/`min_free_percent`：扣除实际写入/替换字节后每个文件系统至少还留 64 MiB 即可（应急回退不被定时备份的 1 GiB/10% 拦住），不足即在停机前拒绝，估算与 `policy=rollback_fixed_margin` 写入输出的 `gates.disk_space`。
+- 时段门禁与在途发送门禁与 `deploy` 相同，通过后按 Public → Admin → Worker 停止；换回角色程序后、启动服务前核对 `auction-cli` 摘要与停机前相同（不一致则不启动，写失败回执），启动后核对三个角色程序的摘要。磁盘空间门禁没有停机备份需求，只估算反向回滚记录（安装目录当前三个角色程序）与安装临时文件（口径同第 5 步，只计三个角色），余量**不使用** `[backup]` 的 `min_free_bytes`/`min_free_percent`：扣除实际写入/替换字节后每个文件系统至少还留 64 MiB 即可（应急回退不被定时备份的 1 GiB/10% 拦住），不足即在停机前拒绝，估算与 `policy=rollback_fixed_margin` 写入输出的 `gates.disk_space`。
 - 回退目标角色的内嵌 schema（`E`）取自回滚记录；记录不知道时（v1 记录，或部署时找不到摘要一致的成功回执）按创建记录时观测到的数据库版本假设，`gates.versions.target_role_schema_source` 标明 `recorded` 或 `assumed_observed_database_version`。来源为 `assumed_observed_database_version` 时只允许 `D = E`，数据库版本不同即在停机前拒绝并提示恢复升级前备份：假设可能与旧程序的真实 schema 不同，而 readiness 是最后一道门、不证明没有副作用——CLI 先启动 Worker 再等待就绪，Worker 标记 serving 后立即开始投递轮次、PM 任务也独立启动，旧 Worker 在就绪判定失败、被 CLI 停止之前可能已领取或处理任务。`E` 已记录且数据库版本 `D` 高于 `E` 时，按[ops/deploy/RECOVERY.md#程序回退](../../ops/deploy/RECOVERY.md#程序回退)的区间规则核对 `(E, D]`，不满足即拒绝并提示恢复升级前备份；区间成立时还要求三个角色的有效配置 `[readiness] migration_compatibility_mode` 都显式为 `compatible`、且目标程序不早于迁移 075（才有兼容判定），否则在停机前拒绝并点名不满足的角色——默认 `shadow` 下旧程序面对超前数据库必然无法就绪。这些门禁成立时同样存在上述残余风险：跨迁移回退依赖兼容登记与 compatible 判定的正确性，旧 Worker 在就绪前已开始工作。rollback 不修改配置；`D = E` 时不要求任何模式。判定写入输出的 `gates.readiness`。
 - 安装前会把当前三个角色程序保留为**新的**回滚记录（不含 CLI），因此回退本身可以再前进；新记录的身份与 `deploy` 保留旧程序同一口径，按保留副本的摘要从成功回执重新绑定，部署回执失败时不取它的 `deploy` 段，无法证明时为 `null`。回退成功后追加 `action=rollback` 回执，`deploy` 段的角色身份取自目标回滚记录（未知项为 `null`），CLI 身份是被保留的实际程序，`database_version` 是当前数据库版本，不继承被回退版本的制品证据。回执口径与 `deploy` 相同：停机后每次调用最多一条（写不进去时错误注明），保留当前程序之后的失败以新回滚记录的标识发布。保留当前程序失败时三角色已停止、安装目录仍是回退前的程序、数据库未变；保留的 CLI 已在停机前核对为与数据库同版本，因此可用安装目录中的 CLI 执行 `service start --owner-secrets …`（沿用 `--config-dir`、`--state-dir` 与 unit 参数，迁移为空操作）恢复原状，或修复原因后用 `rollback --receipt-id <原记录 ID>` 重试。本次未写完的反向回滚记录目录（错误中点名）没有对应的部署回执，不能作为回退目标：缺少 `record.json` 时省略 `--receipt-id` 的 `rollback` 会跳过它；`record.json` 已写出时会选中它并因读不到部署回执而拒绝。重试时显式指定 `--receipt-id`，并在人工核对后按[回滚记录与停机备份的容量](#回滚记录与停机备份的容量)整目录删除它。
-- 安装旧角色程序与 `deploy` 第 9 步相同，逐个以同目录临时文件 + `rename` 替换三个角色（整体不是原子的）。任一程序替换失败时，立即把本次已替换的程序从刚保留的反向回滚记录逆序换回，再按反向记录复核三个角色的摘要；回退不执行迁移，换回发生在启动服务之前，换回本身失败时不重试。换回成功后启动前还会核对 `auction-cli` 的摘要与停机前相同。失败回执以反向记录的标识发布，`artifacts` 对可读程序记录安装目录中的实际摘要与字节数；不可读取的角色只记录绝对路径，摘要与字节数为 `null`。
+- 安装旧角色程序与 `deploy` 第 9 步相同，逐个以同目录临时文件 + `rename` 替换三个角色（整体不是原子的）。任一程序替换失败时，立即把本次已替换的程序从刚保留的反向回滚记录逆序换回，再按反向记录复核三个角色的摘要；回退不执行迁移，换回发生在启动服务之前，换回本身失败时不重试。失败回执以反向记录的标识发布，`artifacts` 对可读程序记录安装目录中的实际摘要与字节数；不可读取的角色只记录绝对路径，摘要与字节数为 `null`。
   - 错误含“已复核为回退前的程序”：安装目录仍是回退前的程序、数据库未变，按上一条处置（错误同样给出对应的命令）。反向记录已带失败回执，它的 `artifacts` 就是当前程序（安装目录核对会通过），保留的也正是当前程序：省略 `--receipt-id` 的 `rollback` 会选中它并因目标与当前程序相同而在停机前拒绝，重试时显式指定原记录 ID。
   - 错误含“自动换回未完成”：换回本身失败，错误点名失败的程序并列出各角色程序的当前摘要，安装目录可能新旧混合。回退前的角色程序完整保留在 `<state-dir>/rollback/<反向记录 ID>/bin/`，摘要见同一记录目录下的 `record.json`；按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)换回并核对摘要后再处置，换回前不要启动服务。
 - `--actor` 与 `deploy` 相同；不接受 `--backup-id`，回退回执的 `backup_id` 为 `null`。
@@ -673,24 +673,9 @@ auction-cli keys status --require-current-equipment                   # 零旧�
 
 ### 恢复后外部核对
 
-```bash
-# 1. 先暂停全部外部访问（带期限；到期自动恢复并留审计）；revision 取自 switch list
-auction-cli --config-dir /etc/auction switch set external_access_paused true \
-  --expires-at <RFC3339> --command-id <稳定UUID> --expected-revision <switch list 中的版本> \
-  --actor <操作者说明> --reason <非敏感原因>
+命令顺序（发布带期限的 `switch set external_access_paused true` → `recovery external-reconcile --cutoff <RFC3339> --receipt <回执>` 只读演练 → 追加 `--apply --confirm 'APPLY EXTERNAL RECONCILIATION' --actor <操作者> --scan-id <演练回执的 scan_id>` 隔离）与可照抄的完整命令见[ops/deploy/RECOVERY.md#6-外部历史核对与启动](../../ops/deploy/RECOVERY.md#6-外部历史核对与启动)。参数与语义：
 
-# 2. 只读演练：扫描 Sent / Read Mail / 论坛新楼层并输出计划回执
-auction-cli --config-dir /etc/auction recovery external-reconcile \
-  --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>.json
-
-# 3. 确认回执后执行隔离；同一 scan ID 可重放
-auction-cli --config-dir /etc/auction recovery external-reconcile \
-  --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>-applied.json \
-  --apply --confirm 'APPLY EXTERNAL RECONCILIATION' --actor ops \
-  --scan-id <RECEIPT_SCAN_ID>
-```
-
-- 完整流程与人工核对项见[ops/deploy/RECOVERY.md#6-外部历史核对与启动](../../ops/deploy/RECOVERY.md#6-外部历史核对与启动)；暂停参数的含义见[运行时开关](#运行时开关)，结果未知时用同一命令 ID 与参数原样重试。
+- 暂停参数的含义见[运行时开关](#运行时开关)，结果未知时用同一命令 ID 与参数原样重试；扫描上限参数为 `--maximum-pages` 与 `--maximum-forum-threads`。
 - 命令要求 Worker 已处于全局暂停；未暂停时 Worker control 返回 `409 not_paused`，请求不发往远端。扫描只读；除显式 `--apply` 的本地隔离外不执行 Send/Take/Return、不标记已读、不写远端。
 - 第一阶段枚举 `--cutoff` 之后的 Sent 与 Read Mail 摘要（`--maximum-pages` 每世界上限）并读取最多 `--maximum-forum-threads` 个已发布主题；第二阶段只为列表投影匹配的候选 MID 读取详情。列表标题/收件人是截断投影，只有详情完整收件人、完整标题、发送时间与冻结发送预期（金额、COD、装备 EID；已领取时只按身份）全部一致才形成精确匹配。
 - `--apply` 把当前仍为 `pending`/`claimed` 且 fence 未变的精确匹配投递改为 `manual_reconcile`，在同事务追加 `delivery_external_quarantines` 与审计，寄售轮投递被收口时还同事务追加[订单阶段事件](../../docs/contracts/realtime.md#寄售订单阶段事件)；不重发、不领取、不改写资金或结算。重复扫描或同 `--scan-id` 重放幂等跳过。Admin 仍用既有 `manual_reconcile` 动作人工处置。

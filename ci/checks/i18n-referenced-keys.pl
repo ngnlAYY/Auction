@@ -19,7 +19,7 @@ use open qw(:std :encoding(UTF-8));
 
 use FindBin qw($Bin);
 use lib $Bin;
-use I18nSource qw(parse_typescript);
+use I18nSource qw(parse_typescript_file);
 
 my $ftl = shift // die "用法：i18n-referenced-keys.pl <en.ftl> [--skip-tests]\n";
 my $skip_tests = 0;
@@ -46,7 +46,7 @@ while (my $path = <STDIN>) {
     my $source = do { local $/; <$handle> };
     close $handle;
     if ($path =~ /\.tsx?$/) {
-        my $parsed = parse_typescript($source);
+        my $parsed = parse_typescript_file($path, $source);
         for my $call (@{ $parsed->{calls} }) {
             my $key = $call->{key};
             next unless defined $key;

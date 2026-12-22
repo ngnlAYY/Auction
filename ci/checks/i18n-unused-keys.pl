@@ -10,7 +10,7 @@ use open qw(:std :encoding(UTF-8));
 
 use FindBin qw($Bin);
 use lib $Bin;
-use I18nSource qw(parse_typescript);
+use I18nSource qw(parse_typescript_file);
 
 my $ftl = shift // die "用法：i18n-unused-keys.pl <en.ftl>（源文件列表从 STDIN 以 NUL 分隔）\n";
 my @files = sort split /\0/, do { local $/; <STDIN> // '' };
@@ -62,7 +62,7 @@ for my $file (@files) {
             $code =~ /<For each=\{SETUP_FIELD_ADVANCED\}[\s\S]*?<SetupInput\b/;
     }
     next unless $file =~ /\.tsx?$/;
-    my $parsed = parse_typescript($code);
+    my $parsed = parse_typescript_file($file, $code);
     for my $call (@{ $parsed->{calls} }) {
         $lits{$call->{key}} = 1 if defined $call->{key};
     }

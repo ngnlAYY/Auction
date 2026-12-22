@@ -22,7 +22,7 @@ use open qw(:std :encoding(UTF-8));
 use FindBin qw($Bin);
 use lib $Bin;
 use I18nFluent qw(message_line message_variables split_lines);
-use I18nSource qw(parse_typescript);
+use I18nSource qw(parse_typescript_file);
 
 my ($base, @locales) = @ARGV;
 die "用法：i18n-placeholders.pl <en.ftl> <locale.ftl>...\n" unless defined $base && @locales;
@@ -94,7 +94,7 @@ while (my $path = <STDIN>) {
     my $source = do { local $/; <$handle> };
     close $handle;
     if ($path =~ /\.tsx?$/) {
-        my $parsed = parse_typescript($source);
+        my $parsed = parse_typescript_file($path, $source);
         for my $call (@{ $parsed->{calls} }) {
             my $key = $call->{key};
             my $label = defined $key ? "t(\"$key\")" : 't(...)';

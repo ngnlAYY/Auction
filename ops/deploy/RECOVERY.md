@@ -117,13 +117,10 @@ auction-cli backup scope-extract \
 
    命令把 zstd 流经 `age --encrypt` 写入 `<段名>.zst.age`，fsync 文件与目录后发布 `<段名>.zst.age.manifest.json`（`auction-wal-archive.v2`：段名、源字节数/mtime/SHA-256、密文长度/SHA-256、归档时刻）。失败返回非零由 PostgreSQL 重试；同段源字节数、mtime 与源 SHA-256 全部一致时才输出 `already_archived`，不重复加密。v1 manifest 仍可解析，但缺少源摘要，不能证明重复身份；已有 v1 证据遇到同名段时失败关闭，须由操作者核对后处理。
 
-2. `auction-base-backup.timer` 每周以 postgres 账号执行 `wal base-backup`，运行 `pg_basebackup --pgdata=- --format=tar --wal-method=fetch --checkpoint=fast --no-password`（本机 socket、peer 认证；账号须有 `REPLICATION` 或超级用户；集群不能有额外表空间），tar 流经 zstd + age 写入 `base-<UTC时刻>.tar.zst.age` 并发布 `auction-base-backup.v1` manifest（备份 ID、起止时刻、压缩前/密文字节与 SHA-256）。外部程序非零即失败关闭，不发布半成品。
+2. `auction-base-backup.timer` 每周以 postgres 账号执行 `wal base-backup`（本机 socket、peer 认证；账号须有 `REPLICATION` 或超级用户，集群不能有额外表空间）。
+3. `auction-wal-upload.timer` 每 5 分钟以 auction 账号运行 `wal upload --budget-seconds 300`。单份密文无法在预算内上传时同时调大 `--budget-seconds` 与 service `TimeoutStartSec`。
 
-3. `auction-wal-upload.timer` 每 5 分钟以 auction 账号运行 `wal upload --budget-seconds 300`：WAL 按段名上传，校验密文 SHA-256 与 manifest 一致后，先写 `<段名>.wal-upload.json` 持久证据（`auction-wal-upload.v2`，含源字节/mtime/SHA-256、密文长度/SHA-256、远端键），再删本地密文与 manifest；基础备份上传到 `<prefix>/base/<备份 ID>/`，顺序为密文、manifest、`completed.json`（`auction-base-upload.v1`），完成记录取备份完成时刻，响应丢失后重试生成相同字节。远端同长度与完整 SHA-256 的对象视为成功（bucket lock 下重传 409）。v1 WAL 上传证据仍可解析，但缺少源摘要，不能作为重复证明；v1 暂存 manifest 缺少密文摘要，上传器在网络发送前失败关闭；这两类旧证据都须由操作者核对后处理。单份密文无法在预算内上传时同时调大 `--budget-seconds` 与 service `TimeoutStartSec`。
-
-4. 基础备份上传成功后写本机 `base-<ID>.upload.json`（`auction-base-receipt.v1`），后续运行在目标身份一致时跳过重算与远端回读；证据缺失、无效或目标变化时按未上传处理。每次运行末尾按备份 ID 倒序保留最新 3 组完整暂存项，删除更旧组的本机证据、manifest 与密文；上传失败的旧项不删除，不完整的暂存项只报告 `incomplete`。异机关闭时保留策略照常执行，报告 `outcome = skipped`。
-
-5. 上传失败、冲突或预算耗尽保留本地文件并非零退出；JSON 报告逐项给出 `uploaded`、`already_present`、`failed`、`invalid`、`incomplete`、`remaining` 与 `base.*` 计数。
+归档与 manifest 格式、重复归档判定、上传顺序与持久证据、旧版 v1 证据、本地保留与报告字段见[apps/auction-cli/README.md#wal-归档每周基础备份与上传](../../apps/auction-cli/README.md#wal-归档每周基础备份与上传)；失败处置见[验证与失败处置](#验证与失败处置)。
 
 ### 启用顺序
 
@@ -260,15 +257,7 @@ df -h /var/lib/auction/wal-staging
 
 ## 程序回退
 
-`deploy` 在安装前把当前四个程序保留到 `<state-dir>/rollback/<deploy_receipt_id>/`（`record.json` 为 `auction-deploy-rollback.v2`：安装目录、四个 SHA-256、停机前观测到的数据库版本、本次制品的内嵌 schema，以及按摘要从回执绑定的旧角色与旧 CLI 身份；`.v1` 记录原样可读）。`auction-cli rollback --receipt-id <deploy_receipt_id>`（省略取最新）只把 Worker、Admin、Public 三个角色换回该记录的程序，**保留安装目录中的 `auction-cli`**，并：
-
-- 先取得部署锁：部署状态目录与各级父目录须归 root 且禁止他人写入，回滚记录、部署回执与保留程序都经持锁时固定的目录描述符读取（见[apps/auction-cli/README.md#部署状态目录](../../apps/auction-cli/README.md#部署状态目录)）；
-- 必须由安装目录中的 `auction-cli` 执行，且它的内嵌 schema 等于数据库版本（部署在迁移完成前失败时较高，回退后的 `service start` 会执行被回退的迁移，因此拒绝）；
-- 要求安装目录先过[重建安装目录信任](#重建安装目录信任)所述的属主与权限门禁，三个角色程序仍是该部署回执的版本，不一致时拒绝；记录保留的三个角色程序就是当前程序时同样拒绝（回退不会改变任何程序，常见于安装中途失败并已换回之后）；
-- 以记录登记的目标角色 schema `E`（未知时按创建记录时观测到的数据库版本假设，此时只允许 `D = E`）读取数据库版本 `D`，要求 `(E, D]` 的迁移连续、成功且登记为 `compatible`；任一 `breaking` 或缺登记即拒绝，只能恢复升级前备份并做外部历史核对。`D > E` 时还要求三角色有效配置的 `[readiness] migration_compatibility_mode` 都已显式设为 `compatible`、目标程序不早于迁移 075，否则拒绝；rollback 不修改配置；
-- 先过停机时段、磁盘空间（反向回滚记录与安装临时文件，只计三个角色；余量为实际写入/替换字节之外再留 64 MiB，不套定时备份的 1 GiB/10%）与在途发送门禁，再按 Public → Admin → Worker 停止；安装前把当前三个角色程序保留为新的回滚记录，因此回退可再前进；
-- 安装旧角色程序中途失败时，把本次已替换的程序从该反向回滚记录换回并复核三个角色（不启动服务）；换回也失败时按[安装中途失败的手工换回](#安装中途失败的手工换回)处理；
-- 启动前核对 `auction-cli` 摘要未变，启动后核对三个程序摘要，成功追加 `action=rollback` 回执（角色身份取自回滚记录、CLI 身份是保留的实际程序）。上述门禁全部在停机前完成，`--dry-run` 同样执行。
+`deploy` 在安装前把当前四个程序保留到 `<state-dir>/rollback/<deploy_receipt_id>/`（`record.json` 为 `auction-deploy-rollback.v2`：安装目录、四个 SHA-256、停机前观测到的数据库版本、本次制品的内嵌 schema，以及按摘要从回执绑定的旧角色与旧 CLI 身份；`.v1` 记录原样可读）。`auction-cli rollback --receipt-id <deploy_receipt_id>`（省略取最新）只把 Worker、Admin、Public 三个角色换回该记录的程序，**保留安装目录中的 `auction-cli`**。停机前门禁、停止与安装顺序、中途失败换回与回执见[apps/auction-cli/README.md#回退](../../apps/auction-cli/README.md#回退)；安装目录过不了属主与权限门禁时按[重建安装目录信任](#重建安装目录信任)处理，安装中途失败且自动换回也失败时按[安装中途失败的手工换回](#安装中途失败的手工换回)处理。跨 schema 回退按下面的 `(E,D]` 区间规则判定。
 
 就绪判定是最后一道门，但不证明旧程序没有执行业务：CLI 先启动 Worker 再等待就绪，Worker 标记 serving 后立即开始投递轮次，PM 任务也独立启动，旧 Worker 在就绪失败、被停止之前可能已经领取或处理了任务。因此目标 schema 未知（输出 `gates.versions.target_role_schema_source` 为 `assumed_observed_database_version`）时只允许 `D = E`，跨迁移的回退一律恢复升级前备份；schema 已记录的跨迁移回退依赖兼容登记与 compatible 判定的正确性，仍有同样的残余风险，没有把握时同样恢复备份。
 
