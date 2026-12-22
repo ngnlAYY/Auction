@@ -16,11 +16,14 @@ use crate::admin::{
 };
 use crate::assets::{self as web_assets, SurfacePages};
 use crate::middleware::boundary::HttpBoundary;
+use crate::middleware::coalesce::ReadFlights;
 use crate::middleware::security::AnonymousReadGate;
 #[cfg(test)]
 use crate::middleware::security::WebScriptPolicy;
 use crate::middleware::session_probe;
-use crate::middleware::{boundary, method_strict, read_gate, response_cache, strict_json};
+use crate::middleware::{
+    boundary, coalesce, method_strict, read_gate, response_cache, strict_json,
+};
 use crate::public::browser_errors;
 use crate::public::{
     create_proxy_authorization, current_session, get_my_proxy_authorization,
@@ -192,11 +195,17 @@ fn public_feature_routes(
         .route("/api/v1/auctions/{auction_id}/bid-log", get(list_bid_log))
         .route("/api/v1/auctions/{auction_id}/fulfillment", get(public_handlers::fulfillment::list))
         .route("/api/v1/price-history", get(list_price_history))
+        // 后加的层在外：来源限流按请求计，ETag 与缓存头按请求处理，最内层合并同 URI 的在途计算
+        // 并只让实际计算者占读许可。
+        .route_layer(middleware::from_fn_with_state(
+            ReadFlights::new(anonymous_read_gate.clone()),
+            coalesce::enforce,
+        ))
         .route_layer(middleware::from_fn(response_cache::public_catalog))
         // 匿名读闸门独立于登录/mutation 限流；写路由不挂载该层。
         .route_layer(middleware::from_fn_with_state(
             anonymous_read_gate.clone(),
-            read_gate::enforce,
+            read_gate::rate_only,
         ));
     // 匿名读但包含实时事件、论坛镜像或运行状态观测的投影：保持 no-store，并只由读闸门约束并发与
     // 来源额度。论坛同步开关取自 Worker 的最新观测，心跳缺失时要立刻反映，不进任何缓存。

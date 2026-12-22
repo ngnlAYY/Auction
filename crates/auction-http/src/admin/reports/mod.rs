@@ -5,19 +5,18 @@ mod settlement;
 
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
-use auction_contracts::ApiResponse;
-use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
     not_found_error, require_empty_query,
 };
 use crate::query::{parse_canonical_uuid, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 use recovery::{map_recovery_report, valid_recovery_report};
 use settlement::{map_settlement_report, valid_settlement_report};
@@ -72,12 +71,7 @@ pub(crate) async fn admin_settlement_report(
         );
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("结算报告已加载", map_settlement_report(report))),
-    )
-        .into_response())
+    Ok(response::ok("结算报告已加载", map_settlement_report(report)))
 }
 
 /// 读取 recovery 安全投影；内部 claim/lease 字段永不进入 HTTP。
@@ -147,8 +141,7 @@ pub(crate) async fn admin_recovery_report(
             .into());
         }
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("恢复报告已加载", report)))
-        .into_response())
+    Ok(response::ok("恢复报告已加载", report))
 }
 
 /// 恢复报告的响应投影：缺省是已发布的字段集合；只接受可选的 `include=send_attribution` 追加

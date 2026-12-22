@@ -11,7 +11,7 @@ use auction_application::mail_templates::{
 };
 use auction_contracts::{
     AdminMailTemplateDto, AdminMailTemplateListResponse, AdminMailTemplateUpdateRequest,
-    AdminMailTemplateUpdateResponse, ApiResponse,
+    AdminMailTemplateUpdateResponse,
 };
 use axum::{
     body::Bytes,
@@ -21,6 +21,7 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{Reject, api_error};
 use crate::middleware::boundary::request_id;
@@ -78,12 +79,7 @@ pub(crate) async fn list(
         .into_iter()
         .map(|key| template_dto(key, &defaults, latest(&events, key)))
         .collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok("邮件模板已读取", AdminMailTemplateListResponse { templates })),
-    )
-        .into_response())
+    Ok(response::ok("邮件模板已读取", AdminMailTemplateListResponse { templates }))
 }
 
 /// 保存一个模板的正文，或恢复内置默认正文。命令经模板修订账本写入：同 ID 同参重放返回原
@@ -124,17 +120,12 @@ pub(crate) async fn update(
                 );
                 return Err(internal_error().into());
             };
-            (
-                StatusCode::OK,
-                no_store_headers(),
-                axum::Json(ApiResponse::ok(
-                    "数据库已接受；各角色约 5 秒内刷新",
-                    AdminMailTemplateUpdateResponse {
-                        template: template_dto(key, &defaults, Some(&event)),
-                    },
-                )),
+            response::ok(
+                "数据库已接受；各角色约 5 秒内刷新",
+                AdminMailTemplateUpdateResponse {
+                    template: template_dto(key, &defaults, Some(&event)),
+                },
             )
-                .into_response()
         }
         Ok(Err(failure)) => {
             diagnostics::warn_plain(

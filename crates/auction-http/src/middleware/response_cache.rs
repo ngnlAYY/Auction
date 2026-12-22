@@ -21,7 +21,7 @@ pub(crate) const SETTLED_CACHE_CONTROL: &str =
 pub(crate) const LOW_FREQUENCY_CACHE_CONTROL: &str =
     "public, max-age=300, s-maxage=300, stale-while-revalidate=3600";
 /// 计算内容 ETag 时缓冲正文的硬上限；超过上限的响应跳过 ETag，不阻止正常返回。
-const MAX_ETAG_BODY_BYTES: usize = 2 << 20;
+pub(crate) const MAX_ETAG_BODY_BYTES: usize = 2 << 20;
 
 /// 公开目录读取的短期缓存策略；处理器为已结算、历史类内容显式给出的长缓存不受影响。
 /// 只标记成功响应，错误仍由边界默认拒绝存储；处理器显式给出的 `no-store` 绝不被放宽。
@@ -98,10 +98,7 @@ async fn with_content_etag(
     }
     let (mut parts, body) = response.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_ETAG_BODY_BYTES).await else {
-        // 已知大小的正文在读取时出错：无法恢复原响应，明确失败而不是发送截断正文。
-        let mut failure = (StatusCode::INTERNAL_SERVER_ERROR, "响应正文不可用").into_response();
-        failure.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        return failure;
+        return unreadable_body();
     };
     let etag = content_etag(&bytes);
     parts.headers.insert(header::ETAG, etag.clone());
@@ -112,6 +109,13 @@ async fn with_content_etag(
         return Response::from_parts(parts, not_modified_body());
     }
     Response::from_parts(parts, Body::from(bytes))
+}
+
+/// 已知大小的正文在读取时出错：无法恢复原响应，明确失败而不是发送截断正文。
+pub(crate) fn unreadable_body() -> Response {
+    let mut failure = (StatusCode::INTERNAL_SERVER_ERROR, "响应正文不可用").into_response();
+    failure.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    failure
 }
 
 /// 304 使用未知长度的空流正文：axum 的路由层会为已知大小的空正文补 `Content-Length: 0`，

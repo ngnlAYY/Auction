@@ -10,8 +10,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use crate::admin::response::query_rejected;
 use crate::diagnostics;
-use crate::errors::{Reject, api_response, query_rejection, require_empty_query};
+use crate::errors::{Reject, api_response, require_empty_query};
 use crate::session::internal_error;
 
 /// 校验 Admin 用户写入共同使用的查询字符串边界。
@@ -23,10 +24,6 @@ pub(super) fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {
 /// `feature_unavailable`，不能复用路由层的 501 `feature_not_supported` 外壳。
 pub(super) fn feature_unavailable() -> Response {
     api_response(StatusCode::SERVICE_UNAVAILABLE, "feature_unavailable", "用户管理服务暂不可用")
-}
-
-pub(super) fn invalid_query() -> Response {
-    query_rejection().into_response()
 }
 
 pub(super) fn invalid_command_id() -> Response {
@@ -123,7 +120,7 @@ pub(super) fn map_revert_error(error: ApplicationError) -> Response {
 pub(super) fn map_list_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
-        ApplicationError::AdminUser(AdminUserError::InvalidRequest) => invalid_query(),
+        ApplicationError::AdminUser(AdminUserError::InvalidRequest) => query_rejected(),
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
         _ => dependency_unavailable(),
     };

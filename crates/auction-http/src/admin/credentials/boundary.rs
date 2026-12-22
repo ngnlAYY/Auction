@@ -10,8 +10,8 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, Reject, api_error, api_response, not_found_error, query_rejection,
-    require_empty_query, storage_unavailable,
+    CAPABILITY_NOT_PROVIDED, Reject, api_error, api_response, not_found_error, require_empty_query,
+    storage_unavailable,
 };
 use crate::session::internal_error;
 
@@ -23,10 +23,6 @@ pub(crate) fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {
 /// 前提：会话守卫先于端口检查，无数据库时先返回 503 session_unavailable，到不了这里。
 pub(crate) fn feature_unavailable() -> Response {
     crate::errors::feature_unavailable("未配置 credential_data_key 数据密钥，凭据管理不可用")
-}
-
-pub(crate) fn invalid_query() -> Response {
-    query_rejection().into_response()
 }
 
 pub(crate) fn invalid_request(code: &'static str, message: &'static str) -> Response {

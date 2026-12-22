@@ -3,22 +3,23 @@
 use auction_application::admin::{
     AdminAuctionListRequest, MAX_ADMIN_AUCTION_OFFSET, MAX_ADMIN_AUCTION_PAGE_SIZE,
 };
+use auction_application::auction::AuctionLifecycleCommandPort;
 use auction_contracts::{
     AdminAuctionCapabilitiesResponse, AdminAuctionListResponse, AdminAuctionPaginationResponse,
-    ApiResponse,
 };
 use auction_domain::AuctionStatus;
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
-use super::{feature_unavailable, map_auction, map_error};
+use super::{map_auction, map_error};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{Reject, query_rejection};
 use crate::query::{parse_page, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -52,38 +53,33 @@ pub(crate) async fn list(
     if !request.validate() {
         return Err(query_rejection().into());
     }
-    let port = state.admin_auctions().ok_or_else(feature_unavailable)?;
+    let port = state.admin_auctions().ok_or_else(database_unavailable)?;
     let result = port.list_admin_auctions(request.clone()).await.map_err(map_error)?;
     if !result.validate(&request) {
         return Err(internal_error().into());
     }
 
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "拍卖列表已加载",
-            AdminAuctionListResponse {
-                auctions: result.entries.into_iter().map(map_auction).collect(),
-                capabilities: AdminAuctionCapabilitiesResponse {
-                    // 取消与手动预览都经 execute_admin_lifecycle；未装配生命周期端口时调用必然 503，
-                    // 不能把不可执行的动作报告为可用。
-                    cancel_auction: state.lifecycle().is_some(),
-                    manual_early_open: state
-                        .lifecycle()
-                        .is_some_and(auction_application::auction::AuctionLifecycleCommandPort::allows_manual_early_open),
-                    manual_early_settlement: state
-                        .lifecycle()
-                        .is_some_and(auction_application::auction::AuctionLifecycleCommandPort::allows_manual_early_settlement),
-                    manual_intake: state.admin_intake().is_some(),
-                    manual_preview_open: state.lifecycle().is_some(),
-                    modify_schedule: state.auction_schedule().is_some(),
-                },
-                pagination: AdminAuctionPaginationResponse { page, page_size, total: result.total },
+    Ok(response::ok(
+        "拍卖列表已加载",
+        AdminAuctionListResponse {
+            auctions: result.entries.into_iter().map(map_auction).collect(),
+            capabilities: AdminAuctionCapabilitiesResponse {
+                // 取消与手动预览都经 execute_admin_lifecycle；未装配生命周期端口时调用必然 503，
+                // 不能把不可执行的动作报告为可用。
+                cancel_auction: state.lifecycle().is_some(),
+                manual_early_open: state
+                    .lifecycle()
+                    .is_some_and(AuctionLifecycleCommandPort::allows_manual_early_open),
+                manual_early_settlement: state
+                    .lifecycle()
+                    .is_some_and(AuctionLifecycleCommandPort::allows_manual_early_settlement),
+                manual_intake: state.admin_intake().is_some(),
+                manual_preview_open: state.lifecycle().is_some(),
+                modify_schedule: state.auction_schedule().is_some(),
             },
-        )),
-    )
-        .into_response())
+            pagination: AdminAuctionPaginationResponse { page, page_size, total: result.total },
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -96,10 +92,11 @@ mod tests {
     };
     use auction_application::core::ApplicationFuture;
     use axum::http::Method;
+    use axum::http::StatusCode;
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{AdminAuctionListRequest, AuctionStatus, StatusCode};
+    use super::{AdminAuctionListRequest, AuctionStatus};
     use crate::server::contract_fixtures::{
         AdminPorts, admin_get, admin_request, admin_state_with, assert_http, draft_auction,
     };

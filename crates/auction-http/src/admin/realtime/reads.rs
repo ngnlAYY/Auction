@@ -7,20 +7,22 @@ use auction_application::realtime::{
 use auction_contracts::{
     AdminRealtimeEventListResponse, AdminRealtimeFailureListResponse,
     AdminRealtimeFailurePaginationResponse, AdminRealtimeLagListResponse,
-    AdminRealtimePaginationResponse, ApiResponse,
+    AdminRealtimePaginationResponse,
 };
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
-use super::{feature_unavailable, map_event, map_failure, map_lag, map_realtime_error, parse_page};
+use super::{map_event, map_failure, map_lag, map_realtime_error, parse_page};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
+use crate::admin::response::query_rejected;
 use crate::diagnostics;
 use crate::errors::Reject;
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 /// 读取已持久化 realtime 事件的安全元数据。
@@ -31,9 +33,9 @@ pub(crate) async fn list_events(
 ) -> Result<Response, Reject> {
     authenticated_admin_session(&state, &headers).await?;
     let query = parse_query(&uri, &["stream_key", "kind", "page", "page_size"])
-        .map_err(|()| super::invalid_query())?;
-    let (page, page_size, offset) = parse_page(&query).map_err(|()| super::invalid_query())?;
-    let port = state.realtime_admin().ok_or_else(feature_unavailable)?;
+        .map_err(|()| query_rejected())?;
+    let (page, page_size, offset) = parse_page(&query).map_err(|()| query_rejected())?;
+    let port = state.realtime_admin().ok_or_else(database_unavailable)?;
     let result = port
         .list_events(RealtimeEventListRequest {
             stream_key: query.get("stream_key").cloned(),
@@ -63,22 +65,13 @@ pub(crate) async fn list_events(
         return Err(internal_error().into());
     }
     let events = result.entries.into_iter().map(map_event).collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "实时事件元数据已加载",
-            AdminRealtimeEventListResponse {
-                events,
-                pagination: AdminRealtimePaginationResponse {
-                    page,
-                    page_size,
-                    total: result.total,
-                },
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "实时事件元数据已加载",
+        AdminRealtimeEventListResponse {
+            events,
+            pagination: AdminRealtimePaginationResponse { page, page_size, total: result.total },
+        },
+    ))
 }
 
 /// 读取 realtime consumer lag。
@@ -89,9 +82,9 @@ pub(crate) async fn list_lag(
 ) -> Result<Response, Reject> {
     authenticated_admin_session(&state, &headers).await?;
     let query = parse_query(&uri, &["stream_prefix", "consumer_key", "page", "page_size"])
-        .map_err(|()| super::invalid_query())?;
-    let (page, page_size, offset) = parse_page(&query).map_err(|()| super::invalid_query())?;
-    let port = state.realtime_admin().ok_or_else(feature_unavailable)?;
+        .map_err(|()| query_rejected())?;
+    let (page, page_size, offset) = parse_page(&query).map_err(|()| query_rejected())?;
+    let port = state.realtime_admin().ok_or_else(database_unavailable)?;
     let result = port
         .list_lag(RealtimeLagListRequest {
             stream_prefix: query.get("stream_prefix").cloned(),
@@ -120,22 +113,13 @@ pub(crate) async fn list_lag(
         return Err(internal_error().into());
     }
     let lags = result.entries.into_iter().map(map_lag).collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "实时消费延迟已加载",
-            AdminRealtimeLagListResponse {
-                lags,
-                pagination: AdminRealtimePaginationResponse {
-                    page,
-                    page_size,
-                    total: result.total,
-                },
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "实时消费延迟已加载",
+        AdminRealtimeLagListResponse {
+            lags,
+            pagination: AdminRealtimePaginationResponse { page, page_size, total: result.total },
+        },
+    ))
 }
 
 /// 读取 realtime consumer failure 列表。
@@ -147,17 +131,17 @@ pub(crate) async fn list_failures(
     authenticated_admin_session(&state, &headers).await?;
     let query =
         parse_query(&uri, &["stream_key", "consumer_key", "code", "resolved", "page", "page_size"])
-            .map_err(|()| super::invalid_query())?;
+            .map_err(|()| query_rejected())?;
     let resolved = match query.get("resolved") {
         None => None,
         Some(value) => Some(match value.as_str() {
             "true" => true,
             "false" => false,
-            _ => return Err(super::invalid_query().into()),
+            _ => return Err(query_rejected().into()),
         }),
     };
-    let (page, page_size, offset) = parse_page(&query).map_err(|()| super::invalid_query())?;
-    let port = state.realtime_admin().ok_or_else(feature_unavailable)?;
+    let (page, page_size, offset) = parse_page(&query).map_err(|()| query_rejected())?;
+    let port = state.realtime_admin().ok_or_else(database_unavailable)?;
     let result = port
         .list_failures(RealtimeFailureListRequest {
             stream_key: query.get("stream_key").cloned(),
@@ -190,23 +174,18 @@ pub(crate) async fn list_failures(
     // 旧 Admin wire 按完整页边界推导 has_more；不能在短页时改用实际返回条数制造协议漂移。
     let has_more = page.checked_mul(page_size).is_some_and(|end| end < result.total);
     let failures = result.entries.into_iter().map(map_failure).collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "实时消费失败列表已加载",
-            AdminRealtimeFailureListResponse {
-                failures,
-                pagination: AdminRealtimeFailurePaginationResponse {
-                    page,
-                    page_size,
-                    has_more,
-                    total: result.total,
-                },
+    Ok(response::ok(
+        "实时消费失败列表已加载",
+        AdminRealtimeFailureListResponse {
+            failures,
+            pagination: AdminRealtimeFailurePaginationResponse {
+                page,
+                page_size,
+                has_more,
+                total: result.total,
             },
-        )),
-    )
-        .into_response())
+        },
+    ))
 }
 
 #[cfg(test)]

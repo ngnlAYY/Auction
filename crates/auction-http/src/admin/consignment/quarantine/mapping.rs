@@ -5,6 +5,7 @@ use auction_application::consignment::{
     AdminQuarantineObservation, ConsignmentError, ListingStateChange, OperationsHoldReceipt,
     QuarantineState as DomainQuarantineState, ReceiptDisposition, RecheckReceipt, ReleaseReceipt,
 };
+use auction_application::core::lower_hex;
 use auction_contracts::{
     ConsignmentDelistReceiptV2, ConsignmentDispositionV2, ConsignmentHoldReceipt,
     ConsignmentOperationV2, ListingStampV2, ListingStateV2, ListingVersion, ListingWorld,
@@ -83,7 +84,7 @@ fn observation_dto(
         observation_id: observation.observation_id,
         observed_at: observation.observed_at,
         parser_version: observation.parser_version,
-        digest: hex_digest(&observation.digest),
+        digest: lower_hex(&observation.digest),
         attachment_count,
         credits: observation.credits,
         cod: observation.cod,
@@ -510,14 +511,4 @@ fn wire_world(world: World) -> ListingWorld {
         World::Main => ListingWorld::Main,
         World::Isekai => ListingWorld::Isekai,
     }
-}
-
-fn hex_digest(digest: &[u8; 32]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(64);
-    for byte in digest {
-        text.push(char::from(HEX[usize::from(byte >> 4)]));
-        text.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
-    text
 }

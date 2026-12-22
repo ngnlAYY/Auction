@@ -23,6 +23,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, Reject, api_response, feature_unavailable,
@@ -32,9 +33,7 @@ use crate::mapping::timestamp;
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
-use crate::session::{
-    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_mutation, authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_LOCALE: &str = "en";
@@ -140,12 +139,7 @@ async fn read_document(
     if document.validate().is_err() {
         return Err(internal_error().into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok("文档已加载", map_document(document))),
-    )
-        .into_response())
+    Ok(response::ok("文档已加载", map_document(document)))
 }
 
 /// 候选校验与文档种类无关：两种文档的语言、标题与正文边界相同。
@@ -166,19 +160,14 @@ async fn validate_candidate(
     if let Err(error) = candidate.validate() {
         return Err(map_error(ApplicationError::from(error)).into());
     }
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok(
-            "文档候选已验证",
-            AdminRulesCandidateResponse {
-                locale: candidate.locale,
-                title: candidate.title,
-                markdown: candidate.markdown,
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "文档候选已验证",
+        AdminRulesCandidateResponse {
+            locale: candidate.locale,
+            title: candidate.title,
+            markdown: candidate.markdown,
+        },
+    ))
 }
 
 async fn publish_document(
@@ -231,8 +220,7 @@ async fn publish_document(
     let status = if input.expected_revision == 0 { StatusCode::CREATED } else { StatusCode::OK };
     let message =
         if status == StatusCode::CREATED { "文档已创建并发布" } else { "文档已发布" };
-    Ok((status, no_store_headers(), axum::Json(ApiResponse::ok(message, map_document(result))))
-        .into_response())
+    Ok(response::envelope(status, ApiResponse::ok(message, map_document(result))))
 }
 
 fn mutation_boundary(uri: &Uri) -> Result<(), Reject> {

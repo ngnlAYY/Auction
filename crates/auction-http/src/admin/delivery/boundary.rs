@@ -4,13 +4,23 @@ use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::delivery::DeliveryAdminError;
 use axum::{http::StatusCode, response::Response};
+use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response};
 use crate::session::internal_error;
 
-pub(crate) fn feature_unavailable() -> Response {
-    crate::errors::feature_unavailable(DATABASE_NOT_CONFIGURED)
+/// 路径中的交付 ID 必须是非零 UUID；写法沿用 `Uuid::parse_str` 的接受集合。
+pub(crate) fn parse_delivery_id(value: &str) -> Result<Uuid, ()> {
+    let delivery_id = Uuid::parse_str(value).map_err(drop)?;
+    if delivery_id.is_nil() {
+        return Err(());
+    }
+    Ok(delivery_id)
+}
+
+pub(crate) fn invalid_delivery_id() -> Response {
+    api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效")
 }
 
 pub(crate) fn map_delivery_error(error: ApplicationError) -> Response {

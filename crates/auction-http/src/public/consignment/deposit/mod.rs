@@ -31,10 +31,10 @@ use crate::errors::consignment::{invalid_deposit, unavailable};
 use crate::middleware::method_strict;
 use crate::middleware::security::AnonymousReadGate;
 use crate::middleware::{boundary, read_gate, response_cache};
-use crate::public::consignment::ConsignmentState;
 use crate::public::consignment::input;
 use crate::public::consignment::response::{self, RouteError, RouteResult};
 use crate::query::parse_public_uuid;
+use crate::state::PublicApiState;
 
 mod listings;
 #[cfg(test)]
@@ -51,46 +51,37 @@ pub struct DepositCapabilities {
     pub commands: Option<Arc<DepositCommandService>>,
 }
 
-/// 路由只借用既有 Public 会话与 v2 收件能力。
-pub(crate) trait DepositState: ConsignmentState {
-    /// 当前装配为此进程提供的 v2 收件能力。
-    fn deposit(&self) -> &DepositCapabilities;
-}
-
 /// 公开 v2 状态走目录短缓存、强 ETag 与匿名读闸门，其余私有读取与命令保持无缓存边界。
-pub(crate) fn mount<S: DepositState>(
-    router: Router<S>,
+pub(crate) fn mount(
+    router: Router<PublicApiState>,
     anonymous_read_gate: AnonymousReadGate,
-) -> Router<S> {
+) -> Router<PublicApiState> {
     let public_status = Router::new()
-        .route("/api/v2/consignment/status", method_strict::get(status::<S>))
+        .route("/api/v2/consignment/status", method_strict::get(status))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::public_catalog))
         .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
     let private_routes = Router::new()
-        .route("/api/v2/me/consignment/listings", method_strict::get(listings::list_owned::<S>))
+        .route("/api/v2/me/consignment/listings", method_strict::get(listings::list_owned))
         .route(
             "/api/v2/me/consignment/listings/{listing_id}",
-            method_strict::get(listings::owned_detail::<S>),
+            method_strict::get(listings::owned_detail),
         )
         .route(
             "/api/v2/me/consignment/listings/{listing_id}/deposit-instructions",
-            method_strict::get(instructions::<S>),
+            method_strict::get(instructions),
         )
         .route(
             "/api/v2/me/consignment/listings/{listing_id}/deposit-reservations",
-            method_strict::post(issue_reservation::<S>),
+            method_strict::post(issue_reservation),
         )
-        .route(
-            "/api/v2/consignment/listings/{listing_id}/withdraw",
-            method_strict::post(withdraw::<S>),
-        )
+        .route("/api/v2/consignment/listings/{listing_id}/withdraw", method_strict::post(withdraw))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(public_status).merge(private_routes)
 }
 
-async fn status<S: DepositState>(State(state): State<S>, uri: Uri) -> RouteResult {
+async fn status(State(state): State<PublicApiState>, uri: Uri) -> RouteResult {
     no_query(&uri)?;
     let capabilities = state.deposit();
     let reader = capabilities.read.as_ref().ok_or(ConsignmentError::Unavailable)?;
@@ -98,13 +89,13 @@ async fn status<S: DepositState>(State(state): State<S>, uri: Uri) -> RouteResul
     response::loaded(status_dto(status)?)
 }
 
-async fn instructions<S: DepositState>(
-    State(state): State<S>,
+async fn instructions(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     no_query(&uri)?;
     let listing_id = listing_id(path)?;
     // 4W wire 明确：首次禁用时本人指引返回 404；旧预约的到期与撤销仍由读端口投影。
@@ -120,15 +111,14 @@ async fn instructions<S: DepositState>(
     response::loaded(instructions_dto(instructions))
 }
 
-async fn issue_reservation<S: DepositState>(
-    State(state): State<S>,
+async fn issue_reservation(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = listing_id(path)?;
     let input: IssueDepositReservation = decode_write(&parts.headers, body).await?;
     let capabilities = state.deposit();
@@ -172,15 +162,14 @@ async fn issue_reservation<S: DepositState>(
     response::created("寄件预约已签发", reservation_dto(receipt)?)
 }
 
-async fn withdraw<S: DepositState>(
-    State(state): State<S>,
+async fn withdraw(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = listing_id(path)?;
     let input: WithdrawListingV2 = decode_write(&parts.headers, body).await?;
     let service = state.deposit().commands.as_ref().ok_or(ConsignmentError::Unavailable)?;

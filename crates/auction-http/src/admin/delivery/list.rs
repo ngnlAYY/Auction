@@ -5,24 +5,25 @@
 
 use auction_application::core::diagnostics::{DiagnosticError, SafeErrorKind};
 use auction_application::delivery::DeliveryAdminListRequest;
-use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse, ApiResponse};
+use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse};
 use auction_domain::DeliveryStatus;
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
+    http::{HeaderMap, Uri},
     response::{IntoResponse, Response},
 };
 
 use super::projection::DeliveryProjection;
 use super::{
-    feature_unavailable, map_delivery_error, map_snapshot, parse_optional_filter,
-    parse_optional_reference, parse_optional_timestamp,
+    map_delivery_error, map_snapshot, parse_optional_filter, parse_optional_reference,
+    parse_optional_timestamp,
 };
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::diagnostics;
 use crate::errors::{Reject, query_rejection};
 use crate::query::{parse_page, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -108,7 +109,7 @@ pub(crate) async fn list(
     let (page, request) = list_request(&uri)?;
     let page_size = request.limit;
     let offset = request.offset;
-    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let port = state.delivery_admin().ok_or_else(database_unavailable)?;
     let page_result = port.list(request).await.map_err(map_delivery_error)?;
     let entry_count = match i64::try_from(page_result.entries.len()) {
         Ok(count) => count,
@@ -137,22 +138,17 @@ pub(crate) async fn list(
         return Err(internal_error().into());
     }
     let deliveries = page_result.entries.into_iter().map(map_snapshot).collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "交付列表已加载",
-            AdminDeliveryListResponse {
-                deliveries,
-                pagination: AdminDeliveryPaginationResponse {
-                    page,
-                    page_size,
-                    total: page_result.total,
-                },
+    Ok(response::ok(
+        "交付列表已加载",
+        AdminDeliveryListResponse {
+            deliveries,
+            pagination: AdminDeliveryPaginationResponse {
+                page,
+                page_size,
+                total: page_result.total,
             },
-        )),
-    )
-        .into_response())
+        },
+    ))
 }
 
 #[cfg(test)]

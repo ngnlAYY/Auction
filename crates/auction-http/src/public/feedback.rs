@@ -17,13 +17,13 @@ use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{api_response, query_rejection};
+use crate::errors::{api_response, query_rejection, storage_unavailable};
 use crate::mapping::public_timestamp;
 use crate::middleware::response_cache::LOW_FREQUENCY_CACHE_CONTROL;
 use crate::middleware::strict_json;
 use crate::query::{parse_public_uuid, parse_query};
 use crate::session::{
-    authenticated_public_identity, authenticated_public_mutation_identity, rate_limited_response,
+    authenticated_expected_identity, authenticated_public_identity, rate_limited_response,
     read_public_session_cookie, session_guard,
 };
 use crate::state::PublicApiState;
@@ -122,7 +122,7 @@ async fn submitter_user_id(
     headers: &HeaderMap,
 ) -> Result<Option<Uuid>, Box<Response>> {
     if headers.contains_key(PUBLIC_EXPECTED_USER_ID_HEADER) {
-        let identity = authenticated_public_mutation_identity(state, headers).await?;
+        let identity = authenticated_expected_identity(state, headers).await?;
         return Ok(Some(identity.user_id));
     }
     if read_public_session_cookie(headers).is_some() {
@@ -172,9 +172,7 @@ fn failure(error: FeedbackError) -> Response {
         FeedbackError::NotFound
         | FeedbackError::AlreadyHandled
         | FeedbackError::Corrupt
-        | FeedbackError::Unavailable => {
-            api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "反馈暂不可用")
-        }
+        | FeedbackError::Unavailable => storage_unavailable("反馈暂不可用"),
     };
     diagnostics::mapped_response("public_feedback", "respond_failure", diagnostic_kind, response)
 }

@@ -13,17 +13,17 @@ use auction_contracts::{
 };
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 
 use super::{feature_unavailable, invalid_request, map_credential, map_error, mutation_boundary};
+use crate::admin::response;
 use crate::errors::{Reject, decode_json};
 use crate::middleware::boundary::request_id;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::authenticated_admin_mutation;
 use crate::state::AdminApiState;
 
 /// 导入新的 mail_cookie/forum_cookie。
@@ -101,18 +101,16 @@ pub(crate) async fn create(
         })
         .await
         .map_err(map_error)?;
-    Ok((
+    Ok(response::envelope(
         StatusCode::CREATED,
-        no_store_headers(),
-        Json(ApiResponse::ok(
+        ApiResponse::ok(
             "凭据已导入",
             AdminCredentialMutationResponse {
                 credential: map_credential(result),
                 restart_required: true,
             },
-        )),
-    )
-        .into_response())
+        ),
+    ))
 }
 
 /// 修改凭据标签或 active/disabled 状态。
@@ -185,18 +183,13 @@ pub(crate) async fn mutate(
         }
         _ => return Err(invalid_request("invalid_credential_action", "凭据动作无效").into()),
     };
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "凭据已更新",
-            AdminCredentialMutationResponse {
-                credential: map_credential(credential),
-                restart_required: true,
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "凭据已更新",
+        AdminCredentialMutationResponse {
+            credential: map_credential(credential),
+            restart_required: true,
+        },
+    ))
 }
 
 /// 删除一条凭据。
@@ -225,17 +218,12 @@ pub(crate) async fn delete(
         })
         .await
         .map_err(map_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            "凭据已删除",
-            AdminCredentialDeleteResponse {
-                credential_id: result.credential_id.to_string(),
-                state_version: result.state_version,
-                restart_required: true,
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "凭据已删除",
+        AdminCredentialDeleteResponse {
+            credential_id: result.credential_id.to_string(),
+            state_version: result.state_version,
+            restart_required: true,
+        },
+    ))
 }

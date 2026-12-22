@@ -11,13 +11,8 @@ use axum::response::Response;
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response};
 use crate::query::parse_canonical_uuid;
-
-/// 端口未装配（未配置数据库）时的稳定 501。
-pub(super) fn feature_unavailable() -> Response {
-    crate::errors::feature_unavailable(DATABASE_NOT_CONFIGURED)
-}
 
 /// 路径中的案件 ID 只接受规范小写、非零 UUID，避免把自由文本扩展成全表扫描。
 pub(super) fn parse_return_id(value: &str) -> Result<Uuid, Box<Response>> {

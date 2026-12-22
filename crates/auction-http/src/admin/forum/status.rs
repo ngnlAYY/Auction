@@ -2,14 +2,14 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
-use auction_contracts::{ApiResponse, PublicForumResponse, PublicForumSyncStatusResponse};
+use auction_contracts::{PublicForumResponse, PublicForumSyncStatusResponse};
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, feature_unavailable,
@@ -17,7 +17,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{parse_canonical_uuid, parse_query};
-use crate::session::{authenticated_admin_session, no_store_headers};
+use crate::session::authenticated_admin_session;
 use crate::state::AdminApiState;
 
 async fn authorize(
@@ -44,14 +44,9 @@ pub(crate) async fn sync_status(
         return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
     match reader.public_forum_sync_enabled().await {
-        Ok(Some(enabled)) => (
-            no_store_headers(),
-            Json(ApiResponse::ok(
-                "论坛同步启用状态已加载",
-                PublicForumSyncStatusResponse { enabled },
-            )),
-        )
-            .into_response(),
+        Ok(Some(enabled)) => {
+            response::ok("论坛同步启用状态已加载", PublicForumSyncStatusResponse { enabled })
+        }
         Ok(None) => api_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "forum_sync_unavailable",
@@ -102,8 +97,7 @@ pub(crate) async fn get(
         content_last_error_code: thread.content_last_error_code,
         updated_at: timestamp(thread.updated_at),
     };
-    (no_store_headers(), Json(ApiResponse::ok("论坛拍卖帖子同步状态已加载", response)))
-        .into_response()
+    response::ok("论坛拍卖帖子同步状态已加载", response)
 }
 
 fn map_reader_error(error: ApplicationError) -> Response {

@@ -28,7 +28,6 @@ use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{StatusCode, Uri};
 use axum::middleware;
 
-use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
@@ -38,6 +37,7 @@ use crate::mapping::{equipment_level, equipment_view, wire_code};
 use crate::middleware::method_strict;
 use crate::middleware::security::AnonymousReadGate;
 use crate::middleware::{boundary, read_gate, response_cache};
+use crate::state::PublicApiState;
 
 /// 购买与公开 v2 目录的已装配能力。端口缺失时保留无数据库骨架语义。
 #[derive(Clone, Default)]
@@ -49,42 +49,32 @@ pub struct PurchaseCapabilities {
     pub catalog: Option<Arc<dyn PublicCatalogReadV2>>,
 }
 
-/// 路由只借用既有 Public 会话与购买能力。
-pub(crate) trait PurchaseState: ConsignmentState {
-    /// 当前装配为此进程提供的购买能力。
-    fn purchase(&self) -> &PurchaseCapabilities;
-}
-
 /// 把公开 v2 目录接入目录短缓存、强 ETag 与匿名读闸门，购买命令继续保持无缓存边界。
-pub(crate) fn mount<S: PurchaseState>(
-    router: Router<S>,
+pub(crate) fn mount(
+    router: Router<PublicApiState>,
     anonymous_read_gate: AnonymousReadGate,
-) -> Router<S> {
+) -> Router<PublicApiState> {
     let public_reads = Router::new()
-        .route("/api/v2/consignment/listings", method_strict::get(list_catalog::<S>))
-        .route("/api/v2/consignment/listings/{listing_id}", method_strict::get(catalog_detail::<S>))
+        .route("/api/v2/consignment/listings", method_strict::get(list_catalog))
+        .route("/api/v2/consignment/listings/{listing_id}", method_strict::get(catalog_detail))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::public_catalog))
         .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
     let mutations = Router::new()
-        .route(
-            "/api/v2/consignment/listings/{listing_id}/purchase",
-            method_strict::post(purchase::<S>),
-        )
+        .route("/api/v2/consignment/listings/{listing_id}/purchase", method_strict::post(purchase))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(public_reads).merge(mutations)
 }
 
-async fn purchase<S: PurchaseState>(
-    State(state): State<S>,
+async fn purchase(
+    State(state): State<PublicApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
-    let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+    let identity = input::mutation_identity(&state, &parts.headers, address, &parts.uri).await?;
     let listing_id = input::listing_id(path)?;
     let wire: PurchaseRequestV2 = input::decode_write(&parts.headers, body).await?;
     let capabilities = state.purchase();
@@ -192,7 +182,7 @@ pub(super) fn receipt_dto(receipt: PurchaseReceipt) -> Result<PurchaseReceiptV2,
     })
 }
 
-async fn list_catalog<S: PurchaseState>(State(state): State<S>, uri: Uri) -> RouteResult {
+async fn list_catalog(State(state): State<PublicApiState>, uri: Uri) -> RouteResult {
     let query = input::public_query(&uri)?;
     let capabilities = state.purchase();
     if !capabilities.enabled {
@@ -204,8 +194,8 @@ async fn list_catalog<S: PurchaseState>(State(state): State<S>, uri: Uri) -> Rou
     response::loaded(mapping::page(page, window, summary_dto)?)
 }
 
-async fn catalog_detail<S: PurchaseState>(
-    State(state): State<S>,
+async fn catalog_detail(
+    State(state): State<PublicApiState>,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {

@@ -1,7 +1,7 @@
 //! 公开拍卖目录、已结算场次摘要与当前场次的处理器。
 
 use auction_application::auction::{PublicAuctionListRequest, PublicAuctionSummary};
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::settled_auction_summary;
 use auction_contracts::{
     ApiErrorResponse, ApiResponse, CurrentAuctionResponse, SettledAuctionSummaryResponse,
@@ -103,11 +103,10 @@ where
         })
         .await
         .map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_catalog",
                 "read_auctions",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
 
             api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "拍卖目录暂不可用")
@@ -148,11 +147,10 @@ pub(crate) async fn auction_summary(
     let summary = settled_auction_summary(reader, auction_id)
         .await
         .map_err(|diagnostic_cause| {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_catalog",
                 "read_settled_auction_summary",
                 diagnostic_cause.diagnostic_kind(),
-                DiagnosticContext::default(),
             );
             unavailable()
         })?
@@ -201,11 +199,10 @@ pub(crate) async fn current_auction(
         ));
     };
     let auction = reader.current_auction(world_id).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
+        diagnostics::warn_plain(
             "public_catalog",
             "read_current_auction",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
+            diagnostic_cause.diagnostic_kind(),
         );
 
         api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "当前拍卖暂不可用")

@@ -10,11 +10,9 @@ use auction_application::delivery::{
 use auction_contracts::{
     ADMIN_DELIVERY_RECONCILE_FAILURE_CODES, AdminDeliveryAcknowledgeRequest,
     AdminDeliveryAcknowledgeResponse, AdminDeliveryCommandRequest, AdminDeliveryCommandResponse,
-    ApiResponse,
 };
 use auction_domain::{DeliveryDispositionActorSource, valid_text};
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
@@ -23,10 +21,12 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{feature_unavailable, map_delivery_error, map_snapshot};
-use crate::errors::{Reject, api_error, api_response, require_empty_query};
+use super::{invalid_delivery_id, map_delivery_error, map_snapshot};
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
+use crate::errors::{Reject, api_error, api_response, decode_json, require_empty_query};
 use crate::middleware::boundary::request_id;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::authenticated_admin_mutation;
 use crate::state::AdminApiState;
 
 /// release/retry 的旧 v1 请求体只有两个字段，不能因浏览器共用 DTO 而放宽未知键。
@@ -60,13 +60,9 @@ pub(crate) async fn acknowledge(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "处置命令不接受查询参数")?;
-    let Ok(input) = serde_json::from_slice::<AdminDeliveryAcknowledgeRequest>(&body) else {
-        return Err(api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into());
-    };
+    let input: AdminDeliveryAcknowledgeRequest = decode_json(&body)?;
     let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
-        );
+        return Err(invalid_delivery_id().into());
     };
     if delivery_id.is_nil()
         || input.command_id.is_nil()
@@ -80,7 +76,7 @@ pub(crate) async fn acknowledge(
         )
         .into());
     }
-    let port = state.delivery_disposition().ok_or_else(feature_unavailable)?;
+    let port = state.delivery_disposition().ok_or_else(database_unavailable)?;
     let request_hash = DeliveryAcknowledgementCommand::request_hash(
         delivery_id,
         input.expected_fencing_version,
@@ -99,19 +95,14 @@ pub(crate) async fn acknowledge(
         request_hash,
     };
     Ok(match port.acknowledge(command).await {
-        Ok(result) => (
-            StatusCode::OK,
-            no_store_headers(),
-            Json(ApiResponse::ok(
-                "投递已确认处置",
-                AdminDeliveryAcknowledgeResponse {
-                    delivery_id: result.delivery_id.to_string(),
-                    fencing_version: result.fencing_version,
-                    kind: result.kind,
-                },
-            )),
-        )
-            .into_response(),
+        Ok(result) => response::ok(
+            "投递已确认处置",
+            AdminDeliveryAcknowledgeResponse {
+                delivery_id: result.delivery_id.to_string(),
+                fencing_version: result.fencing_version,
+                kind: result.kind,
+            },
+        ),
         Err(ApplicationError::DeliveryDisposition(error)) => disposition_error(error),
         Err(error) => {
             let kind = error.safe_kind();
@@ -175,14 +166,7 @@ pub(crate) async fn reconcile(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "对账命令不接受查询参数")?;
-    let input = match serde_json::from_slice::<AdminDeliveryCommandRequest>(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: AdminDeliveryCommandRequest = decode_json(&body)?;
     let action_name = input.action.as_deref().ok_or_else(|| {
         api_response(StatusCode::BAD_REQUEST, "invalid_delivery_command", "对账动作无效")
     })?;
@@ -203,14 +187,7 @@ async fn execute(
 ) -> Result<Response, Reject> {
     let (_, identity) = authenticated_admin_mutation(&state, &headers, address).await?;
     require_empty_query(&uri, "交付命令不接受查询参数")?;
-    let input = match serde_json::from_slice::<SimpleDeliveryCommandRequest>(&body) {
-        Ok(input) => input,
-        Err(_) => {
-            return Err(
-                api_response(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into()
-            );
-        }
-    };
+    let input: SimpleDeliveryCommandRequest = decode_json(&body)?;
     let input = AdminDeliveryCommandRequest {
         command_id: input.command_id,
         expected_fencing_version: input.expected_fencing_version,
@@ -230,9 +207,7 @@ async fn execute_command(
     actor_id: String,
 ) -> Result<Response, Reject> {
     let Ok(delivery_id) = Uuid::parse_str(&delivery_id) else {
-        return Err(
-            api_response(StatusCode::BAD_REQUEST, "invalid_delivery_id", "交付 ID 无效").into()
-        );
+        return Err(invalid_delivery_id().into());
     };
     if delivery_id.is_nil() || input.command_id.is_nil() || input.expected_fencing_version <= 0 {
         return Err(api_response(
@@ -242,7 +217,7 @@ async fn execute_command(
         )
         .into());
     }
-    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let port = state.delivery_admin().ok_or_else(database_unavailable)?;
     let Some((external_reference, failure_code)) =
         normalize_action_fields(action, input.external_reference, input.failure_code)
     else {
@@ -272,15 +247,10 @@ async fn execute_command(
         request_hash,
     };
     let result = port.execute(command).await.map_err(map_delivery_error)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok(
-            delivery_action_message(action),
-            AdminDeliveryCommandResponse { delivery: map_snapshot(result.snapshot) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        delivery_action_message(action),
+        AdminDeliveryCommandResponse { delivery: map_snapshot(result.snapshot) },
+    ))
 }
 
 fn normalize_action_fields(

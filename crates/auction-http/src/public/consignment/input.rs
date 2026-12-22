@@ -31,7 +31,7 @@ use crate::middleware::strict_json::application_json;
 use crate::public::consignment::response::RouteError;
 use crate::query::{parse_positive_i64, parse_public_page_size, parse_public_uuid, parse_query};
 use crate::session::{
-    authenticated_public_identity, authenticated_public_mutation_identity, rate_limited_response,
+    authenticated_expected_identity, authenticated_public_identity, rate_limited_response,
     read_public_session_cookie, session_guard,
 };
 use crate::state::PublicApiState;
@@ -190,7 +190,7 @@ pub(super) async fn private_identity(
     state: &PublicApiState,
     headers: &HeaderMap,
 ) -> Result<PublicSessionIdentity, RouteError> {
-    Ok(authenticated_public_mutation_identity(state, headers).await?)
+    Ok(authenticated_expected_identity(state, headers).await?)
 }
 
 /// 可选身份的只读读取解析：显式绑定预期账号时严格校验会话，否则尝试读取 Cookie 并在未登录/失效时回退匿名视角。

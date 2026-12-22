@@ -13,25 +13,24 @@ use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminRuntimeConfigResponse, AdminRuntimeConfigUpdateRequest, AdminRuntimeConfigValidateRequest,
-    AdminWorkerRestartStateDto, ApiResponse,
+    AdminWorkerRestartStateDto,
 };
 use auction_domain::CommandId;
 use axum::{
     body::Body,
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 use serde_json::Value;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{CAPABILITY_NOT_PROVIDED, Reject, api_response, feature_unavailable};
 use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
-use crate::session::{
-    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_mutation, authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 mod taxonomy;
@@ -67,12 +66,7 @@ pub(crate) async fn get(
     let (snapshot, worker_restart_state) = result.map_err(map_error)?;
     let mut response = map_snapshot(snapshot, projection)?;
     response.worker_restart_state = worker_restart_state;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok("runtime 配置已加载", response)),
-    )
-        .into_response())
+    Ok(response::ok("runtime 配置已加载", response))
 }
 
 /// 只校验候选 runtime 文档，不修改 TOML 文件或命令账本。
@@ -92,12 +86,7 @@ pub(crate) async fn validate(
         state.admin_runtime().ok_or_else(|| feature_unavailable(RUNTIME_CONFIG_FILE_MISSING))?;
     let snapshot = port.validate(document).await.map_err(map_error)?;
     let response = map_snapshot(snapshot, projection)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok("runtime 配置候选已验证", response)),
-    )
-        .into_response())
+    Ok(response::ok("runtime 配置候选已验证", response))
 }
 
 /// 以当前 fingerprint 为 fence 原子替换 runtime TOML，并记录可恢复的 durable 命令。
@@ -135,12 +124,7 @@ pub(crate) async fn update(
         .await
         .map_err(map_error)?;
     let response = map_snapshot(snapshot, projection)?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok("runtime 配置已写入，重启后生效", response)),
-    )
-        .into_response())
+    Ok(response::ok("runtime 配置已写入，重启后生效", response))
 }
 
 fn parse_document(value: Value) -> Result<AdminRuntimeDocument, Box<Response>> {

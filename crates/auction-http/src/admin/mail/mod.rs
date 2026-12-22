@@ -11,7 +11,7 @@ mod state;
 mod trigger;
 
 pub(crate) use commands::set_paused;
-pub(crate) use errors::{feature_unavailable, map_error};
+pub(crate) use errors::map_error;
 pub(crate) use intake::{detail_intake, list_intakes};
 pub(crate) use state::state;
 pub(crate) use trigger::trigger_poll;

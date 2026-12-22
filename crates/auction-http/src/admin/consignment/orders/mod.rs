@@ -156,6 +156,33 @@ fn contract_target<'a>(
     Ok((contract_id, query))
 }
 
+/// 订单只读查询统一限时；读取失败与超时只记安全类别，一律按依赖不可用返回。
+async fn timed_read<T, E>(
+    read: impl Future<Output = Result<T, E>>,
+    error_phase: &'static str,
+    timeout_phase: &'static str,
+) -> Result<T, ConsignmentError> {
+    match tokio::time::timeout(READ_TIMEOUT, read).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(failure)) => {
+            diagnostics::warn_plain(
+                "admin_consignment",
+                error_phase,
+                diagnostics::repository_kind(&failure),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
+        Err(elapsed) => {
+            diagnostics::warn_plain(
+                "admin_consignment",
+                timeout_phase,
+                diagnostics::timeout_kind(&elapsed),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
+    }
+}
+
 /// 查询全部订单；寄售开关不阻断认证后的查询。
 pub(super) async fn list<S: AdminOrderReadState>(
     State(state): State<S>,
@@ -169,25 +196,10 @@ pub(super) async fn list<S: AdminOrderReadState>(
         .read
         .as_deref()
         .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
-    let result = match tokio::time::timeout(READ_TIMEOUT, port.list_admin_orders(query)).await {
-        Ok(Ok(page)) => order_page(page, query.window),
-        Ok(Err(failure)) => {
-            diagnostics::warn_plain(
-                "admin_consignment",
-                "orders_list_error",
-                diagnostics::repository_kind(&failure),
-            );
-            Err(ConsignmentError::Unavailable)
-        }
-        Err(elapsed) => {
-            diagnostics::warn_plain(
-                "admin_consignment",
-                "orders_list_timeout",
-                diagnostics::timeout_kind(&elapsed),
-            );
-            Err(ConsignmentError::Unavailable)
-        }
-    };
+    let result =
+        timed_read(port.list_admin_orders(query), "orders_list_error", "orders_list_timeout")
+            .await
+            .and_then(|page| order_page(page, query.window));
     Ok(result
         .and_then(|page| ok("订单列表已加载", page))
         .unwrap_or_else(|failure| error(&headers, failure)))
@@ -208,34 +220,21 @@ pub(super) async fn detail<S: AdminOrderReadState>(
         .read
         .as_deref()
         .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
-    let result = match tokio::time::timeout(READ_TIMEOUT, port.admin_order(contract_id)).await {
-        Ok(Ok(Some(order))) if order.core.contract_id == contract_id => order_dto(&order),
-        Ok(Ok(Some(_))) => {
-            diagnostics::warn_plain(
-                "admin_consignment",
-                "order_detail_mismatch",
-                SafeErrorKind::DEPENDENCY_MISMATCH,
-            );
-            Err(ConsignmentError::Unavailable)
-        }
-        Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-        Ok(Err(failure)) => {
-            diagnostics::warn_plain(
-                "admin_consignment",
-                "order_detail_error",
-                diagnostics::repository_kind(&failure),
-            );
-            Err(ConsignmentError::Unavailable)
-        }
-        Err(elapsed) => {
-            diagnostics::warn_plain(
-                "admin_consignment",
-                "order_detail_timeout",
-                diagnostics::timeout_kind(&elapsed),
-            );
-            Err(ConsignmentError::Unavailable)
-        }
-    };
+    let result =
+        timed_read(port.admin_order(contract_id), "order_detail_error", "order_detail_timeout")
+            .await
+            .and_then(|order| match order {
+                Some(order) if order.core.contract_id == contract_id => order_dto(&order),
+                Some(_) => {
+                    diagnostics::warn_plain(
+                        "admin_consignment",
+                        "order_detail_mismatch",
+                        SafeErrorKind::DEPENDENCY_MISMATCH,
+                    );
+                    Err(ConsignmentError::Unavailable)
+                }
+                None => Err(ListingBusinessRejection::ListingNotFound.into()),
+            });
     Ok(result
         .and_then(|order| ok("订单详情已加载", order))
         .unwrap_or_else(|failure| error(&headers, failure)))
@@ -257,27 +256,14 @@ pub(super) async fn evidence<S: AdminOrderReadState>(
         .read
         .as_deref()
         .ok_or_else(|| error(&headers, ConsignmentError::Unavailable))?;
-    let result =
-        match tokio::time::timeout(READ_TIMEOUT, port.order_evidence(contract_id, window)).await {
-            Ok(Ok(Some(page))) => evidence_page(page, window),
-            Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-            Ok(Err(failure)) => {
-                diagnostics::warn_plain(
-                    "admin_consignment",
-                    "order_evidence_error",
-                    diagnostics::repository_kind(&failure),
-                );
-                Err(ConsignmentError::Unavailable)
-            }
-            Err(elapsed) => {
-                diagnostics::warn_plain(
-                    "admin_consignment",
-                    "order_evidence_timeout",
-                    diagnostics::timeout_kind(&elapsed),
-                );
-                Err(ConsignmentError::Unavailable)
-            }
-        };
+    let result = timed_read(
+        port.order_evidence(contract_id, window),
+        "order_evidence_error",
+        "order_evidence_timeout",
+    )
+    .await
+    .and_then(|page| page.ok_or_else(|| ListingBusinessRejection::ListingNotFound.into()))
+    .and_then(|page| evidence_page(page, window));
     Ok(result
         .and_then(|page| ok("订单证据已加载", page))
         .unwrap_or_else(|failure| error(&headers, failure)))

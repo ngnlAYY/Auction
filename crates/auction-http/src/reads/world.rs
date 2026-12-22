@@ -1,7 +1,7 @@
 //! 公开 world 列表的处理器。
 
 use auction_application::auction::WorldSnapshot;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{ApiErrorResponse, ApiResponse, WorldStatusResponse, WorldsResponse};
 use axum::Json;
 use axum::extract::State;
@@ -34,12 +34,7 @@ pub(crate) async fn list_worlds(
         ));
     };
     let worlds = reader.list_worlds().await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
-            "public_worlds",
-            "read_worlds",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
-        );
+        diagnostics::warn_plain("public_worlds", "read_worlds", diagnostic_cause.diagnostic_kind());
 
         api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "世界目录暂不可用")
     })?;

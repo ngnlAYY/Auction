@@ -20,8 +20,7 @@ use crate::errors::{api_response, query_rejection};
 use crate::middleware::strict_json;
 use crate::query::{parse_public_uuid, parse_query};
 use crate::session::{
-    authenticated_public_identity, authenticated_public_mutation_identity, no_store_headers,
-    session_guard,
+    authenticated_expected_identity, authenticated_public_identity, no_store_headers, session_guard,
 };
 use crate::state::PublicApiState;
 
@@ -73,7 +72,7 @@ pub(crate) async fn set_lot_watch(
     if let Some(response) = session_guard(&state, &parts.headers, address, false) {
         return response;
     }
-    let identity = match authenticated_public_mutation_identity(&state, &parts.headers).await {
+    let identity = match authenticated_expected_identity(&state, &parts.headers).await {
         Ok(identity) => identity,
         Err(response) => return *response,
     };

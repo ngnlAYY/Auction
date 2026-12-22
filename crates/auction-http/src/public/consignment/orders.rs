@@ -19,7 +19,6 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 use axum::middleware;
 
-use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
@@ -28,6 +27,7 @@ use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 use crate::query::parse_public_uuid;
+use crate::state::PublicApiState;
 
 const ORDER_QUERY_KEYS: [&str; 5] = ["role", "world", "state", "page", "page_size"];
 
@@ -50,17 +50,11 @@ pub struct OrderCapabilities {
     pub read: Option<Arc<dyn OwnedOrderRead>>,
 }
 
-/// 路由只借用既有 Public 会话与订单读能力。
-pub(crate) trait OrderReadState: ConsignmentState {
-    /// 当前装配为此进程提供的订单读能力。
-    fn orders(&self) -> &OrderCapabilities;
-}
-
 /// 把两条本人订单路由放入给定路由器，并沿用严格方法与无缓存边界。
-pub(crate) fn mount<S: OrderReadState>(router: Router<S>) -> Router<S> {
+pub(crate) fn mount(router: Router<PublicApiState>) -> Router<PublicApiState> {
     let routes = Router::new()
-        .route("/api/v2/me/consignment/orders", method_strict::get(list::<S>))
-        .route("/api/v2/me/consignment/orders/{contract_id}", method_strict::get(detail::<S>))
+        .route("/api/v2/me/consignment/orders", method_strict::get(list))
+        .route("/api/v2/me/consignment/orders/{contract_id}", method_strict::get(detail))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(routes)
@@ -91,12 +85,8 @@ fn order_query(uri: &Uri) -> Result<OrderQuery, ConsignmentError> {
     })
 }
 
-async fn list<S: OrderReadState>(
-    State(state): State<S>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+async fn list(State(state): State<PublicApiState>, headers: HeaderMap, uri: Uri) -> RouteResult {
+    let identity = input::private_identity(&state, &headers).await?;
     let query = order_query(&uri)?;
     let reader = state.orders().read.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let page = reader
@@ -112,13 +102,13 @@ async fn list<S: OrderReadState>(
     })?)
 }
 
-async fn detail<S: OrderReadState>(
-    State(state): State<S>,
+async fn detail(
+    State(state): State<PublicApiState>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::private_identity(&state, &headers).await?;
     input::no_query(&uri)?;
     let Ok(Path(raw)) = path else {
         return Err(ConsignmentError::InvalidListingId.into());

@@ -7,16 +7,10 @@ use auction_application::core::{
 use axum::{http::StatusCode, response::Response};
 
 use crate::diagnostics;
-use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_response, storage_unavailable,
-};
+use crate::errors::{CAPABILITY_NOT_PROVIDED, api_response, storage_unavailable};
 
 pub(crate) fn invalid_create_command() -> Response {
     api_response(StatusCode::BAD_REQUEST, "invalid_auction_command", "后台拍卖创建参数无效")
-}
-
-pub(crate) fn feature_unavailable() -> Response {
-    crate::errors::feature_unavailable(DATABASE_NOT_CONFIGURED)
 }
 
 pub(crate) fn map_create_error(error: ApplicationError) -> Response {

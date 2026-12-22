@@ -10,14 +10,13 @@ use auction_application::core::RequestHash;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminAuctionCommandResponse, AdminAuctionLifecycleRequest, AdminAuctionLifecycleResponse,
-    ApiResponse,
 };
 use auction_domain::CommandId;
-use axum::Json;
 use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{Reject, api_response, require_empty_query};
 use crate::mapping::timestamp;
@@ -26,7 +25,7 @@ use crate::middleware::strict_json;
 use crate::query::parse_canonical_uuid;
 use crate::session::{
     admin_auction_status_name, authenticated_admin_mutation, internal_error,
-    map_admin_lifecycle_error, no_store_headers,
+    map_admin_lifecycle_error,
 };
 use crate::state::AdminApiState;
 
@@ -195,7 +194,7 @@ pub(crate) async fn execute_admin_lifecycle(
         AuctionLifecycleAction::FinalPhase => "后台拍卖已进入最终阶段",
         AuctionLifecycleAction::EarlySettlement => "后台拍卖已提前进入结算队列",
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok(message, data))).into_response())
+    Ok(response::ok(message, data))
 }
 
 fn invalid_lifecycle_command(action: AuctionLifecycleAction) -> Response {

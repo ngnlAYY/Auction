@@ -5,22 +5,21 @@
 //! 同一投影规则：缺省不含结算退件 Take，`include=settlement_returns` 才包含，见 `projection` 模块。
 
 use auction_application::delivery::{PlayerSupportRequest, PlayerSupportSelector};
-use auction_contracts::ApiResponse;
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
+    http::{HeaderMap, Uri},
     response::{IntoResponse, Response},
 };
 
 use super::projection::DeliveryProjection;
 use super::{
-    feature_unavailable, map_delivery_error, map_player_support, parse_optional_filter,
-    parse_optional_reference,
+    map_delivery_error, map_player_support, parse_optional_filter, parse_optional_reference,
 };
+use crate::admin::response;
+use crate::admin::response::database_unavailable;
 use crate::errors::{Reject, query_rejection};
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 /// 解析汇总查询。检索入口不合法、重复或未登记的键为 400 `invalid_query`（查询参数无效）；
@@ -60,7 +59,7 @@ pub(crate) async fn player_support(
 ) -> Result<Response, Reject> {
     authenticated_admin_session(&state, &headers).await?;
     let request = support_request(&uri)?;
-    let port = state.delivery_admin().ok_or_else(feature_unavailable)?;
+    let port = state.delivery_admin().ok_or_else(database_unavailable)?;
     let bundle = port.player_support(request).await.map_err(map_delivery_error)?;
     let limit = auction_application::delivery::MAX_PLAYER_SUPPORT_ROWS;
     let count = |length: usize| i64::try_from(length).ok();
@@ -79,8 +78,7 @@ pub(crate) async fn player_support(
         return Err(internal_error().into());
     }
     let data = map_player_support(bundle);
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("玩家支持汇总已加载", data)))
-        .into_response())
+    Ok(response::ok("玩家支持汇总已加载", data))
 }
 
 #[cfg(test)]

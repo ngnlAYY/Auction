@@ -1,6 +1,5 @@
 //! Public 持久化实时事件列表读取。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::realtime::PublicRealtimeRequest;
 use auction_contracts::{ApiErrorResponse, ApiResponse};
 use axum::{
@@ -12,8 +11,7 @@ use axum::{
 
 use super::mapping::{map_auction_event_page, valid_page};
 use super::target::{LIST_QUERY_KEYS, parse_http_target, parse_nonnegative, parse_page_size};
-use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{not_found_error, query_rejection, read_failed, storage_unavailable_error};
 use crate::query::parse_query;
 use crate::state::PublicApiState;
 
@@ -30,33 +28,20 @@ pub(crate) async fn list(
     request.validate().map_err(|_| query_rejection())?;
 
     let Some(reader) = state.realtime() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "实时事件暂不可用",
-        ));
+        return Err(storage_unavailable_error("实时事件暂不可用"));
     };
-    let page = reader.list_public_events(request).await.map_err(|diagnostic_cause| {
-        diagnostics::warn(
-            "public_realtime",
-            "read_events",
-            DiagnosticError::diagnostic_kind(&diagnostic_cause),
-            DiagnosticContext::default(),
-        );
-
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "实时事件暂不可用")
-    })?;
+    let page = reader.list_public_events(request).await.map_err(read_failed(
+        "public_realtime",
+        "read_events",
+        "实时事件暂不可用",
+    ))?;
     let Some(page) = page else {
         return Err(not_found_error());
     };
     if !valid_page(&page, auction_id, after)
         || i64::try_from(page.events.len()).map_or(true, |count| count > page_size)
     {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "实时事件暂不可用",
-        ));
+        return Err(storage_unavailable_error("实时事件暂不可用"));
     }
 
     Ok(Json(ApiResponse::ok("实时事件已加载", map_auction_event_page(page, auction_id)))

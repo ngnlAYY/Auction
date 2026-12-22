@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -38,11 +38,10 @@ impl ConnectionLimits {
             return Err(RealtimeSubscriptionError::Unavailable);
         }
         let mut counts = self.counts.lock().map_err(|diagnostic_cause| {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "realtime_hub",
                 "lock_user_counts",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             RealtimeSubscriptionError::Unavailable
         })?;
@@ -74,11 +73,10 @@ impl ConnectionLimits {
             drained.as_mut().enable();
             {
                 let counts = self.counts.lock().map_err(|diagnostic_cause| {
-                    diagnostics::error(
+                    diagnostics::error_plain(
                         "realtime_hub",
                         "lock_drain_state",
-                        DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        diagnostic_cause.diagnostic_kind(),
                     );
                     RealtimeSubscriptionError::Unavailable
                 })?;

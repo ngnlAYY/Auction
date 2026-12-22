@@ -1,18 +1,19 @@
 //! Admin 用户列表的处理器。
 
 use auction_application::admin::{AdminUserListRequest, AdminUserStatus};
-use auction_contracts::{AdminUserListResponse, AdminUserPaginationResponse, ApiResponse};
+use auction_contracts::{AdminUserListResponse, AdminUserPaginationResponse};
 use axum::{
-    Json,
     extract::State,
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 
 use super::{boundary, map_list_user};
+use crate::admin::response;
+use crate::admin::response::query_rejected;
 use crate::errors::Reject;
 use crate::query::{parse_page, parse_query};
-use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_session, internal_error};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -26,7 +27,7 @@ pub(crate) async fn list(
     authenticated_admin_session(&state, &headers).await?;
     let mut query = match parse_query(&uri, &["name", "status", "page", "page_size"]) {
         Ok(query) if query.values().all(|value| !value.is_empty()) => query,
-        _ => return Err(boundary::invalid_query().into()),
+        _ => return Err(query_rejected().into()),
     };
     let (page, page_size, offset) = parse_page(
         &query,
@@ -34,12 +35,12 @@ pub(crate) async fn list(
         Some(200),
         Some(auction_application::admin::MAX_ADMIN_USER_OFFSET),
     )
-    .map_err(|()| boundary::invalid_query())?;
+    .map_err(|()| query_rejected())?;
     let status = match query.get("status").map(String::as_str) {
         None => None,
         Some(value) => match AdminUserStatus::parse(value) {
             Some(status) => Some(status),
-            None => return Err(boundary::invalid_query().into()),
+            None => return Err(query_rejected().into()),
         },
     };
     let request =
@@ -53,8 +54,7 @@ pub(crate) async fn list(
         users: result.users.into_iter().map(map_list_user).collect(),
         pagination: AdminUserPaginationResponse { page, page_size, total: result.total },
     };
-    Ok((StatusCode::OK, no_store_headers(), Json(ApiResponse::ok("用户列表已加载", response)))
-        .into_response())
+    Ok(response::ok("用户列表已加载", response))
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::public::{PublicSessionIdentity, PublicSessionPort};
 use auction_time::Timestamp;
 use tokio::time::timeout;
@@ -60,20 +60,14 @@ impl RealtimeSession {
                 return Err(SessionCheckError::Expired);
             }
             Ok(Err(cause)) => {
-                diagnostics::warn(
-                    "public_realtime",
-                    "read_session",
-                    cause.diagnostic_kind(),
-                    DiagnosticContext::default(),
-                );
+                diagnostics::warn_plain("public_realtime", "read_session", cause.diagnostic_kind());
                 return Err(SessionCheckError::Unavailable);
             }
             Err(cause) => {
-                diagnostics::warn(
+                diagnostics::warn_plain(
                     "public_realtime",
                     "read_session_timeout",
                     diagnostics::timeout_kind(&cause),
-                    DiagnosticContext::default(),
                 );
                 return Err(SessionCheckError::Unavailable);
             }

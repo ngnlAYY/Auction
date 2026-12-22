@@ -10,8 +10,8 @@ use auction_application::runtime_switches::{
 };
 use auction_contracts::{
     AdminConsignmentMmNotificationsRequest, AdminConsignmentMmNotificationsResponse,
-    AdminExternalAccessPauseRequest, AdminExternalAccessPauseResponse, ApiResponse,
-    RuntimeSwitchAppliedDto, RuntimeSwitchIntentDto, RuntimeSwitchListResponse,
+    AdminExternalAccessPauseRequest, AdminExternalAccessPauseResponse, RuntimeSwitchAppliedDto,
+    RuntimeSwitchIntentDto, RuntimeSwitchListResponse,
 };
 use auction_time::Timestamp;
 use axum::{
@@ -22,6 +22,7 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{Reject, api_error};
 use crate::session::{authenticated_admin_mutation, authenticated_admin_session, no_store_headers};
@@ -99,20 +100,15 @@ pub(crate) async fn get(
             overridden: view.overridden,
         })
         .collect();
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok(
-            "运行时开关已读取",
-            RuntimeSwitchListResponse {
-                database_time: read.database_time,
-                database_intent,
-                admin_last_success_age_seconds: status.last_success_age_seconds,
-                admin_applied,
-            },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "运行时开关已读取",
+        RuntimeSwitchListResponse {
+            database_time: read.database_time,
+            database_intent,
+            admin_last_success_age_seconds: status.last_success_age_seconds,
+            admin_applied,
+        },
+    ))
 }
 
 /// Admin 暂停或恢复全部外部访问。只接受 `external_access_paused`，暂停必须带期限
@@ -141,15 +137,10 @@ pub(crate) async fn pause_external_access(
         "write_external_access_pause_timeout",
     )
     .await?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok(
-            "数据库已接受；各角色约 5 秒内刷新",
-            AdminExternalAccessPauseResponse { accepted: intent_dto(&event) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "数据库已接受；各角色约 5 秒内刷新",
+        AdminExternalAccessPauseResponse { accepted: intent_dto(&event) },
+    ))
 }
 
 /// Admin 开启或关闭“寄售互动（砍价/留言/成交）MM 邮件通知”第一层全局开关。
@@ -177,15 +168,10 @@ pub(crate) async fn set_consignment_mm_notifications(
         "write_consignment_mm_notifications_timeout",
     )
     .await?;
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        axum::Json(ApiResponse::ok(
-            "数据库已接受；各角色约 5 秒内刷新",
-            AdminConsignmentMmNotificationsResponse { accepted: intent_dto(&event) },
-        )),
-    )
-        .into_response())
+    Ok(response::ok(
+        "数据库已接受；各角色约 5 秒内刷新",
+        AdminConsignmentMmNotificationsResponse { accepted: intent_dto(&event) },
+    ))
 }
 
 async fn submit_switch_command(

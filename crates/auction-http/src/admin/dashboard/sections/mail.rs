@@ -3,9 +3,9 @@
 use auction_application::admin::{AdminMailDashboardSnapshot, AdminMailPort};
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::AdminDashboardSectionResponse;
-use auction_observability::DashboardStatus;
 use serde_json::json;
 
+use super::section_status;
 use crate::diagnostics;
 use crate::mapping::timestamp;
 
@@ -48,11 +48,7 @@ pub(crate) fn map_mail_section(
         None
     };
     AdminDashboardSectionResponse {
-        status: if error_code.is_some() {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(error_code.is_some()),
         observed_at: Some(timestamp(snapshot.observed_at)),
         error_code: error_code.map(str::to_owned),
         data: Some(json!({

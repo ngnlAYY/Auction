@@ -15,8 +15,8 @@ mod support;
 mod tests;
 
 pub(crate) use boundary::{
-    feature_unavailable, map_delivery_error, parse_optional_filter, parse_optional_reference,
-    parse_optional_timestamp,
+    invalid_delivery_id, map_delivery_error, parse_delivery_id, parse_optional_filter,
+    parse_optional_reference, parse_optional_timestamp,
 };
 pub(crate) use commands::{acknowledge, reconcile, release, retry};
 pub(crate) use detail::detail;

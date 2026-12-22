@@ -10,10 +10,10 @@ use auction_application::admin::{
 use auction_application::external_accounts::{ExternalAccountStatus, ExternalMaintenanceState};
 use auction_application::operations::{WorkerControlCondition, WorkerControlExternalAccounts};
 use auction_contracts::AdminDashboardSectionResponse;
-use auction_observability::DashboardStatus;
 use serde_json::{Value, json};
 
 use super::fallback::unknown_section_with_code;
+use super::section_status;
 use crate::mapping::timestamp;
 
 pub(crate) fn map_external_accounts(
@@ -38,11 +38,7 @@ pub(crate) fn map_external_accounts(
     let latest_maintenance_failed =
         matches!(status.maintenance.state, ExternalMaintenanceState::Failed);
     AdminDashboardSectionResponse {
-        status: if latest_maintenance_failed {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: section_status(latest_maintenance_failed),
         observed_at: Some(observed_at.clone()),
         error_code: None,
         data: Some(json!({

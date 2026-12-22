@@ -7,26 +7,25 @@ use auction_application::core::diagnostics::DiagnosticError;
 use auction_application::realtime::RealtimeReplayCommand;
 use auction_contracts::{
     AdminRealtimeReplayEventResponse, AdminRealtimeReplayRequest, AdminRealtimeReplayResponse,
-    ApiResponse,
 };
 use auction_time::Timestamp;
 use axum::{
-    Json,
     body::Bytes,
     extract::{ConnectInfo, Path, State},
-    http::{HeaderMap, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, Uri},
+    response::Response,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::{REPLAY_COMMAND_KIND, invalid_replay, map_replay_error, replay_unavailable};
+use crate::admin::response;
 use crate::diagnostics;
 use crate::errors::{Reject, require_empty_query};
 use crate::mapping::timestamp;
 use crate::middleware::boundary::request_id;
-use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error};
 use crate::state::AdminApiState;
 
 /// 追加一个 realtime replay 事件并解决原 failure。
@@ -114,12 +113,7 @@ pub(crate) async fn replay(
         schema_version: result.schema_version,
         created_at: timestamp(result.created_at),
     };
-    Ok((
-        StatusCode::OK,
-        no_store_headers(),
-        Json(ApiResponse::ok("实时事件已重放", AdminRealtimeReplayResponse { replay })),
-    )
-        .into_response())
+    Ok(response::ok("实时事件已重放", AdminRealtimeReplayResponse { replay }))
 }
 
 fn decode_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ()> {

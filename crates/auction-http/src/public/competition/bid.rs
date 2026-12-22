@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{ApiResponse, PlaceBidRequest, PlaceBidResponse, PlaceBidResultResponse};
 use auction_domain::{BidAmount, CommandId, DomainError, LotId, UserId};
 use auction_observability::BusinessEvent;
@@ -49,19 +49,10 @@ pub(crate) async fn place_bid(
         }
         // 旧 v1 只在 HTTP 层拒绝非正数；正数的网格错误由命令 owner 返回通用依赖外壳。
         Err(DomainError::InvalidAmount { .. }) => {
-            return api_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                "服务暂时不可用",
-            );
+            return competition_unavailable();
         }
         Err(diagnostic_cause) => {
-            diagnostics::warn(
-                "public_bid",
-                "read_lot",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
-            );
+            diagnostics::warn_plain("public_bid", "read_lot", diagnostic_cause.diagnostic_kind());
             return internal_error();
         }
     };
@@ -76,11 +67,10 @@ pub(crate) async fn place_bid(
     ) {
         Ok(request_hash) => request_hash,
         Err(diagnostic_cause) => {
-            diagnostics::error(
+            diagnostics::error_plain(
                 "public_bid",
                 "hash_command",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return internal_error();
         }

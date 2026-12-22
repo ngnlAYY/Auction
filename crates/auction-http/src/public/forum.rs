@@ -1,7 +1,6 @@
 //! Public 论坛镜像 HTTP 适配器。
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::forum::PublicForumThread;
 use auction_contracts::{
     ApiErrorResponse, ApiResponse, PublicForumResponse, PublicForumSyncStatusResponse,
@@ -12,8 +11,9 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
 };
 
-use crate::diagnostics;
-use crate::errors::{api_error, not_found_error, query_rejection};
+use crate::errors::{
+    api_error, not_found_error, query_rejection, read_failed, storage_unavailable_error,
+};
 use crate::mapping::public_timestamp;
 use crate::query::{parse_public_uuid, parse_query};
 use crate::state::PublicApiState;
@@ -25,9 +25,7 @@ pub(crate) async fn sync_status(
 ) -> Result<Json<ApiResponse<PublicForumSyncStatusResponse>>, (StatusCode, Json<ApiErrorResponse>)>
 {
     parse_query(&uri, &[]).map_err(|()| query_rejection())?;
-    let reader = state.forum().ok_or_else(|| {
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "论坛同步状态暂不可用")
-    })?;
+    let reader = state.forum().ok_or_else(|| storage_unavailable_error("论坛同步状态暂不可用"))?;
     let enabled = reader.public_forum_sync_enabled().await.map_err(map_reader_error)?;
     let enabled = enabled.ok_or_else(|| {
         api_error(
@@ -50,22 +48,14 @@ pub(crate) async fn get(
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效"))?;
     parse_query(&uri, &[]).map_err(|()| query_rejection())?;
     let Some(reader) = state.forum() else {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "论坛镜像暂不可用",
-        ));
+        return Err(storage_unavailable_error("论坛镜像暂不可用"));
     };
     let thread = reader.public_forum_thread(auction_id).await.map_err(map_reader_error)?;
     let Some(thread) = thread else {
         return Err(not_found_error());
     };
     if thread.auction_id != auction_id || thread.validate().is_err() {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "storage_unavailable",
-            "论坛镜像返回数据无效",
-        ));
+        return Err(storage_unavailable_error("论坛镜像返回数据无效"));
     }
     let mut headers = HeaderMap::new();
     // 论坛首帖可能包含完整装备 URL，浏览器和共享缓存均不得保存响应。
@@ -93,13 +83,7 @@ fn map_thread(thread: PublicForumThread) -> PublicForumResponse {
 
 /// 读端口只有数据库实现，任何读取失败都按依赖不可用折叠；折叠前先投影安全分类。
 fn map_reader_error(error: ApplicationError) -> (StatusCode, Json<ApiErrorResponse>) {
-    diagnostics::warn(
-        "public_forum",
-        "read_forum",
-        DiagnosticError::diagnostic_kind(&error),
-        DiagnosticContext::default(),
-    );
-    api_error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "论坛镜像暂不可用")
+    read_failed("public_forum", "read_forum", "论坛镜像暂不可用")(error)
 }
 
 #[cfg(test)]

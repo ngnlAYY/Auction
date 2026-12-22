@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{ApiResponse, PublicLoginRequest, PublicLoginResponse};
 use auction_time::Timestamp;
 use axum::Json;
@@ -91,11 +91,10 @@ pub(crate) async fn current_session(
             current_session_response(None)
         }
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_session",
                 "read_current",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             session_unavailable()
         }
@@ -130,11 +129,10 @@ pub(crate) async fn refresh_session_cookie(
         Ok(identity) => identity,
         Err(error) if is_unauthenticated(&error) => return authentication_error(),
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_session",
                 "inspect_refresh",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return session_unavailable();
         }
@@ -178,22 +176,16 @@ pub(crate) async fn logout_session(
         }
         Err(error) if is_unauthenticated(&error) => return authentication_error(),
         Err(diagnostic_cause) => {
-            diagnostics::warn(
+            diagnostics::warn_plain(
                 "public_session",
                 "inspect_logout",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
+                diagnostic_cause.diagnostic_kind(),
             );
             return session_unavailable();
         }
     }
     if let Err(cause) = session.logout(raw_token, now).await {
-        diagnostics::warn(
-            "public_session",
-            "revoke_session",
-            cause.diagnostic_kind(),
-            DiagnosticContext::default(),
-        );
+        diagnostics::warn_plain("public_session", "revoke_session", cause.diagnostic_kind());
         return session_unavailable();
     }
     let mut response_headers = no_store_headers();
