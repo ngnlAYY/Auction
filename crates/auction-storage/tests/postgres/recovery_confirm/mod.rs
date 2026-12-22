@@ -44,6 +44,7 @@ use uuid::Uuid;
 
 use self::fixture::{Sale, SaleSpec, exhausted_sale, insert_reclaiming_sale};
 use crate::support;
+use crate::support::fixtures::historic_policy;
 use crate::support::query_ext::{FetchExt, RunExt};
 
 fn confirmation(sale: &Sale, action: RecoveryConfirmationAction) -> RecoveryConfirmationCommand {
@@ -576,23 +577,14 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
     let boundary_open = Timestamp::now() + Duration::days(1);
     let boundary_end = boundary_open + Duration::days(1);
     let boundary_preview = boundary_open - Duration::hours(23);
-    let boundary_policy = serde_json::json!({
-        "schema_version": 5,
-        "bidding_version": 2,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": boundary_end,
-        "settlement": {"version": 1, "mode": "hold_curve_v1", "anchors": []},
-        "recovery": {"version": 1, "payment_timeout_seconds": 604_800, "mode": "remind_v1"},
-    });
+    let boundary_policy = historic_policy(
+        boundary_end,
+        100,
+        100_000,
+        100,
+        serde_json::json!({"version": 1, "mode": "hold_curve_v1", "anchors": []}),
+        serde_json::json!({"version": 1, "payment_timeout_seconds": 604_800, "mode": "remind_v1"}),
+    );
     let boundary_sql = format!(
         "BEGIN;
          INSERT INTO public.auctions

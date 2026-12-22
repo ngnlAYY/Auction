@@ -7,6 +7,7 @@ use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
 const ROWS: i64 = 6_000;
 
@@ -54,9 +55,8 @@ async fn postgres_audit_list_uses_the_time_index_and_keyset_matches_total_order(
     let expected: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.audit_records ORDER BY occurred_at DESC, id DESC",
     )
-    .fetch_all(owner.postgres_pool())
-    .await
-    .expect("全表倒序");
+    .all(owner.postgres_pool(), "全表倒序")
+    .await;
     let mut listed = Vec::new();
     let mut cursor = None;
     loop {

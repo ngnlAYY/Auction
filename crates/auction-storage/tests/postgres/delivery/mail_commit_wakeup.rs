@@ -205,9 +205,8 @@ async fn postgres_mail_subject_redaction_preserves_staged_identity() {
             .bind(mid)
             .bind(raw)
             .bind(now)
-            .execute(store.postgres_pool())
-            .await
-            .unwrap();
+            .run(store.postgres_pool(), "写入 mail_poll_pending_reads")
+            .await;
         }
         for _ in 0..2 {
             store
@@ -256,16 +255,14 @@ async fn postgres_mail_subject_redaction_preserves_staged_identity() {
             "SELECT EXISTS (SELECT 1 FROM public.mail_poll_pending_reads WHERE mailbox_key = $1)",
         )
         .bind(MAILBOX)
-        .fetch_one(store.postgres_pool())
-        .await
-        .unwrap();
+        .one(store.postgres_pool(), "读取 mail_poll_pending_reads")
+        .await;
         assert!(!queued, "入站与游标提交必须同时清除待读前缀");
         let subject: String =
             sqlx::query_scalar("SELECT subject FROM public.inbound_mail WHERE id = $1")
                 .bind(intake_id)
-                .fetch_one(store.postgres_pool())
-                .await
-                .unwrap();
+                .one(store.postgres_pool(), "读取 inbound_mail")
+                .await;
         assert_eq!(subject, safe);
     }
     store.postgres_pool().close().await;
@@ -314,9 +311,8 @@ async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
         .bind(now)
         .bind(sender)
         .bind(raw)
-        .execute(store.postgres_pool())
-        .await
-        .unwrap();
+        .run(store.postgres_pool(), "写入 inbound_mail")
+        .await;
     }
     let page = store
         .list_intakes(AdminMailIntakeFilter {
@@ -346,9 +342,8 @@ async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
                 "SELECT sender, subject, content_digest FROM public.inbound_mail WHERE id = $1",
             )
             .bind(summary.id)
-            .fetch_one(store.postgres_pool())
-            .await
-            .unwrap();
+            .one(store.postgres_pool(), "读取 inbound_mail")
+            .await;
         assert_eq!(stored_sender, sender);
         assert_eq!(stored_subject, raw);
         assert_eq!(content_digest, [1; 32]);
@@ -367,9 +362,8 @@ async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
     let maintenance = database.maintenance_store().await.expect("以维护账号写入历史世界夹具");
     sqlx::query("INSERT INTO public.worlds (id) VALUES ($1)")
         .bind(world)
-        .execute(maintenance.postgres_pool())
-        .await
-        .unwrap();
+        .run(maintenance.postgres_pool(), "写入 worlds")
+        .await;
     maintenance.postgres_pool().close().await;
     // btrim 约束只处理 ASCII 空格，原始标识仍用于数据库筛选和关联。
     sqlx::query(
@@ -385,9 +379,8 @@ async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
     .bind([1_u8; 32].as_slice())
     .bind(Timestamp::now())
     .bind(&decision)
-    .execute(pool)
-    .await
-    .unwrap();
+    .run(pool, "写入 inbound_mail")
+    .await;
     let page = store
         .list_intakes(AdminMailIntakeFilter {
             mailbox_key: None,
@@ -418,8 +411,7 @@ async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
          FROM public.inbound_mail WHERE id = $1",
     )
     .bind(intake_id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    .one(pool, "读取 inbound_mail")
+    .await;
     assert_eq!(stored, (mailbox, mid.to_owned(), world.to_owned(), decision));
 }

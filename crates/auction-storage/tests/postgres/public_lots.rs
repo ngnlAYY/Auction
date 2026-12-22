@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{RunExt, scalar};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 写入一场指定状态的场次与若干（装备分类, lot 状态）拍品；装备默认 300 级。
 async fn seed_auction(
@@ -53,22 +54,20 @@ async fn seed_auction_with_levels(
     let auction_id = stable_id(seed, "auction");
     // 草稿/预览场次与本世界的收件目标由延迟约束触发器校验一致，必须同事务写入。
     let mut transaction = pool.begin().await.expect("开启种子事务");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, settled_at, policy_snapshot)
-         VALUES ($1, $2, $3, $4, $5, $6, $6 - interval '1 hour', $7, $7,
-                 CASE WHEN $5 = 'settled' THEN $7 END, $8)",
-    )
-    .bind(auction_id)
-    .bind(world)
-    .bind(sequence)
-    .bind(format!("{seed} auction"))
-    .bind(status)
-    .bind(opens_at)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .run(&mut *transaction, "写入测试场次")
+    AuctionRow {
+        preview_scheduled_at: opens_at - Duration::hours(1),
+        settled_at: (status == "settled").then_some(deadline),
+        ..AuctionRow::new(
+            auction_id,
+            world,
+            i64::from(sequence),
+            &format!("{seed} auction"),
+            status,
+            (opens_at, deadline),
+            &policy_snapshot(deadline, 50_000, 30_000),
+        )
+    }
+    .insert(&mut *transaction, "写入测试场次")
     .await;
     if status == "preview" {
         sqlx::query(
@@ -88,19 +87,18 @@ async fn seed_auction_with_levels(
             Some(level) => json!({"quality": "Legendary", "level": level}),
             None => json!({"quality": "Legendary"}),
         };
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(equipment_id)
-        .bind(world)
-        .bind(format!("{}{index}", 1_000 + sequence * 100))
-        .bind(format!("{seed} equipment {index}"))
-        .bind(*category)
-        .bind(attributes)
-        .bind(now - Duration::days(1))
-        .run(pool, "写入测试装备")
+        EquipmentRow {
+            attributes: Some(&attributes),
+            ..EquipmentRow::new(
+                equipment_id,
+                world,
+                &format!("{}{index}", 1_000 + sequence * 100),
+                &format!("{seed} equipment {index}"),
+                *category,
+                now - Duration::days(1),
+            )
+        }
+        .insert(pool, "写入测试装备")
         .await;
         let number = i32::try_from(index + 1).expect("lot number");
         // 待定拍品必须挂在一条投稿上（`lots_pending_submission_check`），投稿又引用命令账本；
@@ -111,15 +109,13 @@ async fn seed_auction_with_levels(
             let command_id = stable_id(seed, &format!("submission-command-{index}"));
             let mut request_hash = [0_u8; 32];
             request_hash[..16].copy_from_slice(command_id.as_bytes());
-            sqlx::query(
-                "INSERT INTO public.auction_commands
-                    (command_id, command_kind, aggregate_id, request_hash, result_code)
-                 VALUES ($1, 'mail_intake', $2, $3, 'accepted')",
-            )
-            .bind(command_id)
-            .bind(auction_id)
-            .bind(request_hash.as_slice())
-            .run(pool, "写入测试投稿命令")
+            CommandRow {
+                command_id,
+                kind: "mail_intake",
+                aggregate_id: auction_id,
+                request_hash: &request_hash,
+            }
+            .insert(pool, "写入测试投稿命令")
             .await;
             let submission_id = stable_id(seed, &format!("submission-{index}"));
             sqlx::query(
@@ -140,21 +136,21 @@ async fn seed_auction_with_levels(
         } else {
             None
         };
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, $5, 50000, 50000, $6, $7, $4, $8)",
-        )
-        .bind(stable_id(seed, &format!("lot-{index}")))
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(number)
-        .bind(*lot_status)
-        .bind(deadline)
-        .bind(*category)
-        .bind(submission_id)
-        .run(pool, "写入测试 lot")
+        LotRow {
+            current_price: Some(50_000),
+            effective_end_at: Some(deadline),
+            submission_id: Some(submission_id),
+            ..LotRow::new(
+                stable_id(seed, &format!("lot-{index}")),
+                auction_id,
+                equipment_id,
+                number,
+                *lot_status,
+                50_000,
+                (*category, number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
     }
     auction_id
@@ -686,63 +682,57 @@ async fn seed_bid_log(pool: &PgPool, seed: &str, lots: &[(&str, i32)]) -> (Uuid,
     let auction_id = stable_id(seed, "auction");
     let bidder = stable_id(seed, "bidder");
     seed_user(pool, bidder, &format!("{seed}-bidder")).await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 1, $2, 'live', $3, $3, $4, $4, $5)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        1,
+        &format!("{seed} auction"),
+        "live",
+        (now - Duration::hours(4), deadline),
+        &policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(format!("{seed} auction"))
-    .bind(now - Duration::hours(4))
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, 50_000, 30_000))
-    .run(pool, "写入测试场次")
+    .insert(pool, "写入测试场次")
     .await;
     let mut lot_ids = Vec::with_capacity(lots.len());
     for (index, (category, category_number)) in lots.iter().enumerate() {
         let equipment_id = stable_id(seed, &format!("equipment-{index}"));
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, collected_at)
-             VALUES ($1, 'main', $2, $3, $4, $5)",
+        EquipmentRow::new(
+            equipment_id,
+            "main",
+            &format!("{}", 5_000 + index),
+            &format!("{seed} equipment {index}"),
+            *category,
+            now - Duration::days(1),
         )
-        .bind(equipment_id)
-        .bind(format!("{}", 5_000 + index))
-        .bind(format!("{seed} equipment {index}"))
-        .bind(*category)
-        .bind(now - Duration::days(1))
-        .run(pool, "写入测试装备")
+        .insert(pool, "写入测试装备")
         .await;
         let lot_id = stable_id(seed, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 leader_user_id, effective_end_at, category_key, category_number)
-             VALUES ($1, $2, $3, $4, 'live', 50000, 80000, $5, $6, $7, $8)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(i32::try_from(index + 1).expect("lot 序号"))
-        .bind(bidder)
-        .bind(deadline)
-        .bind(*category)
-        .bind(*category_number)
-        .run(pool, "写入测试 lot")
+        LotRow {
+            current_price: Some(80_000),
+            leader_user_id: Some(bidder),
+            effective_end_at: Some(deadline),
+            ..LotRow::new(
+                lot_id,
+                auction_id,
+                equipment_id,
+                i32::try_from(index + 1).expect("lot 序号"),
+                "live",
+                50_000,
+                (*category, *category_number),
+            )
+        }
+        .insert(pool, "写入测试 lot")
         .await;
         let command_id = stable_id(seed, &format!("command-{index}"));
         let mut request_hash = [0_u8; 32];
         request_hash[..16].copy_from_slice(command_id.as_bytes());
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'place_bid', $2, $3, 'accepted')",
-        )
-        .bind(command_id)
-        .bind(lot_id)
-        .bind(request_hash.as_slice())
-        .run(pool, "写入测试竞价命令")
+        CommandRow {
+            command_id,
+            kind: "place_bid",
+            aggregate_id: lot_id,
+            request_hash: &request_hash,
+        }
+        .insert(pool, "写入测试竞价命令")
         .await;
         sqlx::query(
             "INSERT INTO public.bids

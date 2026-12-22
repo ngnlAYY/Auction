@@ -14,6 +14,7 @@ use crate::alert_entry_equivalence::{legacy_paired_sql, legacy_snapshot_sql, res
 use crate::perf::{PlanSummary, explain, seed, write_report};
 use crate::settlement_returns::plans::seed_returns;
 use crate::support;
+use crate::support::fixtures::count;
 use crate::support::query_ext::FetchExt;
 
 /// 迁移 000110 的两个部分索引；改名前必须同步此处。
@@ -215,10 +216,6 @@ fn print_pair(label: &str, before: &PlanSummary, after: &PlanSummary) {
     );
     println!("  修复前节点 {:?}", before.node_types());
     println!("  现行节点 {:?}", after.node_types());
-}
-
-async fn count(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(AssertSqlSafe(sql.to_owned())).fetch_one(pool).await.expect("统计合成数据")
 }
 
 /// 计划里是否顺序扫描了某张表。

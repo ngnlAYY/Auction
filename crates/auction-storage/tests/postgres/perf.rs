@@ -581,7 +581,7 @@ async fn perf_price_history_index_and_plans() {
     sqlx::query(AssertSqlSafe(format!("DROP INDEX {PRICE_HISTORY_INDEX}")))
         .run(&owner_pool, "删除价格历史索引以取基线")
         .await;
-    sqlx::query("ANALYZE public.lots").execute(&owner_pool).await.expect("重新统计 lot");
+    sqlx::query("ANALYZE public.lots").run(&owner_pool, "重新统计 lot").await;
     for scenario in CursorScenario::ALL {
         let summary = explain(&pool, cursor_sql, &cursor_arguments(scenario, Some(&tail)))
             .await
@@ -614,7 +614,7 @@ async fn perf_price_history_index_and_plans() {
     )))
     .run(&owner_pool, "恢复价格历史索引")
     .await;
-    sqlx::query("ANALYZE public.lots").execute(&owner_pool).await.expect("恢复后统计 lot");
+    sqlx::query("ANALYZE public.lots").run(&owner_pool, "恢复后统计 lot").await;
 
     println!(
         "价格历史：{} 条已成交 lot；索引版首屏 {} 行、无索引 {} 行",

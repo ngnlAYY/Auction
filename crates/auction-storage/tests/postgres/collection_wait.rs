@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{alert_policy, policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow};
 
 const SEED: &str = "collection-wait";
 const SELLER: &str = "collection-seller";
@@ -55,26 +56,25 @@ async fn seed_auction(pool: &PgPool, now: Timestamp) -> Auction {
     };
     seed_user(pool, auction.winner, "collection-winner").await;
     let ended = now - Duration::days(10);
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 4, 'collection wait', 'settled', $2, $2, $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        auction.id,
+        "main",
+        4,
+        "collection wait",
+        "settled",
+        (ended, ended),
+        &policy_snapshot(ended, 1_000, 100),
     )
-    .bind(auction.id)
-    .bind(ended)
-    .bind(policy_snapshot(ended, 1_000, 100))
-    .run(pool, "写入已结算场次")
+    .opened()
+    .insert(pool, "写入已结算场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'collection-wait-settlement', $2, $3, 'accepted')",
-    )
-    .bind(auction.command_id)
-    .bind(auction.id)
-    .bind([5_u8; 32].as_slice())
-    .run(pool, "写入结算命令")
+    CommandRow {
+        command_id: auction.command_id,
+        kind: "collection-wait-settlement",
+        aggregate_id: auction.id,
+        request_hash: &[5_u8; 32],
+    }
+    .insert(pool, "写入结算命令")
     .await;
     auction
 }

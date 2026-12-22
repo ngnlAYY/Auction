@@ -25,6 +25,7 @@ use super::graph_write::{graph_rows, sale_graph, seed_funding};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{policy_snapshot, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::AuctionRow;
 
 /// 写入合同图后的测试库：owner 做夹具与破坏，runtime 执行被测端口。
 struct Seeded {
@@ -108,18 +109,20 @@ async fn postgres_consignment_obligations_are_not_season_pending_auction_obligat
     let seeded = Seeded::sale(World::Isekai).await;
     // 前提：冻结 isekai 换季边界前七天内存在未结算的非或有义务；按拍卖口径它们会被计入。
     let now = Timestamp::now();
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, intake_opens_at,
-             policy_snapshot)
-         VALUES ($1, 'isekai', 1, 'season boundary', 'settled', $2, $2, $2, $2, $2, $2, $3, $4)",
-    )
-    .bind(stable_id("consignment-alerts", "auction"))
-    .bind(now - auction_time::Duration::days(10))
-    .bind(now + auction_time::Duration::days(3))
-    .bind(policy_snapshot(now - auction_time::Duration::days(10), 50_000, 30_000))
-    .run(seeded.pool(), "写入换季边界场次")
+    AuctionRow {
+        intake_opens_at: Some(now + auction_time::Duration::days(3)),
+        ..AuctionRow::new(
+            stable_id("consignment-alerts", "auction"),
+            "isekai",
+            1,
+            "season boundary",
+            "settled",
+            (now - auction_time::Duration::days(10), now - auction_time::Duration::days(10)),
+            &policy_snapshot(now - auction_time::Duration::days(10), 50_000, 30_000),
+        )
+        .opened()
+    }
+    .insert(seeded.pool(), "写入换季边界场次")
     .await;
     let unfiltered: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_obligations

@@ -35,6 +35,7 @@ use super::deposit::support::{USER_1, USER_2};
 use super::purchase::fixture::{Fixture, USER_3};
 use crate::support::doubles::FakeContent;
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, EquipmentRow, LotRow};
 
 fn seller() -> UserId {
     UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家 UUID"))
@@ -1206,37 +1207,25 @@ async fn postgres_has_anonymous_comment_v2_and_comment_write_respects_hold_and_l
     let auction_id = Uuid::new_v4();
     let equip_id = Uuid::new_v4();
     let lot_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 997, 'Collision auction', 'live', $2, $2, $2, $2, $3)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        997,
+        "Collision auction",
+        "live",
+        (deadline, deadline),
+        &crate::support::fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(deadline)
-    .bind(crate::support::fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(fixture.pool(), "写入碰撞场次")
+    .insert(fixture.pool(), "写入碰撞场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', '997', 'Collision Equip', 'Weapon', '{}'::jsonb, $2)",
-    )
-    .bind(equip_id)
-    .bind(deadline)
-    .run(fixture.pool(), "写入碰撞装备")
-    .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'live', 100, $4, 'Weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equip_id)
-    .bind(deadline)
-    .run(fixture.pool(), "写入碰撞 lot")
+    EquipmentRow::new(equip_id, "main", "997", "Collision Equip", "Weapon", deadline)
+        .insert(fixture.pool(), "写入碰撞装备")
+        .await;
+    LotRow {
+        effective_end_at: Some(deadline),
+        ..LotRow::new(lot_id, auction_id, equip_id, 1, "live", 100, ("Weapon", 1))
+    }
+    .insert(fixture.pool(), "写入碰撞 lot")
     .await;
 
     let collision_rejected = store

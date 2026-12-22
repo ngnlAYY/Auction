@@ -216,7 +216,7 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
     )
     .run(&mut *connection, "写入维护态投递")
     .await;
-    sqlx::query("ANALYZE public.deliveries").execute(&mut *connection).await.expect("更新统计");
+    sqlx::query("ANALYZE public.deliveries").run(&mut *connection, "更新统计").await;
 
     let sweep = "SELECT d.id FROM public.deliveries d
                  WHERE d.status='manual_reconcile' AND d.payload_operation IN ('send','take')

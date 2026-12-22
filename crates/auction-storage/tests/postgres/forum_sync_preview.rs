@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
+use crate::support::rows::{CommandRow, EquipmentRow, LotRow};
 
 const SEED: &str = "forum-sync-preview";
 
@@ -79,17 +80,18 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
 
     let equipment_id = stable_id(SEED, &format!("equip-{suffix}"));
     let external_id = format!("99{:04}", sequence);
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, $2, $3, $4, 'One-Handed', '{\"quality\":\"Legendary\",\"level\":300}'::jsonb, $5)",
-    )
-    .bind(equipment_id)
-    .bind(world)
-    .bind(external_id)
-    .bind(format!("{SEED} sword {suffix}"))
-    .bind(now - Duration::days(1))
-    .run(&mut *tx, "写入测试装备")
+    EquipmentRow {
+        attributes: Some(&serde_json::json!({ "quality": "Legendary", "level": 300 })),
+        ..EquipmentRow::new(
+            equipment_id,
+            world,
+            &external_id,
+            &format!("{SEED} sword {suffix}"),
+            "One-Handed",
+            now - Duration::days(1),
+        )
+    }
+    .insert(&mut *tx, "写入测试装备")
     .await;
 
     let command_id = stable_id(SEED, &format!("intake-cmd-{suffix}"));
@@ -97,15 +99,13 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     let mut fingerprint = [0_u8; 32];
     fingerprint[..16].copy_from_slice(submission_id.as_bytes());
     fingerprint[16..].copy_from_slice(command_id.as_bytes());
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .bind(fingerprint.as_slice())
-    .run(&mut *tx, "写入入场命令")
+    CommandRow {
+        command_id,
+        kind: "admin_intake_item",
+        aggregate_id: auction_id,
+        request_hash: &fingerprint,
+    }
+    .insert(&mut *tx, "写入入场命令")
     .await;
 
     sqlx::query(
@@ -125,19 +125,12 @@ async fn seed_auction_with_lot(pool: &sqlx::PgPool, seed: AuctionSeed<'_>) -> Uu
     .await;
 
     let lot_id = stable_id(SEED, &format!("lot-{suffix}"));
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, submission_id, lot_number, category_key, category_number,
-             status, start_price, effective_end_at)
-         VALUES ($1, $2, $3, $4, 1, 'One-Handed', 1, $5, 50000, $6)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(submission_id)
-    .bind(lot_status)
-    .bind(end_at)
-    .run(&mut *tx, "写入测试 lot")
+    LotRow {
+        effective_end_at: Some(end_at),
+        submission_id: Some(submission_id),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, lot_status, 50_000, ("One-Handed", 1))
+    }
+    .insert(&mut *tx, "写入测试 lot")
     .await;
     tx.commit().await.expect("提交测试场次事务");
     auction_id
@@ -456,9 +449,8 @@ async fn postgres_preview_replies_are_recorded_and_stay_rejected_after_opening()
          FROM public.auction_forum_bid_commands WHERE command_id = $1",
     )
     .bind(early.command_id)
-    .fetch_one(pool)
-    .await
-    .expect("读取预览期账本行");
+    .one(pool, "读取预览期账本行")
+    .await;
     assert_eq!(row.get::<String, _>("status"), "rejected");
     assert_eq!(
         row.get::<Option<String>, _>("last_error_code").as_deref(),

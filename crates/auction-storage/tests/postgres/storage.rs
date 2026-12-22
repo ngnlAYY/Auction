@@ -19,6 +19,7 @@ use auction_time::{Duration, Timestamp};
 use crate::support;
 use crate::support::fixtures::seed_user;
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow};
 
 /// 模板库由空库执行全部内嵌迁移得到（见 `support::prepare_template`）；在其克隆上核对最高版本、
 /// 经世界目录端口读取迁移种子，并验证重复迁移幂等。
@@ -30,9 +31,8 @@ async fn postgres_migrates_empty_database_and_reads_worlds() {
 
     let applied: i64 =
         sqlx::query_scalar("SELECT coalesce(max(version), 0) FROM public._sqlx_migrations")
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取已应用迁移版本");
+            .one(store.postgres_pool(), "读取已应用迁移版本")
+            .await;
     assert_eq!(
         applied,
         postgres_expected_migration_version(),
@@ -55,17 +55,15 @@ async fn postgres_migrates_empty_database_and_reads_worlds() {
     ] {
         let present: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
             .bind(format!("public.{relation}"))
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取被删除对象的存在性");
+            .one(store.postgres_pool(), "读取被删除对象的存在性")
+            .await;
         assert!(present.is_none(), "迁移 097 后 {relation} 不应存在");
     }
     let level: String = sqlx::query_scalar(
         "SELECT level FROM public.schema_migration_compatibility WHERE version = 97",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取迁移 097 兼容登记");
+    .one(store.postgres_pool(), "读取迁移 097 兼容登记")
+    .await;
     assert_eq!(level, "breaking", "删除既有对象的迁移必须登记为 breaking");
 
     // 重复执行迁移必须是幂等的，不能再次改写已应用的历史。
@@ -132,9 +130,8 @@ async fn postgres_admin_session_cannot_be_validated_or_renewed_after_waiting_pas
         let token_hash = [u8::from(renew) + 1; 32];
         let csrf_hash = [3; 32];
         let now: Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("读取 PostgreSQL 时钟");
+            .one(store.postgres_pool(), "读取 PostgreSQL 时钟")
+            .await;
         let expires_at = now.checked_add_signed(Duration::seconds(2)).unwrap();
         let absolute_expires_at = now.checked_add_signed(Duration::minutes(5)).unwrap();
         store
@@ -153,9 +150,8 @@ async fn postgres_admin_session_cannot_be_validated_or_renewed_after_waiting_pas
             "SELECT token_hash FROM public.admin_sessions WHERE token_hash = $1 FOR UPDATE",
         )
         .bind(token_hash.as_slice())
-        .fetch_one(&mut *transaction)
-        .await
-        .unwrap();
+        .one(&mut *transaction, "读取 admin_sessions")
+        .await;
         let operation = async {
             if renew {
                 store.touch_admin(token_hash, csrf_hash, now, absolute_expires_at).await
@@ -167,9 +163,8 @@ async fn postgres_admin_session_cannot_be_validated_or_renewed_after_waiting_pas
             // 以数据库时间跨过截止，再释放另一连接上的会话行锁。
             sqlx::query("SELECT pg_sleep_until($1)")
                 .bind(expires_at.checked_add_signed(Duration::milliseconds(10)).unwrap())
-                .execute(&mut *transaction)
-                .await
-                .unwrap();
+                .run(&mut *transaction, "跨过会话截止")
+                .await;
             transaction.commit().await.unwrap();
         };
         let (result, ()) = tokio::join!(operation, release);
@@ -205,17 +200,15 @@ async fn postgres_public_login_keeps_sessions_below_the_limit() {
         "SELECT count(*) FROM public.public_sessions WHERE user_id = $1 AND revoked_at IS NOT NULL",
     )
     .bind(user_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("统计已注销会话");
+    .one(store.postgres_pool(), "统计已注销会话")
+    .await;
     assert_eq!(revoked, 0, "未满额时不能注销既有会话");
     let active: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.public_sessions WHERE user_id = $1 AND revoked_at IS NULL",
     )
     .bind(user_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("统计有效会话");
+    .one(store.postgres_pool(), "统计有效会话")
+    .await;
     assert_eq!(active, 3);
     assert!(first != second);
 }
@@ -240,9 +233,8 @@ async fn postgres_public_login_evicts_least_recently_active_session_at_the_limit
         )
         .bind(session_token_hash(&format!("limit-{index}")))
         .bind(last_activity_at)
-        .execute(store.postgres_pool())
-        .await
-        .expect("写入会话活动时间");
+        .run(store.postgres_pool(), "写入会话活动时间")
+        .await;
     }
     let stale_token = session_token_hash("limit-9");
 
@@ -264,26 +256,23 @@ async fn postgres_public_login_evicts_least_recently_active_session_at_the_limit
         "SELECT token_hash FROM public.public_sessions WHERE user_id = $1 AND revoked_at IS NOT NULL",
     )
     .bind(user_id)
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取已注销会话");
+    .all(store.postgres_pool(), "读取已注销会话")
+    .await;
     assert_eq!(revoked, vec![stale_token.to_vec()], "只注销最久未活动的一个会话");
 
     let total: i64 =
         sqlx::query_scalar("SELECT count(*) FROM public.public_sessions WHERE user_id = $1")
             .bind(user_id)
-            .fetch_one(store.postgres_pool())
-            .await
-            .expect("统计会话总数");
+            .one(store.postgres_pool(), "统计会话总数")
+            .await;
     assert_eq!(total, 11, "注销只写 revoked_at，不删除历史记录");
 
     let stored_activity: auction_time::Timestamp = sqlx::query_scalar(
         "SELECT last_activity_at FROM public.public_sessions WHERE token_hash = $1",
     )
     .bind(stale_token.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取被注销会话的活动时间");
+    .one(store.postgres_pool(), "读取被注销会话的活动时间")
+    .await;
     assert!(
         stored_activity < base - auction_time::Duration::minutes(5),
         "被注销会话的活动时间不被改写"
@@ -306,9 +295,8 @@ async fn postgres_public_login_evicts_least_recently_active_session_at_the_limit
         "SELECT token_hash FROM public.public_sessions WHERE user_id = $1 AND revoked_at IS NOT NULL ORDER BY revoked_at, token_hash",
     )
     .bind(user_id)
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取第二次注销结果");
+    .all(store.postgres_pool(), "读取第二次注销结果")
+    .await;
     assert_eq!(revoked_second.len(), 2);
     assert!(revoked_second.contains(&tokens[8].clone()), "第二旧的活动会话应被注销");
 }
@@ -486,9 +474,8 @@ async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock()
          FROM public.public_sessions WHERE user_id = $1",
     )
     .bind(user_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("统计并发登录后的会话");
+    .one(store.postgres_pool(), "统计并发登录后的会话")
+    .await;
     assert_eq!(active, 10, "并发登录后有效会话仍等于上限");
     assert_eq!(revoked, 2, "两次满额登录各注销一个最久未活动的会话");
 }
@@ -541,42 +528,43 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     let sold_equipment_id = Uuid::new_v4();
     let unsold_equipment_id = Uuid::new_v4();
     seed_user(pool, buyer_id, "price-history-buyer").await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, settled_at, scheduled_open_at,
-             preview_scheduled_at, scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', 900001, 'price history index fixture', 'settled', $2,
-                 $3, $3, $3, $2, $4)",
-    )
-    .bind(auction_id)
-    .bind(closed_at)
-    .bind(closed_at - Duration::days(1))
-    .bind(serde_json::json!({
-        "schema_version": 4,
-        "start_price": 100,
-        "bid_increment_ppm": 0,
-        "minimum_increment": 1,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 0,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": closed_at,
-        "settlement": {"version": 0, "mode": "legacy_zero_v0", "anchors": []},
-        "recovery": {"version": 1, "mode": "remind_v1", "payment_timeout_seconds": 604800}
-    }))
-    .run(pool, "写入价格历史场次")
+    AuctionRow {
+        effective_end_at: Some(closed_at),
+        settled_at: Some(closed_at),
+        ..AuctionRow::new(
+            auction_id,
+            "main",
+            900_001,
+            "price history index fixture",
+            "settled",
+            (closed_at - Duration::days(1), closed_at - Duration::days(1)),
+            &serde_json::json!({
+                "schema_version": 4,
+                "start_price": 100,
+                "bid_increment_ppm": 0,
+                "minimum_increment": 1,
+                "soft_close_window_seconds": 900,
+                "soft_close_extension_seconds": 900,
+                "proxy_enabled": true,
+                "proxy_default_mode": "fast",
+                "proxy_slow_interval_seconds": 600,
+                "proxy_max_outbid_uses": 0,
+                "final_phase_lead_seconds": 900,
+                "scheduled_end_at": closed_at,
+                "settlement": {"version": 0, "mode": "legacy_zero_v0", "anchors": []},
+                "recovery": {"version": 1, "mode": "remind_v1", "payment_timeout_seconds": 604800}
+            }),
+        )
+    }
+    .insert(pool, "写入价格历史场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'settle_auction', $2, decode(repeat('cd', 32), 'hex'), 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .run(pool, "写入价格历史结算命令")
+    CommandRow {
+        command_id,
+        kind: "settle_auction",
+        aggregate_id: auction_id,
+        request_hash: &[0xcd; 32],
+    }
+    .insert(pool, "写入价格历史结算命令")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_settlements
@@ -593,17 +581,9 @@ async fn postgres_price_history_index_matches_owner_predicate() {
         (sold_equipment_id, "price-history-sold", "Sold history staff"),
         (unsold_equipment_id, "price-history-unsold", "Unsold history staff"),
     ] {
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, 'main', $2, $3, 'Staff', '{}'::jsonb, $4)",
-        )
-        .bind(id)
-        .bind(external_id)
-        .bind(name)
-        .bind(closed_at)
-        .run(pool, "写入价格历史装备")
-        .await;
+        EquipmentRow::new(id, "main", external_id, name, "Staff", closed_at)
+            .insert(pool, "写入价格历史装备")
+            .await;
     }
     sqlx::query(
         "INSERT INTO public.lots
@@ -637,9 +617,8 @@ async fn postgres_price_history_index_matches_owner_predicate() {
          JOIN pg_class c ON c.oid = i.indexrelid
          WHERE c.relname = 'lots_sold_history_effective_end_idx'",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取价格历史索引定义");
+    .one(store.postgres_pool(), "读取价格历史索引定义")
+    .await;
 
     assert!(
         definition.contains("btree (effective_end_at DESC, id)"),

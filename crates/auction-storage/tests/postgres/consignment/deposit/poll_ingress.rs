@@ -36,6 +36,7 @@ use crate::support::TestDatabase;
 use crate::support::doubles::{FixedClock, FixedSealer};
 use crate::support::fixtures;
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::AuctionRow;
 
 async fn assert_no_consignment_rows(pool: &PgPool) {
     let count: i64 = sqlx::query_scalar(
@@ -56,18 +57,16 @@ async fn seed_draft_target(pool: &PgPool, world_id: &str, sequence: i64) -> Uuid
     let auction_id = Uuid::new_v4();
     let at = Timestamp::now() - Duration::hours(1);
     let mut transaction = pool.begin().await.expect("开启 draft 目标事务");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, $2, $3, 'Fake I2b2 entry target', 'draft', $4, $4, $4, $4, $5)",
+    AuctionRow::new(
+        auction_id,
+        world_id,
+        sequence,
+        "Fake I2b2 entry target",
+        "draft",
+        (at, at),
+        &fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000),
     )
-    .bind(auction_id)
-    .bind(world_id)
-    .bind(sequence)
-    .bind(at)
-    .bind(fixtures::policy_snapshot(at + Duration::days(1), 50_000, 30_000))
-    .run(&mut *transaction, "写入 draft 场次")
+    .insert(&mut *transaction, "写入 draft 场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)

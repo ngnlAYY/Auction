@@ -132,9 +132,8 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
     // 模拟重排推进 fence 后再次失败，历史确认不能挡住新的失败处置。
     sqlx::query("UPDATE public.deliveries SET fencing_version = fencing_version + 1 WHERE id = $1")
         .bind(delivery_id)
-        .execute(store.postgres_pool())
-        .await
-        .unwrap();
+        .run(store.postgres_pool(), "更新 deliveries")
+        .await;
     let (detail, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
     assert_eq!(detail.delivery.fencing_version, fencing_version + 1);
     assert!(detail.dispositions.iter().any(|fact| fact.kind == "operator_acknowledged"));

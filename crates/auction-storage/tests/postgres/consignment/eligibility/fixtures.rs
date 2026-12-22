@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::query_ext::RunExt;
+use crate::support::rows::{AuctionRow, EquipmentRow, LotRow};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(100);
 pub(super) const OTHER: Uuid = Uuid::from_u128(200);
@@ -180,16 +181,9 @@ impl<'a> Listing<'a> {
 
 pub(super) async fn equip(tx: &mut PgConnection, world: &str, eid: &str) -> Uuid {
     let equipment_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.equipment(id,world_id,external_equipment_id,name,category,collected_at)
-         VALUES($1,$2,$3,'Fake Equipment','Weapon',$4)",
-    )
-    .bind(equipment_id)
-    .bind(world)
-    .bind(eid)
-    .bind(at(START))
-    .run(tx, "写入测试装备")
-    .await;
+    EquipmentRow::new(equipment_id, world, eid, "Fake Equipment", "Weapon", at(START))
+        .insert(tx, "写入测试装备")
+        .await;
     equipment_id
 }
 
@@ -201,15 +195,17 @@ pub(super) async fn auction(
 ) -> Uuid {
     let auction_id = Uuid::new_v4();
     let deadline = at(END);
-    sqlx::query(
-        "INSERT INTO public.auctions
-           (id,world_id,sequence,title,status,scheduled_open_at,preview_scheduled_at,scheduled_end_at,
-            effective_end_at,preview_opened_at,opened_at,policy_snapshot)
-         VALUES ($1,$2,$3,'Fake Auction',$4,$5,$5,$5,$5,$5,$5,$6)"
+    AuctionRow::new(
+        auction_id,
+        world,
+        sequence,
+        "Fake Auction",
+        status,
+        (deadline, deadline),
+        &support::fixtures::policy_snapshot(deadline, 50_000, 30_000),
     )
-    .bind(auction_id).bind(world).bind(sequence).bind(status).bind(deadline)
-    .bind(support::fixtures::policy_snapshot(deadline, 50_000, 30_000))
-    .run(&mut *tx, "写入测试场次")
+    .opened()
+    .insert(&mut *tx, "写入测试场次")
     .await;
     if status == "draft" {
         sqlx::query(
@@ -238,21 +234,13 @@ pub(super) async fn lot(
     } else {
         submission_id
     };
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id,auction_id,equipment_id,lot_number,status,start_price,category_key,category_number,
-             submission_id,created_at,updated_at,effective_end_at)
-         VALUES ($1,$2,$3,$4,$5,50000,'Weapon',$4,$6,$7,$7,
-                 CASE WHEN $5 IN ('live','sold') THEN $7::timestamptz END)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(number)
-    .bind(status)
-    .bind(submission_id)
-    .bind(at(START))
-    .run(tx, "写入测试 lot")
+    LotRow {
+        effective_end_at: matches!(status, "live" | "sold").then(|| at(START)),
+        submission_id,
+        created_at: Some(at(START)),
+        ..LotRow::new(lot_id, auction_id, equipment_id, number, status, 50_000, ("Weapon", number))
+    }
+    .insert(tx, "写入测试 lot")
     .await;
 }
 

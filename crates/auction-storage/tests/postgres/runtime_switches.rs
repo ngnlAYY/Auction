@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::assert_sqlstate;
+use crate::support::query_ext::FetchExt;
 
 fn expired_pause() -> RuntimeSwitchEvent {
     RuntimeSwitchEvent {
@@ -76,9 +77,8 @@ async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
     let can_update: bool = sqlx::query_scalar(
         "SELECT has_any_column_privilege(current_user,'public.runtime_switch_events','UPDATE')",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取开关账本权限");
+    .one(store.postgres_pool(), "读取开关账本权限")
+    .await;
     assert!(!can_update, "运行账号不得拥有开关账本的列更新权限");
 
     let pause = expired_pause();
@@ -105,9 +105,8 @@ async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
     )
     .bind(pause.name.label())
     .bind(expired.command_id.to_string())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取追加事实与审计计数");
+    .one(store.postgres_pool(), "读取追加事实与审计计数")
+    .await;
     assert_eq!(counts, (2, 1));
 }
 
@@ -140,9 +139,8 @@ async fn postgres_runtime_switch_same_command_replays_and_another_request_confli
         "SELECT count(*) FROM public.runtime_switch_events WHERE switch_name = $1",
     )
     .bind(pause.name.label())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取追加事实计数");
+    .one(store.postgres_pool(), "读取追加事实计数")
+    .await;
     assert_eq!(facts, 2, "重放与冲突都不得追加事实");
 }
 

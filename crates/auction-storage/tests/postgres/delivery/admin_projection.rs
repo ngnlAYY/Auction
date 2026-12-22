@@ -211,9 +211,8 @@ async fn postgres_admin_reconcile_projects_missing_sending_fence_before_transiti
         .bind(delivery_id)
         .bind(failure_code)
         .bind(metadata)
-        .execute(pool)
-        .await
-        .unwrap();
+        .run(pool, "更新 deliveries")
+        .await;
         let (before, guard, _) = store.detail_with_guard(delivery_id).await.unwrap();
         let action = DeliveryAdminAction::ReconcileFailed;
         assert_eq!(guard.projected_blocker(action), blocker);
@@ -293,9 +292,8 @@ async fn postgres_delivery_action_preview_checks_command_snapshot_shape() {
         "UPDATE public.deliveries SET request_digest=decode(repeat('00',32),'hex') WHERE id=$1",
     )
     .bind(delivery_id)
-    .execute(pool)
-    .await
-    .unwrap();
+    .run(pool, "更新 deliveries")
+    .await;
     let (detail, guard, acknowledge) =
         store.detail_with_guard(delivery_id).await.expect("仍能读取原有证据");
     assert_eq!(detail, before);

@@ -27,7 +27,7 @@ use serde_json::json;
 
 use super::flows::{PAYOUT, Returned};
 use super::sweep::{Facts, facts, seed_mail_session, unknown_take_of};
-use super::{insert_inbound, insert_sent_fulfillment, last_event};
+use super::{clean_compose, insert_inbound, insert_sent_fulfillment, last_event};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
 use crate::support::doubles::SystemClock;
@@ -53,20 +53,7 @@ impl MoogleMailboxMaintenance for ReplayedMailbox {
         &'a self,
         _world_id: &'a str,
     ) -> ApplicationFuture<'a, MoogleMailboxComposeState> {
-        Box::pin(async {
-            Ok(MoogleMailboxComposeState {
-                clean: true,
-                recipient: String::new(),
-                subject: String::new(),
-                body: String::new(),
-                credits: 0,
-                cod: None,
-                attachment_count: 0,
-                equipment_ids: Vec::new(),
-                body_digest: [0; 32],
-                observation_credential: None,
-            })
-        })
+        Box::pin(async { Ok(clean_compose()) })
     }
 
     fn discard_compose<'a>(

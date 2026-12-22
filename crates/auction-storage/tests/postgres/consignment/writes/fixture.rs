@@ -28,6 +28,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, LotRow};
 use crate::support::{TestDatabase, fixtures};
 
 pub(super) const SELLER: Uuid = Uuid::from_u128(10);
@@ -333,19 +334,24 @@ impl Fixture {
         ).bind(eid).one(&mut *tx, "读取查询结果").await;
         let when = "2026-01-02T00:00:00Z".parse::<Timestamp>().unwrap();
         let auction_id = new_id();
-        sqlx::query(
-            "INSERT INTO public.auctions
-                (id,world_id,sequence,title,status,scheduled_open_at,preview_scheduled_at,scheduled_end_at,
-                 effective_end_at,preview_opened_at,opened_at,policy_snapshot)
-             VALUES ($1,'main',$2,'Fake Auction','settled',$3,$3,$3,$3,$3,$3,$4)",
-        ).bind(auction_id).bind(sequence).bind(when).bind(fixtures::policy_snapshot(when, 50_000, 30_000))
-            .run(&mut *tx, "执行测试语句")
-            .await;
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id,auction_id,equipment_id,lot_number,status,start_price,category_key,category_number,created_at,updated_at)
-             VALUES ($1,$2,$3,1,'unsold',50000,'Weapon',1,$4,$4)",
-        ).bind(lot_id).bind(auction_id).bind(equipment_id).bind(when).run(&mut *tx, "执行测试语句").await;
+        AuctionRow::new(
+            auction_id,
+            "main",
+            sequence,
+            "Fake Auction",
+            "settled",
+            (when, when),
+            &fixtures::policy_snapshot(when, 50_000, 30_000),
+        )
+        .opened()
+        .insert(&mut *tx, "写入测试场次")
+        .await;
+        LotRow {
+            created_at: Some(when),
+            ..LotRow::new(lot_id, auction_id, equipment_id, 1, "unsold", 50_000, ("Weapon", 1))
+        }
+        .insert(&mut *tx, "写入测试 lot")
+        .await;
         tx.commit().await.unwrap();
     }
 

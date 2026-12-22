@@ -18,8 +18,10 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::{alert_policy, assert_rejected, seed_user};
 use crate::support::query_ext::{FetchExt, RunExt};
+use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
 /// 告警信号 kind/scope/source 闭集的数据库约束。
 const IDENTITY_CHECK: &str = "operations_alert_signals_identity_check";
@@ -326,74 +328,58 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     let now = Timestamp::now();
 
     seed_user(pool, winner, &format!("unsent-winner-{winner}")).await;
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'main', $2, 'Unsent test equipment', 'weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        equipment_id,
+        "main",
+        &format!("unsent-eid-{equipment_id}"),
+        "Unsent test equipment",
+        "weapon",
+        now,
     )
-    .bind(equipment_id)
-    .bind(format!("unsent-eid-{equipment_id}"))
-    .bind(now)
-    .run(pool, "写入测试装备")
+    .insert(pool, "写入测试装备")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', $2, 'Unsent test auction', 'settled', $3, $3, $3, $3, $3, $3, $4)",
+    AuctionRow::new(
+        auction_id,
+        "main",
+        now.timestamp() % 1_000_000,
+        "Unsent test auction",
+        "settled",
+        (now, now),
+        &historic_policy(
+            now,
+            100,
+            100_000,
+            100,
+            serde_json::json!({
+                "version": 2,
+                "mode": "hold_curve_v2",
+                "compensation_pool_enabled": true,
+                "anchors": []
+            }),
+            serde_json::json!({
+                "version": 2,
+                "payment_timeout_seconds": 86_400,
+                "mode": "remind_v1"
+            }),
+        ),
     )
-    .bind(auction_id)
-    .bind(i32::try_from(now.timestamp() % 1_000_000).expect("sequence"))
-    .bind(now)
-    .bind(serde_json::json!({
-        "schema_version": 5,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": now,
-        "settlement": {
-            "version": 2,
-            "mode": "hold_curve_v2",
-            "compensation_pool_enabled": true,
-            "anchors": []
-        },
-        "recovery": {
-            "version": 2,
-            "payment_timeout_seconds": 86400,
-            "mode": "remind_v1"
-        },
-        "bidding_version": 2
-    }))
-    .run(pool, "写入测试场次")
+    .opened()
+    .insert(pool, "写入测试场次")
     .await;
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 100, 100, $4, 'weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(auction_id)
-    .bind(equipment_id)
-    .bind(now)
-    .run(pool, "写入测试 lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(now),
+        ..LotRow::new(lot_id, auction_id, equipment_id, 1, "sold", 100, ("weapon", 1))
+    }
+    .insert(pool, "写入测试 lot")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'unsent-test', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(auction_id)
-    .bind([9_u8; 32].as_slice())
-    .run(pool, "写入测试命令")
+    CommandRow {
+        command_id,
+        kind: "unsent-test",
+        aggregate_id: auction_id,
+        request_hash: &[9_u8; 32],
+    }
+    .insert(pool, "写入测试命令")
     .await;
     for (id, kind) in [
         (payment_obligation, "winner_equipment_cod"),
@@ -470,73 +456,58 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     let lot_id = Uuid::new_v4();
     let command_id = Uuid::new_v4();
     let obligation_id = Uuid::new_v4();
-    let policy = serde_json::json!({
-        "schema_version": 5,
-        "start_price": 100,
-        "bid_increment_ppm": 100_000,
-        "minimum_increment": 100,
-        "soft_close_window_seconds": 900,
-        "soft_close_extension_seconds": 900,
-        "proxy_enabled": true,
-        "proxy_default_mode": "fast",
-        "proxy_slow_interval_seconds": 600,
-        "proxy_max_outbid_uses": 3,
-        "final_phase_lead_seconds": 900,
-        "scheduled_end_at": now,
-        "settlement": {
+    let policy = historic_policy(
+        now,
+        100,
+        100_000,
+        100,
+        serde_json::json!({
             "version": 2,
             "mode": "hold_curve_v2",
             "compensation_pool_enabled": true,
             "anchors": []
-        },
-        "recovery": {"version": 2, "payment_timeout_seconds": 86400, "mode": "remind_v1"},
-        "bidding_version": 2
-    });
+        }),
+        serde_json::json!({"version": 2, "payment_timeout_seconds": 86_400, "mode": "remind_v1"}),
+    );
 
-    sqlx::query(
-        "INSERT INTO public.equipment
-            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-         VALUES ($1, 'isekai', $2, 'season test equipment', 'weapon', '{}'::jsonb, $3)",
+    EquipmentRow::new(
+        equipment_id,
+        "isekai",
+        &format!("season-eid-{equipment_id}"),
+        "season test equipment",
+        "weapon",
+        now,
     )
-    .bind(equipment_id)
-    .bind(format!("season-eid-{equipment_id}"))
-    .bind(now)
-    .run(pool, "写入换季测试装备")
+    .insert(pool, "写入换季测试装备")
     .await;
     for (id, status, intake) in [(old_auction, "settled", None::<auction_time::Timestamp>)] {
-        sqlx::query(
-            "INSERT INTO public.auctions
-                (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-                 scheduled_end_at, effective_end_at, preview_opened_at, opened_at,
-                 intake_opens_at, policy_snapshot)
-             VALUES ($1, 'isekai', $2, $3, $4, $5, $5, $5, $5, $5, $5, $6, $7)",
-        )
-        .bind(id)
-        .bind(
-            i32::try_from(now.timestamp() % 1_000_000).expect("sequence")
-                + i32::from(id == future_auction),
-        )
-        .bind(format!("season test {id}"))
-        .bind(status)
-        .bind(now)
-        .bind(intake)
-        .bind(&policy)
-        .run(pool, "写入换季测试场次")
+        AuctionRow {
+            intake_opens_at: intake,
+            ..AuctionRow::new(
+                id,
+                "isekai",
+                now.timestamp() % 1_000_000 + i64::from(id == future_auction),
+                &format!("season test {id}"),
+                status,
+                (now, now),
+                &policy,
+            )
+            .opened()
+        }
+        .insert(pool, "写入换季测试场次")
         .await;
     }
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at,
-             intake_opens_at, policy_snapshot)
-         VALUES ($1, 'isekai', $2, 'season live forum', 'live', $3, $3, $3, $3, $3, $3,
-                 NULL, $4)",
+    AuctionRow::new(
+        live_auction,
+        "isekai",
+        now.timestamp() % 1_000_000 + 2,
+        "season live forum",
+        "live",
+        (now, now),
+        &policy,
     )
-    .bind(live_auction)
-    .bind(i32::try_from(now.timestamp() % 1_000_000).expect("sequence") + 2)
-    .bind(now)
-    .bind(&policy)
-    .run(pool, "写入论坛可扫描场次")
+    .opened()
+    .insert(pool, "写入论坛可扫描场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_forum_sync
@@ -554,20 +525,20 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
 
     // 未来 intake 场次与 target 必须在同一事务提交，延迟约束才能看到一致的一对。
     let mut target_tx = pool.begin().await.expect("开启未来边界事务");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at,
-             intake_opens_at, policy_snapshot)
-         VALUES ($1, 'isekai', $2, $3, 'draft', $4, $4, $4, $4, $4, $4, $5, $6)",
-    )
-    .bind(future_auction)
-    .bind(i32::try_from(now.timestamp() % 1_000_000).expect("sequence") + 1)
-    .bind("season future boundary")
-    .bind(now)
-    .bind(now + auction_time::Duration::days(1))
-    .bind(&policy)
-    .run(&mut *target_tx, "写入未来换季边界场次")
+    AuctionRow {
+        intake_opens_at: Some(now + auction_time::Duration::days(1)),
+        ..AuctionRow::new(
+            future_auction,
+            "isekai",
+            now.timestamp() % 1_000_000 + 1,
+            "season future boundary",
+            "draft",
+            (now, now),
+            &policy,
+        )
+        .opened()
+    }
+    .insert(&mut *target_tx, "写入未来换季边界场次")
     .await;
     sqlx::query(
         "INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
@@ -577,27 +548,20 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
     .run(&mut *target_tx, "写入未来换季边界目标")
     .await;
     target_tx.commit().await.expect("提交未来边界事务");
-    sqlx::query(
-        "INSERT INTO public.lots
-            (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-             effective_end_at, category_key, category_number)
-         VALUES ($1, $2, $3, 1, 'sold', 100, 100, $4, 'weapon', 1)",
-    )
-    .bind(lot_id)
-    .bind(old_auction)
-    .bind(equipment_id)
-    .bind(now)
-    .run(pool, "写入换季测试 lot")
+    LotRow {
+        current_price: Some(100),
+        effective_end_at: Some(now),
+        ..LotRow::new(lot_id, old_auction, equipment_id, 1, "sold", 100, ("weapon", 1))
+    }
+    .insert(pool, "写入换季测试 lot")
     .await;
-    sqlx::query(
-        "INSERT INTO public.auction_commands
-            (command_id, command_kind, aggregate_id, request_hash, result_code)
-         VALUES ($1, 'season-test', $2, $3, 'accepted')",
-    )
-    .bind(command_id)
-    .bind(old_auction)
-    .bind([8_u8; 32].as_slice())
-    .run(pool, "写入换季测试命令")
+    CommandRow {
+        command_id,
+        kind: "season-test",
+        aggregate_id: old_auction,
+        request_hash: &[8_u8; 32],
+    }
+    .insert(pool, "写入换季测试命令")
     .await;
     sqlx::query(
         "INSERT INTO public.settlement_obligations
@@ -945,9 +909,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
     // 模拟备份恢复后的 --no-owner 路径：函数必须重新授予新表写权限；该函数只允许 owner 执行。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("SELECT public.apply_auction_runtime_privileges()")
-        .execute(maintenance.postgres_pool())
-        .await
-        .expect("重放运行账号授权函数");
+        .run(maintenance.postgres_pool(), "重放运行账号授权函数")
+        .await;
     maintenance.postgres_pool().close().await;
     let writable: bool = sqlx::query_scalar(
         "SELECT has_table_privilege(
@@ -956,9 +919,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
              'SELECT,INSERT,UPDATE,DELETE'
          )",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("检查 webhook 账本授权");
+    .one(store.postgres_pool(), "检查 webhook 账本授权")
+    .await;
     assert!(writable, "运行账号必须能领取并终结 webhook 投递");
     let mut fingerprint = [0_u8; 32];
     fingerprint[..7].copy_from_slice(b"webhook");
@@ -970,9 +932,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
                  now() + interval '30 minutes', now() - interval '1 second', 2, 7, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入 webhook 来源 signal");
+    .run(store.postgres_pool(), "写入 webhook 来源 signal")
+    .await;
 
     let now = Timestamp::now();
     let request = auction_application::operations::OperationsAlertWebhookClaimRequest {
@@ -990,9 +951,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
         "SELECT status FROM public.operations_alert_webhook_deliveries WHERE id = $1",
     )
     .bind(dispatch.delivery_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取投递状态");
+    .one(store.postgres_pool(), "读取投递状态")
+    .await;
     assert_eq!(status, "sending");
 
     let next = now + auction_time::Duration::minutes(30);
@@ -1013,9 +973,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
          WHERE d.fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取 webhook 成功终态");
+    .one(store.postgres_pool(), "读取 webhook 成功终态")
+    .await;
     assert_eq!(status, "succeeded");
     assert_eq!(
         next_webhook_at.expect("冷却时间必须保留").timestamp_micros(),
@@ -1034,9 +993,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
                  now() + interval '30 minutes', now() - interval '1 second', 1, 3, 1)",
     )
     .bind(unknown_fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入第二 webhook signal");
+    .run(store.postgres_pool(), "写入第二 webhook signal")
+    .await;
     let now = Timestamp::now();
     let unknown_dispatch = store
         .claim_due_webhook(auction_application::operations::OperationsAlertWebhookClaimRequest {
@@ -1066,9 +1024,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
          WHERE d.fingerprint = $1",
     )
     .bind(unknown_fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取未知终态");
+    .one(store.postgres_pool(), "读取未知终态")
+    .await;
     assert_eq!(status, "manual_reconcile");
     assert_eq!(next_webhook_at, None);
 
@@ -1083,9 +1040,8 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
                  now() + interval '30 minutes', now() - interval '1 second', 1, 2, 1)",
     )
     .bind(stale_fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入租约过期 signal");
+    .run(store.postgres_pool(), "写入租约过期 signal")
+    .await;
     let now = Timestamp::now();
     let expires_at = now + auction_time::Duration::seconds(120);
     let stale_dispatch = store
@@ -1147,9 +1103,8 @@ async fn postgres_operations_alert_webhook_retry_uses_signal_kind_without_payloa
                  now() + interval '30 minutes', now() - interval '1 second', 1, 4, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入重试 signal");
+    .run(store.postgres_pool(), "写入重试 signal")
+    .await;
     let now = Timestamp::now();
     let request = |now: auction_time::Timestamp| {
         auction_application::operations::OperationsAlertWebhookClaimRequest {
@@ -1205,9 +1160,8 @@ async fn postgres_operations_alert_webhook_respects_silence_window() {
                  now() + interval '30 minutes', now() - interval '1 second', 1, 5, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入待静默 signal");
+    .run(store.postgres_pool(), "写入待静默 signal")
+    .await;
 
     // 先完成一次成功投递，模拟“已成功提醒后”被静默的 signal。
     let first_now = Timestamp::now();
@@ -1301,9 +1255,8 @@ async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preser
                  now() - interval '1 second', 1, 5, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入活动紧急 signal");
+    .run(store.postgres_pool(), "写入活动紧急 signal")
+    .await;
 
     let request = |now: auction_time::Timestamp| OperationsAlertClaimRequest {
         target: OperationsAlertTarget {
@@ -1355,9 +1308,8 @@ async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preser
          FROM public.operations_alert_signals WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取静默与重复通知时间");
+    .one(store.postgres_pool(), "读取静默与重复通知时间")
+    .await;
     assert_eq!(
         stored_silenced_until.map(auction_time::Timestamp::timestamp_micros),
         Some(silenced_until.timestamp_micros()),
@@ -1400,9 +1352,8 @@ async fn postgres_operations_alert_webhook_retry_exhausted_is_terminal_failure()
                  now() + interval '30 minutes', now() - interval '1 second', 1, 1, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入耗尽 signal");
+    .run(store.postgres_pool(), "写入耗尽 signal")
+    .await;
     let now = Timestamp::now();
     let dispatch = store
         .claim_due_webhook(auction_application::operations::OperationsAlertWebhookClaimRequest {
@@ -1430,9 +1381,8 @@ async fn postgres_operations_alert_webhook_retry_exhausted_is_terminal_failure()
          WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取耗尽终态");
+    .one(store.postgres_pool(), "读取耗尽终态")
+    .await;
     assert_eq!(status, "failed");
     assert_eq!(failure_code.as_deref(), Some("retry_exhausted"));
 }
@@ -1451,9 +1401,8 @@ async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
     .bind(last_poll_at)
     .bind(last_poll_at + auction_time::Duration::minutes(1))
     .bind(Timestamp::now())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入暂停轮询器");
+    .run(store.postgres_pool(), "写入暂停轮询器")
+    .await;
     sqlx::query(
         "INSERT INTO public.mail_admin_commands
             (command_id, command_kind, request_digest, mailbox_key, result_payload, created_at)
@@ -1463,9 +1412,8 @@ async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
     .bind(Uuid::new_v4())
     .bind([7_u8; 32].as_slice())
     .bind(paused_at)
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入暂停命令");
+    .run(store.postgres_pool(), "写入暂停命令")
+    .await;
     let snapshot = store.dashboard_snapshot().await.expect("读取邮件 dashboard");
     let poller = snapshot
         .pollers
@@ -1482,9 +1430,8 @@ async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
         "UPDATE public.mail_poll_state SET updated_at = $1 WHERE mailbox_key = 'main-mailbox'",
     )
     .bind(Timestamp::now())
-    .execute(store.postgres_pool())
-    .await
-    .expect("模拟强制轮询更新时间");
+    .run(store.postgres_pool(), "模拟强制轮询更新时间")
+    .await;
     let snapshot = store.dashboard_snapshot().await.expect("再次读取邮件 dashboard");
     let poller = snapshot
         .pollers
@@ -1511,9 +1458,8 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
                  now() + interval '30 minutes', now() - interval '1 second', 1, 4, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入首个活动周期 signal");
+    .run(store.postgres_pool(), "写入首个活动周期 signal")
+    .await;
     let request = |now: auction_time::Timestamp| {
         auction_application::operations::OperationsAlertWebhookClaimRequest {
             now,
@@ -1535,9 +1481,8 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
          WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("恢复首个事件");
+    .run(store.postgres_pool(), "恢复首个事件")
+    .await;
     sqlx::query(
         "UPDATE public.operations_alert_signals
          SET active = true, resolved_at = NULL,
@@ -1547,9 +1492,8 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
          WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("重新激活事件");
+    .run(store.postgres_pool(), "重新激活事件")
+    .await;
 
     // 先重激活新周期，再完成旧周期投递；旧结果不能改写新周期的 next_webhook_at。
     store
@@ -1566,9 +1510,8 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
         "SELECT next_webhook_at FROM public.operations_alert_signals WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取新周期 webhook 冷却");
+    .one(store.postgres_pool(), "读取新周期 webhook 冷却")
+    .await;
     assert!(next_webhook_at.is_some(), "旧周期完成后不得清空新周期的 next_webhook_at");
 
     let second = store
@@ -1581,9 +1524,8 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
         "SELECT status, signal_generation FROM public.operations_alert_webhook_deliveries
          ORDER BY signal_generation",
     )
-    .fetch_all(store.postgres_pool())
-    .await
-    .expect("读取两个周期的投递");
+    .all(store.postgres_pool(), "读取两个周期的投递")
+    .await;
     assert_eq!(generations, vec![("manual_reconcile".to_owned(), 1), ("sending".to_owned(), 2)]);
 }
 
@@ -1601,9 +1543,8 @@ async fn postgres_webhook_operational_view_lists_safe_projection() {
                  now() + interval '30 minutes', now(), 1, 4, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入 signal");
+    .run(store.postgres_pool(), "写入 signal")
+    .await;
     let delivery_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.operations_alert_webhook_deliveries
@@ -1615,9 +1556,8 @@ async fn postgres_webhook_operational_view_lists_safe_projection() {
     .bind(delivery_id)
     .bind(Uuid::new_v4())
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入 webhook 投递");
+    .run(store.postgres_pool(), "写入 webhook 投递")
+    .await;
 
     let entries = store.list_webhook_deliveries(10).await.expect("读取 webhook 视图");
     assert_eq!(entries.len(), 1);
@@ -1682,9 +1622,8 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
                  now() - interval '1 second', 1, 5, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(admin.postgres_pool())
-    .await
-    .expect("写入活动紧急 signal");
+    .run(admin.postgres_pool(), "写入活动紧急 signal")
+    .await;
 
     let counter = std::sync::Arc::new(CreatedCounter::default());
     let service =
@@ -1740,9 +1679,8 @@ async fn claim_long_summary_batch(
                  now() - interval '1 second', 1, 5, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(admin.postgres_pool())
-    .await
-    .expect("写入到期 signal");
+    .run(admin.postgres_pool(), "写入到期 signal")
+    .await;
     let service = database.store().await.expect("以运行账号连接");
     let now = Timestamp::now();
     let claim = service
@@ -1803,16 +1741,14 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
                  now() + interval '30 minutes', 1, 5, 1)",
     )
     .bind(fingerprint.as_slice())
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入待确认 signal");
+    .run(store.postgres_pool(), "写入待确认 signal")
+    .await;
     let next_notify_before: auction_time::Timestamp = sqlx::query_scalar(
         "SELECT next_notify_at FROM public.operations_alert_signals WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取重复通知时间");
+    .one(store.postgres_pool(), "读取重复通知时间")
+    .await;
 
     let command_id = Uuid::new_v4();
     let acknowledge = auction_application::operations::OperationsAlertOperatorCommand::new(
@@ -1872,9 +1808,8 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
          FROM public.operations_alert_signals WHERE fingerprint = $1",
     )
     .bind(fingerprint.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取确认投影");
+    .one(store.postgres_pool(), "读取确认投影")
+    .await;
     assert_eq!(acknowledged_by.as_deref(), Some("operator"));
     assert_eq!(silenced_until, None, "确认不得写入静默");
     assert_eq!(next_notify_after, next_notify_before, "确认不得推进重复通知");
@@ -1882,9 +1817,8 @@ async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reus
         "SELECT count(*) FROM public.operations_alert_acknowledgements WHERE command_id = $1",
     )
     .bind(command_id)
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取操作者事实");
+    .one(store.postgres_pool(), "读取操作者事实")
+    .await;
     assert_eq!(facts, 1, "重放与冲突都不得追加事实");
 }
 
@@ -1902,9 +1836,8 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
     let published_at: Timestamp = sqlx::query_scalar(
         "SELECT updated_at FROM public.operations_alert_runtime_state WHERE singleton_id = 1",
     )
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("读取告警运行状态发布时间");
+    .one(store.postgres_pool(), "读取告警运行状态发布时间")
+    .await;
     let start = Timestamp::now().max(published_at);
     store
         .publish_runtime_status(OperationsAlertRuntimeStatus { enabled: true, updated_at: start })
@@ -1951,9 +1884,8 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
             "SELECT count(*) FROM public.operations_alert_acknowledgements WHERE fingerprint = $1",
         )
         .bind(fingerprint.as_slice())
-        .fetch_one(store.postgres_pool())
+        .one(store.postgres_pool(), "读取操作者事实数")
         .await
-        .expect("读取操作者事实数")
     };
     let acknowledge = |command_id, generation| {
         OperationsAlertOperatorCommand::new(
@@ -2075,9 +2007,8 @@ async fn postgres_admin_mail_poll_state_reads_paused_mailbox() {
          VALUES ('main', $1, $1, 2, true, 3)",
     )
     .bind(now - auction_time::Duration::seconds(30))
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入暂停的轮询状态");
+    .run(store.postgres_pool(), "写入暂停的轮询状态")
+    .await;
 
     let state = store
         .poll_state(auction_application::admin::AdminMailPollStateRequest {
@@ -2117,9 +2048,8 @@ async fn insert_console_signal(
     .bind(source)
     .bind(active)
     .bind(last_seen_at)
-    .execute(store.postgres_pool())
-    .await
-    .expect("写入告警台 signal");
+    .run(store.postgres_pool(), "写入告警台 signal")
+    .await;
     fingerprint
 }
 
@@ -2144,9 +2074,8 @@ async fn postgres_alert_console_lists_each_status_with_active_and_resolved_signa
          RETURNING silenced_until",
     )
     .bind(resolved.as_slice())
-    .fetch_one(store.postgres_pool())
-    .await
-    .expect("复现旧版告警解除时保留的静默截止时间");
+    .one(store.postgres_pool(), "复现旧版告警解除时保留的静默截止时间")
+    .await;
     let list = |filter, source, page, page_size| {
         store.list_alerts(
             OperationsAlertConsoleQuery { filter, source, page, page_size },
