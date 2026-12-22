@@ -12,6 +12,8 @@
 
 use auction_time::Timestamp;
 
+use crate::database::SqlContext;
+
 /// 单次分配器最多补号的事件数；其余留到下一轮，避免一轮占据过长的行锁等待。
 pub(crate) const DEFERRED_SEQUENCE_BATCH: u16 = 256;
 
@@ -248,9 +250,7 @@ impl auction_application::realtime::RealtimeSequenceAllocator for crate::databas
                     ),
                 ));
             }
-            self.drain_deferred_sequences(&prefix).await.map_err(|error| {
-                crate::database::storage_error_from(error, "补齐实时事件待定序号失败")
-            })
+            self.drain_deferred_sequences(&prefix).await.sql_context("补齐实时事件待定序号失败")
         })
     }
 }

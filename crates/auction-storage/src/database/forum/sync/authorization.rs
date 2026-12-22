@@ -15,7 +15,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 const COMMAND_KIND: &str = "authorize_write_retry";
 const AUTHORIZATION_REQUIRED: &str = "write_authorization_required";
@@ -157,7 +156,7 @@ pub(super) async fn authorize(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "追加论坛写入授权审计失败"))?;
+    .sql_context("追加论坛写入授权审计失败")?;
     transaction.commit().await.sql_context("提交论坛写入授权事务失败")?;
     Ok(result)
 }

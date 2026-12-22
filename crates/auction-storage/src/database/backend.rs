@@ -48,7 +48,7 @@ pub(crate) fn storage_error_from(
     auction_application::core::RepositoryError::Failed(sql_error_context(&error, context)).into()
 }
 
-/// 同 [`storage_error_from`]，但保留 40001/40P01 的可重试分类：`retry_conflicts` 依据
+/// 同 [`storage_error_from`]，但保留 40001/40P01 的可重试分类：`retry_serializable` 依据
 /// `ApplicationError::is_serialization_conflict` 判断是否重跑，不能压成不可重试的仓库失败。
 pub(crate) fn retryable_storage_error(
     error: sqlx::Error,
@@ -225,26 +225,13 @@ fn retry_entropy() -> u64 {
     (counter ^ clock.rotate_left(17)).wrapping_mul(0x2545_F491_4F6C_DD1D)
 }
 
-/// 以 [`SERIALIZABLE_ATTEMPTS`] 为尝试次数的 [`retry_conflicts`]：Serializable 写事务的常用形态。
+/// 独立 Serializable 写事务的整事务有界重试，总尝试次数固定为 [`SERIALIZABLE_ATTEMPTS`]：每次
+/// 调用 `operation` 都必须开启新事务；只有 `retryable` 认定的明确中止才重跑，其他错误与最后一次
+/// 结果原样交给调用方映射。重试不重建命令身份、事件 ID 或证据时间，结果未知的提交也不能被判定为
+/// 可重试。
 pub(crate) async fn retry_serializable<T, E, F>(
     pool: &super::TrackedPool<sqlx::Postgres>,
     owner: auction_observability::DatabaseTransactionOwner,
-    retryable: impl Fn(&E) -> bool,
-    operation: impl FnMut() -> F,
-) -> Result<T, E>
-where
-    F: std::future::Future<Output = Result<T, E>>,
-{
-    retry_conflicts(pool, owner, SERIALIZABLE_ATTEMPTS, retryable, operation).await
-}
-
-/// 整事务有界重试：每次调用 `operation` 都必须开启新事务；只有 `retryable` 认定的明确中止才重跑，
-/// 其他错误与最后一次结果原样交给调用方映射。重试不重建命令身份、事件 ID 或证据时间，
-/// 结果未知的提交也不能被判定为可重试。
-pub(crate) async fn retry_conflicts<T, E, F>(
-    pool: &super::TrackedPool<sqlx::Postgres>,
-    owner: auction_observability::DatabaseTransactionOwner,
-    attempts: usize,
     retryable: impl Fn(&E) -> bool,
     mut operation: impl FnMut() -> F,
 ) -> Result<T, E>
@@ -257,14 +244,14 @@ where
         let mut attempt = 1;
         loop {
             match operation().await {
-                Err(error) if attempt < attempts && retryable(&error) => {
+                Err(error) if attempt < SERIALIZABLE_ATTEMPTS && retryable(&error) => {
                     serializable_retry_backoff(attempt).await;
                     attempt += 1;
                 }
                 result => {
                     observe_retry_exhaustion(
                         attempt,
-                        attempts,
+                        SERIALIZABLE_ATTEMPTS,
                         result.as_ref().is_err_and(&retryable),
                     );
                     return result;
@@ -396,7 +383,7 @@ mod serializable_retry_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use super::{SERIALIZABLE_ATTEMPTS, retry_conflicts, serializable_retry_delay};
+    use super::{SERIALIZABLE_ATTEMPTS, retry_serializable, serializable_retry_delay};
 
     /// 抖动只允许落在「窗口一半 + [0, 一半]」内，且窗口随尝试次数增长并封顶；重试预算不变。
     #[test]
@@ -438,7 +425,7 @@ mod serializable_retry_tests {
     /// 三次尝试全部冲突时只在前两次失败后退避，第 n 次失败使用第 n 个窗口：额外等待落在
     /// [3+6, 6+12] = [9ms, 18ms]，与文档及其余事务 runner 一致；次数与最后的错误原样返回。
     #[tokio::test(start_paused = true)]
-    async fn retry_conflicts_backs_off_with_the_failed_attempt_window() {
+    async fn retry_serializable_backs_off_with_the_failed_attempt_window() {
         let raw = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect_lazy("postgres://auction@127.0.0.1:1/auction")
@@ -446,10 +433,9 @@ mod serializable_retry_tests {
         let pool = crate::database::TrackedPool::new(raw, 1);
         let calls = AtomicUsize::new(0);
         let started = tokio::time::Instant::now();
-        let result: Result<(), &str> = retry_conflicts(
+        let result: Result<(), &str> = retry_serializable(
             &pool,
             auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
-            SERIALIZABLE_ATTEMPTS,
             |conflict: &&str| *conflict == "conflict",
             || {
                 calls.fetch_add(1, Ordering::Relaxed);

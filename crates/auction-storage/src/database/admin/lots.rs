@@ -34,7 +34,6 @@ async fn list_postgres(
     request: AdminLotListRequest,
 ) -> Result<Option<AdminLotPage>, ApplicationError> {
     use serde_json::Value;
-    use sqlx::Row;
 
     let mut transaction =
         store.pool().begin_read_snapshot().await.sql_context("开启 Admin lot 读取事务失败")?;
@@ -104,24 +103,24 @@ async fn list_postgres(
                     row.field("equipment_id", "读取 Admin lot 装备归属失败")?,
                 ),
                 submission_id: row
-                    .try_get::<Option<uuid::Uuid>, _>("submission_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 投稿归属失败"))?
+                    .field::<Option<uuid::Uuid>>("submission_id", "读取 Admin lot 投稿归属失败")?
                     .map(SubmissionId::from_uuid),
                 lot_number: row.field("lot_number", "读取 Admin lot 序号失败")?,
                 status: row.named("status", LotStatus::from_name, "读取 Admin lot 状态失败")?,
                 start_price: row.field("start_price", "读取 Admin lot 起始价失败")?,
                 current_price: row.field("current_price", "读取 Admin lot 当前价失败")?,
                 leader_user_id: row
-                    .try_get::<Option<uuid::Uuid>, _>("leader_user_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 领先用户失败"))?
+                    .field::<Option<uuid::Uuid>>("leader_user_id", "读取 Admin lot 领先用户失败")?
                     .map(UserId::from_uuid),
                 effective_end_at: row
                     .field("effective_end_at", "读取 Admin lot 有效结束时间失败")?,
                 slow_due_at: row.field("slow_due_at", "读取 Admin lot 慢速代理时间失败")?,
                 slow_generation: row.field("slow_generation", "读取 Admin lot 慢速代理代数失败")?,
                 slow_authorization_id: row
-                    .try_get::<Option<uuid::Uuid>, _>("slow_authorization_id")
-                    .map_err(|error| storage_error_from(error, "读取 Admin lot 慢速代理授权失败"))?
+                    .field::<Option<uuid::Uuid>>(
+                        "slow_authorization_id",
+                        "读取 Admin lot 慢速代理授权失败",
+                    )?
                     .map(ProxyAuthorizationId::from_uuid),
                 state_version: row.field("state_version", "读取 Admin lot 状态版本失败")?,
                 created_at: row.field("created_at", "读取 Admin lot 创建时间失败")?,
@@ -137,9 +136,8 @@ async fn list_postgres(
                 seller: row.field("seller", "读取 Admin lot 卖家失败")?,
                 submission_source_kind: row
                     .field("submission_source_kind", "读取 Admin lot 投稿来源类型失败")?,
-                submission_source_reference: row.try_get("submission_source_reference").map_err(
-                    |error| storage_error_from(error, "读取 Admin lot 投稿来源引用失败"),
-                )?,
+                submission_source_reference: row
+                    .field("submission_source_reference", "读取 Admin lot 投稿来源引用失败")?,
                 mailbox_key: row.field("mailbox_key", "读取 Admin lot 邮箱标识失败")?,
                 external_mail_id: row
                     .field("external_mail_id", "读取 Admin lot 外部邮件标识失败")?,

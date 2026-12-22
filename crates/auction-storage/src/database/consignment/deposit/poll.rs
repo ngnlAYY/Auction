@@ -21,6 +21,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::SqlContext;
 use crate::database::backend::{is_serialization_conflict, observed_serialization_conflict};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
@@ -192,7 +193,7 @@ impl MailReadinessGate for DatabaseStore {
             .bind(auction_domain::consignment::settlement_world_code(world))
             .fetch_one(self.pool())
             .await
-            .map_err(|error| crate::database::storage_error_from(error, "读取寄售收件门控失败"))?;
+            .sql_context("读取寄售收件门控失败")?;
             Ok(ready)
         })
     }

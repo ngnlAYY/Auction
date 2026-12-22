@@ -15,7 +15,6 @@ use auction_domain::{
     DeliveryStatus, FulfillmentExecutionState, LotStatus, RecoveryStage, SettlementObligationState,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
@@ -24,7 +23,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::public::lot_code::public_lot_code_sql;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 本页与 total 共用的 lot 来源；筛选里的 lot 代码需要装备分类。
 macro_rules! fulfillment_lot_source {
@@ -141,10 +139,7 @@ pub(super) async fn list(
 
     let lot_ids = rows
         .iter()
-        .map(|row| {
-            row.try_get::<Uuid, _>("lot_id")
-                .map_err(|error| storage_error_from(error, "读取公开履约进度 lot 标识失败"))
-        })
+        .map(|row| row.field::<Uuid>("lot_id", "读取公开履约进度 lot 标识失败"))
         .collect::<Result<Vec<_>, ApplicationError>>()?;
     // 义务按 (auction_id, lot_id, obligation_kind) 唯一键读取，只覆盖本页 lot。
     let obligation_rows = sqlx::query(

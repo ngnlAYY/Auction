@@ -46,19 +46,16 @@ impl AuctionLifecycleTransaction for PostgresCompetitionTransaction {
         auction_id: AuctionId,
     ) -> impl Future<Output = Result<Vec<LotId>, CompetitionTransactionError>> + Send {
         async move {
-            let rows = {
-                let transaction = self.transaction_mut();
-                sqlx::query(
-                    "SELECT id FROM public.lots
+            let rows = sqlx::query(
+                "SELECT id FROM public.lots
                      WHERE auction_id = $1 AND status = 'live'
                      ORDER BY lot_number
                      FOR UPDATE",
-                )
-                .bind(auction_id.as_uuid())
-                .fetch_all(&mut **transaction)
-                .await
-                .map_err(map_sql_error)?
-            };
+            )
+            .bind(auction_id.as_uuid())
+            .fetch_all(&mut **self.transaction_mut())
+            .await
+            .map_err(map_sql_error)?;
             rows.into_iter()
                 .map(|row| row.try_get("id").map(LotId::from_uuid).map_err(map_sql_error))
                 .collect()

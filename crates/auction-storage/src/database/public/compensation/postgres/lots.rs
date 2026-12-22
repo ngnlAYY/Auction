@@ -15,7 +15,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::settlement::holding::leader_held_nanos;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 在同一只读快照中读取批次摘要、该场已售 lot 的冻结结算金额与冲正事实。
 pub(crate) async fn lots(
@@ -133,7 +132,7 @@ fn map_lot(row: &PgRow) -> Result<PublicCompensationLot, ApplicationError> {
         equipment_id: row
             .try_get::<Uuid, _>("equipment_id")
             .map(auction_domain::EquipmentId::from_uuid)
-            .map_err(|error| storage_error_from(error, "读取逐件结算装备标识失败"))?,
+            .sql_context("读取逐件结算装备标识失败")?,
         projected_game_equipment_url,
         end_price: row.field("end_price", "读取逐件结算成交价失败")?,
         hold_ppm: ppm(row, "hold_ppm")?,

@@ -84,15 +84,27 @@ pub(super) async fn find_command_postgres(
     kind: AdminCredentialCommandKind,
     request_hash: RequestHash,
 ) -> Result<Option<AdminCredentialCommandResult>, ApplicationError> {
-    // 幂等预检查只读账本行，不取行锁：重放与并发写入的裁决由写事务里的
-    // `lock_command` 加摘要比对负责，这里加锁只会在写事务进行中阻塞提交方。
+    // 幂等预检查不取事务：重放与并发写入的裁决由写事务里的命令锁加摘要比对负责。
+    find_command(store.pool(), command_id, kind, request_hash).await
+}
+
+/// 命令账本查重（不变量 1、8），幂等预检查与写事务共用。
+///
+/// 账本对运行账号只追加（INSERT、SELECT），所以这里只能普通 SELECT，不得加行锁：
+/// `FOR UPDATE` 需要 UPDATE 权限，会让每条凭据命令报 42501；加锁也会在写事务进行中阻塞提交方。
+pub(super) async fn find_command<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    command_id: Uuid,
+    kind: AdminCredentialCommandKind,
+    request_hash: RequestHash,
+) -> Result<Option<AdminCredentialCommandResult>, ApplicationError> {
     let row = sqlx::query(
         "SELECT command_kind, request_digest, credential_id, result_payload
          FROM public.credential_admin_commands
          WHERE command_id = $1",
     )
     .bind(command_id)
-    .fetch_optional(store.pool())
+    .fetch_optional(executor)
     .await
     .map_err(map_storage_error)?;
     row.map(|row| parse_command(&row, kind, request_hash)).transpose()

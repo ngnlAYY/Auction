@@ -34,8 +34,8 @@ use auction_observability::{
     HeartbeatPublisherConfig, HeartbeatStore, ProcessRole, ServiceName,
 };
 use auction_storage::{
-    DatabaseAdminMailCommands, DatabaseAdminRulesCommands, DatabaseAdminRuntimeCommands,
-    DatabaseAuctionLifecycleCommands, DatabaseStore, DepositRepository, DepositSettings,
+    DatabaseAdminMailCommands, DatabaseAdminRulesCommands, DatabaseAuctionLifecycleCommands,
+    DatabaseStore, DepositRepository, DepositSettings,
 };
 use auction_time::TimeDelta;
 use auction_time::Timestamp;
@@ -116,7 +116,7 @@ pub(super) async fn configure_state(
             )
             .map_err(|error| anyhow::Error::msg(error.to_string()))?,
         );
-        let commands = Arc::new(DatabaseAdminRuntimeCommands::new(Arc::clone(&store)));
+        let commands = Arc::clone(&store);
         let service = Arc::new(
             AdminRuntimeConfigService::new(commands, files, Arc::new(SystemClock))
                 .with_worker_cold_configs(store.clone()),

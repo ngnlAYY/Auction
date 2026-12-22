@@ -11,7 +11,6 @@ use super::super::super::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 pub(super) async fn begin_command_postgres(
     store: &DatabaseStore,
@@ -189,7 +188,7 @@ pub(super) async fn finish_command_postgres(
             .sql_context("读取论坛命令完成状态失败")?
             .map(|row| row.try_get("status"))
             .transpose()
-            .map_err(|error| storage_error_from(error, "解析论坛命令完成状态失败"))?;
+            .sql_context("解析论坛命令完成状态失败")?;
     match current.as_deref() {
         Some(current) if current == status => Ok(()),
         Some(_) => Err(storage_error("论坛命令已由其他状态完成")),

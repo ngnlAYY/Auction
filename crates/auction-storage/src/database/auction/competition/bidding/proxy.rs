@@ -42,7 +42,6 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
             .checked_sub(1)
             .ok_or_else(|| invalid_state("代理快照缺少前一版本"))?;
         let reason = terminal_reasons.get(&state.id).copied().flatten();
-        let transaction = transaction.transaction_mut();
         let result = sqlx::query(
             r#"UPDATE public.bid_proxy_authorizations
              SET maximum_amount = $2, mode = $3, status = $4, terminal_reason = $5,
@@ -57,7 +56,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
         .bind(i64_version(state.state_version, "代理状态版本")?)
         .bind(i64_version(previous_version, "代理前一版本")?)
         .bind(occurred_at)
-        .execute(&mut **transaction)
+        .execute(&mut **transaction.transaction_mut())
         .await
         .map_err(map_sql_error)?;
         if result.rows_affected() != 1 {
@@ -113,7 +112,6 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
     }
 
     for transition in &plan.proxy_transitions {
-        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.bid_proxy_authorization_transitions
                 (authorization_id, transition_number, transition_kind, origin_command_id,
@@ -134,7 +132,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
         .bind(transition.reason.map(ProxyTerminalReason::as_str))
         .bind(i64_version(transition.state_version, "代理转换版本")?)
         .bind(occurred_at)
-        .execute(&mut **transaction)
+        .execute(&mut **transaction.transaction_mut())
         .await
         .map_err(map_sql_error)?;
     }

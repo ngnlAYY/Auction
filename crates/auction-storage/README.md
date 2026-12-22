@@ -16,7 +16,7 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 | --- | --- |
 | `DatabaseStore::connect(url, profile)` / `migrate()` | 显式连接用途与池策略；在 SQLx 迁移锁内执行内嵌迁移，未知非空库拒绝 |
 | `ProcessReadinessPort` | readiness：按迁移模式核对历史，再按审计模式通过门禁，见[迁移就绪](#迁移就绪)与[审计失败与就绪](#审计失败与就绪) |
-| `Database*Commands` | 竞价、生命周期、结算与 Admin 邮件/规则/runtime 命令组合器；Admin 拍卖创建与排期、录入、lot 修改和世界启停没有组合器，由装配根以 `DatabaseStore` 直接构造对应应用服务 |
+| `Database*Commands` | 竞价、生命周期、结算与 Admin 邮件/规则命令组合器；Admin runtime 配置命令账本、拍卖创建与排期、录入、lot 修改和世界启停没有组合器，由 `DatabaseStore` 直接实现端口或由装配根直接构造对应应用服务 |
 | `initialize_empty_postgres` / `PostgresDatabaseBootstrap` / `PostgresDatabaseRebuildGuard` | 合并部署首次初始化、缺失才创建的建库、持锁重建空库 |
 | `collect_recovery_preflight` / `collect_retention_inventory` / `collect_retention_dry_run`；`preflight_retention_purge` / `execute_retention_purge` | 只读预检与盘点；经演练回执与逐族令牌批准的运行态清理（只覆盖代码内闭集表） |
 | `PgRightsStore` / `PgRightNoticeStore` | 寄售受限权利（找回、挑战、续办与 `refresh_contract_rights` 补刷）与权利通知 outbox 的领取和结果；`SanctionWorkStore` 与 `ConsignmentFundingStore` 由 `DatabaseStore` 直接实现。权利登记、状态刷新与 outbox 布局见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137) |
@@ -29,8 +29,8 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 
 - **SQL 时钟**：同一条语句最多显式调用一次 `clock_timestamp()`。多个位置需要墙钟时，用 `WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)` 并以 `(SELECT at FROM sql_clock)` 复用。INSERT 依赖墙钟默认值时也要核对时间列之间的先后约束，存在求值顺序风险就显式复用读数。各列沿用原有时间来源，事务时间和语句时间可直接重复使用，租约围栏继续按墙钟判断。
 - **运行账号权限**：新增行锁或写语句前先核对运行账号对该表的权限；只追加表不得加行锁，同一 `command_id` 的串行化用 advisory 锁。静态门禁 `runtime-grants` 按[权限清单](../../ci/checks/runtime-privileges.manifest)拦截，口径见[ci/checks/README.md#运行账号权限](../../ci/checks/README.md#运行账号权限)。
-- **事务**：竞价与关键生命周期在 Serializable 事务内完成，40001/40P01 由 owner 有界重试（`is_serialization_conflict` 统一判定）；独立 Serializable 写入共用 `retry_conflicts`（默认 `SERIALIZABLE_ATTEMPTS` 次，每次重开事务，只重跑明确中止，结果未知的提交不重试）。claim、进度与部分账本写入用默认隔离事务并按 owner 取行锁或校验租约/fencing；同一命令 ID 经事务级 advisory 锁协调（`lock_command_id`）。
-- **写入原语**：`consignment_commands` 的读行、身份比较与追加只经 `commands::journal`（[crates/auction-storage/src/database/consignment/commands/journal.rs](src/database/consignment/commands/journal.rs)），`consignment_events` 只经 `trail::append_listing_event`（[crates/auction-storage/src/database/consignment/trail.rs](src/database/consignment/trail.rs)）；列与绑定一一对应的审计经 `audit_record::insert_audit`（[crates/auction-storage/src/database/audit_record.rs](src/database/audit_record.rs)），`occurred_at` 取事务时刻、墙钟还是业务时刻由调用方以 `AuditTime` 声明。元数据在 SQL 内组装或带 `ON CONFLICT` 的两处审计保留原语句。Serializable 写事务由 `TrackedPool::begin_serializable` 开启，已持有连接的路径仍在该连接上显式 `begin_with`。
+- **事务**：竞价与关键生命周期在 Serializable 事务内完成，40001/40P01 由 owner 有界重试（`is_serialization_conflict` 统一判定）；独立 Serializable 写入共用 `retry_serializable`（固定 `SERIALIZABLE_ATTEMPTS` 次，每次重开事务，只重跑明确中止，结果未知的提交不重试）。claim、进度与部分账本写入用默认隔离事务并按 owner 取行锁或校验租约/fencing；同一命令 ID 经事务级 advisory 锁协调（`lock_command_id`）。
+- **写入原语**：`consignment_commands` 的读行、身份比较与追加只经 `commands::journal`（[crates/auction-storage/src/database/consignment/commands/journal.rs](src/database/consignment/commands/journal.rs)），`consignment_events` 只经 `trail::append_listing_event`（[crates/auction-storage/src/database/consignment/trail.rs](src/database/consignment/trail.rs)）；列与绑定一一对应的审计经 `audit_record::insert_audit`（[crates/auction-storage/src/database/audit_record.rs](src/database/audit_record.rs)），`occurred_at` 取事务时刻、墙钟还是业务时刻由调用方以 `AuditTime` 声明。元数据在 SQL 内组装或带 `ON CONFLICT` 的两处审计保留原语句。Serializable 写事务由 `TrackedPool::begin_serializable` 开启，已持有连接的路径仍在该连接上显式 `begin_with`。竞价、结算、规则与 Admin 邮件四个事务端口 runner 的尝试循环只经 `runner::run_policy_attempts`（[crates/auction-storage/src/database/runner.rs](src/database/runner.rs)），各 runner 只提供事务对象、提交后工作与错误映射。
 - **场次写队列**：会写 `lots`/`auctions` 的场次级命令在进入 Serializable 事务前按场次排队（进程内互斥 + 会话 advisory lock）：只知道 lot 的用 `run_in_auction_lot_queue`，已知场次的用 `run_in_auction_queue`；两者必须落到同一把门。排队预算用尽返回可重试的 `QueueWaitTimeout`，取消/panic 由凭证 `Drop` 归还，绝不把可能仍持锁的连接放回池。
 - **幂等账本与追加事实**：命令表保存命令 ID、请求摘要与结果；同 ID 同摘要重放，异摘要冲突。竞价、代理转换、黑名单历史、审计与投递尝试证明由触发器拒绝改写；审计 `INSERT` 失败仍传播并回滚，进程内另记分类失败数。
 - **冻结策略与租约**：锁内快照按同一场次策略版本解码，未知版本失败关闭；Worker 的调度、结算、履约、投递、恢复、轮询与告警批次以 claim + 租约 + fencing 推进。
@@ -89,7 +89,7 @@ COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`w
 
 ## 连接与观测边界
 
-`profiles::DatabaseConnectionProfile` 由装配根传入，存储层不读配置；字段与池档位由[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)拥有。`TrackedConnection`/`TrackedTransaction` 持有 RAII 观测守卫（Executor、显式获取、事务与取消），不依赖 after_release；受观测池只经 `DatabaseStore::pool()` 取得。原生池（`TrackedPool::raw`，对外为 `postgres_pool`）不经过受观测执行器，生产代码目前将其用于原生迁移、投递唤醒的 LISTEN/NOTIFY、池状态指标、`auction-cli` 的密钥轮换与最小权限检查/授予以及外部关闭，其余读写都经受观测池。`retry_conflicts` 与独立 runner 保留原重试次数与返回值，重跑前等待改为带抖动的 `serializable_retry_backoff`（6ms 起、翻倍、24ms 封顶）。指标见[crates/auction-observability/README.md#数据库事务与连接观测](../auction-observability/README.md#数据库事务与连接观测)。
+`profiles::DatabaseConnectionProfile` 由装配根传入，存储层不读配置；字段与池档位由[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)拥有。`TrackedConnection`/`TrackedTransaction` 持有 RAII 观测守卫（Executor、显式获取、事务与取消），不依赖 after_release；受观测池只经 `DatabaseStore::pool()` 取得。原生池（`TrackedPool::raw`，对外为 `postgres_pool`）不经过受观测执行器，生产代码目前将其用于原生迁移、投递唤醒的 LISTEN/NOTIFY、池状态指标、`auction-cli` 的密钥轮换与最小权限检查/授予以及外部关闭，其余读写都经受观测池。`retry_serializable` 与独立 runner 保留原重试次数与返回值，重跑前等待改为带抖动的 `serializable_retry_backoff`（6ms 起、翻倍、24ms 封顶）。指标见[crates/auction-observability/README.md#数据库事务与连接观测](../auction-observability/README.md#数据库事务与连接观测)。
 
 ## SLI 只读快照
 

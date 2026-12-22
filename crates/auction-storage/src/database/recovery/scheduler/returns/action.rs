@@ -8,7 +8,7 @@ use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::repository_error;
 use crate::database::recovery::scheduler::returns::model::RecoveryActionInsert;
 
-/// 退件写入恢复动作时的内部错误：保留 `sqlx::Error` 供外层 `retry_conflicts` 重试序列化冲突与死锁。
+/// 退件写入恢复动作时的内部错误：保留 `sqlx::Error` 供外层 `retry_serializable` 重试序列化冲突与死锁。
 #[derive(Debug, thiserror::Error)]
 pub(super) enum RecoveryActionError {
     #[error(transparent)]

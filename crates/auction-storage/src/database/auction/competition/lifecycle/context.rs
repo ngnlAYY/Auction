@@ -17,10 +17,8 @@ pub(super) async fn load_lifecycle_context_postgres(
     transaction: &mut PostgresCompetitionTransaction,
     auction_id: AuctionId,
 ) -> Result<Option<AuctionLifecycleContext>, CompetitionTransactionError> {
-    let row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"WITH target_auction AS MATERIALIZED (
+    let row = sqlx::query(
+        r#"WITH target_auction AS MATERIALIZED (
                    SELECT auction.id, auction.world_id
                    FROM public.auctions AS auction
                    WHERE auction.id = $1
@@ -58,12 +56,11 @@ pub(super) async fn load_lifecycle_context_postgres(
              INNER JOIN locked_world ON locked_world.id = a.world_id
              LEFT JOIN locked_round ON TRUE
              FOR UPDATE OF a"#,
-        )
-        .bind(auction_id.as_uuid())
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(auction_id.as_uuid())
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(row) = row else {
         return Ok(None);
     };

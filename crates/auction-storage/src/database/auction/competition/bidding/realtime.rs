@@ -25,14 +25,11 @@ pub(in crate::database::auction::competition) async fn insert_realtime_event(
             let lot_auction_id = match transaction.loaded_auction_id() {
                 Some(auction_id) => auction_id,
                 // 兜底路径（例如未来新增的调用方），不改变场次归属的权威来源。
-                None => {
-                    let transaction = transaction.transaction_mut();
-                    sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
-                        .bind(bid.lot_id.as_uuid())
-                        .fetch_one(&mut **transaction)
-                        .await
-                        .map_err(map_sql_error)?
-                }
+                None => sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
+                    .bind(bid.lot_id.as_uuid())
+                    .fetch_one(&mut **transaction.transaction_mut())
+                    .await
+                    .map_err(map_sql_error)?,
             };
             *auction_id = Some(lot_auction_id);
             lot_auction_id
@@ -49,25 +46,22 @@ pub(in crate::database::auction::competition) async fn insert_realtime_event(
         "fact_index": bid.fact_index,
         "mechanism": bid.mechanism.as_str(),
     });
-    {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"INSERT INTO public.realtime_events
+    sqlx::query(
+        r#"INSERT INTO public.realtime_events
                 (event_id, stream_key, stream_sequence, kind, schema_version, public_payload,
                  state_version, origin_command_id, origin_bid_id, origin_fact_index)
              VALUES ($1, $2, NULL, 'lot.bid_accepted', 2, $3, $4, $5, $6, $7)"#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(&stream_key)
-        .bind(payload)
-        .bind(i64_version(bid.state_version, "实时事件状态版本")?)
-        .bind(bid.command_id.as_uuid())
-        .bind(bid.id.as_uuid())
-        .bind(i32_version(bid.fact_index, "实时事件事实序号")?)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?;
-    }
+    )
+    .bind(Uuid::new_v4())
+    .bind(&stream_key)
+    .bind(payload)
+    .bind(i64_version(bid.state_version, "实时事件状态版本")?)
+    .bind(bid.command_id.as_uuid())
+    .bind(bid.id.as_uuid())
+    .bind(i32_version(bid.fact_index, "实时事件事实序号")?)
+    .execute(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     // stream 行由拍卖创建事务（`auction.created`）建立；同一命令的多条事实共享同一个 key。
     transaction.record_deferred_stream(&stream_key);
     Ok(())

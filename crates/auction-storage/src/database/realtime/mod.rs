@@ -13,14 +13,13 @@ use auction_application::realtime::{
     PublicRealtimeEvent, PublicRealtimePage, PublicRealtimeReader, PublicRealtimeRequest,
 };
 use serde_json::Value;
-use sqlx::{Row, postgres::PgRow};
+use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use super::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 // `crate::database` 在 `test-db` 下把序号分配 SQL 原文出口转给基准夹具，因此模块本身须
 // 在 crate 内可见；默认构建仍不导出任何 SQL。
@@ -148,8 +147,10 @@ fn event_from_postgres_row(row: &PgRow) -> Result<PublicRealtimeEvent, Applicati
         kind: row.field("kind", "读取 PostgreSQL 实时事件类型失败")?,
         schema_version: row.field("schema_version", "读取 PostgreSQL 实时事件版本失败")?,
         payload: row
-            .try_get::<sqlx::types::Json<Value>, _>("public_payload")
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件负载失败"))?
+            .field::<sqlx::types::Json<Value>>(
+                "public_payload",
+                "读取 PostgreSQL 实时事件负载失败",
+            )?
             .0,
         created_at: row.field("created_at", "读取 PostgreSQL 实时事件时间失败")?,
     })

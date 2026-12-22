@@ -84,6 +84,22 @@ pub(super) async fn complete_postgres(
     Ok(())
 }
 
+/// 三个阶段的失败记录只有阶段谓词不同；赋值与租约 fence 在此保持唯一。
+macro_rules! fail_sql {
+    ($guard:literal) => {
+        concat!(
+            "UPDATE public.scheduled_rounds
+             SET lease_owner = NULL, lease_until = $3, last_failure_code = $4,
+                 state_version = state_version + 1,
+                 last_failure_detail = $5, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND status = 'active' AND lease_owner = $2
+               AND lease_until = $6 AND state_version = $7
+               AND ",
+            $guard
+        )
+    };
+}
+
 pub(super) async fn fail_postgres(
     pool: &TrackedPool<Postgres>,
     claim: &ScheduledRoundClaim,
@@ -91,71 +107,30 @@ pub(super) async fn fail_postgres(
     failure_code: &str,
     safe_detail: &str,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    let result = match claim.phase {
+    let sql = match claim.phase {
         ScheduledRoundPhase::Preview => {
-            sqlx::query(
-                "UPDATE public.scheduled_rounds
-                 SET lease_owner = NULL, lease_until = $3, last_failure_code = $4,
-                     state_version = state_version + 1,
-                     last_failure_detail = $5, updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND status = 'active' AND lease_owner = $2
-                   AND lease_until = $6 AND state_version = $7
-                   AND preview_completed_at IS NULL AND final_completed_at IS NULL",
-            )
-            .bind(claim.round_id)
-            .bind(&claim.worker_id)
-            .bind(retry_at)
-            .bind(failure_code)
-            .bind(safe_detail)
-            .bind(claim.lease_until)
-            .bind(claim.state_version)
-            .execute(pool)
-            .await
+            fail_sql!("preview_completed_at IS NULL AND final_completed_at IS NULL")
         }
-        ScheduledRoundPhase::Open => {
-            sqlx::query(
-                "UPDATE public.scheduled_rounds
-                 SET lease_owner = NULL, lease_until = $3, last_failure_code = $4,
-                     state_version = state_version + 1,
-                     last_failure_detail = $5, updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND status = 'active' AND lease_owner = $2
-                   AND lease_until = $6 AND state_version = $7
-                   AND preview_completed_at IS NOT NULL AND open_completed_at IS NULL
-                   AND final_completed_at IS NULL",
-            )
-            .bind(claim.round_id)
-            .bind(&claim.worker_id)
-            .bind(retry_at)
-            .bind(failure_code)
-            .bind(safe_detail)
-            .bind(claim.lease_until)
-            .bind(claim.state_version)
-            .execute(pool)
-            .await
-        }
-        ScheduledRoundPhase::Final => {
-            sqlx::query(
-                "UPDATE public.scheduled_rounds
-                 SET lease_owner = NULL, lease_until = $3, last_failure_code = $4,
-                     state_version = state_version + 1,
-                     last_failure_detail = $5, updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND status = 'active' AND lease_owner = $2
-                   AND lease_until = $6 AND state_version = $7
-                   AND preview_completed_at IS NOT NULL AND open_completed_at IS NOT NULL
-                   AND final_completed_at IS NULL",
-            )
-            .bind(claim.round_id)
-            .bind(&claim.worker_id)
-            .bind(retry_at)
-            .bind(failure_code)
-            .bind(safe_detail)
-            .bind(claim.lease_until)
-            .bind(claim.state_version)
-            .execute(pool)
-            .await
-        }
-    }
-    .map_err(map_storage_error)?;
+        ScheduledRoundPhase::Open => fail_sql!(
+            "preview_completed_at IS NOT NULL AND open_completed_at IS NULL
+               AND final_completed_at IS NULL"
+        ),
+        ScheduledRoundPhase::Final => fail_sql!(
+            "preview_completed_at IS NOT NULL AND open_completed_at IS NOT NULL
+               AND final_completed_at IS NULL"
+        ),
+    };
+    let result = sqlx::query(sql)
+        .bind(claim.round_id)
+        .bind(&claim.worker_id)
+        .bind(retry_at)
+        .bind(failure_code)
+        .bind(safe_detail)
+        .bind(claim.lease_until)
+        .bind(claim.state_version)
+        .execute(pool)
+        .await
+        .map_err(map_storage_error)?;
     if result.rows_affected() != 1 {
         return Err(repository_error("Worker 失败记录租约已失效"));
     }

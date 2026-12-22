@@ -6,13 +6,11 @@ use auction_application::realtime::{
     RealtimeLagListRequest,
 };
 use auction_time::Timestamp;
-use sqlx::Row;
 
 use super::lag::read_lag_entries_postgres;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 pub(super) async fn dashboard_snapshot_postgres(
     store: &crate::database::DatabaseStore,
 ) -> Result<RealtimeDashboardSnapshot, ApplicationError> {
@@ -63,8 +61,7 @@ async fn total_lag_postgres(
     if !row.field::<bool>("valid", "读取 realtime lag 有效性失败")? {
         return Err(storage_error("PostgreSQL realtime lag 水位无效"));
     }
-    row.try_get("total_lag")
-        .map_err(|error| storage_error_from(error, "读取 realtime 全量 lag 数值失败"))
+    row.field("total_lag", "读取 realtime 全量 lag 数值失败")
 }
 
 async fn failure_water_postgres(
