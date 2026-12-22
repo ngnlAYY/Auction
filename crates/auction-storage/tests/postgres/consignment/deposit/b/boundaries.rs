@@ -11,9 +11,8 @@ use uuid::Uuid;
 
 use super::super::support::parse_uuid;
 use super::helpers::{
-    LISTING, client_command, expire_command, hash, issue_command, repository,
-    seed_active_reservation, seed_isekai_ready, seed_listing_at, seed_listing_eid_at,
-    seed_mail_ready, worker_command,
+    LISTING, client_command, hash, issue_command, repository, seed_active_reservation,
+    seed_isekai_ready, seed_listing_at, seed_listing_eid_at, seed_mail_ready, worker_command,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt};
@@ -334,63 +333,4 @@ async fn postgres_instructions_boundary_accepts_one_microsecond_before_and_rejec
         repository.test_instructions_at(owner, listing_id, expires_at).await.expect("读取截止等号"),
         Some(OwnedDepositInstructions::None)
     );
-}
-
-#[tokio::test]
-async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_at_expiry() {
-    let (database, maintenance) = TestDatabase::owner().await;
-    let pool = maintenance.postgres_pool();
-    let listing_id = Uuid::new_v4();
-    super::helpers::seed_listing(pool, listing_id, World::Main).await;
-    seed_mail_ready(pool).await;
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
-    let issued = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
-    let expires_at = now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后");
-    let reservation_id = Uuid::new_v4();
-    seed_active_reservation(pool, listing_id, reservation_id, 1, issued, expires_at).await;
-    let repository = repository(&database).await;
-
-    // 截止前一微秒：预约仍有效，到期退休必须拒绝，预约与强占用保持不变（截止到达才失效）。
-    let before =
-        expires_at.checked_add_signed(auction_time::Duration::microseconds(-1)).expect("前一微秒");
-    let early = repository
-        .test_expire_reservation_at(
-            expire_command(worker_command(0x201), reservation_id, 1, expires_at),
-            before,
-        )
-        .await
-        .expect_err("截止前不得按到期退休");
-    assert!(matches!(early, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)));
-    let still: (String, Option<String>) = sqlx::query_as(
-        "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id = $1",
-    )
-    .bind(reservation_id)
-    .one(pool, "读取预约")
-    .await;
-    assert_eq!(still, ("active".to_owned(), None));
-    let holder: Option<Uuid> = sqlx::query_scalar(
-        "SELECT reservation_id FROM public.consignment_equipment_claims
-         WHERE world_id = 'main' AND canonical_eid = '42'",
-    )
-    .one(pool, "读取强占用")
-    .await;
-    assert_eq!(holder, Some(reservation_id));
-
-    // 截止等号：预约已失效，可以按到期退休并释放强占用。
-    let retired = repository
-        .test_expire_reservation_at(
-            expire_command(worker_command(0x202), reservation_id, 1, expires_at),
-            expires_at,
-        )
-        .await
-        .expect("截止等号按到期退休");
-    assert_eq!(retired.reservation_id, reservation_id);
-    let after: (String, Option<String>) = sqlx::query_as(
-        "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id = $1",
-    )
-    .bind(reservation_id)
-    .one(pool, "读取预约")
-    .await;
-    assert_eq!(after, ("retired".to_owned(), Some("expired".to_owned())));
 }

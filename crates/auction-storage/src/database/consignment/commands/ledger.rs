@@ -102,7 +102,6 @@ impl Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DepositTarget {
     Listing(Uuid),
-    Reservation(Uuid),
     Quarantine(Uuid),
     /// 最终决定目标。
     FinalDecision(Uuid),
@@ -131,7 +130,6 @@ impl DepositTarget {
                 | (Self::Position(_), DepositOperation::ConfirmPositionLoss)
                 | (Self::Position(_), DepositOperation::RecordLossCaseOutcome)
                 | (Self::Position(_), DepositOperation::RecordPositionLossProof)
-                | (Self::Reservation(_), DepositOperation::ExpireReservation)
                 | (Self::Quarantine(_), DepositOperation::AppendQuarantineObservation)
                 | (Self::Quarantine(_), DepositOperation::RecheckQuarantine)
                 | (Self::Quarantine(_), DepositOperation::ReleaseQuarantine)
@@ -147,7 +145,6 @@ impl DepositTarget {
     pub(crate) fn journal(&self) -> JournalTarget<'_> {
         match self {
             Self::Listing(id)
-            | Self::Reservation(id)
             | Self::Quarantine(id)
             | Self::FinalDecision(id)
             | Self::OriginalAttempt(id)
@@ -353,7 +350,6 @@ impl DepositTarget {
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
             Self::Listing(_) => "listing",
-            Self::Reservation(_) => "reservation",
             Self::Quarantine(_) => "quarantine",
             Self::FinalDecision(_) => "final_decision",
             Self::OriginalAttempt(_) => "original_attempt",

@@ -1,6 +1,6 @@
 //! 实物强占用：无空档转 position、直接 lot 插入守卫与释放后重列。
 
-use auction_application::consignment::ReservationStore;
+use auction_application::consignment::{CustodyControlStore, WithdrawDepositCommand};
 use auction_domain::consignment::deposit::MatchedDepositItem;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingVersion, OriginalMailKey};
 use auction_domain::{UserId, World};
@@ -10,9 +10,21 @@ use super::super::lot_guard::{insert_equipment, seed_auction};
 use super::super::support::{
     ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, parse_uuid, succeeds,
 };
-use super::helpers::{expire_command, repository, reservation_only, worker_command};
+use super::helpers::{client_command, hash, repository, reservation_only};
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, scalar};
+
+/// 卖家撤回待寄挂单：生产上解除预约占用的路径之一。
+fn withdrawal(seed: u128) -> WithdrawDepositCommand {
+    WithdrawDepositCommand {
+        command_id: client_command(seed),
+        seller_user_id: UserId::from_uuid(parse_uuid(USER_1)),
+        listing_id: parse_uuid(LISTING),
+        expected_version: ListingVersion::new(3).expect("版本"),
+        request_hash: hash(0x75),
+        request_id: None,
+    }
+}
 
 fn accepted_without_items() -> String {
     reservation_only()
@@ -103,21 +115,7 @@ async fn postgres_raw_lot_insert_cannot_bypass_stale_equipment_snapshot() {
     )
     .await;
     let repository = repository(&database).await;
-    let expires_at: auction_time::Timestamp = sqlx::query_scalar(
-        "SELECT expires_at FROM public.consignment_deposit_reservations WHERE id=$1",
-    )
-    .bind(parse_uuid(RESERVATION))
-    .one(pool, "读取预约截止")
-    .await;
-    repository
-        .expire_reservation(expire_command(
-            worker_command(21),
-            parse_uuid(RESERVATION),
-            1,
-            expires_at,
-        ))
-        .await
-        .expect("合法退休");
+    repository.request_withdrawal(withdrawal(21)).await.expect("撤回并解除占用");
     succeeds(
         pool,
         &format!(
@@ -145,6 +143,11 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
     let lot_task = tokio::spawn(async move {
         let mut transaction =
             lot_pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.expect("开启 lot 事务");
+        // 先读占用表固定快照，插入时看到的占用必然仍在持有中。
+        sqlx::query("SELECT reservation_id FROM public.consignment_equipment_claims")
+            .fetch_all(&mut *transaction)
+            .await
+            .expect("固定快照");
         lot_barrier.wait().await;
         let result = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO public.lots
@@ -155,42 +158,36 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
         )))
         .execute(&mut *transaction)
         .await;
-        if result.is_err() {
-            transaction.rollback().await.expect("回滚 lot");
-            return false;
-        }
-        transaction.commit().await.is_ok()
+        let code = result
+            .err()
+            .and_then(|error| error.as_database_error()?.code().map(std::borrow::Cow::into_owned));
+        transaction.rollback().await.expect("回滚 lot");
+        code
     });
     let repository = repository(&database).await;
-    let expire_barrier = barrier.clone();
-    let expire_task = tokio::spawn(async move {
-        expire_barrier.wait().await;
-        let expires_at: auction_time::Timestamp = sqlx::query_scalar(
-            "SELECT expires_at FROM public.consignment_deposit_reservations WHERE id=$1",
-        )
-        .bind(parse_uuid(RESERVATION))
-        .fetch_one(repository.store().postgres_pool())
-        .await
-        .expect("读取预约截止");
-        repository
-            .expire_reservation(expire_command(
-                worker_command(22),
-                parse_uuid(RESERVATION),
-                1,
-                expires_at,
-            ))
-            .await
-            .is_ok()
+    let withdraw_barrier = barrier.clone();
+    let withdraw_task = tokio::spawn(async move {
+        withdraw_barrier.wait().await;
+        repository.request_withdrawal(withdrawal(22)).await
     });
-    let lot_ok = lot_task.await.expect("lot 任务");
-    let expire_ok = expire_task.await.expect("退休任务");
-    assert!(lot_ok ^ expire_ok, "同一实物竞争只能一方提交");
-    let exists: bool = scalar(
+    let lot_code = lot_task.await.expect("lot 任务");
+    withdraw_task.await.expect("撤回任务").expect("竞争中的撤回必须提交");
+    // 占用守卫按两种加锁次序分别报占用冲突或串行化冲突；插入无论如何不得成功。
+    assert!(matches!(lot_code.as_deref(), Some("23514" | "40001")), "lot 插入结果: {lot_code:?}");
+    let holder: Option<Uuid> = scalar(
         pool,
-        "SELECT EXISTS (SELECT 1 FROM public.lots WHERE id=$1)",
-        Uuid::parse_str(lot).expect("lot"),
-        "读取 lot",
+        "SELECT reservation_id FROM public.consignment_equipment_claims WHERE canonical_eid=$1",
+        "42",
+        "读取占用",
     )
     .await;
-    assert_eq!(exists, lot_ok);
+    assert_eq!(holder, None);
+    let state: String = scalar(
+        pool,
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
+        parse_uuid(RESERVATION),
+        "读取预约",
+    )
+    .await;
+    assert_eq!(state, "retired");
 }

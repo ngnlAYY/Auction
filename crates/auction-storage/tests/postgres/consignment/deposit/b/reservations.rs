@@ -1,9 +1,8 @@
-//! 预约端口：签发、换发、退休、重放与确定拒绝。
+//! 预约端口：签发、换发、重放与确定拒绝。
 
 use auction_application::consignment::{
     ConsignmentError, CustodyControlStore, DepositBusinessRejection, DepositRead,
-    ListingCommandStore, RepriceListingCommand, ReservationInvalidation, ReservationStore,
-    SellerListingTarget,
+    ListingCommandStore, RepriceListingCommand, ReservationStore, SellerListingTarget,
 };
 use auction_domain::UserId;
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingState};
@@ -12,9 +11,8 @@ use uuid::Uuid;
 
 use super::super::support::parse_uuid;
 use super::helpers::{
-    USER, client_command, command_service, expire_command, hash, issue_command, repository,
-    repository_with_settings, seed_active_reservation, seed_listing, seed_listing_at,
-    seed_listing_eid_at, seed_mail_ready, worker_command,
+    USER, client_command, command_service, hash, issue_command, repository,
+    repository_with_settings, seed_listing, seed_listing_eid_at, seed_mail_ready,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
@@ -203,118 +201,6 @@ async fn postgres_deposit_reservation_ttl_uses_configured_hours_and_clamps_to_de
 }
 
 #[tokio::test]
-async fn postgres_deposit_expire_reservation_retires_and_releases_claim() {
-    let (database, maintenance) = TestDatabase::owner().await;
-    let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
-    seed_mail_ready(pool).await;
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
-    let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
-    let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
-    let reservation_id = Uuid::new_v4();
-    seed_active_reservation(pool, listing_id(), reservation_id, 1, issued, expired).await;
-    let repository = repository(&database).await;
-    let command_id = worker_command(1);
-    let command = expire_command(command_id, reservation_id, 1, expired);
-    let receipt = repository.expire_reservation(command.clone()).await.expect("到期退休");
-    assert_eq!(receipt.reservation_id, reservation_id);
-    let replay = repository.expire_reservation(command).await.expect("同请求重放");
-    assert_eq!(replay, receipt);
-    let state: (String, Option<String>) = sqlx::query_as(
-        "SELECT state, reason FROM public.consignment_deposit_reservations WHERE id=$1",
-    )
-    .bind(reservation_id)
-    .one(pool, "读取预约")
-    .await;
-    assert_eq!(state, ("retired".to_owned(), Some("expired".to_owned())));
-    let holder: Option<Uuid> = sqlx::query_scalar(
-        "SELECT reservation_id FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .one(pool, "读取强占用")
-    .await;
-    assert_eq!(holder, None);
-}
-
-#[tokio::test]
-async fn postgres_deposit_expire_cannot_declare_cancelled() {
-    let (database, maintenance) = TestDatabase::owner().await;
-    let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
-    seed_mail_ready(pool).await;
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
-    let reservation_id = Uuid::new_v4();
-    seed_active_reservation(
-        pool,
-        listing_id(),
-        reservation_id,
-        1,
-        now,
-        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
-    )
-    .await;
-    let repository = repository(&database).await;
-    let mut command = expire_command(
-        worker_command(2),
-        reservation_id,
-        1,
-        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
-    );
-    command.invalidation = ReservationInvalidation::Cancelled { command_id: client_command(7) };
-    let error = repository.expire_reservation(command).await.expect_err("取消不能单独退休");
-    assert!(matches!(error, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)));
-    let state: String = scalar(
-        pool,
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
-        reservation_id,
-        "读取预约",
-    )
-    .await;
-    assert_eq!(state, "active");
-}
-
-#[tokio::test]
-async fn postgres_deposit_expire_cannot_declare_identity_lost_without_a_fact() {
-    let (database, maintenance) = TestDatabase::owner().await;
-    let pool = maintenance.postgres_pool();
-    seed_listing(pool, listing_id(), auction_domain::World::Main).await;
-    seed_mail_ready(pool).await;
-    let now: auction_time::Timestamp =
-        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
-    let reservation_id = Uuid::new_v4();
-    seed_active_reservation(
-        pool,
-        listing_id(),
-        reservation_id,
-        1,
-        now,
-        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
-    )
-    .await;
-    let repository = repository(&database).await;
-    let mut command = expire_command(
-        worker_command(3),
-        reservation_id,
-        1,
-        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
-    );
-    // 000134 没有身份失效事实表；任意 UUID 不能证明身份失效，必须失败关闭。
-    command.invalidation = ReservationInvalidation::IdentityLost { fact_id: Uuid::new_v4() };
-    let error = repository.expire_reservation(command).await.expect_err("身份失效缺少事实");
-    assert!(matches!(error, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)));
-    let state: String = scalar(
-        pool,
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1",
-        reservation_id,
-        "读取预约",
-    )
-    .await;
-    assert_eq!(state, "active");
-}
-
-#[tokio::test]
 async fn postgres_deposit_issue_rejects_expired_listing_and_unready_mail() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
@@ -439,42 +325,19 @@ async fn postgres_deposit_reprice_keeps_code_and_reissue_retires_old_secret() {
     assert_eq!(generations, vec![1, 2]);
 }
 
-/// `[ST-P1-17b]`：挂单本身已过 `expires_at` 时，预约到期仍可安全退休并释放强占用，
-/// 不再伪造挂单事件；`issue_reservation` 锁挂单后复核 `blacklist_count` 变化与 lot 碰撞。
+/// `issue_reservation` 锁挂单后复核 `blacklist_count` 变化。
 #[tokio::test]
-async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklist_count() {
+async fn postgres_deposit_issue_checks_blacklist_count() {
     let (database, maintenance) = TestDatabase::owner().await;
     let pool = maintenance.postgres_pool();
     let now: auction_time::Timestamp =
         sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时钟").await;
-    let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
-    let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
-    seed_listing_at(pool, listing_id(), auction_domain::World::Main, issued, expired).await;
-    seed_mail_ready(pool).await;
-    let reservation_id = Uuid::new_v4();
-    seed_active_reservation(pool, listing_id(), reservation_id, 1, issued, expired).await;
-
-    // 挂单截止已早于数据库当前时钟；expire_reservation 不得再去写挂单版本或事件。
-    let repository = repository(&database).await;
-    let receipt = repository
-        .expire_reservation(expire_command(worker_command(91), reservation_id, 1, expired))
-        .await
-        .expect("挂单已过期时预约退休仍应成功");
-    assert_eq!(receipt.reservation_id, reservation_id);
-    let listing_version: i64 = scalar(
-        pool,
-        "SELECT state_version FROM public.consignment_listings WHERE id = $1",
-        listing_id(),
-        "挂单版本",
-    )
-    .await;
-    assert_eq!(listing_version, 2, "过期挂单不得再新增版本");
-
-    // 另一未过期挂单：卖家发生历史拉黑（即使之后解禁、当前 active），签发预约必须复核
+    // 卖家发生历史拉黑（即使之后解禁、当前 active），签发预约必须复核
     // blacklist_count_at_register 并拒绝为 ListingNotActive。
     let fresh_listing = Uuid::new_v4();
     let future = now.checked_add_signed(auction_time::Duration::days(1)).expect("一天后");
     seed_listing_eid_at(pool, fresh_listing, auction_domain::World::Main, now, future, "43").await;
+    seed_mail_ready(pool).await;
     sqlx::query(
         "INSERT INTO public.user_blacklist_history
             (id, user_id, public_reason, actor, blacklisted_at)
@@ -483,6 +346,7 @@ async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklis
     .bind(parse_uuid(USER))
     .run(pool, "追加历史拉黑")
     .await;
+    let repository = repository(&database).await;
 
     let denied = repository
         .issue_reservation(issue_command(client_command(92), fresh_listing, 2, 0xc2))

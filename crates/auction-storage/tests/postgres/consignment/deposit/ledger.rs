@@ -4,8 +4,8 @@ use auction_application::consignment::{
     ConsignmentError, CustodyListingChange, DepositActor, DepositOperation, EnvelopeDisposition,
     EnvelopeReceipt, ObservationReceipt, OperationsHoldDisposition, OperationsHoldReceipt,
     ProofDisposition, ProofReceipt, QuarantineReference, RecheckReceipt, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonCloseTarget,
-    SeasonNoticeReceipt, StartReceipt, WithdrawDepositReceipt, WithdrawDisposition,
+    ReservationReceipt, SeasonCloseReceipt, SeasonCloseTarget, SeasonNoticeReceipt, StartReceipt,
+    WithdrawDepositReceipt, WithdrawDisposition,
 };
 use auction_domain::UserId;
 use auction_domain::World;
@@ -218,15 +218,6 @@ async fn postgres_deposit_v2_ledger_replays_each_typed_target() {
                 ListingState::AwaitingDeposit,
                 uuid(0x100),
                 auction_time::Timestamp::parse_from_rfc3339("2026-01-01T12:00:00Z").expect("时刻"),
-            )),
-        ),
-        (
-            DepositOperation::ExpireReservation,
-            worker(),
-            TestDepositTarget::Reservation(uuid(0x200)),
-            TestDepositReceipt::ReservationRetired(ReservationRetired::new(
-                CommandId::from_uuid(worker_command(2)),
-                uuid(0x200),
             )),
         ),
         (
@@ -585,15 +576,6 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
             ListingState::AwaitingDeposit,
             uuid(0x301),
             auction_time::Timestamp::parse_from_rfc3339("2026-01-01T12:00:00Z").expect("时刻"),
-        )),
-    );
-    add(
-        0x31,
-        worker(),
-        TestDepositTarget::Reservation(uuid(0x310)),
-        TestDepositReceipt::ReservationRetired(ReservationRetired::new(
-            CommandId::from_uuid(worker_command(0x31)),
-            uuid(0x310),
         )),
     );
     add(
