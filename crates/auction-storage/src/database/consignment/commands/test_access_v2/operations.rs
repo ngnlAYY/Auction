@@ -17,7 +17,9 @@ use super::TestDepositLocks;
 use super::TestDepositOutcome;
 use super::TestDepositReceipt;
 use super::TestDepositTarget;
-use super::primitives::{error_text, fixture_now, tracked_marker};
+use super::primitives::{
+    error_text, fixture_now, stage_trigger_event, submit_or_replay, tracked_marker,
+};
 use crate::database::DatabaseStore;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
@@ -46,7 +48,7 @@ impl DatabaseStore {
             &(actor, operation, target, request_hash, request_id, receipt),
             |(actor, operation, target, request_hash, request_id, receipt), tx| {
                 Box::pin(async move {
-                    match tx
+                    let arbitration = tx
                         .arbitrate(
                             actor.clone(),
                             *operation,
@@ -54,26 +56,8 @@ impl DatabaseStore {
                             RequestHash::new(*request_hash),
                             request_id.as_deref(),
                         )
-                        .await?
-                    {
-                        DepositArbitration::Replay(stored) => {
-                            Ok(TestDepositOutcome::Replay(stored.into()))
-                        }
-                        DepositArbitration::First(mut writer) => {
-                            let now = fixture_now()?;
-                            if let Some((listing, version, from, to, kind, reason)) =
-                                receipt.trigger_event()
-                            {
-                                writer
-                                    .stage_synthetic_event(
-                                        listing, version, from, to, kind, reason, now,
-                                    )
-                                    .await?;
-                            }
-                            let stored = writer.finish(receipt.clone(), now).await?;
-                            Ok(TestDepositOutcome::First(stored.into()))
-                        }
-                    }
+                        .await?;
+                    submit_or_replay(arbitration, receipt).await
                 })
             },
         )
@@ -116,15 +100,7 @@ impl DatabaseStore {
                         }
                         DepositArbitration::First(mut writer) => {
                             let now = fixture_now()?;
-                            if let Some((listing, version, from, to, kind, reason)) =
-                                receipt.trigger_event()
-                            {
-                                writer
-                                    .stage_synthetic_event(
-                                        listing, version, from, to, kind, reason, now,
-                                    )
-                                    .await?;
-                            }
+                            stage_trigger_event(&mut writer, receipt, now).await?;
                             writer.finish_raw(receipt.status(), receipt.body(), now).await?;
                             let row = sqlx::query(
                                 "SELECT result_status, result_code, result_body

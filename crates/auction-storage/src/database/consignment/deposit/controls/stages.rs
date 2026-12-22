@@ -14,7 +14,7 @@ use auction_domain::{CommandId, ConsignmentListingId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::super::outcome::{FirstOutcome, domain, domain_write, reject};
+use super::super::outcome::{DepositStep, domain, domain_write, reject};
 use super::super::primitives::{active_hold, database_now, lock_listing, transition};
 use super::super::repository::DepositRepository;
 use super::children::{
@@ -27,9 +27,7 @@ use crate::database::consignment::commands::{DepositReceipt, DepositWriter, clos
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
-use crate::database::consignment::recovery::withdrawal::{
-    DirectWithdrawal, direct_withdrawal, position_in_custody,
-};
+use crate::database::consignment::recovery::withdrawal::{direct_withdrawal, position_in_custody};
 
 /// 已存在意愿时不制造新版本的回执映射；其余字段与原回执一致。
 struct UnchangedWithdraw(WithdrawDepositReceipt);
@@ -107,7 +105,7 @@ pub(super) async fn withdrawal_stage(
     repository: &DepositRepository,
     command: &WithdrawDepositCommand,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<FirstOutcome<WithdrawDepositReceipt, WithdrawalChildren>, WriteError> {
+) -> Result<DepositStep<(WithdrawDepositReceipt, WithdrawalChildren)>, WriteError> {
     let now = database_now(writer.connection()).await?;
     let Some(current) = lock_listing(writer.connection(), command.listing_id).await? else {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
@@ -136,15 +134,12 @@ pub(super) async fn withdrawal_stage(
                         return match direct_withdrawal(writer, &current, command, now, content)
                             .await?
                         {
-                            DirectWithdrawal::Accepted(receipt) => Ok(FirstOutcome::Accepted {
+                            DepositStep::Done(receipt) => Ok(DepositStep::Done((
                                 receipt,
-                                children: WithdrawalChildren::Direct {
-                                    listing_id: command.listing_id,
-                                    now,
-                                },
-                            }),
-                            DirectWithdrawal::Rejected(rejection) => {
-                                Ok(FirstOutcome::Rejected(rejection))
+                                WithdrawalChildren::Direct { listing_id: command.listing_id, now },
+                            ))),
+                            DepositStep::Rejected(rejection) => {
+                                Ok(DepositStep::Rejected(rejection))
                             }
                         };
                     }
@@ -205,16 +200,16 @@ pub(super) async fn withdrawal_stage(
             } else {
                 writer.finish(receipt.clone(), now).await?;
             }
-            Ok(FirstOutcome::Accepted {
+            Ok(DepositStep::Done((
                 receipt,
-                children: WithdrawalChildren::Intent {
+                WithdrawalChildren::Intent {
                     listing_id: command.listing_id,
                     primary: existing.is_none().then_some(intent_id),
                     command_id: command.command_id.as_uuid(),
                     actor_ref: command.seller_user_id.as_uuid().to_string(),
                     now,
                 },
-            })
+            )))
         }
         Err(error) if domain(error) == DepositBusinessRejection::ActionNotAllowed => {
             if !matches!(
@@ -250,14 +245,14 @@ pub(super) async fn withdrawal_stage(
                 None,
             );
             writer.finish(receipt.clone(), now).await?;
-            Ok(FirstOutcome::Accepted {
+            Ok(DepositStep::Done((
                 receipt,
-                children: WithdrawalChildren::Close {
+                WithdrawalChildren::Close {
                     listing_id: command.listing_id,
                     command_id: command.command_id.as_uuid(),
                     now,
                 },
-            })
+            )))
         }
         Err(error) => reject(writer, domain(error), now).await,
     }
@@ -321,7 +316,7 @@ pub(super) async fn hold_stage(
     _repository: &DepositRepository,
     command: &SetOperationsHoldCommand,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<FirstOutcome<OperationsHoldReceipt, HoldChildren>, WriteError> {
+) -> Result<DepositStep<(OperationsHoldReceipt, HoldChildren)>, WriteError> {
     let now = database_now(writer.connection()).await?;
     let Some(current) = lock_listing(writer.connection(), command.listing_id).await? else {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
@@ -363,14 +358,14 @@ pub(super) async fn hold_stage(
             // 能连到带 `admin_delist_reason` 的成功审计，否则整条记录判为不可用。
             writer.set_private_audit_note("admin_delist_reason", command.reason.as_str());
             writer.finish(receipt.clone(), now).await?;
-            Ok(FirstOutcome::Accepted {
+            Ok(DepositStep::Done((
                 receipt,
-                children: HoldChildren::Close {
+                HoldChildren::Close {
                     listing_id: command.listing_id,
                     command_id: command.command_id.as_uuid(),
                     now,
                 },
-            })
+            )))
         }
         ListingState::DepositAccepted | ListingState::Available | ListingState::HeldOffMarket => {
             let positions = listing_positions(writer.connection(), command.listing_id).await?;
@@ -406,9 +401,9 @@ pub(super) async fn hold_stage(
             )
             .map_err(domain_write)?;
             writer.finish(receipt.clone(), now).await?;
-            Ok(FirstOutcome::Accepted {
+            Ok(DepositStep::Done((
                 receipt,
-                children: HoldChildren::Hold {
+                HoldChildren::Hold {
                     listing_id: command.listing_id,
                     positions,
                     hold_id,
@@ -416,7 +411,7 @@ pub(super) async fn hold_stage(
                     actor_ref: command.admin_actor.clone(),
                     now,
                 },
-            })
+            )))
         }
         _ => reject(writer, DepositBusinessRejection::ListingNotActive, now).await,
     }
@@ -470,7 +465,7 @@ pub(super) async fn release_stage(
     _repository: &DepositRepository,
     command: &ReleaseOperationsHoldCommand,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<FirstOutcome<OperationsHoldReceipt, ReleaseChildren>, WriteError> {
+) -> Result<DepositStep<(OperationsHoldReceipt, ReleaseChildren)>, WriteError> {
     let now = database_now(writer.connection()).await?;
     let Some(current) = lock_listing(writer.connection(), command.listing_id).await? else {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
@@ -526,16 +521,16 @@ pub(super) async fn release_stage(
     )
     .map_err(domain_write)?;
     writer.finish(receipt.clone(), now).await?;
-    Ok(FirstOutcome::Accepted {
+    Ok(DepositStep::Done((
         receipt,
-        children: ReleaseChildren {
+        ReleaseChildren {
             listing_id: command.listing_id,
             hold_command_id,
             command_id: command.command_id.as_uuid(),
             actor_ref: command.admin_actor.clone(),
             now,
         },
-    })
+    )))
 }
 
 pub(super) async fn release_children(

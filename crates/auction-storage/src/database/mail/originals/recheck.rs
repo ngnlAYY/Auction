@@ -16,12 +16,12 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::identity::{load_quarantine, parse_world};
-use super::{invariant_decoding, replay_receipt, unavailable_decoding};
+use super::identity::{parse_world, pre_read_quarantine_key};
+use super::{invariant_decoding, replay_accepted, unavailable_decoding};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::outcome::{Outcome, conflict};
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 
@@ -29,31 +29,15 @@ pub(crate) async fn recheck_quarantine_port(
     repository: &DepositRepository,
     command: RecheckQuarantineCommand,
 ) -> Result<RecheckReceipt, ConsignmentError> {
-    let pool = repository.store().pool();
-    let mut pre =
-        pool.acquire().await.map_err(|error| WriteError::from(error).into_application())?;
-    let quarantine = load_quarantine(&mut pre, command.quarantine_id)
-        .await
-        .map_err(WriteError::into_application)?
-        .ok_or(ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive))?;
-    drop(pre);
-    let key = quarantine.mail_key.clone();
-    let sellers: Vec<Uuid> = Vec::new();
-    let equipment: Vec<auction_domain::consignment::ListingEquipmentIdentity> = Vec::new();
-    let keys = LockKeys {
-        command_id: command.command_id.as_uuid(),
-        sellers: &sellers,
-        equipment: &equipment,
-    };
+    let key = pre_read_quarantine_key(repository, command.quarantine_id).await?;
+    let keys = LockKeys::command_only(command.command_id.as_uuid());
     let mail_keys = [key.clone()];
     let input = command;
     let transaction =
         with_deposit_transaction(repository.store(), keys, &mail_keys, &input, |input, tx| {
-            let sellers = sellers.clone();
-            let equipment = equipment.clone();
             let key = key.clone();
             Box::pin(async move {
-                tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
+                tx.ensure_lock_set(&[], &[], std::slice::from_ref(&key))?;
                 let arbitration = tx
                     .arbitrate(
                         DepositActor::Admin(input.admin_actor.clone()),
@@ -65,12 +49,10 @@ pub(crate) async fn recheck_quarantine_port(
                     .await?;
                 let mut writer = match arbitration {
                     DepositArbitration::Replay(stored) => {
-                        return match replay_receipt::<RecheckReceipt>(&stored)? {
-                            Outcome::Accepted(receipt) => Ok(Outcome::Accepted(receipt)),
-                            Outcome::Rejected(_) => {
-                                Err(WriteError::invariant("consignment_recheck_replay_rejected"))
-                            }
-                        };
+                        return replay_accepted::<RecheckReceipt>(
+                            &stored,
+                            "consignment_recheck_replay_rejected",
+                        );
                     }
                     DepositArbitration::First(writer) => writer,
                 };
@@ -119,10 +101,10 @@ pub(crate) async fn recheck_quarantine_port(
                 let receipt =
                     RecheckReceipt::queued(input.command_id, input.quarantine_id, work_id);
                 let _ = writer.finish(receipt.clone(), now).await?;
-                Ok(Outcome::Accepted(receipt))
+                Ok(receipt)
             })
         });
-    transaction.await.map_err(WriteError::into_application)?.into_result()
+    transaction.await.map_err(WriteError::into_application)
 }
 
 impl QuarantineRecheckStore for DepositRepository {

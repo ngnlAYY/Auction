@@ -12,7 +12,7 @@ use super::acquire::{AcquireOutcome, AcquireRequest, acquire_in_tx};
 use super::intake::RoundLocator;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::deposit::outcome::{Outcome, conflict};
+use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::mail::originals::identity::StoredQuarantine;
 use crate::database::mail::originals::observations::StoredObservation;
 
@@ -22,7 +22,7 @@ pub(crate) async fn release_acquire(
     quarantine: &StoredQuarantine,
     observation: &StoredObservation,
     now: Timestamp,
-) -> Result<Outcome<ReleaseReceipt>, WriteError> {
+) -> Result<ReleaseReceipt, WriteError> {
     let Some(round_id) = observation
         .legacy_return_evidence
         .dispatch_reference
@@ -99,5 +99,5 @@ pub(crate) async fn release_acquire(
     receipt.take_work_id = Some(acquired.take_work_id);
     receipt.take_delivery_id = Some(acquired.take_delivery_id);
     let _ = writer.finish(receipt.clone(), now).await?;
-    Ok(Outcome::Accepted(receipt))
+    Ok(receipt)
 }

@@ -8,10 +8,11 @@ use auction_application::consignment::{
     DepositBusinessRejection, OrderResolveReceipt, ResolveOrderCommand,
 };
 
-use super::ledger::{Flow, OrderLedger, insert_rejection};
+use super::ledger::{OrderLedger, insert_rejection};
 use super::{already_resolved, finish, funding_failed, savepoint};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
+use crate::database::consignment::deposit::outcome::DepositStep;
 use crate::database::settlement::funding::consignment::cancel_unpaid::{
     CancelUnpaid, cancel_unpaid_in_tx,
 };
@@ -20,7 +21,7 @@ pub(super) async fn cancel_in_tx(
     command: &ResolveOrderCommand,
     ledger: &OrderLedger<'_>,
     tx: &mut DepositTransaction<'_, '_>,
-) -> Result<Flow<OrderResolveReceipt>, WriteError> {
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
     let connection = tx.connection();
     let closing: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_return_dispositions

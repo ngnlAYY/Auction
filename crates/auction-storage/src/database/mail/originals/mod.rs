@@ -22,19 +22,21 @@ use std::fmt::Display;
 
 use auction_application::consignment::ConsignmentError;
 
+use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
-use crate::database::consignment::commands::{DepositReceipt, split_rejection};
-use crate::database::consignment::deposit::outcome::Outcome;
+use crate::database::consignment::deposit::outcome::{DepositStep, MAIL_REJECTION_CODE, replay};
 
-/// 解码已有 v2 行；拒绝回执只恢复安全码。
-pub(crate) fn replay_receipt<T: DepositReceipt>(
+/// 解码已有 v2 行的成功回执。经此回放的命令不把确定拒绝原样回放给调用方：账本里读到拒绝按
+/// `replay_rejected` 失败关闭。
+pub(crate) fn replay_accepted<T: DepositReceipt>(
     stored: &StoredReceipt,
-) -> Result<Outcome<T>, WriteError> {
-    if let Some(rejection) = split_rejection(stored, "consignment_rejection_code")? {
-        return Ok(Outcome::Rejected(rejection));
+    replay_rejected: &'static str,
+) -> Result<T, WriteError> {
+    match replay(stored, MAIL_REJECTION_CODE)? {
+        DepositStep::Done(receipt) => Ok(receipt),
+        DepositStep::Rejected(_) => Err(WriteError::invariant(replay_rejected)),
     }
-    Ok(Outcome::Accepted(T::decode(stored)?))
 }
 
 /// 解码持久事实失败：记录来源后返回固定内部校验错误。

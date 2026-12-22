@@ -8,7 +8,7 @@ mod direct;
 mod generation;
 mod intent_at_take;
 
-pub(crate) use direct::{DirectWithdrawal, direct_withdrawal, position_in_custody};
+pub(crate) use direct::{direct_withdrawal, position_in_custody};
 pub(in crate::database::consignment::recovery) use generation::{
     NewWithdrawal, SealedPredecessor, WithdrawalPosition, bind_withdrawal_after_sale,
     closure_proof_ref, current_generation, lock_withdrawal_position, read_withdrawal_position,

@@ -12,7 +12,7 @@ use auction_domain::{ConsignmentPositionId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::outcome::{FirstOutcome, conflict, reject};
+use super::outcome::{DepositStep, conflict, reject};
 use super::primitives::{database_now, transition};
 use super::repository::DepositRepository;
 use super::season_end::end_season_positions;
@@ -114,7 +114,7 @@ async fn notice_stage(
     _repository: &DepositRepository,
     command: &SeasonNoticeCommand,
     mut writer: DepositWriter<'_, '_, '_>,
-) -> Result<FirstOutcome<SeasonNoticeReceipt, NoticeChildren>, WriteError> {
+) -> Result<DepositStep<(SeasonNoticeReceipt, NoticeChildren)>, WriteError> {
     let now = database_now(writer.connection()).await?;
     let Some(window) = window_for(writer.connection(), &command.season).await? else {
         return reject(writer, DepositBusinessRejection::SourceMismatch, now).await;
@@ -152,9 +152,9 @@ async fn notice_stage(
         notice_id,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(FirstOutcome::Accepted {
+    Ok(DepositStep::Done((
         receipt,
-        children: NoticeChildren {
+        NoticeChildren {
             notice_id,
             window_id: window.id,
             position_id: command.position_id,
@@ -163,7 +163,7 @@ async fn notice_stage(
             command_id: command.command_id.as_uuid(),
             now,
         },
-    })
+    )))
 }
 
 async fn notice_children(
@@ -201,7 +201,7 @@ async fn close_stage(
     command: &SeasonCloseCommand,
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
-) -> Result<FirstOutcome<SeasonCloseReceipt, ()>, WriteError> {
+) -> Result<DepositStep<(SeasonCloseReceipt, ())>, WriteError> {
     let Some(window) = window_for(writer.connection(), &command.season).await? else {
         return reject(writer, DepositBusinessRejection::SourceMismatch, now).await;
     };
@@ -255,7 +255,7 @@ async fn close_stage(
         closed,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(FirstOutcome::Accepted { receipt, children: () })
+    Ok(DepositStep::Done((receipt, ())))
 }
 
 async fn close_lock_keys(

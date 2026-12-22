@@ -22,7 +22,7 @@ macro_rules! deposit_command {
         use crate::database::consignment::commands::ledger::DepositArbitration;
         use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
         use crate::database::consignment::deposit::outcome::{
-            FirstOutcome, Outcome, replay_receipt,
+            DEPOSIT_REJECTION_CODE, DepositStep, replay,
         };
 
         let input = ($repo, $command, $sellers, $equipment);
@@ -42,12 +42,16 @@ macro_rules! deposit_command {
                         .arbitrate($actor, $op, $target, $command.request_hash, $request_id)
                         .await?
                     {
-                        DepositArbitration::Replay(stored) => replay_receipt(&stored),
+                        DepositArbitration::Replay(stored) => {
+                            replay(&stored, DEPOSIT_REJECTION_CODE)
+                        }
                         DepositArbitration::First($writer) => match $stage.await? {
-                            FirstOutcome::Rejected(rejection) => Ok(Outcome::Rejected(rejection)),
-                            FirstOutcome::Accepted { receipt, children } => {
+                            DepositStep::Rejected(rejection) => {
+                                Ok(DepositStep::Rejected(rejection))
+                            }
+                            DepositStep::Done((receipt, children)) => {
                                 $children(tx.connection(), children).await?;
-                                Ok(Outcome::Accepted(receipt))
+                                Ok(DepositStep::Done(receipt))
                             }
                         },
                     }

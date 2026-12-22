@@ -31,13 +31,15 @@ use super::withdrawal::{
     unknown_dispatch_open,
 };
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
-use crate::database::consignment::commands::journal::Step;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
     DepositReceipt, DepositWriter, LockKeys, corrupt, corrupt_from, receipt_meta,
     with_deposit_transaction,
+};
+use crate::database::consignment::deposit::outcome::{
+    DEPOSIT_REJECTION_CODE, DepositStep, reject, replay,
 };
 use crate::database::consignment::deposit::primitives::{
     active_hold, database_now, frozen_season_window, lock_listing, quota_available, season_state,
@@ -50,7 +52,6 @@ use crate::database::consignment::eligibility::accounts::{
 };
 use crate::database::consignment::eligibility::predicates::listing_sql;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
-use crate::database::consignment::recovery::deposit_step::{DepositStep, reject, replay};
 
 /// 重列新代的用途码；与 000137 的 `c7_generation_purpose_ck` 一致。
 const RELIST_PURPOSE: &str = "relist";
@@ -166,7 +167,9 @@ impl CustodyRelistStore for DepositRepository {
                             )
                             .await?
                         {
-                            DepositArbitration::Replay(stored) => replay(&stored),
+                            DepositArbitration::Replay(stored) => {
+                                replay(&stored, DEPOSIT_REJECTION_CODE)
+                            }
                             DepositArbitration::First(writer) => {
                                 relist_stage(repository, command, writer).await
                             }
@@ -471,5 +474,5 @@ async fn relist_stage(
         predecessor + 1,
     );
     writer.finish(receipt.clone(), now).await?;
-    Ok(Step::Done(receipt))
+    Ok(DepositStep::Done(receipt))
 }

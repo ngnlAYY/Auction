@@ -8,9 +8,10 @@ use auction_domain::CommandId;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::ledger::{Admission, Flow, OrderLedger, admit, body_uuid, body_version, insert_success};
+use super::ledger::{Admission, OrderLedger, admit, body_uuid, body_version, insert_success};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
+use crate::database::consignment::deposit::outcome::DepositStep;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 
@@ -27,7 +28,7 @@ fn receipt(command_id: Uuid, body: &Value) -> Result<RecheckOrderReceipt, WriteE
 pub(super) async fn recheck_in_tx(
     request: &(RecheckOrderCommand, ContractLockIdentity),
     tx: &mut DepositTransaction<'_, '_>,
-) -> Result<Flow<RecheckOrderReceipt>, WriteError> {
+) -> Result<DepositStep<RecheckOrderReceipt>, WriteError> {
     let (command, identity) = request;
     tx.ensure_lock_set(&identity.sellers, &identity.equipment, &[])?;
     let connection = tx.connection();
@@ -40,11 +41,11 @@ pub(super) async fn recheck_in_tx(
         request_id: command.request_id.as_deref(),
     };
     let version = match admit(connection, &ledger, Some(command.expected_version)).await? {
-        Flow::Rejected(rejection) => return Ok(Flow::Rejected(rejection)),
-        Flow::Done(Admission::Replayed(body)) => {
-            return Ok(Flow::Done(receipt(ledger.command_id, &body)?));
+        DepositStep::Rejected(rejection) => return Ok(DepositStep::Rejected(rejection)),
+        DepositStep::Done(Admission::Replayed(body)) => {
+            return Ok(DepositStep::Done(receipt(ledger.command_id, &body)?));
         }
-        Flow::Done(Admission::Fresh(version)) => version,
+        DepositStep::Done(Admission::Fresh(version)) => version,
     };
     let work_id = Uuid::new_v4();
     let now = database_now(connection).await?;
@@ -69,5 +70,5 @@ pub(super) async fn recheck_in_tx(
         json!({ "contract_version": version, "work_id": work_id }),
     )
     .await?;
-    Ok(Flow::Done(receipt(ledger.command_id, &body)?))
+    Ok(DepositStep::Done(receipt(ledger.command_id, &body)?))
 }
