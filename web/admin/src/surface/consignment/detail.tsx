@@ -4,12 +4,13 @@ import type { LossProofReceipt } from "@auction/contracts/dto/admin/consignment/
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { For, Match, Show, Switch, untrack } from "solid-js";
 
 import { fetchAdminListingV2 } from "../../api/consignment/read-v2";
 import { useAdminSessionHost } from "../auth/shell";
@@ -40,10 +41,7 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
   // 灭失证据回执与跳转由详情页持有：命令了结后的重读会重建子组件。
   const lossProof = createCell<LossProofReceipt | null>(null);
   const router = useRouter();
-  let mounted = true;
-  onCleanup(() => {
-    mounted = false;
-  });
+  const alive = createAliveFlag();
   const detail = createTaskResource(
     () => refresh(),
     async (generation, context) => ({
@@ -168,7 +166,7 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
                     onFeedback={(result) => feedback.set(result)}
                     onConfirmed={(positionId) => {
                       lossProof.set(null);
-                      if (mounted) router.push(lossCasePath(positionId));
+                      if (alive()) router.push(lossCasePath(positionId));
                     }}
                   />
                 )}

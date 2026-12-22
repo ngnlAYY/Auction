@@ -2,6 +2,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, unreachable } from "@auction/web-shared/result";
 import { useRouter } from "@auction/web-shared/router";
 import { rustTrim } from "@auction/web-shared/text";
@@ -10,7 +11,7 @@ import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { Match, onCleanup, Show, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import type { Delivery, DeliveryPage } from "../../api/delivery/decode";
 import {
@@ -72,10 +73,7 @@ export function page(): JSX.Element {
   const lookupInvalid = createCell(false);
   const focusField = useFocusField();
   const router = useRouter();
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   const openLookup = (event: SubmitEvent): void => {
     event.preventDefault();
     const target = rustTrim(lookup());
@@ -166,8 +164,8 @@ export function page(): JSX.Element {
         return result;
       },
       () => {
-        setIfAlive(notice, { kind: "success" }, () => alive);
-        setIfAlive(successAction, action, () => alive);
+        setIfAlive(notice, { kind: "success" }, alive);
+        setIfAlive(successAction, action, alive);
       },
       (code) => {
         // 新的版本拒绝不能抹掉更早一次未知；原 fence 与 UUID 仍由宿主保留。
@@ -178,7 +176,7 @@ export function page(): JSX.Element {
         ) {
           advanceCommandReload(refresh);
         }
-        setIfAlive(notice, { kind: "error", code }, () => alive);
+        setIfAlive(notice, { kind: "error", code }, alive);
       },
     );
     if (submitted) {
@@ -316,8 +314,7 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                retryLabel={t("admin-retry")}
-                onRetry={() => advanceCommandReload(refresh)}
+                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(refresh) }}
               />
             )}
           </Match>

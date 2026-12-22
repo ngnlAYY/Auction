@@ -1,7 +1,7 @@
 // Admin 拍卖生命周期动作的闭集模型与文案映射。
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import type { AdminAuctionCapabilities } from "../../../api/auctions";
@@ -228,9 +228,4 @@ export function auctionNoticeLabel(notice: AdminAuctionNotice): string {
     default:
       return unreachable(notice);
   }
-}
-
-/** Rust `char::is_control` 对应 Unicode Cc；字符串里的换行与 NEL 也属于该类别。 */
-function hasControlCharacter(value: string): boolean {
-  return /\p{Cc}/u.test(value);
 }

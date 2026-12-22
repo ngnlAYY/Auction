@@ -2,10 +2,11 @@
 
 import type { AdminListingV2 } from "@auction/contracts/dto/admin/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { prepareAdminReleaseHold } from "../../api/consignment/quarantine";
 import { adminSessionWritesAllowed } from "../../api/session";
@@ -22,10 +23,7 @@ export function ReleaseHoldAction(props: {
   readonly onFeedback: (feedback: DelistFeedback | null) => void;
 }): JSX.Element {
   const host = useAdminSessionHost();
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   const entity = () => `consignment:${props.record.listing.listing_id}`;
   // 确认框绑定打开时的版本与 hold_id；读取世代变化后旧确认不得走新命令。
   const confirming = createCell<{ readonly version: number; readonly holdId: string } | null>(null);
@@ -69,7 +67,7 @@ export function ReleaseHoldAction(props: {
       );
       // 准备期间组件可能已卸载、取消确认、切换读取世代或版本：须先守卫存活与读取世代再读属性。
       if (
-        !alive ||
+        !alive() ||
         !props.currentRead() ||
         (props.readGeneration !== undefined && props.readGeneration() !== generation)
       ) {
@@ -102,7 +100,7 @@ export function ReleaseHoldAction(props: {
       );
       if (submitted) confirming.set(null);
     } finally {
-      if (alive) preparing.set(false);
+      if (alive()) preparing.set(false);
     }
   };
 
@@ -136,23 +134,13 @@ export function ReleaseHoldAction(props: {
                   void submit();
                 }}
               >
-                <div class="ui-dialog__actions">
-                  <button
-                    class="ui-button"
-                    type="button"
-                    disabled={props.commands.anyBusy() || preparing()}
-                    onClick={() => confirming.set(null)}
-                  >
-                    {t("settlement-return-cancel")}
-                  </button>
-                  <button
-                    class="ui-button ui-button--primary"
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {t("settlement-return-confirm")}
-                  </button>
-                </div>
+                <ConfirmActions
+                  cancelLabel={t("settlement-return-cancel")}
+                  confirmLabel={t("settlement-return-confirm")}
+                  cancelDisabled={props.commands.anyBusy() || preparing()}
+                  confirmDisabled={!canSubmit()}
+                  onCancel={() => confirming.set(null)}
+                />
               </form>
             </Dialog>
           </Show>

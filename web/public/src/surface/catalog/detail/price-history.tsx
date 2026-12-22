@@ -7,7 +7,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase, rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -185,7 +185,9 @@ function PriceHistoryRows(props: {
               <tr>
                 <td data-label={t("history-round")}>
                   <span>{`#${row().auction_sequence}`}</span>
-                  <Show when={!eqIgnoreAsciiCase(rustTrim(row().equipment_name), currentName())}>
+                  <Show
+                    when={!asciiEqualsIgnoreCase(rustTrim(row().equipment_name), currentName())}
+                  >
                     <span class="public-catalog-history__variant">{row().equipment_name}</span>
                   </Show>
                 </td>
@@ -208,24 +210,4 @@ function PriceHistoryRows(props: {
       </table>
     </div>
   );
-}
-
-/** Rust `str::eq_ignore_ascii_case`：只折叠 A-Z，不做 Unicode 大小写转换。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    const leftCode = left.charCodeAt(index);
-    const rightCode = right.charCodeAt(index);
-    if (leftCode === rightCode) {
-      continue;
-    }
-    const leftLower = leftCode >= 0x41 && leftCode <= 0x5a ? leftCode + 0x20 : leftCode;
-    const rightLower = rightCode >= 0x41 && rightCode <= 0x5a ? rightCode + 0x20 : rightCode;
-    if (leftLower !== rightLower) {
-      return false;
-    }
-  }
-  return true;
 }

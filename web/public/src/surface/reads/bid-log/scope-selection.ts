@@ -1,5 +1,6 @@
 // 世界范围与本次选择的序号：范围与代际必须作为同一个值一起变化，目录资源只依赖这个值。
 
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Accessor } from "solid-js";
 import { untrack } from "solid-js";
@@ -23,7 +24,7 @@ export function nextScopeSelection(
   }
   return {
     scope,
-    generation: Math.min(previous.generation + 1, Number.MAX_SAFE_INTEGER),
+    generation: nextGeneration(previous.generation),
   };
 }
 

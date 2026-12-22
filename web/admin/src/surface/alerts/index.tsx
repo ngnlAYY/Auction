@@ -4,12 +4,13 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, onCleanup, Show, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import { type AdminAlertPage, fetchAdminAlerts } from "../../api/alerts";
 import { useAdminSessionHost } from "../auth/shell";
@@ -47,10 +48,7 @@ export function page(): JSX.Element {
   const refresh = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
   const reason = useAlertReasonDraft();
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   // 命令成功后宿主递增 refresh，列表与 webhook 视图随之重读。
   const pending = usePendingCommands(refresh, (entity) => entity.startsWith("alert:"));
   const pagination = useAdminPagination("alerts", ["page_size"], 100, 100_000);
@@ -151,7 +149,7 @@ export function page(): JSX.Element {
                   reason={reason}
                   notice={notice}
                   refresh={refresh}
-                  pageAlive={() => alive}
+                  pageAlive={alive}
                   filtered={alertsQueryFiltered(queryState())}
                   onClearFilters={() => query.push(alertsQueryCleared())}
                 />

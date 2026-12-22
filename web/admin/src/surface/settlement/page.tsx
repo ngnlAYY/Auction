@@ -4,12 +4,13 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 
 import { type AdminRecoveryReport, fetchAdminRecovery } from "../../api/recovery";
 import { type AdminSettlementReport, fetchAdminSettlement } from "../../api/settlement";
@@ -126,10 +127,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
     }
   };
   // 已提交命令由会话宿主持有；页面销毁后冲突回执不得再推进本页的读取世代。
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
 
   // 同页导航及前进后退按地址恢复筛选，选择变化时关闭旧报告上的操作上下文。
   createEffect(
@@ -420,7 +418,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
   });
   // 站内导航与前进后退先同步位置版本，旧控件的事件可能早于本页恢复 effect。
   const locationIsCurrent = (): boolean =>
-    alive &&
+    alive() &&
     typeof window !== "undefined" &&
     window.location.pathname === SETTLEMENT_PATH &&
     props.locationRevision.peek() === appliedLocationRevision.peek();
@@ -446,7 +444,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
       reload: props.reloadGeneration,
       recoveryReload: recoveryReloadGeneration,
       generation: [props.reloadGeneration(), recoveryReloadGeneration()],
-      alive: () => alive,
+      alive,
     }),
   );
   const currentRecovery = createValueMemo((): DetailLoad<AdminRecoveryReport> | null => {
@@ -492,7 +490,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
   const retryRead = (read: SettlementRead, scope: string): void => {
     const resource = reads[read];
     if (
-      alive &&
+      alive() &&
       scope === untrack(readScopes[read]) &&
       untrack(readErrors[read])?.scope === scope &&
       untrack(resource.state) === "ready"

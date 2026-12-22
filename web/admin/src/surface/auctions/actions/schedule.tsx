@@ -3,11 +3,12 @@
 import { padTwo } from "@auction/contracts/wire/timestamp";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { ok, type Result, unreachable } from "@auction/web-shared/result";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show } from "solid-js";
+import { For, Show } from "solid-js";
 
 import {
   type AdminAuction,
@@ -63,11 +64,7 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
   const host = useAdminSessionHost();
   const feedback = createCell<DraftWriteFeedback | null>(null);
   const issue = createCell<readonly [ScheduleField, ScheduleIssue] | null>(null);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const feedbackAlive = () => alive;
+  const feedbackAlive = createAliveFlag();
 
   return (
     <Show when={props.draft()}>

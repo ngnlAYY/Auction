@@ -9,7 +9,7 @@ import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/c
 import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { documentIsVisible } from "@auction/web-shared/platform/visibility";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
@@ -55,8 +55,8 @@ export function coalesceWindowMillis(sample: number): number {
  */
 export function refreshPublicReads(refreshGeneration: Cell<number>): void {
   invalidateAll();
-  const nextGeneration = Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER);
-  refreshGeneration.set(nextGeneration);
+  const advanced = nextGeneration(refreshGeneration.peek());
+  refreshGeneration.set(advanced);
 }
 
 /** 同一场次的开场补读归公开看板持有，账号切换不重新触发。 */
@@ -124,7 +124,7 @@ export function createPublicBidRefresh(): PublicBidRefresh {
     },
     notify(auctionId) {
       // 先记录所属场次，再唤醒读取方，确保观察的修订号与通知一致。
-      const next = Math.min(revision.peek() + 1, Number.MAX_SAFE_INTEGER);
+      const next = nextGeneration(revision.peek());
       revisionsByAuction.set(auctionId, next);
       revision.set(next);
     },

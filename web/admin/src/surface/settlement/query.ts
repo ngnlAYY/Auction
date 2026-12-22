@@ -9,6 +9,7 @@ import {
   writeQueryPairs,
 } from "@auction/web-shared/net/query";
 import type { Cell } from "@auction/web-shared/reactive/cell";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -176,7 +177,7 @@ export function useSettlementLocationRevision(): Cell<number> {
     [],
     () => {
       const revision = nextRevision;
-      nextRevision = Math.min(revision + 1, Number.MAX_SAFE_INTEGER);
+      nextRevision = nextGeneration(revision);
       return revision;
     },
     () => [],

@@ -3,6 +3,7 @@
 import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
@@ -11,7 +12,7 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show, untrack } from "solid-js";
+import { For, Show, untrack } from "solid-js";
 import {
   type AdminCredential,
   type AdminCredentialPage,
@@ -171,11 +172,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
   const renameDialog = createCell(false);
   const busy = createCell(false);
   const feedback = createCell<CredentialFeedback | null>(null);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
-  const feedbackAlive = () => alive;
+  const feedbackAlive = createAliveFlag();
   const entity = createValueMemo(() => `credential:${props.credential.id}`);
   // 重读期间的旧行只供展示，写操作必须等待新凭据版本。
   const readIsCurrent = () => props.reloadGeneration() === props.loadedGeneration;

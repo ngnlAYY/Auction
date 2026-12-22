@@ -1,7 +1,7 @@
 // 竞价日志 lot 筛选的草稿、地址栏写回与字段校验；履约进度沿用同一校验口径。
 
 import { sleep } from "@auction/web-shared/platform/timer";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
@@ -182,7 +182,7 @@ export function validLotFilter(value: string): boolean {
 
 /** 把输入草稿换成新值，并作废在途的防抖写入。 */
 export function resetLotDraft(draft: Cell<string>, generation: Cell<number>, value: string): void {
-  const next = Math.min(generation.peek() + 1, Number.MAX_SAFE_INTEGER);
+  const next = nextGeneration(generation.peek());
   generation.set(next);
   draft.set(value);
 }

@@ -3,6 +3,7 @@
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { documentIsVisible, sleepWhileVisible } from "@auction/web-shared/platform/visibility";
 import type { Cell, MutableState } from "@auction/web-shared/reactive/cell";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
@@ -262,7 +263,7 @@ export function PublicRealtimeOwner(props: {
           invalidateAll();
         }
         if (merge.refresh_required) {
-          const nextRefresh = Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER);
+          const nextRefresh = nextGeneration(refreshGeneration.peek());
           refreshGeneration.set(nextRefresh);
         } else if (merge.bids_changed && documentIsVisible()) {
           // 同页的生命周期/缺口刷新优先；普通竞价只使相关读取资源失效。

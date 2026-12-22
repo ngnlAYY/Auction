@@ -95,8 +95,7 @@ function PrivateRetryError(props: {
       kind="error"
       title={consignmentErrorMessage(props.error)}
       detail=""
-      retryLabel={t("data-retry")}
-      onRetry={() => props.retry()}
+      retry={{ label: t("data-retry"), onRetry: () => props.retry() }}
     />
   );
 }

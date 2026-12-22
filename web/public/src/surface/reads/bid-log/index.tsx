@@ -3,6 +3,7 @@
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/catalog/history";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -441,9 +442,7 @@ export function BidLog(): JSX.Element {
                   if (bounds.failed("page")) {
                     bounds.retry();
                   } else {
-                    refreshGeneration.set(
-                      Math.min(refreshGeneration.peek() + 1, Number.MAX_SAFE_INTEGER),
-                    );
+                    refreshGeneration.set(nextGeneration(refreshGeneration.peek()));
                   }
                 },
               }}

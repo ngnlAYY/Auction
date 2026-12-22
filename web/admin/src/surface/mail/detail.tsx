@@ -60,8 +60,7 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
                 kind="error"
                 title={t("admin-mail-detail-title")}
                 detail={adminApiErrorMessage(props.error ?? "")}
-                retryLabel={t("admin-retry")}
-                onRetry={nextRefresh}
+                retry={{ label: t("admin-retry"), onRetry: nextRefresh }}
               />
               {/* 共享面板只承载一个重试按钮，关闭入口单独保留，行为与旧版一致。 */}
               <button class="ui-button" type="button" onClick={() => props.onClose()}>

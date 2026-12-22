@@ -35,29 +35,17 @@ export interface AsyncStateProps {
   readonly action?: AsyncStateAction | undefined;
   /** 引导提示等附加内容。 */
   readonly children?: JSX.Element;
-  /** 兼容旧接口：与 `onRetry` 同时提供时等价于 `retry`。 */
-  readonly retryLabel?: string | undefined;
-  readonly onRetry?: (() => void) | undefined;
 }
 
 // 同一页面可能出现多个状态块，aria-labelledby 需要全页唯一 id。
 let nextAsyncStateId = 1;
 
 /** 展示异步数据的读取状态。
- * 只呈现调用方已判定的安全文案，不把错误正文直接展示给浏览器；旧的 `retryLabel` 与 `onRetry`
- * 须同时提供才渲染重试按钮，避免只有样式没有行为的假按钮。 */
+ * 只呈现调用方已判定的安全文案，不把错误正文直接展示给浏览器。 */
 export function AsyncState(props: AsyncStateProps): JSX.Element {
   const titleId = `async-state-title-${nextAsyncStateId}`;
   nextAsyncStateId += 1;
-  const retry = (): AsyncStateRetry | null => {
-    if (props.retry !== undefined) {
-      return props.retry;
-    }
-    const label = props.retryLabel;
-    const onRetry = props.onRetry;
-    return label === undefined || onRetry === undefined ? null : { label, onRetry };
-  };
-  const hasActions = (): boolean => retry() !== null || props.action !== undefined;
+  const hasActions = (): boolean => props.retry !== undefined || props.action !== undefined;
   return (
     <section
       class={[
@@ -98,7 +86,7 @@ export function AsyncState(props: AsyncStateProps): JSX.Element {
       {props.children}
       <Show when={hasActions()}>
         <div class="ui-async-state__actions">
-          <Show when={retry()}>
+          <Show when={props.retry}>
             {(action) => (
               <button
                 type="button"

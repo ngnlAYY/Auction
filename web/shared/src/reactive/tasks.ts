@@ -2,7 +2,7 @@
 // Promise 不能像被丢弃的 future 那样在 await 处停止，因此任务在每次 await 之后、写状态之前
 // 必须检查 alive()；宿主销毁或任务被取消后 alive() 恒为 false，signal 同时中止在途请求。
 
-import { onCleanup } from "solid-js";
+import { getOwner, onCleanup } from "solid-js";
 
 /** 传给任务体的存活判定与取消信号。 */
 export interface TaskContext {
@@ -28,6 +28,20 @@ const DEAD_HANDLE: TaskHandle = {
   cancel() {},
   finished: () => true,
 };
+
+/**
+ * 绑定当前作用域的存活标记：作用域清理后恒返回 false，事件回调与 await 之后写状态前先判它。
+ * 用本次创建的 `onCleanup`，响应式计算重跑时旧标记同样失效；没有作用域时永久存活。
+ */
+export function createAliveFlag(): () => boolean {
+  let alive = true;
+  if (getOwner() !== null) {
+    onCleanup(() => {
+      alive = false;
+    });
+  }
+  return () => alive;
+}
 
 /**
  * 在当前组件或响应式作用域内创建任务集合；作用域销毁时取消其全部任务。

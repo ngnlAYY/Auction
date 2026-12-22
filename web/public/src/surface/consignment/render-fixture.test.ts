@@ -55,6 +55,7 @@ const load = solidRenderer({
     "../../../../shared/src/router/outlet.tsx",
     "../../../../shared/src/ui/components/async-state.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/kv.tsx",
     "../../../../shared/src/ui/components/drawer.tsx",
     "../../../../shared/src/ui/components/notice.tsx",
     "../../../../shared/src/ui/components/page-header.tsx",

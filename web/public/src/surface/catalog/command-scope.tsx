@@ -6,6 +6,7 @@ import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createKeySelector } from "@auction/web-shared/reactive/selector";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -208,7 +209,7 @@ function CatalogCommandDialog(props: {
   const competition = useContext(CompetitionCommandsContext);
   const store = () => competition?.current() ?? null;
   const origin = Symbol("command-dialog");
-  let mounted = true;
+  const alive = createAliveFlag();
   const openedAuction = props.auction;
   // popstate 已改地址时，不能用新场次或世界替换打开弹窗时的目标。
   const targetAllowsBid = () => {
@@ -252,7 +253,7 @@ function CatalogCommandDialog(props: {
   };
   const proxySaved = () => feedback()?.error === null;
   const canSubmit = () =>
-    mounted && pending() === null && !proxySaved() && commandSession().canSubmit;
+    alive() && pending() === null && !proxySaved() && commandSession().canSubmit;
   const canSubmitProxy = () => canSubmit() && input().proxyReadGeneration === refreshGeneration();
   const confirming = () =>
     pending() === null &&
@@ -278,13 +279,12 @@ function CatalogCommandDialog(props: {
     },
   );
   onCleanup(() => {
-    mounted = false;
     competition?.current.peek()?.detach(origin);
   });
   const submit = (payload: CommandPayload) => {
     const current = input();
     if (
-      !mounted ||
+      !alive() ||
       openedAuction === null ||
       !targetAllowsBid() ||
       !current.canBid ||

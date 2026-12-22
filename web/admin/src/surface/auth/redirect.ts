@@ -3,6 +3,7 @@
 import { parseQuerySearch } from "@auction/web-shared/net/query";
 import { useRouter } from "@auction/web-shared/router";
 import { compileRoutes, resolveRoute } from "@auction/web-shared/router/pattern";
+import { hasControlCharacter } from "@auction/web-shared/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect } from "solid-js";
 
@@ -206,10 +207,6 @@ function rustPathPunctuation(text: string): string {
 /** 取路径及其后原文；空的 `?`/`#` 在 `URL` 的 `search`/`hash` 属性里不可见，必须从序列化地址还原。 */
 function serializedPathAndSuffix(url: URL): string {
   return url.href.startsWith(url.origin) ? url.href.slice(url.origin.length) : url.href;
-}
-
-function hasControlCharacter(value: string): boolean {
-  return /\p{Cc}/u.test(value);
 }
 
 function hasEncodedPathSeparator(path: string): boolean {

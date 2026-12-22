@@ -34,6 +34,7 @@ const load = solidRenderer({
     "../../../../shared/src/ui/components/page-header.tsx",
     "../../../../shared/src/ui/components/drawer.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/kv.tsx",
     "../../../../shared/src/ui/components/time.tsx",
   ],
 });

@@ -5,7 +5,7 @@
 
 import { getOwner, onCleanup, onSettled, runWithOwner } from "solid-js";
 
-import { type Cell, createCell } from "../../reactive/cell";
+import { type Cell, createCell, nextGeneration } from "../../reactive/cell";
 import { structuralEquals } from "../../reactive/equality";
 import { type LocationWriteOptions, writeLocationPreservingScroll } from "../../router/history";
 import { watchLocationWritten } from "../../router/location-notice";
@@ -199,7 +199,7 @@ export function useQueryState<T>(
 /** 浏览器前进/后退时递增调用方持有的位置版本；组件卸载时移除监听。 */
 export function usePopstateRevision(revision: Cell<number>): void {
   usePopstateListener(() => {
-    const next = Math.min(revision.peek() + 1, Number.MAX_SAFE_INTEGER);
+    const next = nextGeneration(revision.peek());
     revision.set(next);
   });
 }

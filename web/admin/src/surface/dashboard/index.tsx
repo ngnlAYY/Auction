@@ -6,13 +6,14 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show, useContext } from "solid-js";
+import { For, Show, useContext } from "solid-js";
 import { fetchDashboard } from "../../api/dashboard";
 import { observedResponseStatus, writeOutcomeUnknown } from "../../api/failure";
 import {
@@ -160,10 +161,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
   const host = useAdminSessionHost();
   const owner: PendingCommands = requirePendingCommands();
   const errorCode = createCell<string | null>(null);
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  const alive = createAliveFlag();
   // 暂停与恢复携带邮箱版本，快照被命令失效后先读同一邮箱的新版本。
   const readIsCurrent = (): boolean => props.refresh() === props.loadedGeneration;
   // 按钮文案在 JSX 外配好，循环体根节点才能直接是按邮箱带 key 的按钮。
@@ -213,7 +211,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
               },
               (count, sourceAlive) => {
                 if (sourceAlive) {
-                  setIfAlive(errorCode, null, () => alive);
+                  setIfAlive(errorCode, null, alive);
                 }
                 return {
                   kind: "receipt",
@@ -224,7 +222,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
                 };
               },
               (code) => {
-                setIfAlive(errorCode, code, () => alive);
+                setIfAlive(errorCode, code, alive);
               },
             );
           }}
@@ -280,7 +278,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
                   },
                   (_updated, sourceAlive) => {
                     if (sourceAlive) {
-                      setIfAlive(errorCode, null, () => alive);
+                      setIfAlive(errorCode, null, alive);
                     }
                     // 聚合读取失败会卸载轮询控件，已接受的回执由会话交付。
                     return {
@@ -292,7 +290,7 @@ function MailPollerControls(props: MailPollerControlProps): JSX.Element {
                     };
                   },
                   (code) => {
-                    setIfAlive(errorCode, code, () => alive);
+                    setIfAlive(errorCode, code, alive);
                   },
                 );
               }}

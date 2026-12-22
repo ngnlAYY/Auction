@@ -3,6 +3,7 @@
 // 确认逻辑放在各表单，已确认的负载交给外壳。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
+import { nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Ok, Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -54,11 +55,11 @@ function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
     const previous = confirmed()?.value;
     return previous == null
       ? input().nextBid
-      : Math.max(input().nextBid, saturatingAddOne(previous.maximum_amount));
+      : Math.max(input().nextBid, Math.min(previous.maximum_amount + 1, Number.MAX_SAFE_INTEGER));
   };
   const retryProxy = () => {
     const generation = input().refreshGeneration;
-    generation.set(saturatingAddOne(generation()));
+    generation.set(nextGeneration(generation()));
   };
 
   return (
@@ -76,8 +77,7 @@ function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
               kind="error"
               title={t("catalog-proxy")}
               detail={t("proxy-load-error")}
-              retryLabel={t("data-retry")}
-              onRetry={retryProxy}
+              retry={{ label: t("data-retry"), onRetry: retryProxy }}
             />
           </Show>
           <Switch fallback={null}>
@@ -148,8 +148,4 @@ export function activeOwnedProxy(
 /** 辅助函数适配访问器调用点；组件本身只接收普通输入值。 */
 export function proxyForm(input: Accessor<ProxyFormInput>): JSX.Element {
   return <ProxyForm input={input()} />;
-}
-
-function saturatingAddOne(value: number): number {
-  return value >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : value + 1;
 }

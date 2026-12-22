@@ -3,7 +3,7 @@
 import type { PublicSessionCurrentResponse } from "@auction/contracts/dto/public/account";
 import type { PublicSetLotWatchRequest } from "@auction/contracts/dto/public/watch";
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskScope } from "@auction/web-shared/reactive/tasks";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
@@ -248,7 +248,7 @@ function submitCommand(
       // 命令重放可能返回旧版本；始终重读集合，绝不直接覆盖权威状态。
       // 重读完成前保留条目锁住该 lot，界面先显示本次提交的目标状态。只推进标记
       // 修订：当前场次、目录与竞价记录不含标记状态，不随之重读。
-      const revision = saturatingAddOne(owner.revision.peek());
+      const revision = nextGeneration(owner.revision.peek());
       const commands = new Map(owner.commands.peek());
       commands.set(lotId, {
         auctionId,
@@ -306,8 +306,4 @@ export function currentUser(
     return null;
   }
   return snapshot.value.authenticated ? snapshot.value.user_id : null;
-}
-
-function saturatingAddOne(value: number): number {
-  return value === Number.MAX_SAFE_INTEGER ? value : value + 1;
 }

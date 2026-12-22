@@ -3,7 +3,7 @@
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
+import { asciiEqualsIgnoreCase, rustLines, rustTrim } from "@auction/web-shared/text";
 
 type JsonObject = Readonly<Record<string, AdminJsonValue>>;
 
@@ -184,7 +184,7 @@ export function legacyMaterialSelection(
   if (single === null) {
     return null;
   }
-  return taxonomy.materials.some((material) => eqIgnoreAsciiCase(material.name, single))
+  return taxonomy.materials.some((material) => asciiEqualsIgnoreCase(material.name, single))
     ? single
     : null;
 }
@@ -194,27 +194,6 @@ export function lines(value: string): AdminJsonValue[] {
   return rustLines(value)
     .map(rustTrim)
     .filter((line) => line !== "");
-}
-
-/** Rust `str::lines`：按 `\n` 分行，`\r\n` 去掉行尾 `\r`，末尾换行不产生空行。 */
-export function rustLines(value: string): string[] {
-  const result: string[] = [];
-  let start = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    if (value.charAt(index) !== "\n") {
-      continue;
-    }
-    let line = value.slice(start, index);
-    if (line.endsWith("\r")) {
-      line = line.slice(0, -1);
-    }
-    result.push(line);
-    start = index + 1;
-  }
-  if (start < value.length) {
-    result.push(value.slice(start));
-  }
-  return result;
 }
 
 export function objectString(object: JsonObject, key: string): string | null {
@@ -258,21 +237,4 @@ export function cloneJsonValue(document: AdminJsonValue): Result<AdminJsonValue,
   } catch {
     return err(null);
   }
-}
-
-/** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-export function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (asciiLower(left.charCodeAt(index)) !== asciiLower(right.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function asciiLower(code: number): number {
-  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
 }

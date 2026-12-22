@@ -2,7 +2,7 @@
 // 校验失败的地址栏值一律回退到「未设置」，不把畸形文本转发给 API。
 
 import type { QueryPair } from "@auction/web-shared/net/query";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { POLL_INTERVAL_VALUES } from "../poll";
@@ -203,15 +203,4 @@ function scanDecimal(value: string): DecimalParts | null {
     index += 1;
   }
   return { negative, firstDigit: index };
-}
-
-/** Rust `char::is_control` 对应 Unicode Cc：C0、DEL 与 C1。 */
-function hasControlCharacter(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
 }

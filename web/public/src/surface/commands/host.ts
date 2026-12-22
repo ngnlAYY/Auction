@@ -1,6 +1,6 @@
 // 外壳按已确认的身份持有未结竞价、回执和请求任务。
 
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { createKeyedMapReader } from "@auction/web-shared/reactive/selector";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
@@ -111,7 +111,7 @@ function createStore(userId: string, sessionReady: () => boolean, refresh: Cell<
       const notSent = error !== null && commandNotSent(error);
       if (!notSent) {
         // API 已失效命令前的读快照；存活的视图按外壳代数重读，回执不参与投影。
-        refresh.update((value) => Math.min(value + 1, Number.MAX_SAFE_INTEGER));
+        refresh.update(nextGeneration);
       }
       if (error !== null && outcomeUnknown(error, retry)) {
         setPending({

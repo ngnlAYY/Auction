@@ -1,6 +1,6 @@
 // Admin recovery 表格、命令确认对话框和幂等提交交互。
 
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -348,7 +348,7 @@ export function AdminRecoveryDialog(props: {
                   submittedGeneration,
                 )
               ) {
-                recoveryReloadGeneration.set(saturatingIncrement(recoveryReloadGeneration.peek()));
+                recoveryReloadGeneration.set(nextGeneration(recoveryReloadGeneration.peek()));
               }
               return result;
             },
@@ -454,8 +454,4 @@ function sameRecoverySelection(
 
 function activatesBuyerRefund(action: string): boolean {
   return action === "equipment_recovered";
-}
-
-function saturatingIncrement(value: number): number {
-  return value >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : value + 1;
 }

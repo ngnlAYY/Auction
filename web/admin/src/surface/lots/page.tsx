@@ -3,6 +3,7 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
@@ -48,12 +49,10 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
   const pageSize = pagination.sizeSignal();
   const draft = createCell<LotEdit | null>(null);
   const notice = createCell<LotUpdateNotice | null>(null);
-  let alive = true;
+  const pageAlive = createAliveFlag();
   onCleanup(() => {
-    alive = false;
     deferredIntakeEntities.clear();
   });
-  const pageAlive = () => alive;
   const editedLot = createValueMemo(() => {
     const current = draft();
     return current === null ? null : lotEditLotId(current);
@@ -72,7 +71,7 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
       const generation = reloadGeneration.peek();
       const result = await fetchAdminLots(host, request[0], Number(page), size, signal);
       if (
-        alive &&
+        pageAlive() &&
         !signal.aborted &&
         result.ok &&
         queryState.peek().page === page &&
@@ -98,7 +97,7 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
     return current.value;
   });
   const pending = usePendingCommands(reloadGeneration, (entity) => {
-    if (!alive) {
+    if (!pageAlive()) {
       return false;
     }
     if (entity === `auction:${untrack(() => props.auctionId)}`) {
@@ -245,8 +244,10 @@ function AdminLotLoadError(props: {
         <AsyncState
           kind="error"
           title={props.detail}
-          retryLabel={t("admin-lots-retry")}
-          onRetry={() => advanceCommandReload(props.reloadGeneration)}
+          retry={{
+            label: t("admin-lots-retry"),
+            onRetry: () => advanceCommandReload(props.reloadGeneration),
+          }}
         />
       </section>
     </section>
