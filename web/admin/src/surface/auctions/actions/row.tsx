@@ -36,8 +36,8 @@ export function AdminAuctionRow(props: AdminAuctionRowProps): JSX.Element {
   return (
     <tr class="admin-auctions__row">
       <td data-label={t("admin-auctions-sequence")}>{`#${props.auction.sequence}`}</td>
-      <td data-label={t("admin-auctions-world")}>{adminWorldLabel(props.auction.world_id)}</td>
-      <td data-label={t("admin-auctions-status")}>
+      <td data-label={t("common-world")}>{adminWorldLabel(props.auction.world_id)}</td>
+      <td data-label={t("common-status")}>
         <span class={adminAuctionStatusBadgeClass(props.auction.status)}>
           {adminAuctionStatusLabel(props.auction.status)}
         </span>
@@ -55,7 +55,7 @@ export function AdminAuctionRow(props: AdminAuctionRowProps): JSX.Element {
         manualEarlyOpen={props.capabilities.manual_early_open}
         scheduledOpenAt={props.auction.scheduled_open_at}
       />
-      <td class="ui-card-table__actions" data-label={t("admin-auctions-actions")}>
+      <td class="ui-card-table__actions" data-label={t("common-actions")}>
         <AdminAuctionActions
           auction={props.auction}
           capabilities={props.capabilities}

@@ -25,14 +25,14 @@ const CHIP_FIELDS: readonly (readonly [
   labelKey: string,
   format: (raw: string) => string,
 ])[] = [
-  ["world", "world", "history-filter-world", worldLabel],
+  ["world", "world", "common-world", worldLabel],
   ["name", "name", "history-filter-name", (raw) => raw],
   ["from", "from", "history-filter-from", (raw) => formatHistoryDateChip(raw, false)],
   ["to", "to", "history-filter-to", (raw) => formatHistoryDateChip(raw, true)],
   ["minPrice", "min_price", "history-filter-min-price", formatHistoryPriceChip],
   ["maxPrice", "max_price", "history-filter-max-price", formatHistoryPriceChip],
-  ["buyer", "buyer", "history-filter-buyer", (raw) => raw],
-  ["seller", "seller", "history-filter-seller", (raw) => raw],
+  ["buyer", "buyer", "common-buyer", (raw) => raw],
+  ["seller", "seller", "common-seller", (raw) => raw],
 ];
 
 /** 按表单顺序生成已生效的筛选标签；存在非法或重复条件时不展示，避免与错误提示冲突。 */

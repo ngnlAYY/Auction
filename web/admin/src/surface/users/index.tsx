@@ -241,7 +241,7 @@ export function page(): JSX.Element {
             <AsyncState
               kind="error"
               title={t("admin-users-page-correction-failed")}
-              retry={{ label: t("admin-retry"), onRetry: correctPage }}
+              retry={{ label: t("common-retry"), onRetry: correctPage }}
             />
           </Match>
           <Match when={failure()}>
@@ -250,7 +250,7 @@ export function page(): JSX.Element {
                 kind="error"
                 title={adminApiErrorMessage(current().code)}
                 retry={{
-                  label: t("admin-retry"),
+                  label: t("common-retry"),
                   onRetry: () => advanceCommandReload(reloadGeneration),
                 }}
               />

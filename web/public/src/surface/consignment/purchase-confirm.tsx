@@ -155,7 +155,7 @@ function PurchaseSummary(props: {
           <dt class="ui-kv__term">{t("consignment-seller")}</dt>
           <SellerName listing={summary()} />
         </div>
-        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(summary().world_id)}</KvRow>
+        <KvRow term={t("common-world")}>{consignmentWorldLabel(summary().world_id)}</KvRow>
         <KvRow term={t("consignment-price")}>{formatCreditAmount(quote().price)}</KvRow>
         <Show when={quote().carrierCredit > 0}>
           <KvRow term={t("consignment-purchase-carrier")}>

@@ -80,7 +80,7 @@ export function page(): JSX.Element {
             options={[
               ["active", t("alert-console-status-active")],
               ["resolved", t("alert-console-status-resolved")],
-              ["all", t("alert-console-status-all")],
+              ["all", t("common-all")],
             ]}
             onChange={(value) => {
               // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。

@@ -76,7 +76,7 @@ export function page(): JSX.Element {
                 kind="error"
                 title={adminApiErrorMessage(current().code)}
                 retry={{
-                  label: t("admin-audit-retry"),
+                  label: t("common-retry"),
                   onRetry: () => advanceCommandReload(reload),
                 }}
               />

@@ -35,7 +35,7 @@ const BID_COLUMNS: readonly Column<AdminPlayerSupportBidResponse>[] = [
     cell: (bid) => lotLink(bid().auction_id, bid().lot_id),
   },
   {
-    label: () => t("support-world"),
+    label: () => t("common-world"),
     cell: (bid) => adminWorldLabel(bid().world_id),
   },
   {
@@ -66,11 +66,11 @@ const DEAL_COLUMNS: readonly Column<AdminPlayerSupportDealResponse>[] = [
     cell: (deal) => lotLink(deal().auction_id, deal().lot_id),
   },
   {
-    label: () => t("support-equipment"),
+    label: () => t("common-equipment"),
     cell: (deal) => <TruncatedText value={deal().equipment_name} portal={true} />,
   },
   {
-    label: () => t("support-world"),
+    label: () => t("common-world"),
     cell: (deal) => adminWorldLabel(deal().world_id),
   },
   {
@@ -101,7 +101,7 @@ const OBLIGATION_COLUMNS: readonly Column<AdminPlayerSupportObligationResponse>[
     cell: (obligation) => <code>{obligation().obligation_kind}</code>,
   },
   {
-    label: () => t("support-world"),
+    label: () => t("common-world"),
     cell: (obligation) => adminWorldLabel(obligation().world_id),
   },
   {
@@ -163,7 +163,7 @@ const DELIVERY_COLUMNS: readonly Column<Delivery>[] = [
     ),
   },
   {
-    label: () => t("delivery-status"),
+    label: () => t("common-status"),
     cell: (delivery) => deliveryStatusLabel(delivery().status),
   },
   {
@@ -201,7 +201,7 @@ const NOTIFICATION_COLUMNS: readonly Column<AdminPlayerSupportNotificationRespon
     cell: (notification) => notification().kind ?? t("value-empty"),
   },
   {
-    label: () => t("delivery-status"),
+    label: () => t("common-status"),
     cell: (notification) => <code>{notification().state}</code>,
   },
   {

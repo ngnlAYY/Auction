@@ -93,10 +93,10 @@ export function SummarySection(props: {
         <KvRow term={t("settlement-return-column-match")}>
           {label(matchKey, props.summary.match_state)}
         </KvRow>
-        <KvRow term={t("settlement-return-field-reason")}>
+        <KvRow term={t("common-reason")}>
           {label(reasonKey, props.summary.reason_code)}
         </KvRow>
-        <KvRow term={t("settlement-return-column-world")}>
+        <KvRow term={t("common-world")}>
           {adminWorldLabel(props.summary.world_id)}
         </KvRow>
         <KvRow term={t("settlement-return-field-mid")}>{props.summary.external_mail_id}</KvRow>

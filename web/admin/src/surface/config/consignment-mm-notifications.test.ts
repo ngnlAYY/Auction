@@ -97,7 +97,7 @@ test("寄售 MM 通知总开关默认为关闭，填写原因并确认后开启�
   flush();
   expect(page.root.textContent).toContain("admin-mm-notify-confirm-enable");
 
-  const confirmBtn = maybeButton(page.root, "admin-pause-confirm");
+  const confirmBtn = maybeButton(page.root, "common-confirm");
   expect(confirmBtn).not.toBeNull();
   confirmBtn?.click();
   await settle();

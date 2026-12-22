@@ -213,7 +213,7 @@ function ConfirmDialog(props: {
   return (
     <Dialog
       title={title()}
-      closeLabel={t("settlement-return-cancel")}
+      closeLabel={t("common-cancel")}
       busy={commands.anyBusy()}
       onClose={() => props.confirming.set(null)}
     >
@@ -224,7 +224,7 @@ function ConfirmDialog(props: {
         <KvRow term={t("settlement-return-field-version")}>{expectedVersion()}</KvRow>
       </dl>
       <ConfirmActions
-        cancelLabel={t("settlement-return-cancel")}
+        cancelLabel={t("common-cancel")}
         confirmLabel={t("settlement-return-confirm")}
         cancelDisabled={commands.anyBusy()}
         confirmDisabled={blocked()}

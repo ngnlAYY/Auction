@@ -61,7 +61,7 @@ export function SettlementReadRetry(props: {
           }
         }}
       >
-        {t("admin-retry")}
+        {t("common-retry")}
       </button>
     </div>
   );

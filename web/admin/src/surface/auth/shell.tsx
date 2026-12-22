@@ -246,7 +246,7 @@ export function AdminAuthenticatedShell(props: {
                           class="ui-button ui-button--sm"
                           onClick={() => props.onRecheck()}
                         >
-                          {t("admin-retry")}
+                          {t("common-retry")}
                         </button>
                       }
                     >

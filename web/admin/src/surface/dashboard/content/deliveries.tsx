@@ -46,7 +46,7 @@ export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
               value={<CountBadge count={current().water.failed} alert="error" />}
             />
             <Card
-              label={t("dashboard-legacy-delivery-manual-reconcile")}
+              label={t("common-manual-reconcile")}
               value={<CountBadge count={current().water.manual_reconcile} alert="error" />}
             />
             <Card

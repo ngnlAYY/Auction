@@ -171,8 +171,8 @@ function QuarantineSummary(props: { readonly detail: QuarantineDetail }): JSX.El
         <code>{props.detail.quarantine_id}</code>
       </KvRow>
       <KvRow term={t("consignment-quarantine-state")}>{t(STATE_KEYS[props.detail.state])}</KvRow>
-      <KvRow term={t("consignment-quarantine-reason")}>{t(REASON_KEYS[props.detail.reason])}</KvRow>
-      <KvRow term={t("consignment-quarantine-world")}>{adminWorldLabel(props.detail.world)}</KvRow>
+      <KvRow term={t("common-reason")}>{t(REASON_KEYS[props.detail.reason])}</KvRow>
+      <KvRow term={t("common-world")}>{adminWorldLabel(props.detail.world)}</KvRow>
       <KvRow term={t("consignment-quarantine-mid")}>
         <code>{props.detail.external_mid}</code>
       </KvRow>
@@ -208,7 +208,7 @@ function Observation(props: { readonly observation: QuarantineObservation }): JS
         <KvRow term={t("consignment-quarantine-observation")}>
           <code>{props.observation.observation_id}</code>
         </KvRow>
-        <KvRow term={t("consignment-quarantine-observed-at")}>
+        <KvRow term={t("common-observed-at")}>
           <Time value={props.observation.observed_at} />
         </KvRow>
         <KvRow term={t("consignment-quarantine-parser")}>{props.observation.parser_version}</KvRow>
@@ -227,7 +227,7 @@ function Observation(props: { readonly observation: QuarantineObservation }): JS
         <KvRow term={t("consignment-quarantine-credits")}>
           {props.observation.credits ?? t("value-empty")}
         </KvRow>
-        <KvRow term={t("consignment-quarantine-cod")}>
+        <KvRow term={t("common-cod")}>
           {props.observation.cod ?? t("value-empty")}
         </KvRow>
       </dl>
@@ -266,7 +266,7 @@ function QuarantineActions(props: {
   const allowedRelease = () => props.detail.allowed_actions.includes("release");
   return (
     <section class="admin-consignment-actions" aria-labelledby="admin-quarantine-actions">
-      <h2 id="admin-quarantine-actions">{t("consignment-quarantine-actions")}</h2>
+      <h2 id="admin-quarantine-actions">{t("common-actions")}</h2>
       <Show when={allowedRecheck()}>
         <button class="ui-button" type="button" disabled={props.disabled} onClick={props.onRecheck}>
           {t("consignment-quarantine-recheck")}

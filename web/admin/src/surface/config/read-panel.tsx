@@ -27,7 +27,7 @@ export function ReadFeedbackPanel(props: {
             kind={feedback().kind === "error" ? "error" : "loading"}
             title={feedback().title}
             {...(feedback().kind === "error"
-              ? { retry: { label: t("admin-retry"), onRetry: props.onRetry } }
+              ? { retry: { label: t("common-retry"), onRetry: props.onRetry } }
               : {})}
           />
         )}

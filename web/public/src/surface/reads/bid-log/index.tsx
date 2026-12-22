@@ -297,13 +297,13 @@ export function BidLog(): JSX.Element {
             <RoundSelect
               id="public-auction-bid-log-round"
               class="ui-input ui-input--select ui-input--sm public-auction-bid-log-round-select"
-              label={t("bidlog-round")}
+              label={t("common-round")}
               selectedId={selectedAuctionId()}
               options={auctionOptions()}
               groups={auctionGroups()}
               grouped={worldScope() === "all"}
               invalid={rounds.invalidAuction()}
-              optionLabel={(number) => t("bidlog-round-short", { number })}
+              optionLabel={(number) => t("common-round-short", { number })}
               onLoad={rounds.loadOptions}
               onChoose={rounds.choose}
             />
@@ -316,7 +316,7 @@ export function BidLog(): JSX.Element {
               {(auction) => (
                 <>
                   <span class="public-auction-bid-log-round-world">
-                    {t("bidlog-world", { world: worldLabel(auction().world_id) })}
+                    {t("common-world-value", { world: worldLabel(auction().world_id) })}
                   </span>
                   <span class={bidLogStatusClass(auction().status)}>
                     {bidLogStatusLabel(auction().status)}
@@ -332,10 +332,10 @@ export function BidLog(): JSX.Element {
             errorClass="public-auction-bid-log-toolbar__error"
             lot={lot}
             disabled={worldScope() === null}
-            label={t("bidlog-filter-label")}
-            placeholder={t("bidlog-filter-placeholder")}
-            clearLabel={t("bidlog-filter-clear")}
-            invalidLabel={t("bidlog-filter-invalid")}
+            label={t("lot-filter-label")}
+            placeholder={t("lot-filter-placeholder")}
+            clearLabel={t("lot-filter-clear")}
+            invalidLabel={t("lot-filter-invalid")}
             onClear={clearLotFilter}
           />
         </div>

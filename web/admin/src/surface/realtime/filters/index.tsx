@@ -80,7 +80,7 @@ export function RealtimeEventFilters(props: {
         onInput={(value) => draft.update((current) => [current[0], filterValueFromText(value)])}
       />
       <button type="submit" class="ui-button">
-        {t("realtime-filter-apply")}
+        {t("common-confirm")}
       </button>
     </form>
   );
@@ -176,7 +176,7 @@ export function RealtimeFailureFilters(props: {
           }
         />
         <button type="submit" class="ui-button">
-          {t("realtime-filter-apply")}
+          {t("common-confirm")}
         </button>
       </form>
     </details>
@@ -194,10 +194,10 @@ export function RealtimeFailureStateFilter(props: {
       <QueryFilterSelect
         id={filterFieldInputId(field)}
         name="failure_state"
-        label={t("realtime-filter-state")}
+        label={t("common-status")}
         value={props.value}
         choices={[
-          ["", t("realtime-filter-all"), false],
+          ["", t("common-all"), false],
           ["pending", t("realtime-state-pending"), true],
           ["retry", t("realtime-state-retry"), true],
           ["dead_letter", t("realtime-state-dead-letter"), false],

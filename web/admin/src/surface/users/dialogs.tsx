@@ -47,7 +47,7 @@ export function AdminUserDialogActions(props: {
 }): JSX.Element {
   return (
     <ConfirmActions
-      cancelLabel={t("admin-users-action-cancel")}
+      cancelLabel={t("common-cancel")}
       cancelDisabled={props.busy}
       onCancel={(event) => props.onCancel(event)}
       confirmLabel={props.busy ? t("admin-action-working") : props.confirmLabel}

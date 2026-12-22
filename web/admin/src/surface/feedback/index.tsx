@@ -73,12 +73,12 @@ export function page(): JSX.Element {
         <div class="ui-toolbar admin-feedback__filters">
           <SelectField
             id="feedback-status"
-            label={t("feedback-status")}
+            label={t("common-status")}
             value={queryState().status}
             options={[
               ["open", t("feedback-status-open")],
               ["handled", t("feedback-status-handled")],
-              ["all", t("feedback-status-all")],
+              ["all", t("common-all")],
             ]}
             onChange={(value) => {
               // 未知值不改变筛选；切换筛选回到第一页，避免落在不存在的深页。

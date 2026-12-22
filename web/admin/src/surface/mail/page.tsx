@@ -258,11 +258,11 @@ export function page(): JSX.Element {
             id="mail-world"
             name="world"
             autocomplete="off"
-            label={t("admin-mail-intake-world")}
+            label={t("common-world")}
             value={queryState().world}
             options={WORLDS}
             optionLabel={adminWorldLabel}
-            allLabel={t("admin-mail-all")}
+            allLabel={t("common-all")}
             onChange={(value) => {
               applyMailFilter(query, (next) => {
                 next.world = value;
@@ -273,10 +273,10 @@ export function page(): JSX.Element {
             id="mail-status"
             name="status"
             autocomplete="off"
-            label={t("admin-mail-intake-status")}
+            label={t("common-status")}
             value={queryState().status}
             options={[
-              ["", t("admin-mail-all")],
+              ["", t("common-all")],
               ["accepted", t("admin-mail-filter-status-accepted")],
               ["rejected", t("admin-mail-filter-status-rejected")],
               ["failed", t("admin-mail-filter-status-failed")],
@@ -294,7 +294,7 @@ export function page(): JSX.Element {
             label={t("admin-mail-intake-kind")}
             value={queryState().kind}
             options={[
-              ["", t("admin-mail-all")],
+              ["", t("common-all")],
               ["equipment", t("admin-mail-filter-kind-equipment")],
               ["bid", t("admin-mail-filter-kind-bid")],
               ["delivery", t("admin-mail-filter-kind-delivery")],
@@ -403,7 +403,7 @@ export function page(): JSX.Element {
               />
             </div>
             <button class="ui-button" type="submit">
-              {t("admin-mail-load")}
+              {t("common-confirm")}
             </button>
           </form>
           <MailPollingCommands refresh={pollingRefresh} activeMailbox={activeMailbox}>
@@ -418,7 +418,7 @@ export function page(): JSX.Element {
                     kind="error"
                     title={adminApiErrorMessage(error().code)}
                     retry={{
-                      label: t("admin-retry"),
+                      label: t("common-retry"),
                       onRetry: () => advanceCommandReload(pollingRefresh),
                     }}
                   />

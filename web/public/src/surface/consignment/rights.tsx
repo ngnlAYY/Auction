@@ -428,7 +428,7 @@ export function RightsPage(): JSX.Element {
                 />
               </label>
               <label class="ui-field">
-                {t("consignment-world")}
+                {t("common-world")}
                 <select
                   class="ui-input ui-input--select"
                   name="world"

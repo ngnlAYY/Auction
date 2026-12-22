@@ -22,7 +22,7 @@ export function PageStates<T>(props: {
           <AsyncState
             kind="error"
             title={props.message(error().code)}
-            retry={{ label: t("admin-retry"), onRetry: () => props.onRetry() }}
+            retry={{ label: t("common-retry"), onRetry: () => props.onRetry() }}
           />
         )}
       </Match>

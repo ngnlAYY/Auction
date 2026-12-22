@@ -172,7 +172,7 @@ export function SentProofDialog(props: {
   return (
     <Dialog
       title={t("delivery-sent-proof-title")}
-      closeLabel={t("delivery-cancel")}
+      closeLabel={t("common-cancel")}
       busy={props.busy}
       onClose={() => props.onCancel()}
     >
@@ -243,10 +243,10 @@ export function SentProofDialog(props: {
             fieldErrorId(localIssue(), "delivery-sent-evidence-summary") ?? undefined
           }
         >
-          <KvRow term={t("delivery-sent-proof-world")}>{world() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("common-world")}>{world() ?? t("value-empty")}</KvRow>
           <KvRow term={t("delivery-sent-proof-mid")}>{mid() ?? t("value-empty")}</KvRow>
           <KvRow term={t("delivery-sent-proof-recipient")}>{recipient() ?? t("value-empty")}</KvRow>
-          <KvRow term={t("delivery-sent-proof-subject")}>{subject() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("common-subject")}>{subject() ?? t("value-empty")}</KvRow>
           <KvRow term={t("delivery-sent-proof-original-digest")}>
             <code>{originalDigest() ?? t("value-empty")}</code>
           </KvRow>
@@ -367,7 +367,7 @@ export function SentProofDialog(props: {
         </Show>
         <TextField
           id="delivery-sent-reason"
-          label={t("delivery-sent-proof-reason")}
+          label={t("common-reason")}
           name="reason"
           rows={3}
           required={true}
@@ -395,7 +395,7 @@ export function SentProofDialog(props: {
             disabled={props.busy}
             onClick={() => props.onCancel()}
           >
-            {t("delivery-cancel")}
+            {t("common-cancel")}
           </button>
           <button
             type="submit"

@@ -169,7 +169,7 @@ export function page(): JSX.Element {
               <AsyncState
                 kind="error"
                 title={adminApiErrorMessage(error().code)}
-                retry={{ label: t("admin-retry"), onRetry: () => advanceCommandReload(reload) }}
+                retry={{ label: t("common-retry"), onRetry: () => advanceCommandReload(reload) }}
               />
             )}
           </Match>
@@ -225,7 +225,7 @@ export function page(): JSX.Element {
           {(rename) => (
             <Dialog
               title={t("admin-renames-revert-confirm-title")}
-              closeLabel={t("admin-renames-cancel")}
+              closeLabel={t("common-cancel")}
               busy={pending.anyBusy()}
               onClose={() => selected.set(null)}
             >
@@ -236,11 +236,11 @@ export function page(): JSX.Element {
                 })}
               </p>
               <ConfirmActions
-                cancelLabel={t("admin-renames-cancel")}
+                cancelLabel={t("common-cancel")}
                 cancelDisabled={pending.anyBusy()}
                 autofocusCancel={true}
                 onCancel={() => selected.set(null)}
-                confirmLabel={t("admin-users-action-confirm")}
+                confirmLabel={t("common-confirm")}
                 tone="default"
                 confirmDisabled={
                   pending.anyBusy() || pending.contains(userCommandEntity(rename().user_id))
@@ -301,7 +301,7 @@ function RenameTable(props: {
                 onSort={props.onSortChange}
               />
               <th scope="col">{t("admin-renames-reverted")}</th>
-              <th scope="col">{t("admin-users-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -340,7 +340,7 @@ function RenameRow(props: {
           {(revertedAt) => <Time value={revertedAt()} />}
         </Show>
       </td>
-      <td class="ui-card-table__actions" data-label={t("admin-users-actions")}>
+      <td class="ui-card-table__actions" data-label={t("common-actions")}>
         <Show
           when={props.rename.reverted_at !== null}
           fallback={

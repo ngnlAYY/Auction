@@ -27,7 +27,7 @@ export function RecordLoadFailure(props: RecordLoadFailureProps): JSX.Element {
         <AsyncState
           kind="error"
           title={props.message}
-          retry={{ label: t("admin-retry"), onRetry: () => props.onRetry() }}
+          retry={{ label: t("common-retry"), onRetry: () => props.onRetry() }}
         />
       }
     >

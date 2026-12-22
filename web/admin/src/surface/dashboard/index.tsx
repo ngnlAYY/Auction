@@ -122,7 +122,7 @@ export function page(): JSX.Element {
             <AsyncState
               kind="error"
               title={adminApiErrorMessage(code())}
-              retry={{ label: t("admin-retry"), onRetry: manualRefresh }}
+              retry={{ label: t("common-retry"), onRetry: manualRefresh }}
             />
           )}
         </Show>

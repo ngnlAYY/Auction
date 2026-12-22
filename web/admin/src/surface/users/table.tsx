@@ -91,7 +91,7 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
         </div>
         <div class="ui-field">
           <label class="ui-field__label" for="user-status-filter">
-            {t("admin-users-filter-status")}
+            {t("common-status")}
           </label>
           <select
             id="user-status-filter"
@@ -102,7 +102,7 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
               props.onStatusChange(parseUsersStatus(event.currentTarget.value));
             }}
           >
-            <option value="all">{t("admin-users-status-all")}</option>
+            <option value="all">{t("common-all")}</option>
             <option value="active">{t("admin-users-status-active")}</option>
             <option value="blacklisted">{t("admin-users-status-blacklisted")}</option>
           </select>
@@ -219,7 +219,7 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
   const isEmpty = createValueMemo(() => props.page.users.length === 0);
   const sortColumns = createValueMemo((): readonly (readonly [string, string])[] => [
     ["username", t("admin-users-username")],
-    ["status", t("admin-users-status")],
+    ["status", t("common-status")],
     ["blacklist_count", t("admin-users-blacklist-count")],
     ["created_at", t("admin-users-created-at")],
   ]);
@@ -256,7 +256,7 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
               <th scope="col">{t("admin-users-forum-account-id")}</th>
               <SortableTh
                 column="status"
-                label={t("admin-users-status")}
+                label={t("common-status")}
                 active={props.sort}
                 direction={props.direction}
                 onSort={props.onSortChange}
@@ -276,7 +276,7 @@ export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
                 direction={props.direction}
                 onSort={props.onSortChange}
               />
-              <th scope="col">{t("admin-users-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>

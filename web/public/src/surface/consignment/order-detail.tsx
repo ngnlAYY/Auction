@@ -91,7 +91,7 @@ function OrderBody(props: { readonly order: OrderV2 }): JSX.Element {
       <dl class="ui-kv">
         <KvRow term={t("consignment-order-kind")}>{t(orderKindKey(props.order.kind))}</KvRow>
         <KvRow term={t("consignment-order-role")}>{t(orderRoleKey(props.order.role))}</KvRow>
-        <KvRow term={t("consignment-world")}>{consignmentWorldLabel(props.order.world)}</KvRow>
+        <KvRow term={t("common-world")}>{consignmentWorldLabel(props.order.world)}</KvRow>
         <Show when={props.order.deadline_at}>
           {(deadline) => (
             <KvRow term={t("consignment-order-deadline")}>

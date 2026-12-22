@@ -62,7 +62,7 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
       <div class="ui-toolbar">
         <form onSubmit={(event) => event.preventDefault()}>
           <label class="ui-field" for="auction-world">
-            <span class="ui-field__label">{t("admin-auctions-world")}</span>
+            <span class="ui-field__label">{t("common-world")}</span>
             <select
               class="ui-input ui-input--select"
               id="auction-world"
@@ -81,7 +81,7 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
                 });
               }}
             >
-              <option value="">{t("admin-auctions-world-all")}</option>
+              <option value="">{t("common-all")}</option>
               <option value="main">{adminWorldLabel("main")}</option>
               <option value="isekai">{adminWorldLabel("isekai")}</option>
             </select>
@@ -135,7 +135,7 @@ export function AdminAuctionTable(props: AdminAuctionTableProps): JSX.Element {
             <AsyncState
               kind="error"
               title={error().code}
-              retry={{ label: t("admin-retry"), onRetry: () => props.onRetry() }}
+              retry={{ label: t("common-retry"), onRetry: () => props.onRetry() }}
             />
           )}
         </Match>
@@ -167,7 +167,7 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
   });
   const columns = createValueMemo((): readonly (readonly [string, string])[] => [
     ["sequence", t("admin-auctions-sequence")],
-    ["status", t("admin-auctions-status")],
+    ["status", t("common-status")],
     ["open_at", t("admin-auctions-open-at")],
     ["end_at", t("admin-auctions-end-at")],
   ]);
@@ -197,7 +197,7 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
                 direction={props.direction}
                 onSort={(value) => props.onSortChange(value)}
               />
-              <th scope="col">{t("admin-auctions-world")}</th>
+              <th scope="col">{t("common-world")}</th>
               <SortableHeaders
                 columns={columns().slice(1)}
                 sort={props.sort}
@@ -205,7 +205,7 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
                 onSort={(value) => props.onSortChange(value)}
               />
               <th scope="col">{t("admin-auctions-readiness")}</th>
-              <th scope="col">{t("admin-auctions-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>

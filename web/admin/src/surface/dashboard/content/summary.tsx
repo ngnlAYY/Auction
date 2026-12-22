@@ -36,7 +36,7 @@ export function SummaryMetrics(props: SummaryMetricsProps): JSX.Element {
       <div class="console-kpi__cell">
         <div class="console-kpi__label">{t("dashboard-legacy-serving")}</div>
         <div class="console-kpi__value">
-          {props.snapshot.worker.ready ? t("dashboard-legacy-yes") : t("dashboard-legacy-no")}
+          {props.snapshot.worker.ready ? t("common-yes") : t("common-no")}
         </div>
       </div>
       <div class="console-kpi__cell" data-state={props.derived.pollState}>

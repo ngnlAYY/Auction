@@ -56,10 +56,10 @@ export function FulfillmentTable(props: {
             <TableColumns layout="public-fulfillment" widths={[9, 24, 13, 13, 11, 24, 6]} />
             <thead>
               <tr>
-                <th scope="col">{t("fulfillment-lot")}</th>
+                <th scope="col">{t("common-lot")}</th>
                 <th scope="col">{t("catalog-item")}</th>
-                <th scope="col">{t("fulfillment-seller")}</th>
-                <th scope="col">{t("fulfillment-buyer")}</th>
+                <th scope="col">{t("common-seller")}</th>
+                <th scope="col">{t("common-buyer")}</th>
                 <th scope="col" class="public-fulfillment__number">
                   {t("fulfillment-final-price")}
                 </th>
@@ -130,16 +130,16 @@ function FulfillmentRow(props: {
   return (
     <tr>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td class="public-fulfillment__code ui-code" data-label={t("fulfillment-lot")}>
+      <td class="public-fulfillment__code ui-code" data-label={t("common-lot")}>
         {lotCode()}
       </td>
       <td class="ui-card-table__full" data-label={t("catalog-item")}>
         <TruncatedText value={props.lot.equipment_name} size="wide" portal={true} />
       </td>
-      <td data-label={t("fulfillment-seller")}>
+      <td data-label={t("common-seller")}>
         <TruncatedText value={props.lot.seller_name} portal={true} />
       </td>
-      <td data-label={t("fulfillment-buyer")}>
+      <td data-label={t("common-buyer")}>
         <TruncatedText value={buyer()} portal={true} />
       </td>
       <td class="public-fulfillment__number" data-label={t("fulfillment-final-price")}>

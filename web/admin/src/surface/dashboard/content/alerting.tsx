@@ -33,8 +33,8 @@ export function AlertingPanel(props: AlertingPanelProps): JSX.Element {
       return t("dashboard-legacy-alerting-status-disabled");
     }
     return props.snapshot.alerting.status === "ok"
-      ? t("dashboard-legacy-alerting-status-ok")
-      : t("dashboard-legacy-alerting-status-degraded");
+      ? t("common-healthy")
+      : t("common-needs-attention");
   });
   return (
     <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-alerting-title">
@@ -76,7 +76,7 @@ export function AlertingPanel(props: AlertingPanelProps): JSX.Element {
                 value={data().failed_batch_count.toString()}
               />
               <Card
-                label={t("dashboard-legacy-alerting-manual-reconcile")}
+                label={t("common-manual-reconcile")}
                 value={data().manual_reconcile_count.toString()}
               />
               <Card

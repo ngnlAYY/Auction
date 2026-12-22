@@ -258,7 +258,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
           />
           <SelectFilter
             id="delivery-world"
-            label={t("delivery-world")}
+            label={t("common-world")}
             value={draft().world}
             options={WORLDS}
             optionLabel={adminWorldLabel}

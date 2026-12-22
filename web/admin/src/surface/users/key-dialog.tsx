@@ -82,7 +82,7 @@ export function AdminUserGeneratedKeyDialog(props: {
   return (
     <Dialog
       title={t("admin-users-generated-key-title")}
-      closeLabel={t("admin-users-generated-key-dismiss")}
+      closeLabel={t("common-close")}
       onClose={() => props.onClose()}
     >
       <div class="admin-users-secret">
@@ -105,7 +105,7 @@ export function AdminUserGeneratedKeyDialog(props: {
               : t("admin-users-generated-key-copy")}
           </button>
           <button type="button" class="ui-button" onClick={() => props.onClose()}>
-            {t("admin-users-generated-key-dismiss")}
+            {t("common-close")}
           </button>
         </DialogActions>
       </div>

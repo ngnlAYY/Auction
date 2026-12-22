@@ -101,12 +101,12 @@ export function AdminRecoveryTable(props: {
                   <thead>
                     <tr>
                       <th scope="col">{t("admin-recovery-lot")}</th>
-                      <th scope="col">{t("admin-recovery-equipment")}</th>
+                      <th scope="col">{t("common-equipment")}</th>
                       <th scope="col">{t("admin-recovery-stage")}</th>
-                      <th scope="col">{t("admin-recovery-deadline")}</th>
+                      <th scope="col">{t("common-payment-deadline")}</th>
                       <th scope="col">{t("admin-recovery-evidence")}</th>
                       <th scope="col">{t("admin-recovery-actions")}</th>
-                      <th scope="col">{t("admin-recovery-commands")}</th>
+                      <th scope="col">{t("common-actions")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -170,11 +170,11 @@ function AdminRecoveryRow(props: {
   return (
     <tr>
       <td data-label={t("admin-recovery-lot")}>{lotCode()}</td>
-      <td class="ui-card-table__full" data-label={t("admin-recovery-equipment")}>
+      <td class="ui-card-table__full" data-label={t("common-equipment")}>
         <TruncatedText value={displayEquipmentIdentity()} size="wide" portal={true} />
       </td>
       <td data-label={t("admin-recovery-stage")}>{recoveryStageLabel(props.recovery.stage)}</td>
-      <td data-label={t("admin-recovery-deadline")}>
+      <td data-label={t("common-payment-deadline")}>
         <Time value={props.recovery.payment_deadline_at} />
       </td>
       <td data-label={t("admin-recovery-evidence")}>
@@ -185,7 +185,7 @@ function AdminRecoveryRow(props: {
       </td>
       <td
         class="ui-card-table__wide"
-        data-label={t("admin-recovery-commands")}
+        data-label={t("common-actions")}
         data-empty={props.recovery.allowed_commands.length === 0 ? "true" : undefined}
       >
         <div class="admin-auction-actions">
@@ -269,7 +269,7 @@ export function AdminRecoveryDialog(props: {
   return (
     <Dialog
       title={recoveryCommandLabel(props.draft.action)}
-      closeLabel={t("admin-recovery-cancel")}
+      closeLabel={t("common-cancel")}
       busy={props.busy()}
       onClose={() => {
         confirmation.set(null);
@@ -399,14 +399,14 @@ export function AdminRecoveryDialog(props: {
               reasonIssue.set(null);
             }}
           >
-            {t("admin-recovery-cancel")}
+            {t("common-cancel")}
           </button>
           <button
             class="ui-button ui-button--primary admin-auction-recovery-action"
             type="submit"
             disabled={props.busy() || blocked() || !recoveryReadIsCurrent(props.recoveryRead)}
           >
-            {t("admin-recovery-confirm")}
+            {t("common-confirm")}
           </button>
         </div>
       </form>

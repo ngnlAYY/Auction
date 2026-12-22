@@ -128,7 +128,7 @@ export function DelistAction(props: {
         <Show when={expectedVersion() !== null}>
           <Dialog
             title={t("consignment-delist-confirm")}
-            closeLabel={t("settlement-return-cancel")}
+            closeLabel={t("common-cancel")}
             busy={props.commands.anyBusy() || preparing()}
             onClose={cancel}
           >
@@ -160,7 +160,7 @@ export function DelistAction(props: {
                 }
               />
               <ConfirmActions
-                cancelLabel={t("settlement-return-cancel")}
+                cancelLabel={t("common-cancel")}
                 confirmLabel={t("settlement-return-confirm")}
                 cancelDisabled={props.commands.anyBusy() || preparing()}
                 confirmDisabled={!canSubmit()}

@@ -265,8 +265,8 @@ export function WorldTabs(): JSX.Element {
       .some((option) => option.disabled && option.value === worldSwitch.current());
   return (
     <Show when={worldSwitch.selectable() || disabledCurrent()}>
-      <nav class="public-auction-filter public-world-filter" aria-label={t("world-label")}>
-        <span class="public-auction-filter__label">{t("world-label")}</span>
+      <nav class="public-auction-filter public-world-filter" aria-label={t("common-world")}>
+        <span class="public-auction-filter__label">{t("common-world")}</span>
         <div class="ui-segmented">
           <For each={worldSwitch.options()} keyed={(option) => option.value}>
             {(option) => (

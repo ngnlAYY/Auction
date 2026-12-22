@@ -131,7 +131,7 @@ function PollerSection(props: PollerSectionProps): JSX.Element {
                       value={
                         poller().paused
                           ? t("dashboard-external-poller-paused")
-                          : t("dashboard-external-poller-running")
+                          : t("common-running")
                       }
                     />
                   </div>
@@ -289,7 +289,7 @@ function CredentialsSection(props: CredentialsSectionProps): JSX.Element {
 
 function healthBadge(status: string): readonly [DashboardTone, string] {
   if (status === "ok") {
-    return ["ok", t("dashboard-external-status-ok")];
+    return ["ok", t("common-healthy")];
   }
   if (status === "degraded") {
     return ["warn", t("dashboard-external-status-degraded")];
@@ -300,7 +300,7 @@ function healthBadge(status: string): readonly [DashboardTone, string] {
 function maintenanceBadge(state: string): readonly [DashboardTone, string] {
   switch (state) {
     case "running":
-      return ["warn", t("dashboard-external-maintenance-running")];
+      return ["warn", t("common-running")];
     case "succeeded":
       return ["ok", t("dashboard-external-maintenance-succeeded")];
     case "failed":

@@ -102,11 +102,11 @@ export function page(): JSX.Element {
           />
           <SelectFilter
             id="settlement-return-status"
-            label={t("settlement-return-filter-status")}
+            label={t("common-status")}
             value={current().status}
             options={ADMIN_SETTLEMENT_RETURN_STATUSES}
             optionLabel={(status) => label(statusKey, status)}
-            allLabel={t("settlement-return-filter-any")}
+            allLabel={t("common-all")}
             onChange={(value) => {
               pushFilter(query, (next) => {
                 next.status = closedChoice(ADMIN_SETTLEMENT_RETURN_STATUSES, value);
@@ -118,7 +118,7 @@ export function page(): JSX.Element {
             value={current().matchState}
             options={ADMIN_SETTLEMENT_RETURN_MATCH_STATES}
             optionLabel={(state) => label(matchKey, state)}
-            allLabel={t("settlement-return-filter-any")}
+            allLabel={t("common-all")}
             onChange={(value) => {
               pushFilter(query, (next) => {
                 next.matchState = closedChoice(ADMIN_SETTLEMENT_RETURN_MATCH_STATES, value);
@@ -130,7 +130,7 @@ export function page(): JSX.Element {
             value={current().obligationKind}
             options={ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS}
             optionLabel={(kind) => label(kindKey, kind)}
-            allLabel={t("settlement-return-filter-any")}
+            allLabel={t("common-all")}
             onChange={(value) => {
               pushFilter(query, (next) => {
                 next.obligationKind = closedChoice(ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS, value);
@@ -138,11 +138,11 @@ export function page(): JSX.Element {
             }}
           />
           <SelectFilter
-            label={t("settlement-return-filter-world")}
+            label={t("common-world")}
             value={current().world}
             options={WORLDS}
             optionLabel={adminWorldLabel}
-            allLabel={t("settlement-return-filter-any")}
+            allLabel={t("common-all")}
             onChange={(value) => {
               pushFilter(query, (next) => {
                 next.world = closedChoice(WORLDS, value);
@@ -268,7 +268,7 @@ const RETURN_COLUMNS: readonly Column<AdminSettlementReturnSummaryResponse>[] = 
     ),
   },
   {
-    label: () => t("settlement-return-column-world"),
+    label: () => t("common-world"),
     cell: (item) => <>{adminWorldLabel(item().world_id)}</>,
   },
   {

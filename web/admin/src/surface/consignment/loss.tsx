@@ -228,7 +228,7 @@ function CaseSummary(props: { readonly current: AdminLossCase }): JSX.Element {
   return (
     <dl class="ui-kv">
       <Fact label="consignment-loss-case-id" value={props.current.case_id} code />
-      <Fact label="consignment-loss-state" value={t(STATE_KEYS[props.current.state])} />
+      <Fact label="common-status" value={t(STATE_KEYS[props.current.state])} />
       <Fact label="consignment-loss-version" value={String(props.current.case_version)} />
       <Fact label="consignment-loss-generation" value={String(props.current.generation)} />
       <Fact label="consignment-loss-proof-source" value={props.current.proof_source_kind} />

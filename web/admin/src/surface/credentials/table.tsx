@@ -69,9 +69,9 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
   const isEmpty = createValueMemo(() => props.page.credentials.length === 0);
   const sortColumns = createValueMemo<readonly (readonly [string, string])[]>(() => [
     ["label", t("admin-credentials-label")],
-    ["world", t("admin-credentials-world")],
+    ["world", t("common-world")],
     ["kind", t("admin-credentials-kind")],
-    ["status", t("admin-credentials-status")],
+    ["status", t("common-status")],
     // 保留旧 URL 排序键 checked，但 rotated_at 不能冒充真实检查时间。
     ["checked", t("admin-credentials-rotated-at")],
   ]);
@@ -107,7 +107,7 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
               </For>
               <th scope="col">{t("admin-credentials-last-used")}</th>
               <th scope="col">{t("admin-credentials-imported-by")}</th>
-              <th scope="col">{t("admin-credentials-actions")}</th>
+              <th scope="col">{t("common-actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -176,13 +176,13 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
             </span>
           </Show>
         </td>
-        <td data-label={t("admin-credentials-world")}>
+        <td data-label={t("common-world")}>
           <TruncatedText value={credentialWorldLabel(props.credential.world)} size="compact" />
         </td>
         <td data-label={t("admin-credentials-kind")}>
           {credentialKindLabel(props.credential.kind)}
         </td>
-        <td data-label={t("admin-credentials-status")}>
+        <td data-label={t("common-status")}>
           <span class={credentialStatusClass(props.credential.status)}>
             {credentialStatusLabel(props.credential.status)}
           </span>
@@ -201,7 +201,7 @@ export function CredentialRow(props: CredentialRowProps): JSX.Element {
         </td>
         <td
           class="ui-table__actions ui-card-table__actions"
-          data-label={t("admin-credentials-actions")}
+          data-label={t("common-actions")}
           aria-describedby={feedback() === null ? undefined : feedbackId()}
         >
           <div class="admin-credentials__row-actions">
@@ -310,7 +310,7 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
   return (
     <Dialog
       title={t("admin-credentials-rename-title")}
-      closeLabel={t("admin-credentials-cancel")}
+      closeLabel={t("common-cancel")}
       busy={props.busy}
       onClose={() => props.onClose()}
     >
@@ -359,7 +359,7 @@ function CredentialRenameDialog(props: CredentialRenameDialogProps): JSX.Element
           <CredentialFieldError id={errorId()} issue={issue()} />
         </div>
         <ConfirmActions
-          cancelLabel={t("admin-credentials-cancel")}
+          cancelLabel={t("common-cancel")}
           confirmLabel={props.busy ? t("admin-action-working") : t("admin-credentials-rename-save")}
           onCancel={() => props.onClose()}
           cancelDisabled={props.busy}

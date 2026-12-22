@@ -145,7 +145,7 @@ export function AdminAuctionCreateForm(props: {
         {/* 外壳（遮罩/标题栏/关闭守卫）由共享 Dialog 接管；aria-busy 挂在表单上。 */}
         <Dialog
           title={t("admin-auctions-create-title")}
-          closeLabel={t("admin-auctions-create-close")}
+          closeLabel={t("common-close")}
           busy={pending.isBusy("create-auction")}
           onClose={() => open.set(false)}
         >
@@ -416,7 +416,7 @@ function AdminAuctionCreateFields(props: {
           disabled={busy()}
           onClick={() => props.open.set(false)}
         >
-          {t("admin-auctions-create-close")}
+          {t("common-close")}
         </button>
       </div>
     </>

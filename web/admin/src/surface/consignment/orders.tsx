@@ -99,15 +99,15 @@ export function page(): JSX.Element {
       <ConsignmentListHeader active="orders" titleId="consignment-orders-title" />
       <div class="ui-toolbar ui-toolbar--card admin-consignment-filters">
         <SelectFilter
-          allLabel={t("admin-audit-all")}
-          label={t("consignment-world")}
+          allLabel={t("common-all")}
+          label={t("common-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
         <SelectFilter
-          allLabel={t("admin-audit-all")}
+          allLabel={t("common-all")}
           label={t("consignment-order-state")}
           value={query.state().state}
           options={OrderStateV2Schema.options}
@@ -206,7 +206,7 @@ const ORDER_COLUMNS: readonly Column<AdminOrderV2>[] = [
     label: () => t("consignment-buyer"),
     cell: (order) => <>{order().buyer_name ?? t("value-empty")}</>,
   },
-  { label: () => t("consignment-world"), cell: (order) => <>{adminWorldLabel(order().world)}</> },
+  { label: () => t("common-world"), cell: (order) => <>{adminWorldLabel(order().world)}</> },
   {
     label: () => t("consignment-price"),
     class: "ui-table__num",

@@ -47,7 +47,7 @@ export function ListingDetailSections(props: {
           <KvRow term={t("consignment-seller-id")}>
             {record().seller_user_id ?? t("consignment-seller-unverified")}
           </KvRow>
-          <KvRow term={t("consignment-world")}>{adminWorldLabel(listing().world_id)}</KvRow>
+          <KvRow term={t("common-world")}>{adminWorldLabel(listing().world_id)}</KvRow>
           <KvRow term={t("consignment-eid")}>{listing().external_equipment_id}</KvRow>
           <KvRow term={t("consignment-mode")}>{t(listingModeKey(listing().mode))}</KvRow>
           <KvRow term={t("consignment-price")}>{formatCreditAmountFull(listing().price)}</KvRow>
@@ -157,7 +157,7 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
         </div>
         <div class="admin-consignment-equipment__observed">
           <span class="admin-consignment-equipment__observed-label">
-            {t("consignment-quarantine-observed-at")}
+            {t("common-observed-at")}
           </span>
           <span class="admin-consignment-equipment__observed-time">
             <Time value={props.equipment.observed_at} />

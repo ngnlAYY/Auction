@@ -324,7 +324,7 @@ export function MailTemplateEditor(props: {
                       disabled={occupied() || cardBusy() || !listReady()}
                       onClick={() => props.state.submit(pending())}
                     >
-                      {t("admin-mail-template-confirm")}
+                      {t("common-confirm")}
                     </button>
                     <button
                       class="ui-button"

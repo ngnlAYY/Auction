@@ -123,7 +123,7 @@ export function ReleaseHoldAction(props: {
           <Show when={confirming() !== null}>
             <Dialog
               title={t("consignment-release-hold-confirm")}
-              closeLabel={t("settlement-return-cancel")}
+              closeLabel={t("common-cancel")}
               busy={props.commands.anyBusy() || preparing()}
               onClose={() => confirming.set(null)}
             >
@@ -135,7 +135,7 @@ export function ReleaseHoldAction(props: {
                 }}
               >
                 <ConfirmActions
-                  cancelLabel={t("settlement-return-cancel")}
+                  cancelLabel={t("common-cancel")}
                   confirmLabel={t("settlement-return-confirm")}
                   cancelDisabled={props.commands.anyBusy() || preparing()}
                   confirmDisabled={!canSubmit()}

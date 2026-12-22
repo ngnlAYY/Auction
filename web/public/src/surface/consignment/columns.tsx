@@ -233,9 +233,9 @@ function columnLabel(column: ConsignmentColumn): string {
     case "category":
       return t("consignment-category");
     case "level":
-      return t("catalog-level");
+      return t("common-level");
     case "world":
-      return t("consignment-world");
+      return t("common-world");
     case "mode":
       return t("consignment-mode");
     case "seller":
@@ -243,7 +243,7 @@ function columnLabel(column: ConsignmentColumn): string {
     case "price":
       return t("consignment-price");
     case "status":
-      return t("catalog-status");
+      return t("common-status");
     case "actions":
       return t("catalog-actions");
     default:

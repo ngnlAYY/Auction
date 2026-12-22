@@ -100,15 +100,15 @@ function ListingTable(props: {
                 class="ui-table__sort"
                 onClick={() => props.onSort(nextCatalogSort(props.sort, "level"))}
               >
-                <span title={t("catalog-level")}>{t("catalog-level")}</span>
+                <span title={t("common-level")}>{t("common-level")}</span>
               </button>
             </th>
             <th
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "world")}
-              title={t("consignment-world")}
+              title={t("common-world")}
             >
-              {t("consignment-world")}
+              {t("common-world")}
             </th>
             <th
               scope="col"
@@ -141,9 +141,9 @@ function ListingTable(props: {
             <th
               scope="col"
               hidden={!consignmentColumnVisible(props.visibility, "status")}
-              title={t("catalog-status")}
+              title={t("common-status")}
             >
-              {t("catalog-status")}
+              {t("common-status")}
             </th>
             <th
               scope="col"
@@ -231,13 +231,13 @@ function ListingRow(props: {
       <td
         class="ui-table__num public-consignment-catalog__number"
         hidden={!consignmentColumnVisible(props.visibility, "level")}
-        data-label={t("catalog-level")}
+        data-label={t("common-level")}
       >
         {view().levelLabel}
       </td>
       <td
         hidden={!consignmentColumnVisible(props.visibility, "world")}
-        data-label={t("consignment-world")}
+        data-label={t("common-world")}
       >
         {view().worldLabel}
       </td>
@@ -270,7 +270,7 @@ function ListingRow(props: {
       <td
         class="public-consignment-catalog__status"
         hidden={!consignmentColumnVisible(props.visibility, "status")}
-        data-label={t("catalog-status")}
+        data-label={t("common-status")}
       >
         <div class="public-consignment-catalog__status-cell">
           <div class="public-consignment-catalog__status-badges">

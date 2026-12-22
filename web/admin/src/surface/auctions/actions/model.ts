@@ -106,7 +106,7 @@ export function lifecycleActionButtonClass(action: AdminAuctionLifecycleAction):
 export function lifecycleActionSubmitLabel(action: AdminAuctionLifecycleAction): string {
   switch (action) {
     case "final-phase":
-      return t("admin-auctions-action-confirm");
+      return t("common-confirm");
     case "cancel":
       return t("admin-auctions-action-cancel-confirm");
     case "early-settlement":
