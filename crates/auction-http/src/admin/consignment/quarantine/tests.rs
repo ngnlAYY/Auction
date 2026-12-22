@@ -9,17 +9,16 @@ use auction_application::consignment::{
     AdminQuarantineObservation, ApplyListingLookupCommand, ApplyMailProofCommand,
     AutoCloseListingCommand, ConsignmentError, ConsignmentFuture, CustodyControlStore,
     DepositBusinessRejection, DepositCommandService, DepositRead, DepositStatus, DispositionStore,
-    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ListingAuctionConflict,
-    ListingAutoCloseEffect, ListingBusinessRejection, ListingClosed, ListingCommandOutcome,
-    ListingCommandStore, ListingLookupEffect, ListingPriceReceipt, ListingReadPage,
-    ListingRegistered, ListingStateChange, ManageListingService, OperationsHoldDisposition,
-    OperationsHoldReceipt, OwnedDepositInstructions, OwnedListingReadV2, PrivateListingQuery,
-    PrivateListingV2, QuarantineState, RecheckQuarantineCommand, RecheckReceipt,
-    RegisterListingCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, ReservationStore, SeasonCloseCommand,
-    SeasonCloseReceipt, SeasonNoticeCommand, SeasonNoticeReceipt, SeasonStore,
-    SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
-    WithdrawDepositReceipt, WriteStartOutcome,
+    EnvelopeStore, IssueReservationCommand, ListingAuctionConflict, ListingAutoCloseEffect,
+    ListingBusinessRejection, ListingClosed, ListingCommandOutcome, ListingCommandStore,
+    ListingLookupEffect, ListingPriceReceipt, ListingReadPage, ListingRegistered,
+    ListingStateChange, ManageListingService, OperationsHoldDisposition, OperationsHoldReceipt,
+    OwnedDepositInstructions, OwnedListingReadV2, PrivateListingQuery, PrivateListingV2,
+    QuarantineState, RecheckQuarantineCommand, RecheckReceipt, RegisterListingCommand,
+    ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt, ReservationReceipt,
+    ReservationStore, SeasonCloseCommand, SeasonCloseReceipt, SeasonNoticeCommand,
+    SeasonNoticeReceipt, SeasonStore, SetOperationsHoldCommand, StartDispositionWriteCommand,
+    WithdrawDepositCommand, WithdrawDepositReceipt, WriteStartOutcome,
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::deposit::EnvelopeItemKind;
@@ -343,7 +342,6 @@ impl DepositRead for Backend {
 impl ReservationStore for Backend {
     unavailable! {
         issue_reservation(_command: IssueReservationCommand) -> ReservationReceipt;
-        expire_reservation(_command: ExpireReservationCommand) -> ReservationRetired;
         replay_issue_reservation(
             _seller_user_id: UserId,
             _command_id: CommandId,

@@ -3,7 +3,7 @@
 use super::{FakeDepositStore, LedgerReceipt};
 use crate::ports::consignment::ConsignmentError;
 use crate::ports::consignment::deposit::{
-    ObservationReceipt, ProofReceipt, ReleaseReceipt, ReservationReceipt, ReservationRetired,
+    ObservationReceipt, ProofReceipt, ReleaseReceipt, ReservationReceipt,
 };
 
 impl FakeDepositStore {
@@ -12,15 +12,6 @@ impl FakeDepositStore {
     ) -> Result<ReservationReceipt, ConsignmentError> {
         match receipt {
             LedgerReceipt::Reservation(receipt) => Ok(receipt),
-            _ => Err(ConsignmentError::Unavailable),
-        }
-    }
-
-    pub(super) fn replay_retired(
-        receipt: LedgerReceipt,
-    ) -> Result<ReservationRetired, ConsignmentError> {
-        match receipt {
-            LedgerReceipt::Retired(receipt) => Ok(receipt),
             _ => Err(ConsignmentError::Unavailable),
         }
     }

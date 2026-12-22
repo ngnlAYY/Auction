@@ -15,10 +15,9 @@ use super::inputs::{ApplyMailProofInput, ReleaseQuarantineAdminInput, StartDispo
 use crate::ports::consignment::{
     AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
     CustodyControlStore, DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionStore,
-    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
-    PostPermit, QuarantineRecheckFence, RecheckQuarantineCommand, ReleaseOperationsHoldCommand,
-    ReleaseQuarantineCommand, ReleaseReceipt, ReservationInvalidation, ReservationReceipt,
-    ReservationRetired, ReservationStore, SeasonCloseCommand, SeasonCloseReceipt,
+    EnvelopeStore, IssueReservationCommand, ObservationReceipt, PostPermit, QuarantineRecheckFence,
+    RecheckQuarantineCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
+    ReleaseReceipt, ReservationReceipt, ReservationStore, SeasonCloseCommand, SeasonCloseReceipt,
     SeasonCloseTarget, SeasonNoticeCommand, SeasonNoticeKind, SeasonNoticeReceipt, SeasonStore,
     SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
     WithdrawDepositReceipt, WriteStart, WriteStartOutcome,
@@ -27,12 +26,11 @@ use crate::ports::consignment::{ConsignmentError, ListingDelistReason, validate_
 use crate::ports::core::RequestHash;
 use crate::services::consignment::deposit::encoding::{
     canonical_append_observation, canonical_apply_mail_proof, canonical_decide_envelope,
-    canonical_expire_reservation, canonical_issue_reservation, canonical_recheck_quarantine,
-    canonical_release_hold, canonical_release_quarantine, canonical_season_close,
-    canonical_season_notice, canonical_set_hold, canonical_start_disposition_write,
-    canonical_withdraw, expire_business_key, mail_key_business_key, observation_business_key,
-    proof_business_key, season_close_business_key, season_notice_business_key,
-    start_write_business_key, system_command_id,
+    canonical_issue_reservation, canonical_recheck_quarantine, canonical_release_hold,
+    canonical_release_quarantine, canonical_season_close, canonical_season_notice,
+    canonical_set_hold, canonical_start_disposition_write, canonical_withdraw,
+    mail_key_business_key, observation_business_key, proof_business_key, season_close_business_key,
+    season_notice_business_key, start_write_business_key, system_command_id,
 };
 
 /// 寄售收件与代管写用例。
@@ -110,28 +108,6 @@ impl DepositCommandService {
                 command.request_hash,
             )
             .await
-    }
-
-    /// 按失效事实退休预约；系统 ID 由预约、代与失效事实派生。目前没有生产调用方。
-    pub async fn expire_reservation(
-        &self,
-        reservation_id: Uuid,
-        generation: u64,
-        invalidation: ReservationInvalidation,
-    ) -> Result<ReservationRetired, ConsignmentError> {
-        let command_id = system_command_id(
-            DepositOperation::ExpireReservation,
-            &expire_business_key(reservation_id, generation, invalidation),
-        );
-        let mut command = ExpireReservationCommand {
-            command_id,
-            reservation_id,
-            generation,
-            invalidation,
-            request_hash: RequestHash::new([0; 32]),
-        };
-        command.request_hash = canonical_expire_reservation(&command).request_hash();
-        self.reservations.expire_reservation(command).await
     }
 
     /// 纯构造首次整封决定命令；规范编码与系统 UUIDv5 只在这里产生。

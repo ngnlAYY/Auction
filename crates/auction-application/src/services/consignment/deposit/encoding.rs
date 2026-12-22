@@ -14,10 +14,10 @@ use uuid::Uuid;
 
 use crate::ports::consignment::{
     AppendQuarantineObservationCommand, ApplyMailProofCommand, DecideEnvelopeCommand, DepositActor,
-    DepositOperation, ExpireReservationCommand, IssueReservationCommand, RecheckQuarantineCommand,
-    ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReservationInvalidation,
-    SeasonCloseCommand, SeasonCloseTarget, SeasonNoticeCommand, SetOperationsHoldCommand,
-    StartDispositionWriteCommand, WithdrawDepositCommand,
+    DepositOperation, IssueReservationCommand, RecheckQuarantineCommand,
+    ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, SeasonCloseCommand, SeasonCloseTarget,
+    SeasonNoticeCommand, SetOperationsHoldCommand, StartDispositionWriteCommand,
+    WithdrawDepositCommand,
 };
 use crate::ports::core::{RequestHash, lower_hex};
 
@@ -29,7 +29,6 @@ pub const COMMAND_PREFIX_V2: &[u8] = b"auction.consignment.command.v2\0";
 pub enum CommandTarget<'a> {
     Listing(Uuid),
     Quarantine(Uuid),
-    Reservation(Uuid),
     FinalDecision(Uuid),
     /// 原 attempt UUID。
     OriginalAttempt(Uuid),
@@ -87,7 +86,6 @@ impl CommandEncoding {
         match target {
             CommandTarget::Listing(id)
             | CommandTarget::Quarantine(id)
-            | CommandTarget::Reservation(id)
             | CommandTarget::FinalDecision(id)
             | CommandTarget::OriginalAttempt(id)
             | CommandTarget::Right(id)
@@ -217,18 +215,6 @@ pub fn mail_key_business_key(key: &OriginalMailKey) -> Vec<u8> {
     output.bytes
 }
 
-pub(super) fn expire_business_key(
-    reservation_id: Uuid,
-    generation: u64,
-    invalidation: ReservationInvalidation,
-) -> Vec<u8> {
-    let mut key = CommandEncoding { bytes: Vec::new() };
-    key.uuid(reservation_id);
-    key.u64(generation);
-    encode_invalidation(&mut key, invalidation);
-    key.bytes
-}
-
 pub(super) fn observation_business_key(
     quarantine_id: Uuid,
     remote_observation_id: &str,
@@ -286,17 +272,6 @@ pub(super) fn canonical_issue_reservation(command: &IssueReservationCommand) -> 
         CommandTarget::Listing(command.listing_id),
     );
     encoding.u64(command.expected_version.value());
-    encoding
-}
-
-pub(super) fn canonical_expire_reservation(command: &ExpireReservationCommand) -> CommandEncoding {
-    let mut encoding = CommandEncoding::new(
-        DepositOperation::ExpireReservation,
-        &DepositActor::Worker,
-        CommandTarget::Reservation(command.reservation_id),
-    );
-    encoding.u64(command.generation);
-    encode_invalidation(&mut encoding, command.invalidation);
     encoding
 }
 
@@ -557,17 +532,6 @@ fn encode_season_close_target(encoding: &mut CommandEncoding, target: SeasonClos
     }
 }
 
-/// 失效类别与其事实；命令摘要与系统命令业务键共用同一字节流。
-fn encode_invalidation(encoding: &mut CommandEncoding, invalidation: ReservationInvalidation) {
-    encoding.text(invalidation.kind());
-    match invalidation {
-        ReservationInvalidation::Expired { expires_at } => encoding.timestamp(expires_at),
-        ReservationInvalidation::Cancelled { command_id } => encoding.uuid(command_id.as_uuid()),
-        ReservationInvalidation::IdentityLost { fact_id } => encoding.uuid(fact_id),
-        ReservationInvalidation::ServiceDisabled { service_epoch } => encoding.u64(service_epoch),
-    }
-}
-
 /// 长度前缀 UTF-8 追加到业务键或规范字节。
 pub(in crate::services::consignment) fn write_text(output: &mut Vec<u8>, value: &str) {
     output.extend_from_slice(&(value.len() as u64).to_be_bytes());
@@ -593,29 +557,25 @@ mod tests {
 
     use super::{
         CommandEncoding, canonical_append_observation, canonical_apply_mail_proof,
-        canonical_decide_envelope, canonical_expire_reservation, canonical_issue_reservation,
-        canonical_recheck_quarantine, canonical_release_hold, canonical_release_quarantine,
-        canonical_season_close, canonical_season_notice, canonical_set_hold,
-        canonical_start_disposition_write, canonical_withdraw, expire_business_key,
-        mail_key_business_key, season_notice_business_key, start_write_business_key,
-        system_command_id,
+        canonical_decide_envelope, canonical_issue_reservation, canonical_recheck_quarantine,
+        canonical_release_hold, canonical_release_quarantine, canonical_season_close,
+        canonical_season_notice, canonical_set_hold, canonical_start_disposition_write,
+        canonical_withdraw, mail_key_business_key, season_notice_business_key,
+        start_write_business_key, system_command_id,
     };
     use crate::ports::consignment::{
         AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
         DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionAction,
-        ExpireReservationCommand, IssueReservationCommand, ListingDelistReason, MailProofKind,
-        QuarantineRecheckFence, RecheckQuarantineCommand, ReleaseOperationsHoldCommand,
-        ReleaseQuarantineCommand, ReservationInvalidation, SeasonCloseCommand, SeasonCloseTarget,
-        SeasonNoticeCommand, SeasonNoticeKind, SetOperationsHoldCommand,
-        StartDispositionWriteCommand, WithdrawDepositCommand,
+        IssueReservationCommand, ListingDelistReason, MailProofKind, QuarantineRecheckFence,
+        RecheckQuarantineCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
+        SeasonCloseCommand, SeasonCloseTarget, SeasonNoticeCommand, SeasonNoticeKind,
+        SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
     };
     use crate::ports::core::RequestHash;
     use crate::services::mail::observation_fixture::{body_codes, code_digest};
 
     const ISSUE_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000001169737375655f7265736572766174696f6e000000000000000b7075626c69635f7573657200000000000000000000000000000007000000000000000000000000000000010000000000000003";
     const ISSUE_SHA: &str = "64477d1fcff0e6353d49f0ea276f367c3189335a638d489bc466b1c5e40d46e6";
-    const EXPIRE_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e76320000000000000000126578706972655f7265736572766174696f6e0000000000000006776f726b6572000000000000000b636f6e7369676e6d656e7400000000000000000000000000000002000000000000000400000000000000076578706972656400000000695735a500000000";
-    const EXPIRE_SHA: &str = "a704d74b13f205ae27da4855ec750eddf56f149a3d1b9539650e6238bfdfb552";
     // 2026-11-21 裁定冻结：decision_kind 与 decision_evidence 分开编码。
     const DECIDE_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000f6465636964655f656e76656c6f70650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e740000000000000002343200000000000000046d61696e0000000000000003313030000000000000000000000000000000031111111111111111111111111111111111111111111111111111111111111111222222222222222222222222222222222222222222222222222222222222222200000000000000020000000000000001000000000000000965717569706d656e74010000000000000002343201000000000000000234320001000000000000000000000000000000050000000000000002000000000000000965717569706d656e74010000000000000002343301000000000000000234330000000000000000000200000000000000046d61696e0000000000000002343200000000000000010000000000000000000000000000000b000000000000000100000000000000000000000000000065000000000000000300000000000000046d61696e0000000000000002343300000000000000020000000000000000000000000000000c000000000000000100000000000000000000000000000066000000000000000300000000000000066163636570740000000000000000";
     const DECIDE_SHA: &str = "09087abf1e8573ff3b83b71fa8a619d9462072c22a8c755144b38fd9cd1ec313";
@@ -841,17 +801,6 @@ mod tests {
             ISSUE_HEX,
             ISSUE_SHA,
         );
-        assert_vector(
-            canonical_expire_reservation(&ExpireReservationCommand {
-                command_id: CommandId::from_uuid(uuid(91)),
-                reservation_id: uuid(2),
-                generation: 4,
-                invalidation: ReservationInvalidation::Expired { expires_at: at() },
-                request_hash: RequestHash::new([0; 32]),
-            }),
-            EXPIRE_HEX,
-            EXPIRE_SHA,
-        );
         assert_vector(canonical_decide_envelope(&decide_command()), DECIDE_HEX, DECIDE_SHA);
         assert_vector(
             canonical_append_observation(&AppendQuarantineObservationCommand {
@@ -1037,15 +986,6 @@ mod tests {
                     7,
                 ),
                 "2999169f-e2c0-503f-8e57-3de49e2a3175",
-            ),
-            (
-                DepositOperation::ExpireReservation,
-                expire_business_key(
-                    uuid(2),
-                    4,
-                    ReservationInvalidation::Expired { expires_at: at() },
-                ),
-                "7f485a6d-c30e-5275-9d6e-02b374e12def",
             ),
             (
                 DepositOperation::SeasonNotice,

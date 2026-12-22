@@ -7,7 +7,6 @@ use std::sync::Mutex;
 use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::World;
-use auction_domain::consignment::deposit::ReservationState;
 use auction_domain::consignment::{
     CalendarVersion, FrozenSeason, ListingState, ListingVersion, OriginalMailKey,
 };
@@ -295,28 +294,4 @@ fn season_close_derives_one_command_per_season_and_target() {
 fn admin_deposit_actions_use_the_wire_names_from_the_contract() {
     assert_eq!(AdminDepositAction::Recheck.as_str(), "recheck");
     assert_eq!(AdminDepositAction::ReleaseQuarantine.as_str(), "release");
-}
-
-#[test]
-fn fake_expire_reservation_rejects_cancelled_invalidation() {
-    let (fake, service) = setup();
-    let listing_id = Uuid::from_u128(LISTING);
-    seed_awaiting(&fake, listing_id);
-    let issued =
-        block_on(service.issue_reservation(seller(), client_id(110), listing_id, version(1), None))
-            .expect("签发");
-    let error = block_on(service.expire_reservation(
-        issued.reservation_id,
-        1,
-        crate::ports::consignment::ReservationInvalidation::Cancelled {
-            command_id: client_id(111),
-        },
-    ))
-    .expect_err("取消不能单独退休");
-    assert_eq!(error, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
-    let snapshot = fake.snapshot();
-    assert_eq!(
-        snapshot.reservations.get(&issued.reservation_id).map(|reservation| reservation.state),
-        Some(ReservationState::Active)
-    );
 }

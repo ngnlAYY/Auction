@@ -338,13 +338,6 @@ impl ReservationStore for Backend {
         Box::pin(async move { result })
     }
 
-    fn expire_reservation(
-        &self,
-        _command: auction_application::consignment::ExpireReservationCommand,
-    ) -> ConsignmentFuture<'_, auction_application::consignment::ReservationRetired> {
-        Box::pin(async { Err(ConsignmentError::Unavailable) })
-    }
-
     fn replay_issue_reservation(
         &self,
         seller_user_id: UserId,

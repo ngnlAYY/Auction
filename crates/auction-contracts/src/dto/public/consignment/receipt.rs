@@ -22,7 +22,7 @@ string_enum! {
 string_enum! {
     /// 写操作初次提交时记录的公开处置。
     ///
-    /// `observation_appended`、`reservation_retired`、`accepted` 等内部处置只进
+    /// `observation_appended`、`accepted` 等内部处置只进
     /// 持久账本，不出现在公开回执 DTO。
     pub enum ConsignmentDispositionV2 {
         ReservationIssued => "reservation_issued",

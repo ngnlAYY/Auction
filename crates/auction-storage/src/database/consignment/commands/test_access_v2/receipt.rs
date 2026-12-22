@@ -9,12 +9,11 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::receipts_v2::DepositReceipt;
 
-/// 对 12 种回执变体逐一展开同一表达式，`$inner` 绑定到内层回执。
+/// 对 11 种回执变体逐一展开同一表达式，`$inner` 绑定到内层回执。
 macro_rules! each_receipt {
     ($value:expr, $inner:ident => $body:expr) => {
         match $value {
             TestDepositReceipt::Reservation($inner) => $body,
-            TestDepositReceipt::ReservationRetired($inner) => $body,
             TestDepositReceipt::Envelope($inner) => $body,
             TestDepositReceipt::Observation($inner) => $body,
             TestDepositReceipt::Recheck($inner) => $body,
