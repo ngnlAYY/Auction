@@ -11,7 +11,7 @@ import {
   type AdminDeliverySentEvidenceRequest as DeliverySentEvidence,
 } from "@auction/contracts/dto/admin/delivery";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { parseStrictRfc3339 } from "../../../api/session-time";
 import {
@@ -35,7 +35,9 @@ export function sentMinuteFromInput(value: string): Result<string, LocalTimeErro
   if (parts === null || parts.second !== 0n || parts.nanosecond !== 0n) {
     return err("invalid");
   }
-  return ok(sentMinuteText(parsed.value));
+  // 发送分钟统一使用带 `Z` 的 UTC 整分钟文本（`YYYY-MM-DDTHH:MM:00Z`）；秒与小数已为零时，
+  // `parseLocalDatetime` 的 AutoSi 文本已经等于 `SecondsFormat::Secs` 的写法。
+  return ok(parsed.value);
 }
 
 /** 未编辑时直接提交证据已记录的 UTC 分钟，保留服务端文本。 */
@@ -44,17 +46,9 @@ export function sentMinuteFromTimestamp(value: string): string | null {
   return parts !== null && parts.second === 0n && parts.nanosecond === 0n ? value : null;
 }
 
-/**
- * 发送分钟统一使用带 `Z` 的 UTC 整分钟文本（`YYYY-MM-DDTHH:MM:00Z`）；入参的秒与小数已为零。
- * `parseLocalDatetime` 的 AutoSi 文本在小数秒为零时已经等于 `SecondsFormat::Secs` 的写法。
- */
-function sentMinuteText(minute: string): string {
-  return minute;
-}
-
 function validSenderName(value: string): string | null {
   const trimmed = rustTrim(value);
-  if (trimmed === "" || utf8ByteLength(trimmed) > 128 || /\p{Cc}/u.test(trimmed)) {
+  if (trimmed === "" || utf8ByteLength(trimmed) > 128 || hasControlCharacter(trimmed)) {
     return null;
   }
   return trimmed;

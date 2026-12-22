@@ -16,7 +16,11 @@ export function isRecoveryEvidence(item: OrderEvidenceItemV2): item is RecoveryI
   return item.kind === "closure" || item.kind === "resolution" || item.kind === "recheck";
 }
 
-function Field(props: { readonly label: string; readonly children: JSX.Element }): JSX.Element {
+/** 证据条目里的一段“标签: 值”文字。 */
+export function Field(props: {
+  readonly label: string;
+  readonly children: JSX.Element;
+}): JSX.Element {
   return (
     <span>
       {props.label}: {props.children}

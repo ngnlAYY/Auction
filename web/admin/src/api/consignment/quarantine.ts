@@ -15,7 +15,13 @@ import {
   writeOutcomeUnknown,
 } from "../failure";
 import type { AdminSessionHost } from "../session";
-import { prepareJsonCommandOnce, sendGet, sendPreparedJsonWrite } from "../transport";
+import { sendGet } from "../transport";
+import {
+  type CommandOperation,
+  consignmentCommand,
+  matchedReceipt,
+  receiptData,
+} from "./command";
 
 const DEPOSITS = "/api/v2/admin/consignment/deposits";
 const LISTINGS = "/api/v2/admin/consignment/listings";
@@ -131,11 +137,6 @@ export async function fetchAdminQuarantine(
     : result;
 }
 
-type CommandOperation<T> = (
-  commandId: string,
-  signal: AbortSignal,
-) => Promise<Result<T, AdminWriteFailure>>;
-
 /** 重检只排工作；同一命令 ID 的重试复用同一正文。 */
 export async function prepareAdminQuarantineRecheck(
   host: AdminSessionHost,
@@ -152,49 +153,30 @@ export async function prepareAdminQuarantineRecheck(
     command_id: commandId,
     expected_version: expectedVersion,
   });
-  const prepare = prepareJsonCommandOnce(body);
-  return async (commandId, signal) => {
-    if (!is(ConsignmentUuidSchema, quarantineId)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const request = body(commandId);
-    if (!is(QuarantineRecheckRequestSchema, request)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const prepared = prepare(commandId);
-    if (!prepared.ok) return err(prepared.error);
-    const sent = await sendPreparedJsonWrite(
-      host,
-      {
-        url: `${DEPOSITS}/${quarantineId}/recheck`,
-        method: "POST",
-        endpoint: "consignment-delist",
-      },
-      prepared.value,
-      signal,
-    );
-    if (!sent.ok) return err(sent.error);
-    const response = sent.value;
-    const decoded = decodeAdminReceipt(
-      response,
-      strictStruct({
-        code: literal("accepted"),
-        message: string(),
-        data: QuarantineRecheckReceiptSchema,
-      }),
-      { uniqueKeys: "all", integerPaths: [["data", "schema_version"]] },
-    );
-    if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
-    const receipt = decoded.value.data;
-    return response.status === 202 &&
-      receipt.command_id === commandId &&
-      receipt.quarantine_id === quarantineId
-      ? ok(receipt)
-      : err(writeOutcomeUnknown(invalidResponseError("admin quarantine recheck"), response.status));
-  };
+  return consignmentCommand(
+    host,
+    `${DEPOSITS}/${quarantineId}/recheck`,
+    body,
+    (commandId) =>
+      !is(ConsignmentUuidSchema, quarantineId) ||
+      !Number.isSafeInteger(expectedVersion) ||
+      expectedVersion < 1 ||
+      !is(QuarantineRecheckRequestSchema, body(commandId))
+        ? "invalid_request"
+        : null,
+    (response, commandId) =>
+      matchedReceipt(
+        response,
+        {
+          status: 202,
+          code: "accepted",
+          data: QuarantineRecheckReceiptSchema,
+          policy: { uniqueKeys: "all", integerPaths: [["data", "schema_version"]] },
+          what: "admin quarantine recheck",
+        },
+        (receipt) => receipt.command_id === commandId && receipt.quarantine_id === quarantineId,
+      ),
+  );
 }
 
 /** 解除引用具体观察和拟定结果；不得提供 force。 */
@@ -217,50 +199,34 @@ export async function prepareAdminQuarantineRelease(
     observation_id: observationId,
     proposed_kind: proposedKind,
   });
-  const prepare = prepareJsonCommandOnce(body);
-  return async (commandId, signal) => {
-    if (!is(ConsignmentUuidSchema, quarantineId) || !is(ConsignmentUuidSchema, observationId)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const request = body(commandId);
-    if (!is(QuarantineReleaseRequestSchema, request)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const prepared = prepare(commandId);
-    if (!prepared.ok) return err(prepared.error);
-    const sent = await sendPreparedJsonWrite(
-      host,
-      {
-        url: `${DEPOSITS}/${quarantineId}/release-quarantine`,
-        method: "POST",
-        endpoint: "consignment-delist",
-      },
-      prepared.value,
-      signal,
-    );
-    if (!sent.ok) return err(sent.error);
-    const response = sent.value;
-    const decoded = decodeAdminReceipt(
-      response,
-      strictStruct({
-        code: literal("ok"),
-        message: string(),
-        data: QuarantineReleaseReceiptSchema,
-      }),
-      RELEASE_POLICY,
-    );
-    if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
-    const receipt = decoded.value.data;
-    return response.status === 200 &&
-      receipt.command_id === commandId &&
-      receipt.quarantine_id === quarantineId &&
-      receipt.decision_kind === proposedKind
-      ? ok(receipt)
-      : err(writeOutcomeUnknown(invalidResponseError("admin quarantine release"), response.status));
-  };
+  return consignmentCommand(
+    host,
+    `${DEPOSITS}/${quarantineId}/release-quarantine`,
+    body,
+    (commandId) =>
+      !is(ConsignmentUuidSchema, quarantineId) ||
+      !is(ConsignmentUuidSchema, observationId) ||
+      !Number.isSafeInteger(expectedVersion) ||
+      expectedVersion < 1 ||
+      !is(QuarantineReleaseRequestSchema, body(commandId))
+        ? "invalid_request"
+        : null,
+    (response, commandId) =>
+      matchedReceipt(
+        response,
+        {
+          status: 200,
+          code: "ok",
+          data: QuarantineReleaseReceiptSchema,
+          policy: RELEASE_POLICY,
+          what: "admin quarantine release",
+        },
+        (receipt) =>
+          receipt.command_id === commandId &&
+          receipt.quarantine_id === quarantineId &&
+          receipt.decision_kind === proposedKind,
+      ),
+  );
 }
 
 export type AdminHoldOutcome =
@@ -296,56 +262,45 @@ export async function prepareAdminHold(
     expected_version: expectedVersion,
     reason,
   });
-  const prepare = prepareJsonCommandOnce(body);
-  return async (commandId, signal) => {
-    if (!is(ConsignmentUuidSchema, listingId)) {
-      return err(writeNotSent("invalid_listing_id"));
-    }
-    const request = body(commandId);
-    if (!is(AdminDelistListingSchema, request)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const prepared = prepare(commandId);
-    if (!prepared.ok) return err(prepared.error);
-    const sent = await sendPreparedJsonWrite(
-      host,
-      { url: `${LISTINGS}/${listingId}/delist`, method: "POST", endpoint: "consignment-delist" },
-      prepared.value,
-      signal,
-    );
-    if (!sent.ok) return err(sent.error);
-    const response = sent.value;
-    const decoded = decodeAdminReceipt(
-      response,
-      strictStruct({
-        code: literal("ok"),
-        message: string(),
-        data: ConsignmentDelistReceiptV2Schema,
-      }),
-      HOLD_POLICY,
-    );
-    if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
-    const data = decoded.value.data;
-    if (response.status !== 200 || data.command_id !== commandId || data.listing_id !== listingId) {
-      return err(writeOutcomeUnknown(invalidResponseError("admin hold receipt"), response.status));
-    }
-    if (data.listing_version !== expectedVersion + 1) {
-      return err(writeOutcomeUnknown(invalidResponseError("admin hold version"), response.status));
-    }
-    return ok(
-      data.disposition === "closed"
-        ? {
-            kind: "closed" as const,
-            // 已通过 decodeAdminReceipt(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
-            receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
-          }
-        : {
-            kind: "hold" as const,
-            // 已通过 decodeAdminReceipt(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
-            receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
-          },
-    );
-  };
+  return consignmentCommand(
+    host,
+    `${LISTINGS}/${listingId}/delist`,
+    body,
+    (commandId) => {
+      if (!is(ConsignmentUuidSchema, listingId)) return "invalid_listing_id";
+      return is(AdminDelistListingSchema, body(commandId)) ? null : "invalid_request";
+    },
+    (response, commandId): Result<AdminHoldOutcome, AdminWriteFailure> => {
+      const decoded = receiptData(response, "ok", ConsignmentDelistReceiptV2Schema, HOLD_POLICY);
+      if (!decoded.ok) return decoded;
+      const data = decoded.value;
+      if (
+        response.status !== 200 || data.command_id !== commandId || data.listing_id !== listingId
+      ) {
+        return err(
+          writeOutcomeUnknown(invalidResponseError("admin hold receipt"), response.status),
+        );
+      }
+      if (data.listing_version !== expectedVersion + 1) {
+        return err(
+          writeOutcomeUnknown(invalidResponseError("admin hold version"), response.status),
+        );
+      }
+      return ok(
+        data.disposition === "closed"
+          ? {
+              kind: "closed" as const,
+              // 已通过 receiptData(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
+              receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
+            }
+          : {
+              kind: "hold" as const,
+              // 已通过 receiptData(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
+              receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
+            },
+      );
+    },
+  );
 }
 
 export async function prepareAdminReleaseHold(
@@ -365,46 +320,31 @@ export async function prepareAdminReleaseHold(
     expected_version: expectedVersion,
     hold_id: holdId,
   });
-  const prepare = prepareJsonCommandOnce(body);
-  return async (commandId, signal) => {
-    if (!is(ConsignmentUuidSchema, listingId) || !is(ConsignmentUuidSchema, holdId)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const request = body(commandId);
-    if (!is(ReleaseConsignmentHoldRequestSchema, request)) {
-      return err(writeNotSent("invalid_request"));
-    }
-    const prepared = prepare(commandId);
-    if (!prepared.ok) return err(prepared.error);
-    const sent = await sendPreparedJsonWrite(
-      host,
-      {
-        url: `${LISTINGS}/${listingId}/release-hold`,
-        method: "POST",
-        endpoint: "consignment-delist",
-      },
-      prepared.value,
-      signal,
-    );
-    if (!sent.ok) return err(sent.error);
-    const response = sent.value;
-    const decoded = decodeAdminReceipt(
-      response,
-      strictStruct({
-        code: literal("ok"),
-        message: string(),
-        data: ConsignmentHoldReceiptSchema,
-      }),
-      HOLD_POLICY,
-    );
-    if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
-    const receipt = decoded.value.data;
-    return response.status === 200 &&
-      receipt.command_id === commandId &&
-      receipt.listing_id === listingId &&
-      receipt.hold_id === holdId &&
-      receipt.listing_version === expectedVersion + 1
-      ? ok(receipt)
-      : err(writeOutcomeUnknown(invalidResponseError("admin release hold"), response.status));
-  };
+  return consignmentCommand(
+    host,
+    `${LISTINGS}/${listingId}/release-hold`,
+    body,
+    (commandId) =>
+      !is(ConsignmentUuidSchema, listingId) ||
+      !is(ConsignmentUuidSchema, holdId) ||
+      !is(ReleaseConsignmentHoldRequestSchema, body(commandId))
+        ? "invalid_request"
+        : null,
+    (response, commandId) =>
+      matchedReceipt(
+        response,
+        {
+          status: 200,
+          code: "ok",
+          data: ConsignmentHoldReceiptSchema,
+          policy: HOLD_POLICY,
+          what: "admin release hold",
+        },
+        (receipt) =>
+          receipt.command_id === commandId &&
+          receipt.listing_id === listingId &&
+          receipt.hold_id === holdId &&
+          receipt.listing_version === expectedVersion + 1,
+      ),
+  );
 }

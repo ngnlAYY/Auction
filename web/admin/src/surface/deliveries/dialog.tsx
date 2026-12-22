@@ -15,12 +15,14 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Show, Switch } from "solid-js";
 
 import { fetchDeliveryDetail } from "../../api/delivery";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import {
   availability,
   collectedLabel,
@@ -153,9 +155,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
         <Switch fallback={null}>
           <Match when={view().kind === "empty"}>{null}</Match>
           <Match when={view().kind === "error"}>
-            <p class="ui-field-message ui-field-message--error" role="alert">
-              {t("delivery-reconcile-sightings-error")}
-            </p>
+            <FieldMessage message={t("delivery-reconcile-sightings-error")} />
             <button
               class="ui-button"
               type="button"
@@ -166,9 +166,7 @@ export function DeliveryDialog(props: DeliveryDialogProps): JSX.Element {
             </button>
           </Match>
           <Match when={view().kind === "stale"}>
-            <p class="ui-field-message ui-field-message--error" role="alert">
-              {t("delivery-action-blocked-stale")}
-            </p>
+            <FieldMessage message={t("delivery-action-blocked-stale")} />
           </Match>
           <Match when={reconcileCurrent()}>
             {(current) => (
@@ -364,17 +362,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
               )}
             </For>
           </select>
-          <For each={options()} keyed={false}>
-            {(option) => (
-              <Show when={reconcileOptionBlocker(option())}>
-                {(blocker) => (
-                  <p class="ui-panel__note">
-                    {`${option().label} · ${actionBlockerLabel(blocker())}`}
-                  </p>
-                )}
-              </Show>
-            )}
-          </For>
+          <ReconcileBlockers options={options()} />
           <Show when={selected() === "reconcile_succeeded"}>
             <label for="delivery-external-reference">{t("delivery-external-reference")}</label>
             <input
@@ -423,16 +411,23 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
         </form>
       }
     >
-      <For each={options()} keyed={false}>
-        {(option) => (
-          <Show when={reconcileOptionBlocker(option())}>
-            {(blocker) => (
-              <p class="ui-panel__note">{`${option().label} · ${actionBlockerLabel(blocker())}`}</p>
-            )}
-          </Show>
-        )}
-      </For>
+      <ReconcileBlockers options={options()} />
     </Show>
+  );
+}
+
+/** 逐项列出被服务端阻断的对账选项及原因。 */
+function ReconcileBlockers(props: { readonly options: readonly ReconcileOption[] }): JSX.Element {
+  return (
+    <For each={props.options} keyed={false}>
+      {(option) => (
+        <Show when={reconcileOptionBlocker(option())}>
+          {(blocker) => (
+            <p class="ui-panel__note">{`${option().label} · ${actionBlockerLabel(blocker())}`}</p>
+          )}
+        </Show>
+      )}
+    </For>
   );
 }
 
@@ -446,39 +441,19 @@ export function DeliveryConfirmationFacts(props: DeliveryConfirmationFactsProps)
   return (
     <>
       <dl class="ui-kv">
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("admin-mail-delivery-id")}</dt>
-          <dd class="ui-kv__value">
-            <code>{props.delivery.id}</code>
-          </dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-to")}</dt>
-          <dd class="ui-kv__value">{props.delivery.recipient}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-status")}</dt>
-          <dd class="ui-kv__value">{deliveryStatusLabel(props.delivery.status)}</dd>
-        </div>
-        <div class="ui-kv__row">
-          <dt class="ui-kv__term">{t("delivery-template")}</dt>
-          <dd class="ui-kv__value">
-            <Show when={props.delivery.template !== null} fallback={t("value-empty")}>
-              {props.delivery.template}
-            </Show>
-          </dd>
-        </div>
+        <KvRow term={t("admin-mail-delivery-id")}><code>{props.delivery.id}</code></KvRow>
+        <KvRow term={t("delivery-to")}>{props.delivery.recipient}</KvRow>
+        <KvRow term={t("delivery-status")}>{deliveryStatusLabel(props.delivery.status)}</KvRow>
+        <KvRow term={t("delivery-template")}>
+          <Show when={props.delivery.template !== null} fallback={t("value-empty")}>
+            {props.delivery.template}
+          </Show>
+        </KvRow>
         <Show when={props.delivery.failure_code !== null}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-failure-code")}</dt>
-            <dd class="ui-kv__value">{props.delivery.failure_code}</dd>
-          </div>
+          <KvRow term={t("delivery-failure-code")}>{props.delivery.failure_code}</KvRow>
         </Show>
         <Show when={props.delivery.external_reference !== null}>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-external-reference")}</dt>
-            <dd class="ui-kv__value">{props.delivery.external_reference}</dd>
-          </div>
+          <KvRow term={t("delivery-external-reference")}>{props.delivery.external_reference}</KvRow>
         </Show>
       </dl>
       <p class="ui-panel__note">{t("delivery-requeue-consequence")}</p>

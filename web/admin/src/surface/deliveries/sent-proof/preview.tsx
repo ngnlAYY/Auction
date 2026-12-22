@@ -17,6 +17,7 @@ import { For, Match, Show, Switch, untrack } from "solid-js";
 import { previewDeliverySentProof, validDeliveryReason } from "../../../api/delivery";
 import { type AdminApiFailure, adminApiFailureClient } from "../../../api/failure";
 import type { AdminSessionHost } from "../../../api/session";
+import { FieldMessage } from "../../fields";
 import { adminApiErrorMessage } from "../../presentation";
 import {
   type AcceptedResponsibilities,
@@ -33,7 +34,6 @@ import {
   sentProofReviewBegin,
   sentProofReviewClear,
   sentProofReviewComplete,
-  sentProofReviewRevision,
 } from "./state";
 import { buildEvidence } from "./validation";
 
@@ -185,11 +185,7 @@ export function PreviewPanel(props: {
   return (
     <Switch fallback={null}>
       <Match when={apiFailure()}>
-        {(failure) => (
-          <p class="ui-field-message ui-field-message--error" role="alert">
-            {adminApiErrorMessage(failure().code)}
-          </p>
-        )}
+        {(failure) => <FieldMessage message={adminApiErrorMessage(failure().code)} />}
       </Match>
       <Match when={proof()}>
         {(current) => {
@@ -217,10 +213,7 @@ export function PreviewPanel(props: {
                   </For>
                 </ul>
               </Show>
-              <For
-                each={[sentProofReviewRevision(props.reviewState)]}
-                keyed={(revision) => revision}
-              >
+              <For each={[props.reviewState.revision]} keyed={(revision) => revision}>
                 {(revision) => {
                   // 责任区域按修订号重建；处理器只承认本区域的修订号，旧节点上的迟到点击
                   // 不会写进已经换代的预览。同一修订号内更新勾选继续复用节点。

@@ -3,22 +3,17 @@
 // 只读聚合与人工 Sent 证明入口；所有字段都来自 `auction-contracts` 的安全投影，
 // 页面不展示投递 payload、正文、Cookie 或登录 key，也不在浏览器重建状态机。
 
-import {
-  type AdminDeliveryDetailWithActionsResponse,
-  adminDeliveryActionAvailabilityBlocker,
-} from "@auction/contracts/dto/admin/delivery";
+import { adminDeliveryActionAvailabilityBlocker } from "@auction/contracts/dto/admin/delivery";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createAliveFlag } from "@auction/web-shared/reactive/tasks";
-import { ok, type Result } from "@auction/web-shared/result";
+import { ok } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
-import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
-import { For, Show, untrack } from "solid-js";
+import { Show, untrack } from "solid-js";
 
 import {
   acknowledgeDelivery,
@@ -30,6 +25,7 @@ import {
   validDeliveryReason,
 } from "../../../api/delivery";
 import { useAdminSessionHost } from "../../auth/shell";
+import { FieldMessage } from "../../fields";
 import { PendingCommandsContext, setIfAlive } from "../../pending";
 import { PendingCommandPanel } from "../../pending/panel";
 import {
@@ -38,9 +34,10 @@ import {
   usePendingCommands,
 } from "../../pending/sources";
 import { adminApiErrorMessage } from "../../presentation";
-import { RecordLoadFailure } from "../../record-load-failure";
+import { byRouteParam, RecordBody, useRecordRead } from "../../record";
 import { deliveryCommandEntity } from "..";
 import { actionBlockerLabel, deliveryReasonError } from "../labels";
+import { isStaleDeliveryCode } from "../model";
 import { selectableEvidence } from "../sent-proof/evidence";
 import { SentProofDialog } from "../sent-proof/render";
 import type { SentProofSubmission } from "../sent-proof/state";
@@ -55,21 +52,11 @@ import {
 
 const ACKNOWLEDGE_REASON_ERROR_ID = "delivery-acknowledge-reason-error";
 
-interface DetailRead {
-  readonly deliveryId: string;
-  readonly revision: number;
-  readonly result: Result<AdminDeliveryDetailWithActionsResponse, string>;
-}
-
 /** 路由复用的是同一组件实例，因此按投递身份重挂载资源与一次性状态。 */
 export function detailPage(deliveryId: string): JSX.Element {
-  return (
-    <For each={[deliveryId]} keyed={(value) => value}>
-      {(value) => {
-        const id = untrack(() => value());
-        return <DeliveryDetailPage deliveryId={id} />;
-      }}
-    </For>
+  return byRouteParam(
+    () => deliveryId,
+    (id) => <DeliveryDetailPage deliveryId={id} />,
   );
 }
 
@@ -102,40 +89,11 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
   const acknowledged = createCell(false);
   const alive = createAliveFlag();
 
-  const detail = createTaskResource(
-    () => [deliveryId, refresh()] as const,
-    async ([id, revision], context): Promise<DetailRead> => {
-      const result = await fetchDeliveryDetail(host, id, context.signal);
-      return { deliveryId: id, revision, result };
-    },
+  const record = useRecordRead(refresh, (signal) => fetchDeliveryDetail(host, deliveryId, signal));
+  // 非法标识只在读取完成前直接展示标识错误；完成后按服务端错误呈现。
+  const invalidIdView = createValueMemo(
+    () => record.value() === null && record.error() === null && !validUuid(deliveryId),
   );
-  // 刷新信号变化即使旧详情失效，避免资源尚未重启时重新打开旧证据。
-  const loaded = createValueMemo(
-    (): Result<AdminDeliveryDetailWithActionsResponse, string> | null => {
-      if (detail.state() !== "ready") {
-        return null;
-      }
-      const snapshot = detail();
-      if (
-        snapshot === undefined ||
-        snapshot.deliveryId !== deliveryId ||
-        snapshot.revision !== refresh()
-      ) {
-        return null;
-      }
-      return snapshot.result;
-    },
-  );
-  const invalidIdView = createValueMemo(() => loaded() === null && !validUuid(deliveryId));
-  const loadingView = createValueMemo(() => loaded() === null && validUuid(deliveryId));
-  const errorView = createValueMemo((): string | null => {
-    const result = loaded();
-    return result !== null && !result.ok ? result.error : null;
-  });
-  const loadedProjection = createValueMemo((): AdminDeliveryDetailWithActionsResponse | null => {
-    const result = loaded();
-    return result?.ok ? result.value : null;
-  });
 
   const confirmSentProof = (submission: SentProofSubmission): void => {
     if (busy() || occupied()) {
@@ -171,7 +129,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
         setIfAlive(sentSubmitted, true, alive);
       },
       (code) => {
-        if (code === "stale_delivery_state" || code === "stale_state_version") {
+        if (isStaleDeliveryCode(code)) {
           advanceCommandReload(refresh);
         }
         setIfAlive(actionError, code, alive);
@@ -183,7 +141,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
   };
 
   const acknowledgeFencingVersion = (): number | null => {
-    const current = loadedProjection();
+    const current = record.value();
     if (
       current === null ||
       adminDeliveryActionAvailabilityBlocker(current.actions.acknowledge) !== null
@@ -223,7 +181,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
         advanceCommandReload(refresh);
       },
       (code) => {
-        if (code === "stale_delivery_state" || code === "stale_state_version") {
+        if (isStaleDeliveryCode(code)) {
           advanceCommandReload(refresh);
         }
         setIfAlive(actionError, code, alive);
@@ -247,49 +205,28 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
             </p>
           )}
         </Show>
-        <Show
-          when={invalidIdView()}
-          fallback={
-            <Show
-              when={loadingView()}
-              fallback={
-                <Show
-                  when={errorView()}
-                  fallback={
-                    <Show when={loadedProjection()}>
-                      {(projection) => (
-                        <>
-                          <DeliverySummary detail={projection().detail} />
-                          <AttemptSection attempts={projection().detail.attempts} />
-                          <EvidenceSection evidence={projection().detail.evidence} />
-                          <CustodySection custody={projection().detail.custody} />
-                          <DispositionSection dispositions={projection().detail.dispositions} />
-                          <ObligationSection
-                            obligation={projection().detail.obligation}
-                            recovery={projection().detail.recovery}
-                          />
-                        </>
-                      )}
-                    </Show>
-                  }
-                >
-                  {(code) => (
-                    <RecordLoadFailure
-                      code={code()}
-                      message={adminApiErrorMessage(code())}
-                      back={{ label: t("delivery-detail-back"), href: "/deliveries" }}
-                      onRetry={() => advanceCommandReload(refresh)}
-                    />
-                  )}
-                </Show>
-              }
-            >
-              <AsyncState kind="loading" title={t("delivery-detail-loading")} />
-            </Show>
-          }
+        <RecordBody
+          read={record}
+          loading={t("delivery-detail-loading")}
+          message={adminApiErrorMessage}
+          back={{ label: t("delivery-detail-back"), href: "/deliveries" }}
+          onRetry={() => advanceCommandReload(refresh)}
+          invalid={invalidIdView() ? adminApiErrorMessage("invalid_delivery_id") : undefined}
         >
-          <AsyncState kind="error" title={adminApiErrorMessage("invalid_delivery_id")} />
-        </Show>
+          {(projection) => (
+            <>
+              <DeliverySummary detail={projection().detail} />
+              <AttemptSection attempts={projection().detail.attempts} />
+              <EvidenceSection evidence={projection().detail.evidence} />
+              <CustodySection custody={projection().detail.custody} />
+              <DispositionSection dispositions={projection().detail.dispositions} />
+              <ObligationSection
+                obligation={projection().detail.obligation}
+                recovery={projection().detail.recovery}
+              />
+            </>
+          )}
+        </RecordBody>
         {/* 详情与证明入口随读取卸载，已接受的写入仍由投递页面交付。 */}
         <div role="status">
           <Show when={acknowledged()}>
@@ -304,13 +241,9 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
           </Show>
         </div>
         <Show when={actionError()}>
-          {(code) => (
-            <p class="ui-field-message ui-field-message--error" role="alert">
-              {adminApiErrorMessage(code())}
-            </p>
-          )}
+          {(code) => <FieldMessage message={adminApiErrorMessage(code())} />}
         </Show>
-        <Show when={loadedProjection()}>
+        <Show when={record.value()}>
           {(projection) => {
             const blocker = createValueMemo(() =>
               adminDeliveryActionAvailabilityBlocker(projection().actions.acknowledge),
@@ -368,7 +301,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
             );
           }}
         </Show>
-        <Show when={loadedProjection()}>
+        <Show when={record.value()}>
           {(projection) => {
             const candidates = createValueMemo(
               () => selectableEvidence(projection().detail).length > 0,

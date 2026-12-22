@@ -13,7 +13,7 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
-import type { Delivery, DeliveryPage } from "../../api/delivery/decode";
+import type { Delivery } from "../../api/delivery/decode";
 import {
   type DeliveryAction,
   executeDelivery,
@@ -21,6 +21,7 @@ import {
   prepareDeliveryCommandOnce,
 } from "../../api/delivery/queue";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext, setIfAlive } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -32,6 +33,7 @@ import {
   deliveriesQueryFilters,
   useDeliveriesQueryState,
 } from "../query/deliveries";
+import { useSectionReads } from "../section-reads";
 import { useFocusField } from "../validation";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog, DIALOG_ID } from "./dialog";
@@ -44,13 +46,9 @@ import {
   type DeliveryDialogState,
   type DeliveryReconcileDraft,
   deliveryReconcileDraftForDelivery,
+  isStaleDeliveryCode,
 } from "./model";
 import { DeliveryTable } from "./table";
-
-type DeliveriesView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: DeliveryPage };
 
 /** 加载 delivery 安全投影并编排带 fencing 的操作员动作。 */
 export function page(): JSX.Element {
@@ -169,11 +167,7 @@ export function page(): JSX.Element {
       },
       (code) => {
         // 新的版本拒绝不能抹掉更早一次未知；原 fence 与 UUID 仍由宿主保留。
-        if (
-          code === "stale_delivery_state" ||
-          code === "stale_state_version" ||
-          code === "delivery_recipient_renamed"
-        ) {
+        if (isStaleDeliveryCode(code) || code === "delivery_recipient_renamed") {
           advanceCommandReload(refresh);
         }
         setIfAlive(notice, { kind: "error", code }, alive);
@@ -185,23 +179,7 @@ export function page(): JSX.Element {
       reconcileDraft.set(null);
     }
   };
-  const view = createValueMemo((): DeliveriesView => {
-    const current = deliveries();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    return current.ok
-      ? { kind: "ready", page: current.value }
-      : { kind: "error", code: current.error };
-  });
-  const readyPage = createValueMemo(() => {
-    const current = view();
-    return current.kind === "ready" ? current.page : null;
-  });
-  const loadError = createValueMemo(() => {
-    const current = view();
-    return current.kind === "error" ? current : null;
-  });
+  const { page: readyPage, error: loadError } = useSectionReads(deliveries, createValueMemo);
   const pending = createValueMemo(() => pendingDialog());
   // 行内对账草稿由对话框所在行订阅；页面只在页级确认框打开时读取，表格只转交信号，
   // 因此输入外部引用时页面、表格与其他行都不重渲染。
@@ -321,16 +299,10 @@ export function page(): JSX.Element {
         </Switch>
         <Show when={notice()}>
           {(feedback) => (
-            <p
-              class={
-                feedback().kind === "success"
-                  ? "ui-field-message ui-field-message--success"
-                  : "ui-field-message ui-field-message--error"
-              }
-              role={feedback().kind === "success" ? "status" : "alert"}
-            >
-              {actionFeedbackMessage(feedback(), successMessage())}
-            </p>
+            <FieldMessage
+              message={actionFeedbackMessage(feedback(), successMessage())}
+              tone={feedback().kind === "success" ? "success" : "error"}
+            />
           )}
         </Show>
         <Show when={readyPage()}>

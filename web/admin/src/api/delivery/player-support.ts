@@ -2,7 +2,7 @@
 
 import type { AdminPlayerSupportBundleResponse } from "@auction/contracts/dto/admin/delivery";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { MAX_JSON_SAFE_INTEGER, validSafeText } from "../validation";
@@ -150,7 +150,7 @@ export function decodePlayerSupport(
 
 /** 装备名称按装备词典的原文边界：非空、至多 512 字节且不含控制字符。 */
 function validEquipmentName(value: string): boolean {
-  return value.length > 0 && utf8ByteLength(value) <= 512 && !/\p{Cc}/u.test(value);
+  return value.length > 0 && utf8ByteLength(value) <= 512 && !hasControlCharacter(value);
 }
 
 /** 稳定原因码：非空、至多 96 字节，且仅含小写字母、数字与下划线。 */

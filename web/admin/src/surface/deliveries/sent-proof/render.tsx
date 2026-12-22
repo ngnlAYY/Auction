@@ -10,11 +10,13 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { KvRow } from "@auction/web-shared/ui/components/kv";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Show, untrack } from "solid-js";
 
 import { useAdminSessionHost } from "../../auth/shell";
+import { TextField } from "../../fields";
 import { adminWorldLabel } from "../../presentation";
 import { useFocusField } from "../../validation";
 import { deliveryReasonError } from "../labels";
@@ -235,34 +237,16 @@ export function SentProofDialog(props: {
             fieldErrorId(localIssue(), "delivery-sent-evidence-summary") ?? undefined
           }
         >
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-world")}</dt>
-            <dd class="ui-kv__value">{world() ?? t("value-empty")}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-mid")}</dt>
-            <dd class="ui-kv__value">{mid() ?? t("value-empty")}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-recipient")}</dt>
-            <dd class="ui-kv__value">{recipient() ?? t("value-empty")}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-subject")}</dt>
-            <dd class="ui-kv__value">{subject() ?? t("value-empty")}</dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-original-digest")}</dt>
-            <dd class="ui-kv__value">
-              <code>{originalDigest() ?? t("value-empty")}</code>
-            </dd>
-          </div>
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-observed-digest")}</dt>
-            <dd class="ui-kv__value">
-              <code>{observedDigest() ?? t("value-empty")}</code>
-            </dd>
-          </div>
+          <KvRow term={t("delivery-sent-proof-world")}>{world() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("delivery-sent-proof-mid")}>{mid() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("delivery-sent-proof-recipient")}>{recipient() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("delivery-sent-proof-subject")}>{subject() ?? t("value-empty")}</KvRow>
+          <KvRow term={t("delivery-sent-proof-original-digest")}>
+            <code>{originalDigest() ?? t("value-empty")}</code>
+          </KvRow>
+          <KvRow term={t("delivery-sent-proof-observed-digest")}>
+            <code>{observedDigest() ?? t("value-empty")}</code>
+          </KvRow>
         </dl>
         {fieldError(localIssue(), "delivery-sent-evidence-summary")}
         <div class="admin-delivery-sent-proof__grid">
@@ -280,62 +264,53 @@ export function SentProofDialog(props: {
           </dl>
         </div>
         <dl class="ui-kv">
-          <div class="ui-kv__row">
-            <dt class="ui-kv__term">{t("delivery-sent-proof-ids-comparison")}</dt>
-            <dd class="ui-kv__value">{idsComparisonText(idsMatch())}</dd>
-          </div>
+          <KvRow term={t("delivery-sent-proof-ids-comparison")}>
+            {idsComparisonText(idsMatch())}
+          </KvRow>
         </dl>
-        <label for="delivery-sent-sender-name">{t("delivery-sent-proof-sender-name")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="delivery-sent-sender-name"
+          label={t("delivery-sent-proof-sender-name")}
           name="sender_name"
           type="text"
-          required
+          required={true}
           disabled={disabled()}
-          aria-invalid={
-            fieldIsInvalid(localIssue(), "delivery-sent-sender-name") ? "true" : "false"
-          }
-          aria-describedby={fieldErrorId(localIssue(), "delivery-sent-sender-name") ?? undefined}
+          error={fieldMessage(localIssue(), "delivery-sent-sender-name")}
+          errorAlert={false}
           value={current().senderName}
-          onInput={(event) => {
-            draft.update((next) => ({ ...next, senderName: event.currentTarget.value }));
+          onInput={(value) => {
+            draft.update((next) => ({ ...next, senderName: value }));
             review.set(sentProofReviewClear(review.peek()));
           }}
         />
-        {fieldError(localIssue(), "delivery-sent-sender-name")}
-        <label for="delivery-sent-sender-uid">{t("delivery-sent-proof-sender-uid")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="delivery-sent-sender-uid"
+          label={t("delivery-sent-proof-sender-uid")}
           name="sender_uid"
           type="text"
           inputmode="numeric"
-          required
+          required={true}
           disabled={disabled()}
-          aria-invalid={fieldIsInvalid(localIssue(), "delivery-sent-sender-uid") ? "true" : "false"}
-          aria-describedby={fieldErrorId(localIssue(), "delivery-sent-sender-uid") ?? undefined}
+          error={fieldMessage(localIssue(), "delivery-sent-sender-uid")}
+          errorAlert={false}
           value={current().senderUid}
-          onInput={(event) => {
-            draft.update((next) => ({ ...next, senderUid: event.currentTarget.value }));
+          onInput={(value) => {
+            draft.update((next) => ({ ...next, senderUid: value }));
             review.set(sentProofReviewClear(review.peek()));
           }}
         />
-        {fieldError(localIssue(), "delivery-sent-sender-uid")}
-        <label for="delivery-sent-minute">{t("delivery-sent-proof-sent-minute")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="delivery-sent-minute"
+          label={t("delivery-sent-proof-sent-minute")}
           name="sent_minute"
           type="datetime-local"
-          required
+          required={true}
           disabled={disabled()}
-          aria-invalid={fieldIsInvalid(localIssue(), "delivery-sent-minute") ? "true" : "false"}
-          aria-describedby={fieldErrorId(localIssue(), "delivery-sent-minute") ?? undefined}
+          error={fieldMessage(localIssue(), "delivery-sent-minute")}
+          errorAlert={false}
           value={current().sentMinute}
-          onInput={(event) => {
+          onInput={(value) => {
             const next = draft.peek();
-            const value = event.currentTarget.value;
             if (next.sentMinute === value) {
               return;
             }
@@ -343,54 +318,38 @@ export function SentProofDialog(props: {
             review.set(sentProofReviewClear(review.peek()));
           }}
         />
-        {fieldError(localIssue(), "delivery-sent-minute")}
-        <label for="delivery-sent-remaining-credits">
-          {t("delivery-sent-proof-remaining-credits")}
-        </label>
-        <input
-          class="ui-input"
+        <TextField
           id="delivery-sent-remaining-credits"
+          label={t("delivery-sent-proof-remaining-credits")}
           name="remaining_credits"
           type="number"
           min="0"
-          required
+          required={true}
           disabled={disabled()}
-          aria-invalid={
-            fieldIsInvalid(localIssue(), "delivery-sent-remaining-credits") ? "true" : "false"
-          }
-          aria-describedby={
-            fieldErrorId(localIssue(), "delivery-sent-remaining-credits") ?? undefined
-          }
+          error={fieldMessage(localIssue(), "delivery-sent-remaining-credits")}
+          errorAlert={false}
           value={current().remainingCredits}
-          onInput={(event) => {
-            draft.update((next) => ({
-              ...next,
-              remainingCredits: event.currentTarget.value,
-            }));
+          onInput={(value) => {
+            draft.update((next) => ({ ...next, remainingCredits: value }));
             review.set(sentProofReviewClear(review.peek()));
           }}
         />
-        {fieldError(localIssue(), "delivery-sent-remaining-credits")}
-        <label for="delivery-sent-cod-pending">{t("delivery-sent-proof-cod-pending")}</label>
-        <input
-          class="ui-input"
+        <TextField
           id="delivery-sent-cod-pending"
+          label={t("delivery-sent-proof-cod-pending")}
           name="cod_pending"
           type="number"
           min="0"
-          required
+          required={true}
           disabled={disabled()}
-          aria-invalid={
-            fieldIsInvalid(localIssue(), "delivery-sent-cod-pending") ? "true" : "false"
-          }
-          aria-describedby={fieldErrorId(localIssue(), "delivery-sent-cod-pending") ?? undefined}
+          error={fieldMessage(localIssue(), "delivery-sent-cod-pending")}
+          errorAlert={false}
           value={current().codPending}
-          onInput={(event) => {
-            draft.update((next) => ({ ...next, codPending: event.currentTarget.value }));
+          onInput={(value) => {
+            draft.update((next) => ({ ...next, codPending: value }));
             review.set(sentProofReviewClear(review.peek()));
           }}
         />
-        {fieldError(localIssue(), "delivery-sent-cod-pending")}
         <label class="admin-delivery-sent-proof__check" for="delivery-sent-collected">
           <input
             id="delivery-sent-collected"
@@ -409,45 +368,35 @@ export function SentProofDialog(props: {
           {t("delivery-sent-proof-collected")}
         </label>
         <Show when={current().collected}>
-          <label for="delivery-sent-receipt">{t("delivery-sent-proof-receipt")}</label>
-          <textarea
-            class="ui-input"
+          <TextField
             id="delivery-sent-receipt"
+            label={t("delivery-sent-proof-receipt")}
             name="receipt"
-            rows="3"
+            rows={3}
             disabled={disabled()}
-            aria-invalid={fieldIsInvalid(localIssue(), "delivery-sent-receipt") ? "true" : "false"}
-            aria-describedby={fieldErrorId(localIssue(), "delivery-sent-receipt") ?? undefined}
+            error={fieldMessage(localIssue(), "delivery-sent-receipt")}
+            errorAlert={false}
             value={current().receipt}
-            onInput={(event) => {
-              draft.update((next) => ({ ...next, receipt: event.currentTarget.value }));
+            onInput={(value) => {
+              draft.update((next) => ({ ...next, receipt: value }));
               review.set(sentProofReviewClear(review.peek()));
             }}
           />
-          {fieldError(localIssue(), "delivery-sent-receipt")}
         </Show>
-        <label for="delivery-sent-reason">{t("delivery-sent-proof-reason")}</label>
-        <textarea
-          class="ui-input"
+        <TextField
           id="delivery-sent-reason"
+          label={t("delivery-sent-proof-reason")}
           name="reason"
-          rows="3"
-          required
+          rows={3}
+          required={true}
           disabled={disabled()}
-          aria-invalid={reasonError() === null ? "false" : "true"}
-          aria-describedby={reasonError() === null ? undefined : "delivery-sent-reason-error"}
+          error={reasonError()}
+          errorAlert={false}
           value={current().reason}
-          onInput={(event) => {
-            draft.update((next) => ({ ...next, reason: event.currentTarget.value }));
+          onInput={(value) => {
+            draft.update((next) => ({ ...next, reason: value }));
           }}
         />
-        <Show when={reasonError()}>
-          {(error) => (
-            <p id="delivery-sent-reason-error" class="ui-field-message ui-field-message--error">
-              {error()}
-            </p>
-          )}
-        </Show>
         <p class="ui-panel__note">{t("delivery-sent-proof-note")}</p>
         <div class="ui-dialog__actions">
           <button
@@ -503,6 +452,13 @@ function fieldIsInvalid(issue: SentProofIssue | null, field: string): boolean {
 
 function fieldErrorId(issue: SentProofIssue | null, field: string): string | null {
   return fieldIsInvalid(issue, field) ? `${field}-error` : null;
+}
+
+/** 指向该控件的本地校验文案；其余控件为 `null`。 */
+function fieldMessage(issue: SentProofIssue | null, field: string): string | null {
+  return issue !== null && sentProofIssueFieldId(issue) === field
+    ? sentProofIssueMessage(issue)
+    : null;
 }
 
 function fieldError(issue: SentProofIssue | null, field: string): JSX.Element {

@@ -13,20 +13,17 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Switch } from "solid-js";
 
-import type {
-  AdminMailIntakeDetail,
-  AdminMailIntakePage,
-  AdminMailIntakeQuery,
-  AdminMailPolling,
-} from "../../api/mail";
+import type { AdminMailIntakeDetail, AdminMailIntakeQuery, AdminMailPolling } from "../../api/mail";
 import { fetchMailIntakeDetail, fetchMailIntakes, fetchMailState } from "../../api/mail";
 import { useAdminSessionHost } from "../auth/shell";
 import { actionFeedbackMessage } from "../deliveries/labels";
+import { SelectField, SelectFilter } from "../fields";
 import { useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import {
+  ADMIN_WORLDS,
   type AdminActionFeedback,
   adminActionFeedbackIsSuccess,
   adminApiErrorMessage,
@@ -39,6 +36,7 @@ import {
   mailQueryToIntakeQuery,
   useMailQueryState,
 } from "../query/mail";
+import { useSectionReads } from "../section-reads";
 import { MailPollingCard, MailPollingCommands, MailTriggerButton } from "./actions";
 import type { MailDeliveryNoticeWriter } from "./deliveries";
 import { MailIntakeDetailPanel } from "./detail";
@@ -61,11 +59,6 @@ interface IntakeSelection {
   readonly intakeId: string;
   readonly filters: AdminMailIntakeQuery;
 }
-
-type IntakeView =
-  | { readonly kind: "loading" }
-  | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "ready"; readonly page: AdminMailIntakePage };
 
 interface DetailView {
   readonly detail: AdminMailIntakeDetail | null;
@@ -204,29 +197,7 @@ export function page(): JSX.Element {
     advanceCommandReload(pollingRefresh);
   };
 
-  // 三个闭集筛选各持一份 hook 克隆；克隆共享同一状态信号。
-  const worldQuery = query;
-  const statusQuery = query;
-  const kindQuery = query;
-
-  const intakeView = createValueMemo((): IntakeView => {
-    const current = intakes();
-    if (current === null) {
-      return { kind: "loading" };
-    }
-    if (!current.ok) {
-      return { kind: "error", code: current.error };
-    }
-    return { kind: "ready", page: current.value };
-  });
-  const intakeError = createValueMemo((): { readonly code: string } | null => {
-    const current = intakeView();
-    return current.kind === "error" ? current : null;
-  });
-  const intakePage = createValueMemo(() => {
-    const current = intakeView();
-    return current.kind === "ready" ? current.page : null;
-  });
+  const { page: intakePage, error: intakeError } = useSectionReads(intakes, createValueMemo);
   // Resource 重启会保留旧值；只有同一收件的快照可继续展示和操作。
   const detailView = createValueMemo((): DetailView => {
     const snapshot = detail();
@@ -282,72 +253,61 @@ export function page(): JSX.Element {
         <PageHeader title={t("page-mails-title")} headingId="mail-title" />
         <PendingCommandPanel owner={deliveryCommands} />
         <div class="ui-toolbar ui-toolbar--card">
-          <label class="ui-field" for="mail-world">
-            <span class="ui-field__label">{t("admin-mail-intake-world")}</span>
-            <select
-              id="mail-world"
-              name="world"
-              autocomplete="off"
-              class="ui-input ui-input--select"
-              value={queryState().world}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                applyMailFilter(worldQuery, (next) => {
-                  next.world = value;
-                });
-              }}
-            >
-              <option value="">{t("admin-mail-all")}</option>
-              <option value="main">{adminWorldLabel("main")}</option>
-              <option value="isekai">{adminWorldLabel("isekai")}</option>
-            </select>
-          </label>
-          <label class="ui-field" for="mail-status">
-            <span class="ui-field__label">{t("admin-mail-intake-status")}</span>
-            <select
-              id="mail-status"
-              name="status"
-              autocomplete="off"
-              class="ui-input ui-input--select"
-              value={queryState().status}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                applyMailFilter(statusQuery, (next) => {
-                  next.status = value;
-                });
-              }}
-            >
-              <option value="">{t("admin-mail-all")}</option>
-              <option value="accepted">{t("admin-mail-filter-status-accepted")}</option>
-              <option value="rejected">{t("admin-mail-filter-status-rejected")}</option>
-              <option value="failed">{t("admin-mail-filter-status-failed")}</option>
-            </select>
-          </label>
-          <label class="ui-field" for="mail-kind">
-            <span class="ui-field__label">{t("admin-mail-intake-kind")}</span>
-            <select
-              id="mail-kind"
-              name="kind"
-              autocomplete="off"
-              class="ui-input ui-input--select"
-              value={queryState().kind}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                applyMailFilter(kindQuery, (next) => {
-                  next.kind = value;
-                });
-              }}
-            >
-              <option value="">{t("admin-mail-all")}</option>
-              <option value="equipment">{t("admin-mail-filter-kind-equipment")}</option>
-              <option value="bid">{t("admin-mail-filter-kind-bid")}</option>
-              <option value="delivery">{t("admin-mail-filter-kind-delivery")}</option>
-              <option value="registration">{t("admin-mail-filter-kind-registration")}</option>
-              <option value="rebind">{t("admin-mail-filter-kind-rebind")}</option>
-              <option value="rekey">{t("admin-mail-kind-rekey")}</option>
-              <option value="unknown">{t("admin-mail-filter-kind-unknown")}</option>
-            </select>
-          </label>
+          <SelectFilter
+            id="mail-world"
+            name="world"
+            autocomplete="off"
+            label={t("admin-mail-intake-world")}
+            value={queryState().world}
+            options={ADMIN_WORLDS}
+            optionLabel={adminWorldLabel}
+            allLabel={t("admin-mail-all")}
+            onChange={(value) => {
+              applyMailFilter(query, (next) => {
+                next.world = value;
+              });
+            }}
+          />
+          <SelectField
+            id="mail-status"
+            name="status"
+            autocomplete="off"
+            label={t("admin-mail-intake-status")}
+            value={queryState().status}
+            options={[
+              ["", t("admin-mail-all")],
+              ["accepted", t("admin-mail-filter-status-accepted")],
+              ["rejected", t("admin-mail-filter-status-rejected")],
+              ["failed", t("admin-mail-filter-status-failed")],
+            ]}
+            onChange={(value) => {
+              applyMailFilter(query, (next) => {
+                next.status = value;
+              });
+            }}
+          />
+          <SelectField
+            id="mail-kind"
+            name="kind"
+            autocomplete="off"
+            label={t("admin-mail-intake-kind")}
+            value={queryState().kind}
+            options={[
+              ["", t("admin-mail-all")],
+              ["equipment", t("admin-mail-filter-kind-equipment")],
+              ["bid", t("admin-mail-filter-kind-bid")],
+              ["delivery", t("admin-mail-filter-kind-delivery")],
+              ["registration", t("admin-mail-filter-kind-registration")],
+              ["rebind", t("admin-mail-filter-kind-rebind")],
+              ["rekey", t("admin-mail-kind-rekey")],
+              ["unknown", t("admin-mail-filter-kind-unknown")],
+            ]}
+            onChange={(value) => {
+              applyMailFilter(query, (next) => {
+                next.kind = value;
+              });
+            }}
+          />
         </div>
         <Switch fallback={<AsyncState kind="loading" title={t("admin-mail-loading")} />}>
           <Match when={intakeError()}>

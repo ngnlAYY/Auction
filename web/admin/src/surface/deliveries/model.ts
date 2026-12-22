@@ -5,6 +5,11 @@ import { unreachable } from "@auction/web-shared/result";
 import type { Delivery } from "../../api/delivery/decode";
 import type { DeliveryAction } from "../../api/delivery/queue";
 
+/** 投递版本或状态版本已落后：当前读取作废，需要重读。 */
+export function isStaleDeliveryCode(code: string): boolean {
+  return code === "stale_delivery_state" || code === "stale_state_version";
+}
+
 /** 当前打开的投递对话框及其动作种类。 */
 export interface DeliveryDialogState {
   readonly delivery: Delivery;

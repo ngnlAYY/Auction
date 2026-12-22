@@ -7,7 +7,7 @@ import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { adminApiErrorMessage } from "../presentation";
 import { listingLookupReasonKey, listingWriteErrorKey } from "./labels";
@@ -80,30 +80,5 @@ export function ConsignmentListHeader(props: {
         </Link>
       </nav>
     </>
-  );
-}
-
-/** 寄售列表页共用的带标签下拉筛选器。 */
-export function ConsignmentSelectFilter<Choice extends string>(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly options: readonly Choice[];
-  readonly optionLabel: (choice: Choice) => string;
-  readonly onChange: (value: string) => void;
-}): JSX.Element {
-  return (
-    <label class="ui-field">
-      <span class="ui-field__label">{props.label}</span>
-      <select
-        class="ui-input ui-input--select"
-        value={props.value}
-        onChange={(event) => props.onChange(event.currentTarget.value)}
-      >
-        <option value="">{t("admin-audit-all")}</option>
-        <For each={props.options} keyed={false}>
-          {(choice) => <option value={choice()}>{props.optionLabel(choice())}</option>}
-        </For>
-      </select>
-    </label>
   );
 }

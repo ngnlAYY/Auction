@@ -17,6 +17,7 @@ import {
 } from "../../api/consignment/order-resolve";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
+import { FieldMessage } from "../fields";
 import type { PendingCommands } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, usePendingCommands } from "../pending/sources";
@@ -187,15 +188,10 @@ export function OrderResolvePanel(props: {
               invalidEvidence.set(false);
             }}
           />
-          <Show when={invalidEvidence()}>
-            <p
-              id="resolve-evidence-error"
-              class="ui-field-message ui-field-message--error"
-              role="alert"
-            >
-              {t("consignment-resolve-evidence-invalid")}
-            </p>
-          </Show>
+          <FieldMessage
+            id="resolve-evidence-error"
+            message={invalidEvidence() ? t("consignment-resolve-evidence-invalid") : null}
+          />
           <button class="ui-button ui-button--primary" type="submit" disabled={!canSubmit()}>
             {t("consignment-resolve-submit")}
           </button>
@@ -213,11 +209,7 @@ export function ResolveFeedbackPanel(props: { readonly feedback: ResolveFeedback
 function renderFeedback(feedback: ResolveFeedback): JSX.Element {
   switch (feedback.kind) {
     case "error":
-      return (
-        <p class="ui-field-message ui-field-message--error" role="alert">
-          {resolveErrorMessage(feedback.code)}
-        </p>
-      );
+      return <FieldMessage message={resolveErrorMessage(feedback.code)} />;
     case "resolved": {
       const { receipt } = feedback;
       return (

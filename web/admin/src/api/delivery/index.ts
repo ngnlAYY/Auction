@@ -23,7 +23,7 @@ import {
 } from "@auction/contracts/dto/admin/delivery";
 import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
@@ -369,7 +369,7 @@ export async function fetchPlayerSupport(
   } else {
     return err("invalid_player_support_query");
   }
-  if (key === "user" && /\p{Cc}/u.test(value)) {
+  if (key === "user" && hasControlCharacter(value)) {
     return err("invalid_player_support_query");
   }
   const payload = await getAdminReceipt(
