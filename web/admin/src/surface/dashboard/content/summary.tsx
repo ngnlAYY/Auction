@@ -5,6 +5,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import type { DashboardDerived } from "./derived";
@@ -58,6 +59,45 @@ export function SummaryMetrics(props: SummaryMetricsProps): JSX.Element {
   );
 }
 
+/** 带说明的快捷入口，按显示顺序；配置入口没有说明，单独书写。 */
+const QUICK_LINKS: readonly {
+  readonly href: string;
+  readonly iconClass: string;
+  readonly label: () => string;
+  readonly note: () => string;
+}[] = [
+  {
+    href: "/auctions",
+    iconClass: "admin-quick-link__icon",
+    label: () => t("dashboard-open-auctions"),
+    note: () => t("dashboard-open-auctions-note"),
+  },
+  {
+    href: "/mails",
+    iconClass: "admin-quick-link__icon admin-quick-link__icon--mail",
+    label: () => t("dashboard-open-mail"),
+    note: () => t("dashboard-open-mail-note"),
+  },
+  {
+    href: "/deliveries",
+    iconClass: "admin-quick-link__icon admin-quick-link__icon--delivery",
+    label: () => t("dashboard-open-deliveries"),
+    note: () => t("dashboard-open-deliveries-note"),
+  },
+  {
+    href: "/settlement",
+    iconClass: "admin-quick-link__icon admin-quick-link__icon--settlement",
+    label: () => t("nav-settlement"),
+    note: () => t("dashboard-open-settlement-note"),
+  },
+  {
+    href: "/outbox",
+    iconClass: "admin-quick-link__icon admin-quick-link__icon--status",
+    label: () => t("dashboard-open-status"),
+    note: () => t("dashboard-open-status-note"),
+  },
+];
+
 /** 顶部摘要与快捷入口的输入；快捷入口在稳定挂载的摘要里保留原节点。 */
 export interface SummarySectionProps {
   readonly snapshot: AdminDashboardSnapshot;
@@ -74,58 +114,17 @@ export function SummarySection(props: SummarySectionProps): JSX.Element {
           <h2 id="dashboard-shortcuts-title">{t("dashboard-shortcuts-title")}</h2>
         </div>
         <nav class="admin-quick-links" aria-label={t("dashboard-shortcuts-title")}>
-          <Link class="admin-quick-link" href="/auctions" title={t("dashboard-open-auctions-note")}>
-            <span class="admin-quick-link__icon" aria-hidden="true" />
-            <span class="admin-quick-link__body">
-              <strong>{t("dashboard-open-auctions")}</strong>
-              <small>{t("dashboard-open-auctions-note")}</small>
-            </span>
-          </Link>
-          <Link class="admin-quick-link" href="/mails" title={t("dashboard-open-mail-note")}>
-            <span class="admin-quick-link__icon admin-quick-link__icon--mail" aria-hidden="true" />
-            <span class="admin-quick-link__body">
-              <strong>{t("dashboard-open-mail")}</strong>
-              <small>{t("dashboard-open-mail-note")}</small>
-            </span>
-          </Link>
-          <Link
-            class="admin-quick-link"
-            href="/deliveries"
-            title={t("dashboard-open-deliveries-note")}
-          >
-            <span
-              class="admin-quick-link__icon admin-quick-link__icon--delivery"
-              aria-hidden="true"
-            />
-            <span class="admin-quick-link__body">
-              <strong>{t("dashboard-open-deliveries")}</strong>
-              <small>{t("dashboard-open-deliveries-note")}</small>
-            </span>
-          </Link>
-          <Link
-            class="admin-quick-link"
-            href="/settlement"
-            title={t("dashboard-open-settlement-note")}
-          >
-            <span
-              class="admin-quick-link__icon admin-quick-link__icon--settlement"
-              aria-hidden="true"
-            />
-            <span class="admin-quick-link__body">
-              <strong>{t("nav-settlement")}</strong>
-              <small>{t("dashboard-open-settlement-note")}</small>
-            </span>
-          </Link>
-          <Link class="admin-quick-link" href="/outbox" title={t("dashboard-open-status-note")}>
-            <span
-              class="admin-quick-link__icon admin-quick-link__icon--status"
-              aria-hidden="true"
-            />
-            <span class="admin-quick-link__body">
-              <strong>{t("dashboard-open-status")}</strong>
-              <small>{t("dashboard-open-status-note")}</small>
-            </span>
-          </Link>
+          <For each={QUICK_LINKS} keyed={false}>
+            {(link) => (
+              <Link class="admin-quick-link" href={link().href} title={link().note()}>
+                <span class={link().iconClass} aria-hidden="true" />
+                <span class="admin-quick-link__body">
+                  <strong>{link().label()}</strong>
+                  <small>{link().note()}</small>
+                </span>
+              </Link>
+            )}
+          </For>
           <Link class="admin-quick-link" href="/config">
             <span
               class="admin-quick-link__icon admin-quick-link__icon--config"

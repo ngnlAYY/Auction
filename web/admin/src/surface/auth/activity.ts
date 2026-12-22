@@ -2,7 +2,7 @@
 // 续期只由已确认会话与最新输入驱动；限流等待可以超过普通合并间隔，但仍须早于会话截止。
 
 import type { AdminSession } from "../../api/session";
-import { sessionLifetimeMillis } from "./session/deadlines";
+import { f64Max, sessionLifetimeMillis } from "./session/deadlines";
 
 /** 注销按钮的挂钩类名（无样式）；输入监听用它把注销点击排除在续期活动之外，外观由 console-ticker__action 提供。 */
 export const LOGOUT_BUTTON_CLASS = "admin-shell__logout";
@@ -69,17 +69,6 @@ export function activityDelay(
     return saturatingU32(delay);
   }
   return null;
-}
-
-/** Rust `f64::max`：任一参数为 NaN 时取另一个。 */
-function f64Max(left: number, right: number): number {
-  if (Number.isNaN(left)) {
-    return right;
-  }
-  if (Number.isNaN(right)) {
-    return left;
-  }
-  return Math.max(left, right);
 }
 
 /** Rust `f64 as u32`：负值归零，超出范围饱和，NaN 归零。 */

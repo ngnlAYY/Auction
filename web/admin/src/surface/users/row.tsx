@@ -2,9 +2,9 @@
 
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { err, ok } from "@auction/web-shared/result";
+import { err, ok, type Result } from "@auction/web-shared/result";
 import { badgeClass } from "@auction/web-shared/ui/components/badge";
-import { Dialog, DialogActions } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -116,10 +116,9 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         </td>
         <td class="ui-table__actions ui-card-table__actions" data-label={t("admin-users-actions")}>
           <div class="admin-users-actions">
-            <button
-              aria-label={actionLabel(t("admin-users-action-set-forum-account-id"))}
-              type="button"
-              class="ui-button ui-button--sm"
+            <RowActionButton
+              label={t("admin-users-action-set-forum-account-id")}
+              accessibleName={actionLabel(t("admin-users-action-set-forum-account-id"))}
               disabled={props.busy() || blocked()}
               onClick={() => {
                 if (!readIsCurrent()) return;
@@ -127,38 +126,30 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                 fieldIssue.set(null);
                 dialog.set("forum_account_id");
               }}
-            >
-              {t("admin-users-action-set-forum-account-id")}
-            </button>
-            <button
-              aria-label={actionLabel(t("admin-users-action-reissue-key"))}
-              type="button"
-              class="ui-button ui-button--sm"
+            />
+            <RowActionButton
+              label={t("admin-users-action-reissue-key")}
+              accessibleName={actionLabel(t("admin-users-action-reissue-key"))}
               disabled={props.busy() || blocked()}
               onClick={() => {
                 if (readIsCurrent()) dialog.set("reissue_key");
               }}
-            >
-              {t("admin-users-action-reissue-key")}
-            </button>
-            <button
-              aria-label={actionLabel(t("admin-users-action-revoke-key"))}
-              type="button"
-              class="ui-button ui-button--sm"
+            />
+            <RowActionButton
+              label={t("admin-users-action-revoke-key")}
+              accessibleName={actionLabel(t("admin-users-action-revoke-key"))}
               disabled={props.busy() || blocked() || props.user.key_status === "revoked"}
               onClick={() => {
                 if (readIsCurrent()) dialog.set("revoke_key");
               }}
-            >
-              {t("admin-users-action-revoke-key")}
-            </button>
+            />
             <Show
               when={props.user.status === "blacklisted"}
               fallback={
-                <button
-                  aria-label={actionLabel(t("admin-users-action-blacklist"))}
-                  type="button"
-                  class="ui-button ui-button--danger ui-button--sm"
+                <RowActionButton
+                  label={t("admin-users-action-blacklist")}
+                  accessibleName={actionLabel(t("admin-users-action-blacklist"))}
+                  danger={true}
                   disabled={props.busy() || blocked()}
                   onClick={() => {
                     if (!readIsCurrent()) return;
@@ -166,22 +157,17 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                     fieldIssue.set(null);
                     dialog.set("blacklist");
                   }}
-                >
-                  {t("admin-users-action-blacklist")}
-                </button>
+                />
               }
             >
-              <button
-                aria-label={actionLabel(t("admin-users-action-unblacklist"))}
-                type="button"
-                class="ui-button ui-button--sm"
+              <RowActionButton
+                label={t("admin-users-action-unblacklist")}
+                accessibleName={actionLabel(t("admin-users-action-unblacklist"))}
                 disabled={props.busy() || blocked()}
                 onClick={() => {
                   if (readIsCurrent()) dialog.set("unblacklist");
                 }}
-              >
-                {t("admin-users-action-unblacklist")}
-              </button>
+              />
             </Show>
           </div>
         </td>
@@ -225,10 +211,8 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                         t("admin-users-action-set-forum-account-id"),
                         props.feedback,
                         props.reloadGeneration,
-                        async (commandId, signal) => {
-                          const result = await mutateAdminUser(host, commandId, prepare, signal);
-                          return result.ok ? ok(null) : err(result.error);
-                        },
+                        async (commandId, signal) =>
+                          withoutKey(await mutateAdminUser(host, commandId, prepare, signal)),
                       );
                       if (submitted) dialog.set(null);
                     }}
@@ -268,7 +252,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                       blocked={blocked()}
                       onCancel={() => dialog.set(null)}
                       confirmLabel={t("admin-users-save-forum-account-id")}
-                      confirmClass="ui-button ui-button--primary"
+                      tone="primary"
                     />
                   </form>
                 </Match>
@@ -296,10 +280,8 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                         t("admin-users-action-blacklist"),
                         props.feedback,
                         props.reloadGeneration,
-                        async (commandId, signal) => {
-                          const result = await blacklistAdminUser(host, commandId, prepare, signal);
-                          return result.ok ? ok(null) : err(result.error);
-                        },
+                        async (commandId, signal) =>
+                          withoutKey(await blacklistAdminUser(host, commandId, prepare, signal)),
                       );
                       if (submitted) dialog.set(null);
                     }}
@@ -336,7 +318,7 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                       blocked={blocked()}
                       onCancel={() => dialog.set(null)}
                       confirmLabel={t("admin-users-action-blacklist")}
-                      confirmClass="ui-button ui-button--danger"
+                      tone="danger"
                     />
                   </form>
                 </Match>
@@ -347,78 +329,56 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
                   <Show when={dialog() === "revoke_key"}>
                     <p>{t("admin-users-revoke-warning")}</p>
                   </Show>
-                  <DialogActions>
-                    <button
-                      type="button"
-                      class="ui-button"
-                      disabled={props.busy()}
-                      autofocus={true}
-                      onClick={() => dialog.set(null)}
-                    >
-                      {t("admin-users-action-cancel")}
-                    </button>
-                    <button
-                      type="button"
-                      class={
-                        dialog() === "revoke_key"
-                          ? "ui-button ui-button--danger"
-                          : "ui-button ui-button--primary"
+                  <ConfirmActions
+                    cancelLabel={t("admin-users-action-cancel")}
+                    cancelDisabled={props.busy()}
+                    autofocusCancel={true}
+                    onCancel={() => dialog.set(null)}
+                    confirmLabel={
+                      props.busy() ? t("admin-action-working") : t("admin-users-action-confirm")
+                    }
+                    tone={dialog() === "revoke_key" ? "danger" : "primary"}
+                    confirmDisabled={props.busy() || blocked()}
+                    onConfirm={() => {
+                      if (props.busy() || !readIsCurrent()) return;
+                      const kind = dialog();
+                      // 另两种对话框各有表单，不经本确认键提交。
+                      if (kind === null || kind === "forum_account_id" || kind === "blacklist") {
+                        return;
                       }
-                      disabled={props.busy() || blocked()}
-                      onClick={() => {
-                        if (props.busy() || !readIsCurrent()) return;
-                        const kind = dialog();
-                        if (kind === null) return;
-                        const action =
-                          kind === "revoke_key"
-                            ? "revoke_key"
-                            : kind === "reissue_key"
-                              ? "reissue_key"
-                              : kind === "unblacklist"
-                                ? "unblacklist"
-                                : null;
-                        if (action === null) return;
-                        const user: AdminUser = structuredClone(props.user);
-                        if (action === "unblacklist") {
-                          const prepare = prepareAdminUserUnblacklistOnce(user);
-                          const submitted = runUserAction(
-                            owner,
-                            userCommandEntity(user.id),
-                            adminUserDialogKindTitle(kind, user.username),
-                            props.feedback,
-                            props.reloadGeneration,
-                            async (commandId, signal) => {
-                              const result = await unblacklistAdminUser(
-                                host,
-                                commandId,
-                                prepare,
-                                signal,
-                              );
-                              return result.ok ? ok(null) : err(result.error);
-                            },
-                          );
-                          if (submitted) dialog.set(null);
-                          return;
-                        }
-                        const prepare = prepareAdminUserMutationOnce(user, action, null, null);
+                      const user: AdminUser = structuredClone(props.user);
+                      if (kind === "unblacklist") {
+                        const prepare = prepareAdminUserUnblacklistOnce(user);
                         const submitted = runUserAction(
                           owner,
                           userCommandEntity(user.id),
                           adminUserDialogKindTitle(kind, user.username),
                           props.feedback,
                           props.reloadGeneration,
-                          async (commandId, signal) => {
-                            const result = await mutateAdminUser(host, commandId, prepare, signal);
-                            return result.ok ? ok(result.value.generated_key) : err(result.error);
-                          },
-                          { keyVisibility },
+                          async (commandId, signal) =>
+                            withoutKey(
+                              await unblacklistAdminUser(host, commandId, prepare, signal),
+                            ),
                         );
                         if (submitted) dialog.set(null);
-                      }}
-                    >
-                      {props.busy() ? t("admin-action-working") : t("admin-users-action-confirm")}
-                    </button>
-                  </DialogActions>
+                        return;
+                      }
+                      const prepare = prepareAdminUserMutationOnce(user, kind, null, null);
+                      const submitted = runUserAction(
+                        owner,
+                        userCommandEntity(user.id),
+                        adminUserDialogKindTitle(kind, user.username),
+                        props.feedback,
+                        props.reloadGeneration,
+                        async (commandId, signal) => {
+                          const result = await mutateAdminUser(host, commandId, prepare, signal);
+                          return result.ok ? ok(result.value.generated_key) : err(result.error);
+                        },
+                        { keyVisibility },
+                      );
+                      if (submitted) dialog.set(null);
+                    }}
+                  />
                 </Match>
               </Switch>
             </Dialog>
@@ -426,6 +386,36 @@ export function AdminUserRow(props: AdminUserRowProps): JSX.Element {
         </tr>
       </Show>
     </>
+  );
+}
+
+/** 操作类写命令不回传一次性 Key，只保留成败与错误码。 */
+function withoutKey(result: Result<unknown, string>): Result<null, string> {
+  return result.ok ? ok(null) : err(result.error);
+}
+
+/** 行内操作按钮；可访问名称带用户名，与其他行的同名按钮区分。 */
+function RowActionButton(props: {
+  readonly label: string;
+  readonly accessibleName: string;
+  readonly danger?: boolean;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}): JSX.Element {
+  return (
+    <button
+      aria-label={props.accessibleName}
+      type="button"
+      class={
+        props.danger === true
+          ? "ui-button ui-button--danger ui-button--sm"
+          : "ui-button ui-button--sm"
+      }
+      disabled={props.disabled}
+      onClick={() => props.onClick()}
+    >
+      {props.label}
+    </button>
   );
 }
 

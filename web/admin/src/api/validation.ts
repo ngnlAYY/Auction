@@ -419,8 +419,8 @@ function formatTimestampRfc3339(epochMillis: number, nanosecond: number): string
   );
 }
 
-/** 小数秒的 AutoSi 文本：0、3、6 或 9 位。 */
-function fractionText(nanosecond: number): string {
+/** 小数秒的 AutoSi 文本（Rust `AutoSi`）：整秒不写，否则按整毫秒、整微秒、纳秒取 3、6 或 9 位。 */
+export function fractionText(nanosecond: number): string {
   if (nanosecond === 0) {
     return "";
   }

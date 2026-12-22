@@ -10,19 +10,17 @@ import type {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { integer, jsonValue, requiredNullable, struct } from "@auction/contracts/wire";
 import { padTwo } from "@auction/contracts/wire/timestamp";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
 
-import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
+import { getAdminReceipt, invalidResponseError } from "./failure";
 import { validate as validatePagination, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
 import { parseStrictRfc3339 } from "./session-time";
-import { sendGet } from "./transport";
-import { parseLocalDatetime, validAdminTime } from "./validation";
+import { isJsonObject, parseLocalDatetime, validAdminTime } from "./validation";
 
 // 旧 audit decoder 允许响应增加字段，但所有旧必需字段仍必须显式存在并满足业务语义。
 // contracts 的 DTO 不能表达 `deserialize_required_option`，因此这里保留严格镜像：
@@ -158,39 +156,29 @@ export async function fetchAdminAudit(
     return err("invalid_query");
   }
   try {
-    const response = await sendGet(host, `/api/v1/admin/audit?${query.toString()}`, signal);
-    if (!response.ok) {
-      return err(response.error);
+    const receipt = await getAdminReceipt(
+      host,
+      `/api/v1/admin/audit?${query.toString()}`,
+      apiResponseSchema(StrictAuditPageSchema),
+      AUDIT_PAGE_FIELD_POLICY,
+      signal,
+    );
+    if (!receipt.ok) {
+      return err(receipt.error);
     }
-    if (response.value.status < 200 || response.value.status >= 300) {
-      return err(await responseError(response.value, signal, host));
-    }
-    const decoded = decodeAuditPage(response.value, page, pageSize);
-    return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+    const decoded = decodeAuditPage(receipt.value.data, page, pageSize);
+    return decoded.ok ? ok(decoded.value) : err(invalidResponseError(decoded.error));
   } catch {
     return err("network_error");
   }
 }
 
-/** `decodeAdminReceipt` 已上报并返回 `invalid_response`；组合校验失败在这里补报一次。 */
-function decodeFailureCode(error: string): string {
-  return error === "invalid_response" ? error : invalidResponseError(error);
-}
-
+/** 页级组合校验；失败原因由调用方统一上报并投影为 `invalid_response`。 */
 function decodeAuditPage(
-  response: TransportResponse,
+  data: v.InferOutput<typeof StrictAuditPageSchema>,
   requestedPage: number,
   requestedSize: number,
 ): Result<AdminAuditPage, string> {
-  const receipt = decodeAdminReceipt(
-    response,
-    apiResponseSchema(StrictAuditPageSchema),
-    AUDIT_PAGE_FIELD_POLICY,
-  );
-  if (!receipt.ok) {
-    return err(receipt.error);
-  }
-  const data = receipt.value.data;
   if (
     !validPageEcho(
       requestedPage,
@@ -303,10 +291,6 @@ function appendTimeFilter(query: URLSearchParams, key: string, value: string): b
   }
   appendFilter(query, key, absolute);
   return true;
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const NANOS_PER_SECOND = 1_000_000_000n;

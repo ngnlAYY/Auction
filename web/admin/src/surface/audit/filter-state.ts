@@ -7,6 +7,7 @@ import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import {
   type AdminAuditFilter,
   adminAuditFilterAbsoluteTime,
+  adminAuditFilterDefault,
   adminAuditFilterNormalizeText,
 } from "../../api/audit";
 import { parseStrictRfc3339 } from "../../api/session-time";
@@ -14,9 +15,7 @@ import { datetimeLocalValue } from "../../api/validation";
 import {
   type FilterValue,
   filterValueAppendPairs,
-  filterValueErrorValues,
   filterValueFromText,
-  filterValueInputValue,
   filterValueRestore,
   filterValueText,
   normalizeFilterInput,
@@ -59,21 +58,9 @@ export const AUDIT_ADVANCED_FIELDS = [
   "to",
 ] as const satisfies readonly AuditField[];
 
-type AuditFilterValues = readonly [
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-  FilterValue,
-];
-
 /** 审计地址与表单的筛选状态，只有每个字段都有效时才构造 API 筛选。 */
 export interface AuditFilterState {
-  readonly values: AuditFilterValues;
+  readonly values: Readonly<Record<AuditField, FilterValue>>;
 }
 
 /** 闭集字段的允许值；自由文本字段返回 `null`。 */
@@ -122,11 +109,6 @@ export function auditFieldNames(field: AuditField): readonly [string, string] {
   }
 }
 
-/** 字段在冻结顺序中的下标；顺序唯一来源是 `AUDIT_FIELDS`。 */
-export function auditFieldIndex(field: AuditField): number {
-  return AUDIT_FIELDS.indexOf(field);
-}
-
 /** 按字段规则裁剪并校验；返回 `null` 表示该值不能用于请求。 */
 export function auditFieldNormalize(field: AuditField, value: string): string | null {
   switch (field) {
@@ -158,60 +140,51 @@ export function auditFieldNormalize(field: AuditField, value: string): string | 
   }
 }
 
-/** 空文本筛选。 */
-export const auditTextFilter = filterValueFromText;
+/** 字段在 API 筛选里的属性名。 */
+const FILTER_KEYS: Readonly<Record<AuditField, keyof AdminAuditFilter>> = {
+  actor: "actor",
+  entity: "entity",
+  action: "action",
+  request_id: "requestId",
+  actor_type: "actorType",
+  source: "source",
+  result: "result",
+  from: "occurredFrom",
+  to: "occurredTo",
+};
+
+/** 按字段逐项取值生成状态。 */
+function stateFrom(value: (field: AuditField) => FilterValue): AuditFilterState {
+  return {
+    values: {
+      actor: value("actor"),
+      entity: value("entity"),
+      action: value("action"),
+      request_id: value("request_id"),
+      actor_type: value("actor_type"),
+      source: value("source"),
+      result: value("result"),
+      from: value("from"),
+      to: value("to"),
+    },
+  };
+}
 
 /** 默认的九项空筛选。 */
 export function auditFilterStateDefault(): AuditFilterState {
-  return {
-    values: [
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-      auditTextFilter(""),
-    ],
-  };
+  return stateFrom(() => filterValueFromText(""));
 }
 
 /** 提交后的 API 筛选转换为地址状态；先按 Rust 的 `From` 实现去掉文本首尾空白。 */
 export function auditFilterStateFromFilter(filter: AdminAuditFilter): AuditFilterState {
   const normalized: AdminAuditFilter = { ...filter };
   adminAuditFilterNormalizeText(normalized);
-  return {
-    values: [
-      auditTextFilter(normalized.actor),
-      auditTextFilter(normalized.entity),
-      auditTextFilter(normalized.action),
-      auditTextFilter(normalized.requestId),
-      auditTextFilter(normalized.actorType),
-      auditTextFilter(normalized.source),
-      auditTextFilter(normalized.result),
-      auditTextFilter(normalized.occurredFrom),
-      auditTextFilter(normalized.occurredTo),
-    ],
-  };
+  return stateFrom((field) => filterValueFromText(normalized[FILTER_KEYS[field]]));
 }
 
 /** 从地址栏恢复九项筛选；重复键或非法值保留为不可请求的 `invalid`。 */
 export function auditFilterStateRestore(pairs: readonly QueryPair[]): AuditFilterState {
-  return {
-    values: [
-      restoreField(pairs, "actor"),
-      restoreField(pairs, "entity"),
-      restoreField(pairs, "action"),
-      restoreField(pairs, "request_id"),
-      restoreField(pairs, "actor_type"),
-      restoreField(pairs, "source"),
-      restoreField(pairs, "result"),
-      restoreField(pairs, "from"),
-      restoreField(pairs, "to"),
-    ],
-  };
+  return stateFrom((field) => restoreField(pairs, field));
 }
 
 /** 写回地址栏时按九字段顺序追加；非法原值一个都不丢弃。 */
@@ -219,65 +192,24 @@ export function auditFilterStateAppendPairs(
   state: AuditFilterState,
   pairs: [string, string][],
 ): void {
-  for (const [index, field] of AUDIT_FIELDS.entries()) {
-    const value = state.values[index];
-    if (value !== undefined) {
-      filterValueAppendPairs(value, pairs, auditFieldNames(field)[0]);
-    }
+  for (const field of AUDIT_FIELDS) {
+    filterValueAppendPairs(state.values[field], pairs, auditFieldNames(field)[0]);
   }
 }
 
-/** 只有九项全部有效时才构造 API 筛选。 */
+/** 只有九项全部有效时才构造 API 筛选；返回按字段顺序遇到的第一个无效项。 */
 export function auditFilterStatePrepare(
   state: AuditFilterState,
 ): Result<AdminAuditFilter, AuditField> {
-  const actor = prepareField(state, "actor");
-  if (!actor.ok) {
-    return actor;
+  const filter = adminAuditFilterDefault();
+  for (const field of AUDIT_FIELDS) {
+    const prepared = prepareField(state, field);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    filter[FILTER_KEYS[field]] = prepared.value;
   }
-  const entity = prepareField(state, "entity");
-  if (!entity.ok) {
-    return entity;
-  }
-  const action = prepareField(state, "action");
-  if (!action.ok) {
-    return action;
-  }
-  const requestId = prepareField(state, "request_id");
-  if (!requestId.ok) {
-    return requestId;
-  }
-  const actorType = prepareField(state, "actor_type");
-  if (!actorType.ok) {
-    return actorType;
-  }
-  const source = prepareField(state, "source");
-  if (!source.ok) {
-    return source;
-  }
-  const result = prepareField(state, "result");
-  if (!result.ok) {
-    return result;
-  }
-  const occurredFrom = prepareField(state, "from");
-  if (!occurredFrom.ok) {
-    return occurredFrom;
-  }
-  const occurredTo = prepareField(state, "to");
-  if (!occurredTo.ok) {
-    return occurredTo;
-  }
-  return ok({
-    actor: actor.value,
-    entity: entity.value,
-    action: action.value,
-    requestId: requestId.value,
-    actorType: actorType.value,
-    source: source.value,
-    result: result.value,
-    occurredFrom: occurredFrom.value,
-    occurredTo: occurredTo.value,
-  });
+  return ok(filter);
 }
 
 /** 读取请求使用的 API 筛选；任一字段无效时返回 `null`。 */
@@ -286,40 +218,19 @@ export function auditFilterStateRequest(state: AuditFilterState): AdminAuditFilt
   return prepared.ok ? prepared.value : null;
 }
 
-/** 替换单个字段，其余字段保持原引用；槽位由 `auditFieldIndex` 决定，避免与 `AUDIT_FIELDS` 漂移。 */
+/** 替换单个字段，其余字段保持原引用。 */
 export function auditFilterStateWithValue(
   state: AuditFilterState,
   field: AuditField,
   value: FilterValue,
 ): AuditFilterState {
-  const index = auditFieldIndex(field);
-  return {
-    values: [
-      index === 0 ? value : state.values[0],
-      index === 1 ? value : state.values[1],
-      index === 2 ? value : state.values[2],
-      index === 3 ? value : state.values[3],
-      index === 4 ? value : state.values[4],
-      index === 5 ? value : state.values[5],
-      index === 6 ? value : state.values[6],
-      index === 7 ? value : state.values[7],
-      index === 8 ? value : state.values[8],
-    ],
-  };
+  return { values: { ...state.values, [field]: value } };
 }
 
 /** 与 Rust 的 `PartialEq` 对应；非法字段比较每个原始值。 */
 export function auditFilterStateEquals(left: AuditFilterState, right: AuditFilterState): boolean {
-  return left.values.every((value, index) => filterValueEquals(value, right.values[index]));
+  return AUDIT_FIELDS.every((field) => filterValueEquals(left.values[field], right.values[field]));
 }
-
-/** `Text` 字段的文本；`Invalid` 不能派生出任何请求或已应用条件。 */
-export const auditFilterValueText = filterValueText;
-
-export const auditFilterValueInput = filterValueInputValue;
-
-/** 获得错误区域要显示的原值；提交校验失败的草稿也走同一路径。 */
-export const auditFilterValueErrorValues = filterValueErrorValues;
 
 /** 本地文本只作为输入框显示值；未编辑的时间边界仍按链接里的精确时刻提交。 */
 export function auditTimeInput(value: string): string {
@@ -335,11 +246,7 @@ function restoreField(pairs: readonly QueryPair[], field: AuditField): FilterVal
 }
 
 function prepareField(state: AuditFilterState, field: AuditField): Result<string, AuditField> {
-  const value = state.values[auditFieldIndex(field)];
-  if (value === undefined) {
-    return err(field);
-  }
-  const text = auditFilterValueText(value);
+  const text = filterValueText(state.values[field]);
   if (text === null) {
     return err(field);
   }
@@ -347,8 +254,8 @@ function prepareField(state: AuditFilterState, field: AuditField): Result<string
   return normalized === null ? err(field) : ok(normalized);
 }
 
-function filterValueEquals(left: FilterValue, right: FilterValue | undefined): boolean {
-  if (right === undefined || left.kind !== right.kind) {
+function filterValueEquals(left: FilterValue, right: FilterValue): boolean {
+  if (left.kind !== right.kind) {
     return false;
   }
   if (left.kind === "text" && right.kind === "text") {

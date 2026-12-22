@@ -4,7 +4,7 @@
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { rustTrim } from "@auction/web-shared/text";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -69,32 +69,20 @@ export function FeedbackDispositionDialog(props: {
           {t("feedback-note-invalid", { maximum: String(MAX_FEEDBACK_NOTE_BYTES) })}
         </p>
       </Show>
-      <div class="ui-dialog__actions">
-        <button
-          class="ui-button"
-          type="button"
-          disabled={props.blocked}
-          autofocus
-          onClick={() => props.onClose()}
-        >
-          {t("feedback-cancel")}
-        </button>
-        <button
-          class={[
-            "ui-button",
-            props.disposition === "resolved" ? "ui-button--primary" : "ui-button--danger",
-          ]}
-          type="button"
-          disabled={props.blocked || invalid()}
-          onClick={() => {
-            if (!invalid()) {
-              props.onConfirm(trimmed());
-            }
-          }}
-        >
-          {t("feedback-confirm")}
-        </button>
-      </div>
+      <ConfirmActions
+        cancelLabel={t("feedback-cancel")}
+        cancelDisabled={props.blocked}
+        autofocusCancel={true}
+        onCancel={() => props.onClose()}
+        confirmLabel={t("feedback-confirm")}
+        tone={props.disposition === "resolved" ? "primary" : "danger"}
+        confirmDisabled={props.blocked || invalid()}
+        onConfirm={() => {
+          if (!invalid()) {
+            props.onConfirm(trimmed());
+          }
+        }}
+      />
     </Dialog>
   );
 }

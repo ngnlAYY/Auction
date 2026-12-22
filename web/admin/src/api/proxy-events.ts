@@ -10,10 +10,9 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
-import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
+import { getAdminReceipt, invalidResponseError } from "./failure";
 import { validate, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import { sendGet } from "./transport";
 import { MAX_JSON_SAFE_INTEGER, validAdminTime, validSafeText } from "./validation";
 
 /** 一条代理事件安全投影；不含代理密钥或原始请求正文。 */
@@ -52,17 +51,12 @@ export async function fetchAdminProxyEvents(
     return err("invalid_request");
   }
   const url = `/api/v1/admin/lots/${encodeURIComponent(lotId)}/proxy-events?page=${page}&page_size=${pageSize}`;
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (response.value.status < 200 || response.value.status > 299) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const receipt = decodeAdminReceipt(
-    response.value,
+  const receipt = await getAdminReceipt(
+    host,
+    url,
     apiResponseSchema(AdminProxyEventListResponseSchema),
     ADMIN_PROXY_EVENT_LIST_FIELD_POLICY,
+    signal,
   );
   if (!receipt.ok) {
     return err(receipt.error);

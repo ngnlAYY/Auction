@@ -17,19 +17,15 @@ import {
 } from "@auction/contracts/dto/admin/alerts";
 import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { decode } from "@auction/contracts/wire";
-import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
-import { parseJson } from "@auction/web-shared/net/wire";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import {
-  type AdminApiFailure,
   type AdminWriteFailure,
   type AdminWriteNotSent,
-  adminApiFailureClient,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseFailure,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -38,7 +34,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
@@ -111,11 +106,21 @@ export async function fetchAdminAlerts(
   if (!url.ok) {
     return err(url.error);
   }
-  const response = await sendAlertRequest(host, url.value, signal);
-  if (!response.ok) {
-    return err(response.error.code);
+  const receipt = await getAdminReceipt(
+    host,
+    url.value,
+    apiResponseSchema(AdminAlertListResponseSchema),
+    ADMIN_INTEGER_FIELD_POLICY,
+    signal,
+  );
+  if (!receipt.ok) {
+    return err(receipt.error);
   }
-  return decodeAlertPage(response.value.text(), status, page, pageSize);
+  const pageData = receipt.value.data;
+  if (!validAlertPage(status, page, pageSize, pageData)) {
+    return err(invalidResponseError("alert page"));
+  }
+  return ok(pageData);
 }
 
 function alertListUrl(status: string, page: number, pageSize: number): Result<string, string> {
@@ -129,27 +134,6 @@ function alertListUrl(status: string, page: number, pageSize: number): Result<st
   return ok(
     `/api/v1/admin/alerts?status=${status}&page=${page}&page_size=${pageSize}&include=incident_generation`,
   );
-}
-
-function decodeAlertPage(
-  body: string,
-  status: string,
-  page: number,
-  pageSize: number,
-): Result<AdminAlertPage, string> {
-  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
-  if (!parsed.ok) {
-    return err(invalidResponseError(parsed.error));
-  }
-  const decoded = decode(apiResponseSchema(AdminAlertListResponseSchema), parsed.value);
-  if (!decoded.ok) {
-    return err(invalidResponseError(decoded));
-  }
-  const pageData = decoded.value.data;
-  if (!validAlertPage(status, page, pageSize, pageData)) {
-    return err(invalidResponseError("alert page"));
-  }
-  return ok(pageData);
 }
 
 /**
@@ -206,26 +190,17 @@ export async function fetchAdminWebhooks(
     return err("invalid_request");
   }
   const url = `/api/v1/admin/alerts/webhooks?limit=${limit}`;
-  const response = await sendAlertRequest(host, url, signal);
-  if (!response.ok) {
-    return err(response.error.code);
+  const receipt = await getAdminReceipt(
+    host,
+    url,
+    apiResponseSchema(AdminAlertWebhookListResponseSchema),
+    ADMIN_INTEGER_FIELD_POLICY,
+    signal,
+  );
+  if (!receipt.ok) {
+    return err(receipt.error);
   }
-  return decodeWebhookPage(response.value.text(), limit);
-}
-
-function decodeWebhookPage(
-  body: string,
-  limit: number,
-): Result<readonly AdminAlertWebhook[], string> {
-  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
-  if (!parsed.ok) {
-    return err(invalidResponseError(parsed.error));
-  }
-  const decoded = decode(apiResponseSchema(AdminAlertWebhookListResponseSchema), parsed.value);
-  if (!decoded.ok) {
-    return err(invalidResponseError(decoded));
-  }
-  const page = decoded.value.data;
+  const page = receipt.value.data;
   if (
     page.entries.length > limit ||
     page.entries.some(
@@ -247,26 +222,17 @@ export async function fetchAdminPendingCounts(
   host: AdminSessionHost,
   signal: AbortSignal,
 ): Promise<Result<AdminPendingCounts, string>> {
-  const response = await sendGet(
+  const receipt = await getAdminReceipt(
     host,
     "/api/v1/admin/pending-counts?include=settlement_returns,feedback",
+    apiResponseSchema(AdminPendingCountsResponseSchema),
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
-  if (!response.ok) {
-    return err(response.error);
+  if (!receipt.ok) {
+    return err(receipt.error);
   }
-  if (!isResponseOk(response.value.status)) {
-    return err((await responseFailure(response.value, signal, host)).code);
-  }
-  const parsed = parseJson(response.value.text(), ADMIN_INTEGER_FIELD_POLICY);
-  if (!parsed.ok) {
-    return err(invalidResponseError(parsed.error));
-  }
-  const decoded = decode(apiResponseSchema(AdminPendingCountsResponseSchema), parsed.value);
-  if (!decoded.ok) {
-    return err(invalidResponseError(decoded));
-  }
-  const counts = decoded.value.data;
+  const counts = receipt.value.data;
   if (!validPendingCounts(counts)) {
     return err(invalidResponseError("pending counts"));
   }
@@ -412,21 +378,6 @@ function decodeAlertReceipt(
     return err(writeOutcomeUnknown(invalidResponseError("alert command")));
   }
   return ok(result);
-}
-
-async function sendAlertRequest(
-  host: AdminSessionHost,
-  url: string,
-  signal: AbortSignal,
-): Promise<Result<TransportResponse, AdminApiFailure>> {
-  const response = await sendGet(host, url, signal);
-  if (!response.ok) {
-    return err(adminApiFailureClient(response.error));
-  }
-  if (!isResponseOk(response.value.status)) {
-    return err(await responseFailure(response.value, signal, host));
-  }
-  return ok(response.value);
 }
 
 /** 告警列表条目的失败关闭谓词；未知严重度、来源或缺失事件代数都不进入活动视图。 */

@@ -6,7 +6,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskScope } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
-import { Dialog } from "@auction/web-shared/ui/components/dialog";
+import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -214,30 +214,21 @@ export function PendingCommandNotices(props: { readonly host: PendingCommandHost
           >
             {commandIdentity(entry().identity)}
             <p>{t("admin-pending-abandon-detail")}</p>
-            <div class="ui-dialog__actions">
-              <button
-                type="button"
-                class="ui-button"
-                autofocus={true}
-                onClick={() => confirmAbandon.set(null)}
-              >
-                {t("admin-pending-keep")}
-              </button>
-              <button
-                type="button"
-                class="ui-button ui-button--danger"
-                onClick={() => {
-                  const commandId = entry().identity.commandId;
-                  const focus = focusTargetsAfter(props.host, commandId);
-                  confirmAbandon.set(null);
-                  if (props.host.abandon(commandId)) {
-                    focusAfterRemoval(tasks, focus);
-                  }
-                }}
-              >
-                {t("admin-pending-abandon-confirm")}
-              </button>
-            </div>
+            <ConfirmActions
+              cancelLabel={t("admin-pending-keep")}
+              autofocusCancel={true}
+              onCancel={() => confirmAbandon.set(null)}
+              confirmLabel={t("admin-pending-abandon-confirm")}
+              tone="danger"
+              onConfirm={() => {
+                const commandId = entry().identity.commandId;
+                const focus = focusTargetsAfter(props.host, commandId);
+                confirmAbandon.set(null);
+                if (props.host.abandon(commandId)) {
+                  focusAfterRemoval(tasks, focus);
+                }
+              }}
+            />
           </Dialog>
         )}
       </Show>

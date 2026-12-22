@@ -54,6 +54,11 @@ function directed(ordering: number, direction: SortDirection): number {
   return direction === "asc" ? ordering : -ordering;
 }
 
+/** 数值列的比较。 */
+export function compareNumber(left: number, right: number): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 /**
  * 对当前页行排序：`column` 为空时保持服务端原始顺序；`compare` 对未知列返回
  * `0`，稳定排序因此保留这些行的原始相对顺序。
@@ -155,7 +160,7 @@ export function SortableTh(props: {
   /** 点击后回调下一排序状态（列标识 + 方向）。 */
   readonly onSort: (value: [string, SortDirection]) => void;
   /** 附加在 `th` 上的样式类。 */
-  readonly class?: string;
+  readonly class?: string | undefined;
   /** 采用可排序表格的 ARIA 约定，在未选中的列上省略 `aria-sort`。 */
   readonly omitInactiveAriaSort?: boolean;
 }): JSX.Element {
@@ -187,5 +192,29 @@ export function SortableTh(props: {
         {props.label}
       </button>
     </th>
+  );
+}
+
+/** 连续的可排序表头；列清单与 `MobileSortControl` 共用，`classes` 按列标识给出 `th` 类名。 */
+export function SortableHeaders(props: {
+  readonly columns: readonly (readonly [string, string])[];
+  readonly sort: string;
+  readonly direction: SortDirection;
+  readonly onSort: (value: [string, SortDirection]) => void;
+  readonly classes?: Readonly<Record<string, string>>;
+}): JSX.Element {
+  return (
+    <For each={props.columns} keyed={false}>
+      {(column) => (
+        <SortableTh
+          column={column()[0]}
+          label={column()[1]}
+          active={props.sort}
+          direction={props.direction}
+          onSort={(value) => props.onSort(value)}
+          class={props.classes?.[column()[0]]}
+        />
+      )}
+    </For>
   );
 }

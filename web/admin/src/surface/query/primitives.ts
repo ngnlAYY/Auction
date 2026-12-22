@@ -1,7 +1,7 @@
 // 各列表页共用的 query 原语：取值、页码、闭集枚举、自由文本、排序、轮询间隔与 UUID 校验。
 // 校验失败的地址栏值一律回退到「未设置」，不把畸形文本转发给 API。
 
-import type { QueryPair } from "@auction/web-shared/net/query";
+import { type QueryPair, type QueryState, useQueryState } from "@auction/web-shared/net/query";
 import { hasControlCharacter, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -119,6 +119,42 @@ export function pushSort(pairs: QueryPair[], sort: string, direction: SortDirect
   if (directionValue !== null) {
     pairs.push(["dir", directionValue]);
   }
+}
+
+/** “状态闭集 + 页码”列表页的查询。 */
+export interface StatusPageQuery<S extends string> {
+  readonly status: S;
+  /** 共享页码原语保留完整 `i64` 文本；不可请求的页码由 API 的偏移上限拒绝。 */
+  readonly page: bigint;
+}
+
+/**
+ * 状态闭集与缺省值决定的一组查询操作。非法状态与页码分别回退缺省值与第一页，缺省状态不写
+ * 地址栏；页码不算筛选，清除筛选同时回到第一页。
+ */
+export function statusPageQuery<S extends string>(values: readonly S[], fallback: S) {
+  const keys: readonly string[] = ["status", "page"];
+  // 未知值返回 `null`，由调用方决定回退或忽略。
+  const choice = (value: string): S | null => values.find((status) => status === value) ?? null;
+  const parse = (pairs: readonly QueryPair[]): StatusPageQuery<S> => ({
+    status: choice(pairValue(pairs, "status") ?? "") ?? fallback,
+    page: parsePage(pairs, "page"),
+  });
+  const serialize = (query: StatusPageQuery<S>): readonly QueryPair[] => {
+    const pairs: QueryPair[] = [];
+    if (query.status !== fallback) {
+      pairs.push(["status", query.status]);
+    }
+    pushPage(pairs, "page", query.page);
+    return pairs;
+  };
+  return {
+    choice,
+    filtered: (query: StatusPageQuery<S>): boolean => query.status !== fallback,
+    cleared: (): StatusPageQuery<S> => ({ status: fallback, page: 1n }),
+    useState: (): QueryState<StatusPageQuery<S>> =>
+      useQueryState(keys, parse, serialize, { sameAddress: "write" }),
+  };
 }
 
 /** 只接受规范 UUID；长度与字符集不符时按未设置处理，避免用地址栏文本扫描。 */

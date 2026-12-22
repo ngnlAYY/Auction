@@ -57,6 +57,7 @@ import {
   sendPreparedJsonWrite,
 } from "./transport";
 import {
+  isJsonObject,
   MAX_JSON_SAFE_INTEGER,
   validAdminTime,
   validCount,
@@ -569,9 +570,4 @@ function validEquipmentId(id: string): boolean {
 
 function inClosedSet(values: readonly string[], value: string): boolean {
   return values.some((candidate) => candidate === value);
-}
-
-/** `serde_json::Value::is_object`：普通对象，不是 `null` 或数组。 */
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

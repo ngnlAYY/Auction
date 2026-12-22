@@ -4,7 +4,7 @@
 import { unreachable } from "@auction/web-shared/result";
 import { type AdminSession, adminSessionSameIdentity } from "../../../api/session";
 import { activityDelay, estimatedExpirationMillis, renewalTimingFromSession } from "../activity";
-import { isNewerProjection, sessionCheckDelay, sessionLifetimeMillis } from "./deadlines";
+import { f64Max, isNewerProjection, sessionCheckDelay, sessionLifetimeMillis } from "./deadlines";
 import { type Actions, commitDraft, type Draft, stateDraft } from "./draft";
 import {
   type CheckReason,
@@ -544,17 +544,6 @@ function finishRenewal(
     default:
       unreachable(outcome);
   }
-}
-
-/** Rust `f64::max`：任一参数为 NaN 时取另一个；`Math.max` 会把另一方也变成 NaN。 */
-function f64Max(left: number, right: number): number {
-  if (Number.isNaN(left)) {
-    return right;
-  }
-  if (Number.isNaN(right)) {
-    return left;
-  }
-  return Math.max(left, right);
 }
 
 function applyRenewal(draft: Draft, session: AdminSession, sent: Cookie, actions: Actions): void {

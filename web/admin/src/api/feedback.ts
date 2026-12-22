@@ -12,17 +12,14 @@ import {
 } from "@auction/contracts/dto/admin/feedback";
 import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { decode } from "@auction/contracts/wire";
-import { isResponseOk } from "@auction/web-shared/net/transport";
-import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
   decodeAdminReceipt,
+  getAdminReceipt,
   invalidResponseError,
-  responseFailure,
   writeNotSent,
   writeOutcomeUnknown,
 } from "./failure";
@@ -31,7 +28,6 @@ import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
-  sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
 import { parseRustUuid, rustUuidIsNil } from "./uuid";
@@ -88,36 +84,18 @@ export async function fetchAdminFeedback(
   if (filter === undefined) {
     return err("invalid_request");
   }
-  const response = await sendGet(
+  const receipt = await getAdminReceipt(
     host,
     `/api/v1/admin/feedback?status=${filter}&page=${page}&page_size=${pageSize}`,
+    apiResponseSchema(AdminFeedbackListResponseSchema),
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
-  if (!response.ok) {
-    return err(response.error);
+  if (!receipt.ok) {
+    return err(receipt.error);
   }
-  if (!isResponseOk(response.value.status)) {
-    return err((await responseFailure(response.value, signal, host)).code);
-  }
-  return decodeFeedbackPage(response.value.text(), filter, page, pageSize);
-}
-
-function decodeFeedbackPage(
-  body: string,
-  status: AdminFeedbackStatus,
-  page: number,
-  pageSize: number,
-): Result<AdminFeedbackPage, string> {
-  const parsed = parseJson(body, ADMIN_INTEGER_FIELD_POLICY);
-  if (!parsed.ok) {
-    return err(invalidResponseError(parsed.error));
-  }
-  const decoded = decode(apiResponseSchema(AdminFeedbackListResponseSchema), parsed.value);
-  if (!decoded.ok) {
-    return err(invalidResponseError(decoded));
-  }
-  const data = decoded.value.data;
-  if (!validFeedbackPage(status, page, pageSize, data)) {
+  const data = receipt.value.data;
+  if (!validFeedbackPage(filter, page, pageSize, data)) {
     return err(invalidResponseError("feedback page"));
   }
   return ok(data);

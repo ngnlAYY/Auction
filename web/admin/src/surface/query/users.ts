@@ -7,9 +7,8 @@ import {
   useQueryState,
   writeQueryPairs,
 } from "@auction/web-shared/net/query";
-import { unreachable } from "@auction/web-shared/result";
 
-import type { AdminUserStatusFilter } from "../../api/users";
+import { type AdminUserStatusFilter, adminUserStatusFilterAsQuery } from "../../api/users";
 import type { SortDirection } from "../sort";
 import { USER_NAME_BYTES } from "../users/fields";
 import {
@@ -95,20 +94,6 @@ export function usersQueryCorrectPage(
   return true;
 }
 
-/** 状态筛选序列化：`all` 是默认值，不写地址栏。 */
-function usersStatusValue(status: AdminUserStatusFilter): "active" | "blacklisted" | null {
-  switch (status) {
-    case "all":
-      return null;
-    case "active":
-      return "active";
-    case "blacklisted":
-      return "blacklisted";
-    default:
-      return unreachable(status);
-  }
-}
-
 function parseUsersQuery(pairs: readonly QueryPair[]): UsersQuery {
   return {
     name: parseText(pairs, "name", USER_NAME_BYTES),
@@ -119,7 +104,8 @@ function parseUsersQuery(pairs: readonly QueryPair[]): UsersQuery {
   };
 }
 
-function parseUsersStatus(value: string | null): AdminUserStatusFilter {
+/** 只认两个明确取值，其余一律回到全部用户；地址栏与状态下拉共用。 */
+export function parseUsersStatus(value: string | null): AdminUserStatusFilter {
   if (value === "active") {
     return "active";
   }
@@ -132,7 +118,7 @@ function parseUsersStatus(value: string | null): AdminUserStatusFilter {
 function serializeUsersQuery(query: UsersQuery): readonly QueryPair[] {
   const pairs: QueryPair[] = [];
   pushText(pairs, "name", query.name);
-  const status = usersStatusValue(query.status);
+  const status = adminUserStatusFilterAsQuery(query.status);
   if (status !== null) {
     pairs.push(["status", status]);
   }

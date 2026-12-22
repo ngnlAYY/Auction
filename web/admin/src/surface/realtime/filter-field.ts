@@ -2,7 +2,7 @@
 
 import type { QueryPair } from "@auction/web-shared/net/query";
 import { err, type Result, unreachable } from "@auction/web-shared/result";
-import { isRustWhitespaceCode, rustTrim } from "@auction/web-shared/text";
+import { hasControlCharacter, isRustWhitespaceCode, rustTrim } from "@auction/web-shared/text";
 
 import { validSafeText } from "../../api/validation";
 
@@ -88,7 +88,7 @@ export function filterValueAppendPairs(value: FilterValue, pairs: QueryPair[], k
 /** 浏览器会净化部分控制字符，须在裁剪空白之前拒绝它们。 */
 export function normalizeFilterInput(input: string): string | null {
   // Rust 的 `char::is_control` 是 Unicode 类别 Cc；在裁剪之前检查。
-  if (/\p{Cc}/u.test(input)) {
+  if (hasControlCharacter(input)) {
     return null;
   }
   return rustTrim(input);

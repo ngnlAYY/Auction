@@ -17,7 +17,7 @@ import {
 } from "../../../api/auctions";
 import type { AdminSessionHost } from "../../../api/session";
 import { parseStrictRfc3339 } from "../../../api/session-time";
-import { datetimeLocalValue } from "../../../api/validation";
+import { datetimeLocalValue, fractionText } from "../../../api/validation";
 import { useAdminSessionHost } from "../../auth/shell";
 import { type PendingCommands, requirePendingCommands, setIfAlive } from "../../pending";
 import { PendingCommandPanel } from "../../pending/panel";
@@ -25,15 +25,12 @@ import { FieldError } from "../../validation";
 import {
   closeEditDraft,
   closeMatchingDraft,
-  DraftFeedback,
+  DraftDialogFooter,
   type DraftRead,
-  DraftRefreshButton,
   type DraftWriteFeedback,
-  draftReadIsReady,
-  draftReadRetryAfterClose,
-  draftReadVersionChanged,
   focusDraftFieldAfterRender,
   observeDraftWrite,
+  useDraftWriteState,
 } from "../editor";
 import {
   currentTimeMillis,
@@ -73,28 +70,15 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
         const sequence = createValueMemo(() => openDraft().sequence);
         const mode = createValueMemo(() => openDraft().mode);
         const entity = createValueMemo(() => `auction:${auctionId()}`);
-        const blocked = createValueMemo(() => owner.contains(entity()));
-        const busy = createValueMemo(() => owner.isBusy(entity()));
-        const failure = createValueMemo(() => feedback());
-        const conflict = createValueMemo(() => {
-          if (blocked()) {
-            return false;
-          }
-          return (
-            failure()?.staleWrite === true ||
-            draftReadVersionChanged(props.read, openDraft().stateVersion, props.latestVersion)
-          );
+        const state = useDraftWriteState({
+          owner,
+          entity,
+          read: () => props.read,
+          openedVersion: () => openDraft().stateVersion,
+          latestVersion: () => props.latestVersion,
+          feedback,
         });
-        const canSubmit = createValueMemo(
-          () =>
-            draftReadIsReady(props.read) &&
-            !blocked() &&
-            !conflict() &&
-            props.latestVersion === openDraft().stateVersion,
-        );
-        const retryAfterClose = createValueMemo(() =>
-          draftReadRetryAfterClose(props.read, conflict()),
-        );
+        const { busy, blocked, conflict, canSubmit, retryAfterClose } = state;
 
         const onClose = () => {
           closeEditDraft(props.draft, props.reloadGeneration, retryAfterClose());
@@ -155,37 +139,15 @@ export function AdminAuctionScheduleDialog(props: AdminAuctionScheduleDialogProp
                   />
                 )}
               </For>
-              <Show when={!blocked()}>
-                <DraftFeedback
-                  conflict={conflict()}
-                  read={props.read}
-                  failure={failure()?.displayCode ?? null}
-                />
-              </Show>
-              <div class="ui-dialog__actions">
-                <Show when={!conflict()}>
-                  <button class="ui-button" type="button" disabled={busy()} onClick={onClose}>
-                    {t("admin-auctions-action-close")}
-                  </button>
-                </Show>
-                <Show when={!blocked()}>
-                  <DraftRefreshButton
-                    read={props.read}
-                    conflict={conflict()}
-                    reload={props.reloadGeneration}
-                    onClose={onClose}
-                  />
-                </Show>
-                <Show when={!conflict() && (!blocked() || busy())}>
-                  <button
-                    class="ui-button ui-button--primary"
-                    type="submit"
-                    disabled={!canSubmit()}
-                  >
-                    {busy() ? t("admin-action-working") : t("admin-auctions-schedule-submit")}
-                  </button>
-                </Show>
-              </div>
+              <DraftDialogFooter
+                state={state}
+                read={props.read}
+                reload={props.reloadGeneration}
+                closeLabel={t("admin-auctions-action-close")}
+                onClose={onClose}
+                submitClass="ui-button ui-button--primary"
+                submitLabel={t("admin-auctions-schedule-submit")}
+              />
             </form>
             <Show when={blocked() && !busy()}>
               <PendingCommandPanel owner={owner} />
@@ -423,22 +385,8 @@ function scheduleWireTime(value: string): string {
     `${String(date.getUTCFullYear()).padStart(4, "0")}-${padTwo(date.getUTCMonth() + 1)}` +
     `-${padTwo(date.getUTCDate())}T${padTwo(date.getUTCHours())}` +
     `:${padTwo(date.getUTCMinutes())}:${padTwo(date.getUTCSeconds())}` +
-    `${wireFraction(nanosecond)}Z`
+    `${fractionText(nanosecond)}Z`
   );
-}
-
-/** 小数秒按 Rust `AutoSi` 的规则取位：整秒、整毫秒、整微秒与纳秒各不相同。 */
-function wireFraction(nanosecond: number): string {
-  if (nanosecond === 0) {
-    return "";
-  }
-  if (nanosecond % 1_000_000 === 0) {
-    return `.${String(nanosecond / 1_000_000).padStart(3, "0")}`;
-  }
-  if (nanosecond % 1_000 === 0) {
-    return `.${String(nanosecond / 1_000).padStart(6, "0")}`;
-  }
-  return `.${String(nanosecond).padStart(9, "0")}`;
 }
 
 /** 页级重试保留首次提交的版本、UTC 值和 command_id；只有已确认成功才清空原草稿。 */

@@ -38,7 +38,6 @@ export interface PendingHarness {
 const SESSION: AdminSession = Object.freeze({
   actor: "admin",
   csrfToken: "csrf-token",
-  csrf_token: "csrf-token",
   expiresAt: 4_000_000_000n,
   absoluteExpiresAt: 4_000_000_000n,
   serverTime: 1_800_000_000n,

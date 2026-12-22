@@ -38,25 +38,23 @@ function filter(overrides: Partial<AdminAuditFilter>): AdminAuditFilter {
 }
 
 const EMPTY_FILTER = { kind: "text", value: "" } as const;
-const FILTER_ORDER: Readonly<Record<AuditField, number>> = {
-  actor: 0,
-  entity: 1,
-  action: 2,
-  request_id: 3,
-  actor_type: 4,
-  source: 5,
-  result: 6,
-  from: 7,
-  to: 8,
+const EMPTY_FILTER_VALUES: Readonly<Record<AuditField, typeof EMPTY_FILTER>> = {
+  actor: EMPTY_FILTER,
+  entity: EMPTY_FILTER,
+  action: EMPTY_FILTER,
+  request_id: EMPTY_FILTER,
+  actor_type: EMPTY_FILTER,
+  source: EMPTY_FILTER,
+  result: EMPTY_FILTER,
+  from: EMPTY_FILTER,
+  to: EMPTY_FILTER,
 };
-const EMPTY_FILTER_VALUES = Array.from({ length: 9 }, () => EMPTY_FILTER);
 
 function expectInvalidState(query: AuditQuery, field: AuditField, values: readonly string[]): void {
-  expect([...query.filter.values]).toEqual(
-    EMPTY_FILTER_VALUES.map((value, index) =>
-      index === FILTER_ORDER[field] ? { kind: "invalid", values } : value,
-    ),
-  );
+  expect(query.filter.values).toEqual({
+    ...EMPTY_FILTER_VALUES,
+    [field]: { kind: "invalid", values },
+  });
   expect(query.page).toBe(1n);
   expect(query.sort).toBe("");
   expect(query.direction).toBe("asc");

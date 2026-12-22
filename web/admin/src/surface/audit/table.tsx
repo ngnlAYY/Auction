@@ -13,7 +13,7 @@ import { For, Show } from "solid-js";
 import type { AdminAuditPage, AdminAuditRecord } from "../../api/audit";
 import { FilterEmptyState } from "../filter-empty";
 import { rustJsonText } from "../json";
-import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import { MobileSortControl, SortableHeaders, type SortDirection, sortRows } from "../sort";
 import { auditActorTypeLabel, auditResultLabel, auditResultTone, auditSourceLabel } from "./labels";
 
 /** 审计记录表格；排序只作用于服务端返回的当前页。 */
@@ -59,48 +59,12 @@ export function AuditTable(props: {
           <TableColumns layout="admin-audit" widths={[12, 13, 23, 10, 9, 10, 9, 14]} />
           <thead>
             <tr>
-              <SortableTh
-                column="at"
-                label={t("admin-audit-at")}
-                active={props.sort}
+              <SortableHeaders
+                columns={columns()}
+                sort={props.sort}
                 direction={props.direction}
                 onSort={props.onSortChange}
-                class="admin-audit-table__time"
-              />
-              <SortableTh
-                column="actor"
-                label={t("admin-audit-actor")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="action"
-                label={t("admin-audit-action")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="entity"
-                label={t("admin-audit-entity")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="source"
-                label={t("admin-audit-source")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
-              />
-              <SortableTh
-                column="result"
-                label={t("admin-audit-result")}
-                active={props.sort}
-                direction={props.direction}
-                onSort={props.onSortChange}
+                classes={{ at: "admin-audit-table__time" }}
               />
               <th scope="col">{t("admin-audit-request-id")}</th>
               <th class="admin-audit-table__metadata" scope="col">
