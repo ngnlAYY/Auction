@@ -1,6 +1,7 @@
 // 运行配置文档编辑器：读取草稿、服务端校验、确认写入与变更摘要。
 
 import type { AdminWorkerRestartStateDto } from "@auction/contracts/dto/admin/rules";
+import { WORLDS } from "@auction/contracts/dto/world";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ConfirmActions, Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -172,7 +173,7 @@ export function RuntimeConfigDocument(): JSX.Element {
   });
   const enabledWorlds = createMemo(
     () =>
-      ["main", "isekai"].filter((world) =>
+      WORLDS.filter((world) =>
         runtimeConfigFormBoolean(form(), `worlds.${world}.enabled`),
       ).length,
   );

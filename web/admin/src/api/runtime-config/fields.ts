@@ -35,14 +35,6 @@ function u64Field(object: JsonObject, key: string): number | null {
   return safeU64(object[key]);
 }
 
-/** 业务世界闭集；运行配置文档、世界对象键与邮件世界列表共用同一来源。 */
-export const RUNTIME_WORLD_IDS = ["isekai", "main"] as const;
-
-/** 业务世界 ID 的闭集判定；非字符串一律不算世界。 */
-export function isRuntimeWorldId(value: unknown): value is (typeof RUNTIME_WORLD_IDS)[number] {
-  return typeof value === "string" && (RUNTIME_WORLD_IDS as readonly string[]).includes(value);
-}
-
 /** 值必须是由字符串组成的数组。 */
 export function validStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string");

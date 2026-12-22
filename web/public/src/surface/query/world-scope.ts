@@ -1,17 +1,19 @@
 // Public 世界范围的纯函数：路由类别、地址栏读写、导航继承与页面世界按钮组。
 // 外壳提供控制器，页面内按钮组切换世界。
 
+import { isWorld, WORLDS, type World } from "@auction/contracts/dto/world";
+
 import { auctionParameter } from "./auction";
 import type { PublicBoardQuery } from "./board";
 import { publicAuctionHomeQuery } from "./links";
 import type { PublicQueryWrite } from "./state";
 
 /** 世界按钮组可表达的完整世界范围；只有跨世界页面才允许 `all`。 */
-export type WorldScope = "all" | "main" | "isekai";
+export type WorldScope = "all" | World;
 /** 路由按地址栏 world 参数的含义分为跨世界与单世界两类。 */
 export type WorldScopeFamily = "multi" | "single";
 /** 地址栏 world 参数归一化后的取值；其他输入都不能进入范围函数。 */
-export type NormalizedWorldQuery = "main" | "isekai" | null;
+export type NormalizedWorldQuery = World | null;
 
 /** 页面世界按钮组的一项；关闭的世界只能以当前地址指向的禁用项出现。 */
 export interface WorldSwitchOption {
@@ -31,11 +33,11 @@ export interface WorldSwitchInput {
 }
 
 /** 世界目录不可用时沿用原有回退，按两个冻结世界都开放处理。 */
-const FALLBACK_ENABLED_WORLDS: readonly string[] = ["main", "isekai"];
+const FALLBACK_ENABLED_WORLDS: readonly string[] = WORLDS;
 
 /** 在读取地址栏状态的边界归一化一次；未知值与空值都表示该页面自己的缺省世界。 */
 export function normalizedWorldQuery(world: string | null): NormalizedWorldQuery {
-  return world === "main" || world === "isekai" ? world : null;
+  return isWorld(world) ? world : null;
 }
 
 /** 路由名属于哪一类；`null`（未匹配）按 single。

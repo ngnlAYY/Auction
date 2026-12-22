@@ -1,5 +1,6 @@
 // 运维告警参数编辑控件。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
@@ -82,10 +83,7 @@ export function AlertsFields(): JSX.Element {
         <SelectField
           path="operations.alerts.world_id"
           label={t("admin-runtime-op-world-id")}
-          options={[
-            ["main", adminWorldLabel("main")],
-            ["isekai", adminWorldLabel("isekai")],
-          ]}
+          options={WORLDS.map((world) => [world, adminWorldLabel(world)] as const)}
         />
         <TextField path="operations.alerts.recipient" label={t("admin-runtime-op-recipient")} />
       </div>

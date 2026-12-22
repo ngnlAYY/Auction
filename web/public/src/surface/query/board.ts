@@ -4,6 +4,7 @@ import type {
   AuctionSummaryResponse,
   CurrentAuctionItemResponse,
 } from "@auction/contracts/dto/public/catalog/auction";
+import { isWorld } from "@auction/contracts/dto/world";
 import type { Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 
@@ -88,7 +89,7 @@ export function queryAuctionId(query: PublicBoardQuery): string | null {
 
 export function normalizeWorldQuery(value: string): string | null {
   const trimmed = rustTrim(value);
-  return trimmed === "main" || trimmed === "isekai" ? trimmed : null;
+  return isWorld(trimmed) ? trimmed : null;
 }
 
 export type LiveConnectionState = "connecting" | "degraded" | "live" | "manual";

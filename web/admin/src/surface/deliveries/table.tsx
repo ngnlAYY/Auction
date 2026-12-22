@@ -15,7 +15,7 @@ import type { Delivery, DeliveryPage } from "../../api/delivery/decode";
 import { type Column, DataRow, DataTable, sortByColumn } from "../data-table";
 import { FilterEmptyState } from "../filter-empty";
 import { requirePendingCommands } from "../pending";
-import { MobileSortControl, type SortDirection } from "../sort";
+import { compareNumber, MobileSortControl, type SortDirection } from "../sort";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog } from "./dialog";
 import {
@@ -216,7 +216,7 @@ function deliveryColumns(
       cellClass: "ui-table__num",
       sort: {
         key: "attempts",
-        compare: (left, right) => compareInteger(left.attempt_count, right.attempt_count),
+        compare: (left, right) => compareNumber(left.attempt_count, right.attempt_count),
       },
       cell: (delivery) => <>{delivery().attempt_count}</>,
     },
@@ -312,15 +312,5 @@ function compareOptionalInteger(left: number | null, right: number | null): numb
   if (right === null) {
     return 1;
   }
-  return compareInteger(left, right);
-}
-
-function compareInteger(left: number, right: number): number {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
+  return compareNumber(left, right);
 }

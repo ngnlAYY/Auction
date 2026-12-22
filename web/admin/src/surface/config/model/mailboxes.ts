@@ -1,5 +1,7 @@
 // 仪表盘邮箱编辑行的不可变更新。
 
+import { WORLDS } from "@auction/contracts/dto/world";
+
 import type { RuntimeConfigForm } from "./state";
 
 export const MAX_DASHBOARD_MAILBOXES = 2;
@@ -18,7 +20,7 @@ export function runtimeConfigFormAddMailbox(form: RuntimeConfigForm): RuntimeCon
     return form;
   }
   let worldId: string | null = null;
-  for (const world of ["main", "isekai"]) {
+  for (const world of WORLDS) {
     if (form.mailboxes.every((mailbox) => mailbox.worldId !== world)) {
       worldId = world;
       break;

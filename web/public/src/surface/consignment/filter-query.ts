@@ -3,6 +3,7 @@
 import type { ListingWorld } from "@auction/contracts/dto/public/consignment";
 import { consignmentTextSchema } from "@auction/contracts/dto/public/consignment/scalar";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
+import { WORLDS, type World } from "@auction/contracts/dto/world";
 import { decode } from "@auction/contracts/wire";
 import { type QueryPair, useQueryState, writeQueryPairs } from "@auction/web-shared/net/query";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -81,7 +82,7 @@ export const SORTS: readonly ConsignmentCatalogSort[] = [
 ];
 
 /** 单拍卖世界兜底按钮组展示的世界范围。 */
-export const WORLD_SCOPES: readonly WorldScope[] = ["all", "main", "isekai"];
+export const WORLD_SCOPES: readonly WorldScope[] = ["all", ...WORLDS];
 
 export const STATE_FILTER_KEYS: Record<ConsignmentPublicStateFilter, string> = {
   available: "consignment-available",
@@ -291,7 +292,7 @@ export function useConsignmentCatalogQuery() {
 }
 
 /** 两个世界的既有 Public 译文。 */
-export function consignmentWorldLabel(world: "main" | "isekai"): string {
+export function consignmentWorldLabel(world: World): string {
   return world === "main" ? t("auction-world-main") : t("auction-world-isekai");
 }
 

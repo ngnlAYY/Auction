@@ -1,5 +1,6 @@
 // Admin 拍卖列表表格与筛选器。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
@@ -172,12 +173,7 @@ function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Ele
   ]);
   return (
     <>
-      <Show
-        when={
-          props.page.capabilities.manual_intake &&
-          (props.world === "main" || props.world === "isekai")
-        }
-      >
+      <Show when={props.page.capabilities.manual_intake && isWorld(props.world)}>
         <For each={[props.world]} keyed={(worldId) => worldId}>
           {(worldId) => <AdminIntakeForm worldId={worldId()} />}
         </For>

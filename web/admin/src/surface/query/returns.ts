@@ -6,6 +6,7 @@ import {
   ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
   ADMIN_SETTLEMENT_RETURN_STATUSES,
 } from "@auction/contracts/dto/admin/returns";
+import { WORLDS } from "@auction/contracts/dto/world";
 import { type QueryPair, type QueryState, useQueryState } from "@auction/web-shared/net/query";
 
 import type { SettlementReturnFilters } from "../../api/returns";
@@ -19,9 +20,6 @@ const RETURNS_KEYS: readonly string[] = [
   "world",
   "page",
 ];
-
-/** 世界筛选闭集。 */
-const WORLDS: readonly string[] = ["main", "isekai"];
 
 /** 列表视图状态；空串表示该筛选不限。 */
 export interface ReturnsQuery {

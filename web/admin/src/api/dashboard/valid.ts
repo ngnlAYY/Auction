@@ -5,6 +5,7 @@
 // （error_code、observed_at、未知分区的 data）与带 default 的轮询 diagnostics 按“没有”处理；
 // 后端从不输出这些 null。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import { rustTrim } from "@auction/web-shared/text";
 
 import type {
@@ -53,7 +54,7 @@ function validCollectionOverdueItem(item: AdminCollectionOverdueItem): boolean {
       item.obligation_kind === "unsold_return" ||
       item.obligation_kind === "withdrawn_return" ||
       item.obligation_kind === "winner_equipment_handoff") &&
-    (item.world === "main" || item.world === "isekai") &&
+    isWorld(item.world) &&
     item.auction_sequence > 0 &&
     item.lot_number > 0 &&
     item.age_seconds >= 0 &&
