@@ -12,9 +12,8 @@ use auction_domain::{ConsignmentContractId, DeliveryId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::commands::{record_command, replay_command};
 use super::contract_allocations::{
-    AllocationRow, contract_allocation, locked_allocation, sale_facts,
+    AllocationRow, Binding, contract_allocation, locked_allocation, sale_facts,
 };
 use super::order_stage::record_stage_change;
 use super::record_only::check_mode;
@@ -27,7 +26,7 @@ use crate::database::settlement::funding::account::{
     LockedFundingAccount, check_funding_evidence, lock_funding_account, verify_locked,
 };
 use crate::database::settlement::funding::ledger::{
-    FundingEntry, allocation, complete, entry, issue, source, transfer,
+    allocation, complete, issue, record_command, replay_command, source, state_entry, transfer,
 };
 use crate::database::settlement::funding::returns::record_delivery_binding;
 use crate::database::settlement::funding::{lock_funding_worlds, storage};
@@ -226,18 +225,7 @@ pub(crate) async fn settle_dispatch_cash_sent_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     dispatch: &DispatchCash,
 ) -> Result<(), FundingError> {
-    let command = dispatch.cash(CashPhase::Spent);
-    let (account, moved) = dispatch_account(tx, &command).await?;
-    let action = phase_action(CashPhase::Spent);
-    if replay_command(tx, account.uid(), &command.mutation, action, dispatch.delivery_id).await? {
-        return Ok(());
-    }
-    bind_round(tx, &command).await?;
-    if finish(tx, account.uid(), &command, &moved, "spent").await? {
-        complete(tx, &account, &command.mutation, action, dispatch.delivery_id).await
-    } else {
-        record_command(tx, account.uid(), &command.mutation, action, dispatch.delivery_id).await
-    }
+    settle_dispatch_cash_in_tx(tx, dispatch, CashPhase::Spent).await
 }
 
 /// 现金确领证据同事务：已支出的卖款 S / 退款 P 追加一条 claimed（`remote_cash_claimed`）。
@@ -249,14 +237,28 @@ pub(crate) async fn settle_dispatch_cash_claimed_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     dispatch: &DispatchCash,
 ) -> Result<(), FundingError> {
-    let command = dispatch.cash(CashPhase::Claimed);
+    settle_dispatch_cash_in_tx(tx, dispatch, CashPhase::Claimed).await
+}
+
+/// 证据事务里推进一条派发现金腿；只由上面两个入口以 `Spent` / `Claimed` 调用。
+/// 确领证明出自调用方刚写入的已签收证据，这里不重复通用入口的远端确领核对。
+async fn settle_dispatch_cash_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    dispatch: &DispatchCash,
+    phase: CashPhase,
+) -> Result<(), FundingError> {
+    let command = dispatch.cash(phase);
     let (account, moved) = dispatch_account(tx, &command).await?;
-    let action = phase_action(CashPhase::Claimed);
+    let action = phase_action(phase);
     if replay_command(tx, account.uid(), &command.mutation, action, dispatch.delivery_id).await? {
         return Ok(());
     }
     bind_round(tx, &command).await?;
-    if claimed(tx, account.uid(), &command, &moved).await? {
+    let changed = match phase {
+        CashPhase::Claimed => claimed(tx, account.uid(), &command, &moved).await?,
+        _ => finish(tx, account.uid(), &command, &moved, "spent").await?,
+    };
+    if changed {
         complete(tx, &account, &command.mutation, action, dispatch.delivery_id).await
     } else {
         record_command(tx, account.uid(), &command.mutation, action, dispatch.delivery_id).await
@@ -376,6 +378,7 @@ async fn reserve(
                 "carrier",
                 command.contract_id,
                 Some(command.obligation_id),
+                Binding::Adopt,
             )
             .await?;
             if account.records_only() {
@@ -518,7 +521,8 @@ async fn retained(
     if row.state != "available" || row.delivery_id.is_some() || row.amount < command.amount {
         return Err(FundingError::Conflict);
     }
-    let retained = contract_allocation(tx, uid, "retained", command.contract_id, None).await?;
+    let retained =
+        contract_allocation(tx, uid, "retained", command.contract_id, None, Binding::Adopt).await?;
     transfer(tx, uid, moved, row.id, retained, command.amount).await?;
     Ok(true)
 }
@@ -544,27 +548,4 @@ async fn set_state(
         return Err(FundingError::Conflict);
     }
     Ok(())
-}
-
-async fn state_entry(
-    tx: &mut Transaction<'_, Postgres>,
-    uid: &str,
-    moved: &FundingMutation,
-    allocation_id: Uuid,
-    amount: i64,
-    kind: &str,
-) -> Result<(), FundingError> {
-    entry(
-        tx,
-        uid,
-        moved,
-        FundingEntry {
-            debit: Some(allocation_id),
-            credit: Some(allocation_id),
-            source: None,
-            amount,
-            kind,
-        },
-    )
-    .await
 }

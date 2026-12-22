@@ -55,7 +55,7 @@ pub(super) async fn restart_unstarted_take(
         return Ok(None);
     }
     let next = CaseTransition::from_case(case, SettlementReturnCaseStatus::TakePending);
-    let version = transition(
+    let progress = transition(
         tx,
         case,
         &next,
@@ -72,12 +72,7 @@ pub(super) async fn restart_unstarted_take(
         now,
     )
     .await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id: case.return_mail_id,
-        status: SettlementReturnCaseStatus::TakePending,
-        case_version: version,
-        event_kind: "take_activated",
-    }))
+    Ok(Some(progress))
 }
 
 /// 激活前冲突的案件（结果未知、动作仍是没有投递的 pending）：world 锁下按交接口径复核同邮件
@@ -102,7 +97,7 @@ pub(super) async fn hand_over_conflicted_take(
         return Ok(None);
     }
     let next = CaseTransition::from_case(case, SettlementReturnCaseStatus::TakePending);
-    let version = transition(
+    let progress = transition(
         tx,
         case,
         &next,
@@ -110,10 +105,5 @@ pub(super) async fn hand_over_conflicted_take(
         now,
     )
     .await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id: case.return_mail_id,
-        status: SettlementReturnCaseStatus::TakePending,
-        case_version: version,
-        event_kind: "take_requested",
-    }))
+    Ok(Some(progress))
 }

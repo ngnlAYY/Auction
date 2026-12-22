@@ -8,6 +8,7 @@ use auction_domain::consignment::funding::FundingMode;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use super::receipt::funding_sql_error;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::storage;
 
@@ -48,23 +49,11 @@ pub(super) async fn sale_facts(
 
 /// 持久模式码；未知值失败关闭。
 pub(super) fn parse_mode(value: &str) -> Result<FundingMode, FundingError> {
-    match value {
-        "strict_cash" => Ok(FundingMode::StrictCash),
-        "record_only" => Ok(FundingMode::RecordOnly),
-        _ => Err(FundingError::Unproven),
-    }
-}
-
-/// 模式的持久码。
-pub(super) const fn mode_code(mode: FundingMode) -> &'static str {
-    match mode {
-        FundingMode::StrictCash => "strict_cash",
-        FundingMode::RecordOnly => "record_only",
-    }
+    FundingMode::from_name(value).ok_or(FundingError::Unproven)
 }
 
 /// 一行已锁定的合同分配。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub(super) struct AllocationRow {
     pub(super) id: Uuid,
     pub(super) amount: i64,
@@ -79,7 +68,7 @@ pub(super) async fn locked_allocation(
     purpose: &str,
     contract_id: Uuid,
 ) -> Result<Option<AllocationRow>, FundingError> {
-    let row = sqlx::query(
+    sqlx::query_as::<_, AllocationRow>(
         r#"SELECT id, amount, state, delivery_id
            FROM public.settlement_funding_allocations
            WHERE uid=$1 AND purpose=$2 AND lot_id IS NULL AND consignment_contract_id=$3
@@ -90,26 +79,31 @@ pub(super) async fn locked_allocation(
     .bind(contract_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(storage)?;
-    row.map(|row| {
-        Ok(AllocationRow {
-            id: row.try_get("id").map_err(storage)?,
-            amount: row.try_get("amount").map_err(storage)?,
-            state: row.try_get("state").map_err(storage)?,
-            delivery_id: row.try_get("delivery_id").map_err(storage)?,
-        })
-    })
-    .transpose()
+    .map_err(storage)
 }
 
-/// 取得（必要时零额建立）合同分配并锁定；`obligation` 给出时与已有绑定必须一致，已有行未绑定则补绑。
+/// 已有分配行与本次义务绑定的对账方式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Binding {
+    /// 收款分账：已有绑定必须与本次逐项相同，任何不一致即冲突；插入的约束违反按寄售资金约束分类。
+    Strict,
+    /// 现金腿与退款：已有行未绑定义务时补绑，只有绑到另一义务才冲突。
+    Adopt,
+}
+
+/// 取得（必要时零额建立）合同分配并锁定；插入、冲突与锁读使用同一四列键。
 pub(super) async fn contract_allocation(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
     purpose: &str,
     contract_id: Uuid,
     obligation: Option<Uuid>,
+    binding: Binding,
 ) -> Result<Uuid, FundingError> {
+    let insert_error = match binding {
+        Binding::Strict => funding_sql_error,
+        Binding::Adopt => storage,
+    };
     sqlx::query(
         r#"INSERT INTO public.settlement_funding_allocations
                (id, uid, purpose, lot_id, obligation_id, amount, consignment_contract_id)
@@ -123,7 +117,7 @@ pub(super) async fn contract_allocation(
     .bind(contract_id)
     .execute(&mut **tx)
     .await
-    .map_err(storage)?;
+    .map_err(insert_error)?;
     let row = sqlx::query(
         r#"SELECT id, obligation_id
            FROM public.settlement_funding_allocations
@@ -138,6 +132,9 @@ pub(super) async fn contract_allocation(
     .map_err(storage)?;
     let id: Uuid = row.try_get("id").map_err(storage)?;
     let bound: Option<Uuid> = row.try_get("obligation_id").map_err(storage)?;
+    if binding == Binding::Strict {
+        return if bound == obligation { Ok(id) } else { Err(FundingError::Conflict) };
+    }
     match (bound, obligation) {
         (Some(bound), Some(wanted)) if bound != wanted => Err(FundingError::Conflict),
         (None, Some(wanted)) => {

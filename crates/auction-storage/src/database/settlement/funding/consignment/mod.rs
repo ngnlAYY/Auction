@@ -12,7 +12,6 @@ pub(crate) mod cancel_unpaid;
 pub(crate) mod cash_legs;
 pub(crate) mod certify_cod;
 mod command_ledger;
-mod commands;
 mod contract_allocations;
 mod distribution;
 pub(crate) mod fee;

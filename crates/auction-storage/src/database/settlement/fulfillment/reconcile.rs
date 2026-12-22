@@ -10,38 +10,10 @@ use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::mapping::{map_storage_error, validate_claim_identity};
+use super::mapping::map_storage_error;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::fenced_transaction::FencedTxError;
 use crate::database::repository_error;
-
-enum ReconcileTransactionError {
-    Storage(sqlx::Error),
-    Repository(auction_application::core::RepositoryError),
-    Funding(auction_application::settlement::FundingError),
-}
-
-impl ReconcileTransactionError {
-    fn retryable(&self) -> bool {
-        match self {
-            Self::Storage(error) => crate::database::observed_serialization_conflict(error),
-            Self::Funding(error) => {
-                matches!(
-                    error,
-                    auction_application::settlement::FundingError::SerializationConflict
-                )
-            }
-            Self::Repository(_) => false,
-        }
-    }
-
-    fn into_repository(self) -> auction_application::core::RepositoryError {
-        match self {
-            Self::Storage(error) => map_storage_error(error),
-            Self::Repository(error) => error,
-            Self::Funding(_) => repository_error("履约资金保护门不可用"),
-        }
-    }
-}
 
 /// 每次尝试都开启新的 Serializable 事务执行 `$body`；冲突有界重试，其余错误按分类映射。
 macro_rules! run_reconcile_transaction {
@@ -49,19 +21,19 @@ macro_rules! run_reconcile_transaction {
         crate::database::retry_serializable(
     $pool,
     auction_observability::DatabaseTransactionOwner::Fulfillment,
-            ReconcileTransactionError::retryable,
+            FencedTxError::retryable,
             || async {
                 let mut $transaction = $pool
                     .begin_serializable()
                     .await
-                    .map_err(ReconcileTransactionError::Storage)?;
+                    .map_err(FencedTxError::Storage)?;
                 let value = (async $body).await?;
-                $transaction.commit().await.map_err(ReconcileTransactionError::Storage)?;
+                $transaction.commit().await.map_err(FencedTxError::Storage)?;
                 Ok(value)
             },
         )
         .await
-        .map_err(ReconcileTransactionError::into_repository)
+        .map_err(|error| error.into_repository(map_storage_error, "履约资金保护门不可用"))
     };
 }
 
@@ -78,7 +50,7 @@ pub(super) async fn satisfy_postgres(
     claim: &SettlementFulfillmentClaim,
     proof: &SettlementFulfillmentProof,
 ) -> Result<SettlementFulfillmentReconcileResult, auction_application::core::RepositoryError> {
-    validate_claim_identity(claim)?;
+    claim.validate_identity()?;
     let Some(delivery_id) = claim.delivery_id else {
         return Err(repository_error("结算履约满足证明缺少 delivery identity"));
     };
@@ -106,7 +78,7 @@ pub(super) async fn satisfy_postgres(
     run_reconcile_transaction!(pool, transaction, {
         let protected = super::internal::lock_legacy(&mut transaction, claim, None)
             .await
-            .map_err(ReconcileTransactionError::Funding)?;
+            .map_err(FencedTxError::Funding)?;
         if protected
             && matches!(
                 claim.kind,
@@ -114,14 +86,14 @@ pub(super) async fn satisfy_postgres(
                     | SettlementObligationKind::WinnerPaymentCarrierCod
             )
         {
-            return Err(ReconcileTransactionError::Funding(
+            return Err(FencedTxError::Funding(
                 auction_application::settlement::FundingError::Unproven,
             ));
         }
         // 先取 execution 行锁，再让 UPDATE 用数据库时钟复核 TTL：锁等待期间过期的 claim 不能提交成功。
         lock_fulfillment(&mut transaction, claim.obligation_id.as_uuid())
             .await
-            .map_err(ReconcileTransactionError::Storage)?;
+            .map_err(FencedTxError::Storage)?;
         let updated = sqlx::query(
             r#"UPDATE public.settlement_obligation_fulfillments
                    SET execution_state = 'satisfied',
@@ -159,15 +131,13 @@ pub(super) async fn satisfy_postgres(
         .bind(delivery_id)
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(ReconcileTransactionError::Storage)?;
+        .map_err(FencedTxError::Storage)?;
         let updated_at: Timestamp = updated
             .ok_or_else(|| {
-                ReconcileTransactionError::Repository(repository_error(
-                    "结算履约满足证明的 claim 已失效",
-                ))
+                FencedTxError::Repository(repository_error("结算履约满足证明的 claim 已失效"))
             })?
             .try_get("updated_at")
-            .map_err(ReconcileTransactionError::Storage)?;
+            .map_err(FencedTxError::Storage)?;
         // 满足事实与其直接依赖必须同事务提交，避免依赖在中间态被 Worker 领取或永久阻塞。
         let activated = sqlx::query(
             r#"UPDATE public.settlement_obligations
@@ -180,7 +150,7 @@ pub(super) async fn satisfy_postgres(
         .bind(claim.obligation_id.as_uuid())
         .execute(&mut *transaction)
         .await
-        .map_err(ReconcileTransactionError::Storage)?;
+        .map_err(FencedTxError::Storage)?;
         append_terminal_audit(
             &mut transaction,
             audit_id,
@@ -193,7 +163,7 @@ pub(super) async fn satisfy_postgres(
             updated_at,
         )
         .await
-        .map_err(ReconcileTransactionError::Storage)?;
+        .map_err(FencedTxError::Storage)?;
         Ok(())
     })?;
     Ok(SettlementFulfillmentReconcileResult {
@@ -267,14 +237,14 @@ async fn finalize_postgres(
     audit_action: &str,
     invalid_claim_message: &str,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    validate_claim_identity(claim)?;
+    claim.validate_identity()?;
     let state_version = i64::try_from(claim.state_version)
         .map_err(|_| repository_error("结算履约状态版本超出数据库范围"))?;
     let audit_id = Uuid::new_v4();
     run_reconcile_transaction!(pool, transaction, {
         lock_fulfillment(&mut transaction, claim.obligation_id.as_uuid())
             .await
-            .map_err(ReconcileTransactionError::Storage)?;
+            .map_err(FencedTxError::Storage)?;
         let updated = sqlx::query(
             r#"UPDATE public.settlement_obligation_fulfillments
                    SET execution_state = $1,
@@ -303,13 +273,11 @@ async fn finalize_postgres(
         .bind(claim.claim_fencing)
         .fetch_optional(&mut *transaction)
         .await
-        .map_err(ReconcileTransactionError::Storage)?;
+        .map_err(FencedTxError::Storage)?;
         let updated_at: Timestamp = updated
-            .ok_or_else(|| {
-                ReconcileTransactionError::Repository(repository_error(invalid_claim_message))
-            })?
+            .ok_or_else(|| FencedTxError::Repository(repository_error(invalid_claim_message)))?
             .try_get("updated_at")
-            .map_err(ReconcileTransactionError::Storage)?;
+            .map_err(FencedTxError::Storage)?;
         append_terminal_audit(
             &mut transaction,
             audit_id,
@@ -322,8 +290,8 @@ async fn finalize_postgres(
             updated_at,
         )
         .await
-        .map_err(ReconcileTransactionError::Storage)?;
-        Ok(())
+        .map_err(FencedTxError::Storage)?;
+        Ok::<_, FencedTxError>(())
     })?;
     Ok(())
 }
@@ -399,7 +367,7 @@ pub(super) async fn fail_postgres(
     retry_delay: auction_time::Duration,
     failure_code: &str,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    validate_claim_identity(claim)?;
+    claim.validate_identity()?;
     let retry_microseconds = retry_delay
         .num_microseconds()
         .filter(|value| *value > 0)

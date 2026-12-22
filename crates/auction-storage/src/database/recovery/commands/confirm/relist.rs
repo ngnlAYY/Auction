@@ -1,6 +1,5 @@
 //! Worker recovery relist 的候选领取、证明复核和状态推进。
 
-use auction_application::core::CompetitionTransactionError;
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryConfirmationAction, RecoveryResolutionAdvance,
 };
@@ -10,13 +9,14 @@ use serde_json::json;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use crate::database::consignment::commands::EquipmentLease;
+use crate::database::recovery::commands::confirm::lease::with_held_equipment_lease;
 use crate::database::recovery::commands::confirm::{
     block_recovery_relist, complete_recovery_relist, defer_recovery_relist,
     insert_worker_recovery_audit, scheduled_relist_command_id,
 };
 use crate::database::recovery::commands::mapping::is_conflict;
 use crate::database::recovery::commands::mapping::map_sql_error;
+use crate::database::recovery::commands::relist::due_relist_predicate;
 use crate::database::recovery::commands::relist::ensure_preloaded_equipment;
 use crate::database::recovery::commands::relist::preload_due_relist_equipment;
 use crate::database::recovery::commands::relist::recovery_equipment_identity;
@@ -68,35 +68,17 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    // 不变量 2：先按到期候选预读实物身份并取会话锁，再开 Serializable 快照。
-    // 维护者 2026-11-23 决定：只有预读时该实物已被寄售预约或 position 持有才取实物租约；
-    // 无持有时恢复重列保持既有路径（零租约、零等待）。预判之后才签发的预约由事务内强占用
-    // 检查、Serializable 与 lot 守卫兜底；预读身份仍在锁内复核，变化按可重试冲突退出。
+    // 不变量 2：实物锁早于 Serializable 快照，租约口径见 `with_held_equipment_lease`。
     let preloaded = preload_due_relist_equipment(pool, now).await?;
     between().await;
-    let equipment = preloaded
-        .as_ref()
-        .filter(|preloaded| preloaded.equipment_held)
-        .and_then(|preloaded| preloaded.identity.clone())
-        .into_iter()
-        .collect::<Vec<_>>();
-    let lease = if equipment.is_empty() {
-        None
-    } else {
-        Some(EquipmentLease::acquire(pool, &equipment).await.map_err(map_equipment_lease_error)?)
-    };
-    let result = advance_relist_postgres_once_locked(
+    let locked = advance_relist_postgres_once_locked(
         pool,
         now,
         retry_after,
         preview_event_id,
         preloaded.as_ref(),
-    )
-    .await;
-    if let Some(lease) = lease {
-        lease.release().await;
-    }
-    result
+    );
+    with_held_equipment_lease(pool, preloaded.as_ref(), locked).await
 }
 
 #[cfg(feature = "test-db")]
@@ -136,20 +118,15 @@ async fn advance_relist_postgres_once_locked(
 
     // 先锁 world，再锁 recovery，保持与 Admin recovery 确认的锁顺序，避免 relist 与人工确认
     // 在同一 world 上形成 recovery/world 反向等待。
-    let Some(world_row) = sqlx::query(
+    let Some(world_row) = sqlx::query(concat!(
         r#"SELECT world_id
-           FROM public.settlement_recoveries
-           WHERE stage = 'relist_pending'
-             AND resolution IS NOT NULL
-             AND blocking_code IS NULL
-             AND manual_reconcile_delivery_id IS NULL
-             AND custody_proof_kind IS NOT NULL
-             AND relisted_auction_id IS NULL
-             AND relisted_lot_id IS NULL
-             AND (next_attempt_at IS NULL OR next_attempt_at <= $1)
+           FROM public.settlement_recoveries AS recovery
+           WHERE "#,
+        due_relist_predicate!("$1"),
+        r#"
            ORDER BY COALESCE(next_attempt_at, created_at), created_at, id
-           LIMIT 1"#,
-    )
+           LIMIT 1"#
+    ))
     .bind(now)
     .fetch_optional(&mut *transaction)
     .await
@@ -161,21 +138,16 @@ async fn advance_relist_postgres_once_locked(
 
     let world_id: String = world_row.try_get("world_id").map_err(map_sql_error)?;
     lock_world(&mut transaction, &world_id).await?;
-    let Some(candidate) = sqlx::query(
+    let Some(candidate) = sqlx::query(concat!(
         r#"SELECT id, auction_id
-           FROM public.settlement_recoveries
+           FROM public.settlement_recoveries AS recovery
            WHERE world_id = $1
-             AND stage = 'relist_pending'
-             AND resolution IS NOT NULL
-             AND blocking_code IS NULL
-             AND manual_reconcile_delivery_id IS NULL
-             AND custody_proof_kind IS NOT NULL
-             AND relisted_auction_id IS NULL
-             AND relisted_lot_id IS NULL
-           AND (next_attempt_at IS NULL OR next_attempt_at <= $2)
+             AND "#,
+        due_relist_predicate!("$2"),
+        r#"
            ORDER BY COALESCE(next_attempt_at, created_at), created_at, id
-           LIMIT 1"#,
-    )
+           LIMIT 1"#
+    ))
     .bind(&world_id)
     .bind(now)
     .fetch_optional(&mut *transaction)
@@ -359,16 +331,4 @@ async fn advance_relist_postgres_once_locked(
         state_version: updated_state_version,
         completed: relist.stage == RecoveryStage::Completed,
     }))
-}
-
-fn map_equipment_lease_error(error: CompetitionTransactionError) -> RecoveryCommandError {
-    match error {
-        CompetitionTransactionError::EquipmentLockUnavailable => {
-            RecoveryCommandError::Failed("recovery 实物锁暂不可用".to_owned())
-        }
-        CompetitionTransactionError::CommandLedger(error) => {
-            RecoveryCommandError::Failed(format!("recovery 实物锁账本失败: {error}"))
-        }
-        _ => RecoveryCommandError::Failed("recovery 实物锁取得失败".to_owned()),
-    }
 }

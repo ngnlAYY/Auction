@@ -8,9 +8,8 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::RowField;
-use crate::database::recovery::scheduler::actions::{
-    RecoveryActionTransactionError, run_serializable_action_transaction,
-};
+use crate::database::fenced_transaction::FencedTxError;
+use crate::database::recovery::scheduler::actions::run_serializable_action_transaction;
 use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::mapping::request_hash_from_optional;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
@@ -45,7 +44,7 @@ async fn claim_action_in_transaction(
     worker_id: String,
     lease_microseconds: i64,
     claim_token: Uuid,
-) -> Result<Option<RecoveryActionClaim>, RecoveryActionTransactionError> {
+) -> Result<Option<RecoveryActionClaim>, FencedTxError> {
     let Some(row) = sqlx::query(
         r#"WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
                   SELECT action.id,
@@ -149,7 +148,7 @@ async fn claim_action_in_transaction(
     )
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(RecoveryActionTransactionError::from)?
+    .map_err(FencedTxError::from)?
     else {
         return Ok(None);
     };
@@ -308,7 +307,7 @@ async fn claim_action_in_transaction(
     .bind(previous_fencing)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(RecoveryActionTransactionError::from)?
+    .map_err(FencedTxError::from)?
     .ok_or_else(|| repository_error("recovery action 领取 fence 已失效"))?;
     let stored_state_version: i64 = updated.try_get("state_version").map_err(map_storage_error)?;
     let claimed_at: Timestamp = updated.try_get("claimed_at").map_err(map_storage_error)?;

@@ -15,14 +15,13 @@ use auction_domain::{
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::{Postgres, Row};
-use uuid::Uuid;
 
 use super::admission::{INBOX_FAILURE_CODE, admission_facts, obligation_kind};
 use super::cases::{CaseEvent, CaseTransition, advance_case, append_event, load_case};
 use super::errors::ReturnTransactionError;
 use super::resend::{authorize_resend, close_fulfillment};
 use super::retry::requeue_retried_take;
-use super::take::{insert_action, take_command_id};
+use super::take::{insert_action, load_action, take_command_id};
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::mail::delivery::disposition::settlement_return_take_conflicts;
 use crate::database::settlement::fulfillment::{
@@ -90,15 +89,9 @@ async fn handle_once(
     if case.case_version != command.expected_version() {
         return Err(SettlementReturnError::Stale.into());
     }
-    let existing_action: Option<(String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT execution_state, delivery_id FROM public.settlement_return_actions
-         WHERE return_mail_id = $1 FOR UPDATE",
-    )
-    .bind(case.return_mail_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let existing_action = load_action(&mut tx, case.return_mail_id, true).await?;
     if command.action() == SettlementReturnAction::RetryTake
-        && let Some((_, Some(take_delivery))) = existing_action.as_ref()
+        && let Some(take_delivery) = existing_action.as_ref().and_then(|action| action.delivery_id)
     {
         sqlx::query("SELECT id FROM public.deliveries WHERE id = $1 FOR UPDATE")
             .bind(take_delivery)
@@ -163,7 +156,8 @@ async fn handle_once(
             (next, "take_requested", json!({"plan": plan.as_str()}))
         }
         SettlementReturnAction::RetryTake => {
-            let details = requeue_retried_take(&mut tx, &case, command).await?;
+            let details =
+                requeue_retried_take(&mut tx, &case, existing_action.as_ref(), command).await?;
             (
                 CaseTransition::from_case(&case, SettlementReturnCaseStatus::TakePending),
                 "take_retry_requested",

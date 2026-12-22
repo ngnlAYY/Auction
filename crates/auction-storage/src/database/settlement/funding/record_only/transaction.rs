@@ -7,11 +7,12 @@ use auction_application::settlement::{
 };
 use auction_domain::World;
 use serde_json::json;
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::settlement::funding::account::lock_funding_account;
+use crate::database::settlement::funding::commit::commit_outcome;
 use crate::database::settlement::funding::{
     evidence_error, invalid, ledger, lock_funding_liabilities, lock_funding_worlds, storage,
 };
@@ -20,29 +21,16 @@ pub(super) async fn replay(
     tx: &mut Transaction<'_, Postgres>,
     command: &FundingRecordOnlyCommand,
 ) -> Result<Option<FundingReconciliationResult>, FundingError> {
-    let row = sqlx::query(
-        r#"SELECT uid,
-                  action,
-                  request_digest,
-                  result
-           FROM public.settlement_funding_commands
-           WHERE command_id=$1"#,
-    )
-    .bind(command.command_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(storage)?;
-    let Some(row) = row else {
+    let Some(row) = ledger::find_command(tx, command.command_id).await? else {
         return Ok(None);
     };
-    if row.try_get::<String, _>("uid").map_err(storage)? != command.expected_uid
-        || row.try_get::<String, _>("action").map_err(storage)? != "record_only_init"
-        || row.try_get::<Vec<u8>, _>("request_digest").map_err(storage)?
-            != command.request_digest()?
+    if row.uid != command.expected_uid
+        || row.action != "record_only_init"
+        || row.request_digest != command.request_digest()?
     {
         return Err(FundingError::Conflict);
     }
-    serde_json::from_value(row.try_get("result").map_err(storage)?).map(Some).map_err(invalid)
+    serde_json::from_value(row.result).map(Some).map_err(invalid)
 }
 
 pub(super) async fn run(
@@ -52,61 +40,33 @@ pub(super) async fn run(
 ) -> Result<FundingCommitOutcome, FundingError> {
     pool.observe_transaction(auction_observability::DatabaseTransactionOwner::Funding, async {
         command.validate()?;
-        for attempt in 0..3 {
-            let mut tx = pool.begin_serializable().await.map_err(storage)?;
-            let operation = async {
-                if let Some(result) = replay(&mut tx, command).await? {
-                    return Ok(result);
-                }
-                let budget =
-                    (evidence.expires_at - auction_time::Timestamp::now()).num_milliseconds();
-                if budget <= 0 {
-                    return Err(FundingError::Unproven);
-                }
-                sqlx::query("SELECT set_config('transaction_timeout',$1,true)")
-                    .bind(format!("{budget}ms"))
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-                apply(&mut tx, command, evidence).await
-            }
-            .await;
-            match operation {
-                Ok(result) => match tx.commit().await {
-                    Ok(()) => return Ok(FundingCommitOutcome::Committed(result)),
-                    Err(error) => match storage(error) {
-                        FundingError::SerializationConflict if attempt < 2 => {
-                            crate::database::serializable_retry_backoff(attempt + 1).await;
-                            continue;
-                        }
-                        FundingError::SerializationConflict => {
-                            auction_observability::database_transaction_exhausted();
-                            return Ok(FundingCommitOutcome::RolledBack(
-                                FundingError::SerializationConflict,
-                            ));
-                        }
-                        error => return Err(error),
-                    },
-                },
-                Err(error) => {
-                    tx.rollback().await.map_err(storage)?;
-                    if matches!(error, FundingError::SerializationConflict) && attempt < 2 {
-                        // 回滚已确认后按数据库契约抖动退避，避免同批冲突事务同步重撞。
-                        crate::database::serializable_retry_backoff(attempt + 1).await;
-                        continue;
-                    }
-                    crate::database::observe_retry_exhaustion(
-                        attempt + 1,
-                        3,
-                        matches!(error, FundingError::SerializationConflict),
-                    );
-                    return Ok(FundingCommitOutcome::RolledBack(error));
-                }
-            }
-        }
-        Ok(FundingCommitOutcome::RolledBack(FundingError::SerializationConflict))
+        commit_outcome(pool, command, evidence, |tx, command, evidence| {
+            Box::pin(initialize(tx, command, evidence))
+        })
+        .await
     })
     .await
+}
+
+/// 事务体：先回放；首次执行时把事务时限收紧到证据剩余有效期。
+async fn initialize(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &FundingRecordOnlyCommand,
+    evidence: &SettlementInternalEvidenceSnapshot,
+) -> Result<FundingReconciliationResult, FundingError> {
+    if let Some(result) = replay(tx, command).await? {
+        return Ok(result);
+    }
+    let budget = (evidence.expires_at - auction_time::Timestamp::now()).num_milliseconds();
+    if budget <= 0 {
+        return Err(FundingError::Unproven);
+    }
+    sqlx::query("SELECT set_config('transaction_timeout',$1,true)")
+        .bind(format!("{budget}ms"))
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    apply(tx, command, evidence).await
 }
 
 async fn apply(

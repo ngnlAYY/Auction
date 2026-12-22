@@ -17,15 +17,14 @@ use auction_domain::{CommandId, ConsignmentContractId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::commands::replay_command;
-use super::contract_allocations::{contract_allocation, locked_allocation, sale_facts};
+use super::contract_allocations::{Binding, contract_allocation, locked_allocation, sale_facts};
 use super::fee::write_fee_reversed_in_tx;
 use super::order_stage::record_stage_change;
 use super::transaction::run_serializable;
 use crate::DatabaseStore;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::lock_funding_account;
-use crate::database::settlement::funding::ledger::{complete, transfer};
+use crate::database::settlement::funding::ledger::{complete, replay_command, transfer};
 use crate::database::settlement::funding::{invalid, lock_funding_worlds, storage};
 
 const ACTION: &str = "consignment_refund_convert";
@@ -188,6 +187,7 @@ async fn convert_in_tx(
         "refund",
         command.contract_id,
         Some(command.refund_obligation_id),
+        Binding::Adopt,
     )
     .await?;
     let refund_row = locked_allocation(tx, &uid, "refund", command.contract_id)
@@ -335,7 +335,9 @@ pub(crate) async fn retain_entitlement_in_tx(
     {
         return Err(FundingError::Conflict);
     }
-    let retained = contract_allocation(tx, &uid, "retained", command.contract_id, None).await?;
+    let retained =
+        contract_allocation(tx, &uid, "retained", command.contract_id, None, Binding::Adopt)
+            .await?;
     transfer(tx, &uid, &command.mutation, original.id, retained, returned.amount).await?;
     complete(tx, &account, &command.mutation, RETAIN_ACTION, command.disposition_id).await?;
     Ok(RetainInTx::Retained(RetainReceipt { amount: returned.amount, replayed: false }))

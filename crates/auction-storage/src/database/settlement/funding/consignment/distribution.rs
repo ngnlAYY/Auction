@@ -6,56 +6,15 @@
 
 use auction_application::settlement::{CertifyCod, CodLeg, FundingError, FundingMutation};
 use auction_domain::consignment::funding::{TransitOutput, TransitPlan};
-use sqlx::{Postgres, Row};
+use sqlx::Postgres;
 use uuid::Uuid;
 
-use super::receipt::{funding_sql_error, mode_code};
+use super::contract_allocations::{Binding, contract_allocation};
+use super::receipt::funding_sql_error;
 use super::record_only::principal_destination;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::ledger::{issue, transfer};
 use crate::database::settlement::funding::storage;
-
-/// 取得（必要时创建）合同键下的分配并锁行；插入、冲突与锁读使用同一四列键，
-/// 两个可空 FK 均 `IS NOT DISTINCT FROM`。拍卖的 `ledger::allocation` 只认合同为空的行，不能复用。
-pub(super) async fn contract_allocation(
-    tx: &mut Transaction<'_, Postgres>,
-    uid: &str,
-    purpose: &str,
-    contract_id: Uuid,
-    obligation: Option<Uuid>,
-) -> Result<Uuid, FundingError> {
-    sqlx::query(
-        r#"INSERT INTO public.settlement_funding_allocations
-               (id, uid, purpose, lot_id, consignment_contract_id, obligation_id, amount)
-           VALUES ($1, $2, $3, NULL, $4, $5, 0)
-           ON CONFLICT (uid, purpose, lot_id, consignment_contract_id) DO NOTHING"#,
-    )
-    .bind(Uuid::new_v4())
-    .bind(uid)
-    .bind(purpose)
-    .bind(contract_id)
-    .bind(obligation)
-    .execute(&mut **tx)
-    .await
-    .map_err(funding_sql_error)?;
-    let row = sqlx::query(
-        r#"SELECT id, obligation_id
-           FROM public.settlement_funding_allocations
-           WHERE uid = $1 AND purpose = $2 AND lot_id IS NULL
-             AND consignment_contract_id IS NOT DISTINCT FROM $3
-           FOR UPDATE"#,
-    )
-    .bind(uid)
-    .bind(purpose)
-    .bind(contract_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if row.try_get::<Option<Uuid>, _>("obligation_id").map_err(storage)? != obligation {
-        return Err(FundingError::Conflict);
-    }
-    row.try_get("id").map_err(storage)
-}
 
 /// 过渡用途与三段转出的目标分配（已创建并锁行）。
 pub(super) struct DistributionTargets {
@@ -72,8 +31,15 @@ pub(super) async fn resolve_targets(
     payout_obligation_id: Uuid,
 ) -> Result<DistributionTargets, FundingError> {
     let uid = command.receipt.uid.as_str();
-    let transit =
-        contract_allocation(tx, uid, "consignment_transit", command.contract_id, None).await?;
+    let transit = contract_allocation(
+        tx,
+        uid,
+        "consignment_transit",
+        command.contract_id,
+        None,
+        Binding::Strict,
+    )
+    .await?;
     let mut outputs = Vec::with_capacity(plan.outputs.len());
     for output in &plan.outputs {
         let target = match output {
@@ -84,13 +50,15 @@ pub(super) async fn resolve_targets(
                     "seller",
                     command.contract_id,
                     Some(payout_obligation_id),
+                    Binding::Strict,
                 )
                 .await?,
                 *amount,
                 false,
             ),
             TransitOutput::Fee(amount) => (
-                contract_allocation(tx, uid, "fee", command.contract_id, None).await?,
+                contract_allocation(tx, uid, "fee", command.contract_id, None, Binding::Strict)
+                    .await?,
                 *amount,
                 true,
             ),
@@ -197,7 +165,7 @@ pub(super) async fn write_principal_fact(
     .bind(command.payment_obligation_id)
     .bind(command.original_delivery_id)
     .bind(round)
-    .bind(mode_code(command.mode))
+    .bind(command.mode.as_str())
     .execute(&mut **tx)
     .await
     .map_err(funding_sql_error)?;

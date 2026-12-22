@@ -1,26 +1,25 @@
 //! PostgreSQL 结算 workflow 的 due claim 与租约写入。
 
-use auction_application::settlement::{
-    SettlementWorkClaim, settlement_claim_command_id, settlement_complete_command_id,
-    settlement_workflow_id,
-};
+use auction_application::settlement::{SettlementWorkClaim, settlement_complete_command_id};
 use auction_domain::AuctionId;
 use auction_time::Timestamp;
-use serde_json::{Value, json};
+use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
-use uuid::Uuid;
 
 use super::map_storage_error;
+use crate::database::TrackedTransaction as Transaction;
 use crate::database::{TrackedPool, repository_error};
 
 mod compatibility;
 mod evidence;
+mod identity;
 mod ids;
+mod lease;
 mod locking;
 
-use compatibility::{ClaimLedgerRecord, ClaimLedgerValidationError, validate_claim_ledger};
 use evidence::{insert_settlement_claim_audit, insert_settlement_claim_event};
-use ids::request_hash;
+use identity::{initial_identity, reclaim_identity};
+use lease::apply_lease;
 use locking::lock_initial_lots;
 
 /// 保留数据库原始错误，直到确认是否属于可安全重放的 SQLSTATE。
@@ -81,9 +80,92 @@ async fn claim_transaction(
     // 旧版把 final→settling 领取本身视为 Serializable 业务事务，不能只依赖行锁和
     // SKIP LOCKED；隔离级别随 BEGIN 声明，先于首条业务查询确定。
     let mut transaction = pool.begin_serializable().await.map_err(claim_sqlx_error)?;
+    let rows = lock_candidates(&mut transaction, now, limit).await?;
+
+    let mut claims = Vec::with_capacity(rows.len());
+    for row in rows {
+        let auction_id = AuctionId::from_uuid(row.try_get("id").map_err(claim_sqlx_error)?);
+        let auction_uuid = auction_id.as_uuid();
+        let status: String = row.try_get("status").map_err(claim_sqlx_error)?;
+        let due_at: Timestamp = row.try_get("due_at").map_err(claim_sqlx_error)?;
+        let previous_state_version: i64 = row.try_get("state_version").map_err(claim_sqlx_error)?;
+        if previous_state_version <= 0 {
+            return Err(claim_failure("结算拍卖状态版本无效"));
+        }
+        if status == "final"
+            && lock_initial_lots(&mut transaction, auction_uuid, now, due_at)
+                .await
+                .map_err(claim_sqlx_error)?
+                .is_none()
+        {
+            // 等待 lot 锁期间可能刚好提交了软截止延期；本轮跳过并让下一次扫描读取新世代。
+            continue;
+        }
+        let identity = if status == "final" {
+            initial_identity(&mut transaction, &row, auction_id, due_at).await?
+        } else {
+            reclaim_identity(&mut transaction, &row, auction_id, due_at, &status).await?
+        };
+        apply_lease(
+            &mut transaction,
+            &identity,
+            auction_uuid,
+            due_at,
+            now,
+            lease_until,
+            previous_state_version,
+        )
+        .await?;
+        let settlement_command_id = settlement_complete_command_id(auction_uuid, due_at)
+            .ok_or_else(|| claim_failure("结算完成命令时间世代无效"))?;
+        if identity.is_initial {
+            let next_state_version = previous_state_version
+                .checked_add(1)
+                .ok_or_else(|| claim_failure("结算拍卖状态版本溢出"))?;
+            insert_settlement_claim_audit(
+                &mut transaction,
+                auction_uuid,
+                identity.claim_command,
+                next_state_version,
+                due_at,
+            )
+            .await
+            .map_err(claim_sqlx_error)?;
+            insert_settlement_claim_event(
+                &mut transaction,
+                auction_uuid,
+                identity.claim_command,
+                next_state_version,
+                due_at,
+            )
+            .await
+            .map_err(claim_sqlx_error)?;
+        }
+        claims.push(SettlementWorkClaim {
+            auction_id,
+            workflow_id: identity.workflow,
+            claim_command_id: identity.claim_command,
+            settlement_command_id,
+            due_at,
+            completion_only: identity.completion_only,
+            worker_id: worker_id.to_owned(),
+            lease_until,
+            attempt_count: identity.attempt_count,
+        });
+    }
+    transaction.commit().await.map_err(claim_sqlx_error)?;
+    Ok(claims)
+}
+
+/// 锁定本轮候选拍卖。
+async fn lock_candidates(
+    transaction: &mut Transaction<'_, Postgres>,
+    now: Timestamp,
+    limit: u16,
+) -> Result<Vec<PgRow>, ClaimError> {
     // 初次领取与失败重试均只统计未撤回的 lot，且必须至少一件全部为已到期 live。
     // Settled 只补 workflow 完成证明，使用冻结 due，不再聚合历史 lot。
-    let rows = sqlx::query(
+    sqlx::query(
         r#"SELECT a.id, a.status, a.state_version,
                   CASE
                       WHEN a.status = 'final' THEN lot_schedule.due_at
@@ -150,250 +232,7 @@ async fn claim_transaction(
     )
     .bind(now)
     .bind(i64::from(limit))
-    .fetch_all(&mut *transaction)
+    .fetch_all(&mut **transaction)
     .await
-    .map_err(claim_sqlx_error)?;
-
-    let mut claims = Vec::with_capacity(rows.len());
-    for row in rows {
-        let auction_id = AuctionId::from_uuid(row.try_get("id").map_err(claim_sqlx_error)?);
-        let auction_uuid = auction_id.as_uuid();
-        let status: String = row.try_get("status").map_err(claim_sqlx_error)?;
-        let due_at: Timestamp = row.try_get("due_at").map_err(claim_sqlx_error)?;
-        let previous_state_version: i64 = row.try_get("state_version").map_err(claim_sqlx_error)?;
-        if previous_state_version <= 0 {
-            return Err(claim_failure("结算拍卖状态版本无效"));
-        }
-        if status == "final"
-            && lock_initial_lots(&mut transaction, auction_uuid, now, due_at)
-                .await
-                .map_err(claim_sqlx_error)?
-                .is_none()
-        {
-            // 等待 lot 锁期间可能刚好提交了软截止延期；本轮跳过并让下一次扫描读取新世代。
-            continue;
-        }
-        let (workflow, claim_command, attempt_count, is_initial, completion_only) =
-            if status == "final" {
-                let workflow = settlement_workflow_id(auction_uuid, due_at)
-                    .ok_or_else(|| claim_failure("结算 workflow 时间世代无效"))?;
-                let claim_command = settlement_claim_command_id(auction_uuid, due_at)
-                    .ok_or_else(|| claim_failure("结算领取命令时间世代无效"))?;
-                let previous_attempt_count: i32 =
-                    row.try_get("settlement_attempt_count").map_err(claim_sqlx_error)?;
-                if previous_attempt_count < 0 {
-                    return Err(claim_failure("结算尝试次数无效"));
-                }
-                let attempt_count = previous_attempt_count
-                    .checked_add(1)
-                    .and_then(|value| u32::try_from(value).ok())
-                    .ok_or_else(|| claim_failure("结算尝试次数超出安全范围"))?;
-                let expected_hash = request_hash(auction_id, workflow, due_at)
-                    .map_err(|_| claim_failure("无法生成结算领取命令摘要"))?;
-                let command_row = sqlx::query(
-                    r#"INSERT INTO public.auction_commands
-                       (command_id, command_kind, aggregate_id, request_hash,
-                        result_code, result_payload, created_at)
-                   VALUES ($1, 'claim_settlement', $2, $3, 'accepted', $4, $5)
-                   ON CONFLICT (command_id) DO UPDATE
-                       SET command_id = EXCLUDED.command_id
-                   RETURNING command_kind, aggregate_id, request_hash, result_code,
-                             result_payload"#,
-                )
-                .bind(claim_command.as_uuid())
-                .bind(auction_uuid)
-                .bind(&expected_hash)
-                .bind(json!({
-                    "auction_id": auction_uuid,
-                    "workflow_id": workflow,
-                    "due_at": due_at,
-                }))
-                .bind(due_at)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(claim_sqlx_error)?;
-                validate_claim_ledger(
-                    claim_ledger_record(&command_row)?,
-                    auction_id,
-                    workflow,
-                    claim_command,
-                    due_at,
-                    false,
-                )
-                .map_err(map_claim_ledger_error)?;
-                (workflow, claim_command, attempt_count, true, false)
-            } else {
-                let workflow: Option<Uuid> =
-                    row.try_get("settlement_workflow_id").map_err(claim_sqlx_error)?;
-                let workflow = workflow.ok_or_else(|| claim_failure("结算 workflow 标识缺失"))?;
-                let claim_command_uuid: Option<Uuid> =
-                    row.try_get("settlement_claim_command_id").map_err(claim_sqlx_error)?;
-                let claim_command_uuid =
-                    claim_command_uuid.ok_or_else(|| claim_failure("结算领取命令标识缺失"))?;
-                let expected_workflow = settlement_workflow_id(auction_uuid, due_at)
-                    .ok_or_else(|| claim_failure("结算 workflow 时间世代无效"))?;
-                let expected_claim_command = settlement_claim_command_id(auction_uuid, due_at)
-                    .ok_or_else(|| claim_failure("结算领取命令时间世代无效"))?;
-                if workflow != expected_workflow
-                    || claim_command_uuid != expected_claim_command.as_uuid()
-                {
-                    return Err(claim_failure("结算 workflow 命令世代不一致"));
-                }
-                let command_row = sqlx::query(
-                    r#"SELECT command_kind, aggregate_id, request_hash, result_code,
-                              result_payload
-                       FROM public.auction_commands
-                       WHERE command_id = $1
-                       FOR UPDATE"#,
-                )
-                .bind(claim_command_uuid)
-                .fetch_optional(&mut *transaction)
-                .await
-                .map_err(claim_sqlx_error)?
-                .ok_or_else(|| claim_failure("结算领取命令账本缺失"))?;
-                validate_claim_ledger(
-                    claim_ledger_record(&command_row)?,
-                    auction_id,
-                    workflow,
-                    expected_claim_command,
-                    due_at,
-                    true,
-                )
-                .map_err(map_claim_ledger_error)?;
-                let old_attempt_count: i32 =
-                    row.try_get("settlement_attempt_count").map_err(claim_sqlx_error)?;
-                if old_attempt_count <= 0 {
-                    return Err(claim_failure("结算尝试次数无效"));
-                }
-                let completion_only = status == "settled";
-                let attempt_count = u32::try_from(old_attempt_count)
-                    .map_err(|_| claim_failure("结算尝试次数超出范围"))?;
-                (
-                    workflow,
-                    auction_domain::CommandId::from_uuid(claim_command_uuid),
-                    attempt_count,
-                    false,
-                    completion_only,
-                )
-            };
-        let attempt_count_i32 = i32::try_from(attempt_count)
-            .map_err(|_| claim_failure("结算尝试次数超出数据库范围"))?;
-        let updated = if is_initial {
-            sqlx::query(
-                r#"UPDATE public.auctions
-                   SET status = 'settling', settlement_workflow_id = $2,
-                       settlement_claim_command_id = $3,
-                       settlement_due_at = $4,
-                       settlement_started_at = $4, settlement_attempt_count = $6,
-                       settlement_next_attempt_at = $7, settlement_last_error_code = NULL,
-                       state_version = state_version + 1, updated_at = $5
-                   WHERE id = $1 AND status = 'final' AND state_version = $8"#,
-            )
-            .bind(auction_uuid)
-            .bind(workflow)
-            .bind(claim_command.as_uuid())
-            .bind(due_at)
-            // 旧版 Worker 将冻结的 DueAt 作为领取事实时间；now 仅用于 due/租约判断。
-            .bind(due_at)
-            .bind(attempt_count_i32)
-            .bind(lease_until)
-            .bind(previous_state_version)
-            .execute(&mut *transaction)
-            .await
-        } else if completion_only {
-            sqlx::query(
-                r#"UPDATE public.auctions
-                   SET settlement_next_attempt_at = $2, updated_at = $3
-                   WHERE id = $1 AND status = 'settled'
-                     AND settlement_workflow_id = $4
-                     AND settlement_next_attempt_at <= $3
-                     AND settlement_complete_command_id IS NULL"#,
-            )
-            .bind(auction_uuid)
-            .bind(lease_until)
-            .bind(now)
-            .bind(workflow)
-            .execute(&mut *transaction)
-            .await
-        } else {
-            sqlx::query(
-                r#"UPDATE public.auctions
-                   SET settlement_next_attempt_at = $2,
-                       settlement_last_error_code = NULL,
-                       updated_at = $3
-                   WHERE id = $1 AND status = 'settling'
-                     AND settlement_workflow_id = $4
-                     AND (
-                         settlement_next_attempt_at IS NULL
-                         OR settlement_next_attempt_at <= $3
-                     )
-                     AND settlement_complete_command_id IS NULL"#,
-            )
-            .bind(auction_uuid)
-            .bind(lease_until)
-            .bind(now)
-            .bind(workflow)
-            .execute(&mut *transaction)
-            .await
-        }
-        .map_err(claim_sqlx_error)?;
-        if updated.rows_affected() != 1 {
-            return Err(claim_failure("结算 workflow 领取时状态已变化"));
-        }
-        let settlement_command_id = settlement_complete_command_id(auction_uuid, due_at)
-            .ok_or_else(|| claim_failure("结算完成命令时间世代无效"))?;
-        if is_initial {
-            let next_state_version = previous_state_version
-                .checked_add(1)
-                .ok_or_else(|| claim_failure("结算拍卖状态版本溢出"))?;
-            insert_settlement_claim_audit(
-                &mut transaction,
-                auction_uuid,
-                claim_command,
-                next_state_version,
-                due_at,
-            )
-            .await
-            .map_err(claim_sqlx_error)?;
-            insert_settlement_claim_event(
-                &mut transaction,
-                auction_uuid,
-                claim_command,
-                next_state_version,
-                due_at,
-            )
-            .await
-            .map_err(claim_sqlx_error)?;
-        }
-        claims.push(SettlementWorkClaim {
-            auction_id,
-            workflow_id: workflow,
-            claim_command_id: claim_command,
-            settlement_command_id,
-            due_at,
-            completion_only,
-            worker_id: worker_id.to_owned(),
-            lease_until,
-            attempt_count,
-        });
-    }
-    transaction.commit().await.map_err(claim_sqlx_error)?;
-    Ok(claims)
-}
-
-fn claim_ledger_record(row: &sqlx::postgres::PgRow) -> Result<ClaimLedgerRecord, ClaimError> {
-    Ok(ClaimLedgerRecord {
-        command_kind: row.try_get("command_kind").map_err(claim_sqlx_error)?,
-        aggregate_id: row.try_get("aggregate_id").map_err(claim_sqlx_error)?,
-        request_hash: row.try_get("request_hash").map_err(claim_sqlx_error)?,
-        result_code: row.try_get("result_code").map_err(claim_sqlx_error)?,
-        result_payload: row.try_get::<Value, _>("result_payload").map_err(claim_sqlx_error)?,
-    })
-}
-
-fn map_claim_ledger_error(error: ClaimLedgerValidationError) -> ClaimError {
-    match error {
-        ClaimLedgerValidationError::Conflict => claim_failure("结算领取命令账本发生冲突"),
-        ClaimLedgerValidationError::Corrupt => claim_failure("结算领取命令账本结果损坏"),
-    }
+    .map_err(claim_sqlx_error)
 }

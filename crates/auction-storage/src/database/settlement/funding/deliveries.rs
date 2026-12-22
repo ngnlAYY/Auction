@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::LockedFundingAccount;
 use crate::database::settlement::funding::ledger::{
-    FundingEntry, allocation, complete, entry, issue, replay, source, transfer,
+    allocation, bump_account_version, complete, issue, replay, source, state_entry, transfer,
 };
 use crate::database::settlement::funding::{invalid, storage};
 use crate::database::settlement::policy::initial_payment_deadline;
@@ -176,19 +176,7 @@ pub async fn reserve_funded_delivery(
         allocation_id,
     )
     .await?;
-    entry(
-        tx,
-        account.uid(),
-        command,
-        FundingEntry {
-            debit: Some(allocation_id),
-            credit: Some(allocation_id),
-            source: None,
-            amount: credits,
-            kind: "reserve",
-        },
-    )
-    .await?;
+    state_entry(tx, account.uid(), command, allocation_id, credits, "reserve").await?;
     complete(tx, account, command, "reserve", delivery_id).await?;
     Ok(allocation_id)
 }
@@ -255,10 +243,11 @@ pub async fn start_funded_delivery(
     .await
     .map_err(storage)?
     .ok_or(FundingError::Conflict)?;
-    state_entry(tx, account, delivery_id, &row, "in_flight").await
+    record_delivery_state(tx, account, delivery_id, &row, "in_flight").await
 }
 
-async fn state_entry(
+/// 以原投递为命令键登记一次状态分录并推进账户版本。
+async fn record_delivery_state(
     tx: &mut Transaction<'_, Postgres>,
     account: &LockedFundingAccount,
     delivery_id: Uuid,
@@ -276,30 +265,9 @@ async fn state_entry(
         request_digest: hash.try_into().map_err(invalid)?,
     };
     let id: Uuid = row.try_get("id").map_err(storage)?;
-    entry(
-        tx,
-        account.uid(),
-        &command,
-        FundingEntry {
-            debit: Some(id),
-            credit: Some(id),
-            source: None,
-            amount: row.try_get("amount").map_err(storage)?,
-            kind: state,
-        },
-    )
-    .await?;
-    sqlx::query(
-        r#"UPDATE public.settlement_funding_accounts
-           SET state_version=state_version+1,
-               updated_at=clock_timestamp()
-           WHERE uid=$1"#,
-    )
-    .bind(account.uid())
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    Ok(())
+    let amount: i64 = row.try_get("amount").map_err(storage)?;
+    state_entry(tx, account.uid(), &command, id, amount, state).await?;
+    bump_account_version(tx, account.uid()).await
 }
 
 /// Sent是外流不是available；未知、人工failed、丢租约统一保留占用。
@@ -364,7 +332,7 @@ pub async fn finish_funded_delivery(
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
-    state_entry(tx, account, delivery_id, &row, state).await
+    record_delivery_state(tx, account, delivery_id, &row, state).await
 }
 
 /// 集成测试入口：锁给定 UID 的资金账户后对投递跑一次现金 Send 资金门，成功提交、失败回滚，

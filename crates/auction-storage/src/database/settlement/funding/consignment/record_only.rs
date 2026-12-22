@@ -9,7 +9,7 @@ use auction_domain::consignment::funding::FundingMode;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use super::distribution::contract_allocation;
+use super::contract_allocations::{Binding, contract_allocation};
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::LockedFundingAccount;
 use crate::database::settlement::funding::ledger::allocation;
@@ -34,7 +34,8 @@ pub(super) async fn principal_destination(
     match mode {
         FundingMode::StrictCash => allocation(tx, uid, "proprietary", None, None).await,
         FundingMode::RecordOnly => {
-            contract_allocation(tx, uid, "carrier_writeoff", contract_id, None).await
+            contract_allocation(tx, uid, "carrier_writeoff", contract_id, None, Binding::Strict)
+                .await
         }
     }
 }

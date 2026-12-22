@@ -27,35 +27,11 @@ use super::binding::{
 use super::mapping::{is_conflict, map_reversal_error, map_sql_error};
 use super::scope::{lock_auction, lock_world};
 
-pub(in crate::database::recovery::commands) async fn advance_cod_return_postgres(
-    pool: &crate::database::TrackedPool<Postgres>,
-    now: Timestamp,
-) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    // 退回卖家时要锁补偿池，可能与任一世界的结算发生序列化冲突；冲突有界重试。
-    crate::database::retry_serializable(
-        pool,
-        auction_observability::DatabaseTransactionOwner::Recovery,
-        is_conflict,
-        || advance_cod_return_postgres_once(pool, now),
-    )
-    .await
-}
-
-async fn advance_cod_return_postgres_once(
-    pool: &crate::database::TrackedPool<Postgres>,
-    now: Timestamp,
-) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
-
-    let Some(candidate_scope) = sqlx::query(
-        r#"SELECT recovery.id,
-                  recovery.auction_id,
-                  recovery.world_id,
-                  recovery.cod_return_count,
-                  recovery.cod_return_limit,
-                  recovery.payment_default_at IS NOT NULL AS payment_defaulted
-           FROM public.settlement_recoveries AS recovery
-           WHERE recovery.stage = 'reclaiming'
+/// 扫描与锁内复核共用的 COD 退回候选条件：查询须以 `recovery` 为恢复记录别名，`$1` 为当前时刻，
+/// `$2` 为缺少发送归因的阻断码。
+macro_rules! reclaim_candidate_predicate {
+    () => {
+        r#"recovery.stage = 'reclaiming'
              AND recovery.world_id = 'main'
              AND (recovery.blocking_code IS NULL
                   OR (recovery.blocking_code = $2
@@ -79,10 +55,44 @@ async fn advance_cod_return_postgres_once(
                        AND blacklist.kind = 'buyer_blacklist'
                        AND blacklist.execution_state = 'satisfied'
                  )
-             )
-           ORDER BY recovery.blocking_code IS NOT NULL, recovery.updated_at, recovery.id
-           LIMIT 1"#,
+             )"#
+    };
+}
+
+pub(in crate::database::recovery::commands) async fn advance_cod_return_postgres(
+    pool: &crate::database::TrackedPool<Postgres>,
+    now: Timestamp,
+) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
+    // 退回卖家时要锁补偿池，可能与任一世界的结算发生序列化冲突；冲突有界重试。
+    crate::database::retry_serializable(
+        pool,
+        auction_observability::DatabaseTransactionOwner::Recovery,
+        is_conflict,
+        || advance_cod_return_postgres_once(pool, now),
     )
+    .await
+}
+
+async fn advance_cod_return_postgres_once(
+    pool: &crate::database::TrackedPool<Postgres>,
+    now: Timestamp,
+) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
+    let mut transaction = pool.begin_serializable().await.map_err(map_sql_error)?;
+
+    let Some(candidate_scope) = sqlx::query(concat!(
+        r#"SELECT recovery.id,
+                  recovery.auction_id,
+                  recovery.world_id,
+                  recovery.cod_return_count,
+                  recovery.cod_return_limit,
+                  recovery.payment_default_at IS NOT NULL AS payment_defaulted
+           FROM public.settlement_recoveries AS recovery
+           WHERE "#,
+        reclaim_candidate_predicate!(),
+        r#"
+           ORDER BY recovery.blocking_code IS NOT NULL, recovery.updated_at, recovery.id
+           LIMIT 1"#
+    ))
     .bind(now)
     .bind(SEND_UNATTRIBUTED_CODE)
     .fetch_optional(&mut *transaction)
@@ -121,7 +131,7 @@ async fn advance_cod_return_postgres_once(
     lock_world(&mut transaction, &candidate_world_id).await?;
     let _ = lock_auction(&mut transaction, candidate_auction_id).await?;
 
-    let Some(candidate) = sqlx::query(
+    let Some(candidate) = sqlx::query(concat!(
         r#"SELECT recovery.id,
                   recovery.auction_id,
                   recovery.lot_id,
@@ -136,33 +146,11 @@ async fn advance_cod_return_postgres_once(
                   recovery.blocking_code IS NOT NULL AS blocked
            FROM public.settlement_recoveries AS recovery
            WHERE recovery.id = $3
-             AND recovery.stage = 'reclaiming'
-             AND recovery.world_id = 'main'
-             AND (recovery.blocking_code IS NULL
-                  OR (recovery.blocking_code = $2
-                      AND (recovery.next_attempt_at IS NULL OR recovery.next_attempt_at <= $1)))
-             AND recovery.custody_proof_kind IS NOT NULL
-             AND recovery.cod_return_count BETWEEN 1 AND recovery.cod_return_limit
-             AND EXISTS (
-                 SELECT 1
-                 FROM public.settlement_recovery_actions AS reclaim
-                 WHERE reclaim.recovery_id = recovery.id
-                   AND reclaim.kind = 'reclaim_equipment_take'
-                   AND reclaim.execution_state = 'satisfied'
-             )
-             AND (
-                 (recovery.cod_return_count < recovery.cod_return_limit
-                  AND recovery.payment_default_at IS NULL)
-                 OR EXISTS (
-                     SELECT 1
-                     FROM public.settlement_recovery_actions AS blacklist
-                     WHERE blacklist.recovery_id = recovery.id
-                       AND blacklist.kind = 'buyer_blacklist'
-                       AND blacklist.execution_state = 'satisfied'
-                 )
-             )
-           FOR UPDATE OF recovery"#,
-    )
+             AND "#,
+        reclaim_candidate_predicate!(),
+        r#"
+           FOR UPDATE OF recovery"#
+    ))
     .bind(now)
     .bind(SEND_UNATTRIBUTED_CODE)
     .bind(candidate_id)

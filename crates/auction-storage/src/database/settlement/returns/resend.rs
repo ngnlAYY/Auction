@@ -223,7 +223,7 @@ async fn complete_once(
     }
     let mut next = CaseTransition::from_case(&case, SettlementReturnCaseStatus::Resent);
     next.plan = Some(SettlementReturnPlan::Resend);
-    let version = transition(
+    let progress = transition(
         &mut tx,
         &case,
         &next,
@@ -236,10 +236,5 @@ async fn complete_once(
     )
     .await?;
     tx.commit().await?;
-    Ok(Some(SettlementReturnProgress {
-        return_mail_id,
-        status: SettlementReturnCaseStatus::Resent,
-        case_version: version,
-        event_kind: "resent",
-    }))
+    Ok(Some(progress))
 }

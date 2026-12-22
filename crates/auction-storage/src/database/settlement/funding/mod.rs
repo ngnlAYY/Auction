@@ -5,6 +5,7 @@
 
 mod account;
 mod classification;
+mod commit;
 pub(crate) mod consignment;
 mod deliveries;
 pub(crate) mod diagnostics;

@@ -12,14 +12,15 @@ use auction_domain::{DeliveryId, SettlementObligationId};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::blockers::leg_code;
-use super::commands::replay_command;
-use super::contract_allocations::{contract_allocation, locked_allocation, parse_mode, sale_facts};
+use super::contract_allocations::{
+    Binding, contract_allocation, locked_allocation, parse_mode, sale_facts,
+};
 use super::principal::{PrincipalFact, record_principal_fact_in_tx};
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::lock_funding_account;
 use crate::database::settlement::funding::ledger::{
-    FundingEntry, allocation, complete, entry, source, transfer,
+    FundingEntry, allocation, complete, entry, replay_command, restore_spent_allocation, source,
+    transfer,
 };
 use crate::database::settlement::funding::returns::record_delivery_binding;
 use crate::database::settlement::funding::storage;
@@ -84,7 +85,7 @@ pub(crate) async fn return_cash_in_tx(
     .bind(facts.consumption_id)
     .bind(facts.original_delivery_id)
     .bind(facts.intake_id)
-    .bind(leg_code(facts.leg))
+    .bind(facts.leg.as_str())
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
@@ -99,7 +100,7 @@ pub(crate) async fn return_cash_in_tx(
            FOR UPDATE"#,
     )
     .bind(facts.intake_id)
-    .bind(leg_code(facts.leg))
+    .bind(facts.leg.as_str())
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?
@@ -126,7 +127,7 @@ pub(crate) async fn return_cash_in_tx(
     .bind(facts.consumption_id)
     .bind(facts.intake_id)
     .bind(facts.contract_id)
-    .bind(leg_code(facts.leg))
+    .bind(facts.leg.as_str())
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?
@@ -173,21 +174,8 @@ pub(crate) async fn return_cash_in_tx(
         &facts.proof_digest,
     )
     .await?;
-    let restored = sqlx::query(
-        r#"UPDATE public.settlement_funding_allocations
-           SET state='available', delivery_id=NULL, state_version=state_version+1
-           WHERE id=$1 AND uid=$2 AND state='spent' AND amount=$3 AND delivery_id=$4"#,
-    )
-    .bind(original.id)
-    .bind(&uid)
-    .bind(facts.amount)
-    .bind(facts.original_delivery_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if restored.rows_affected() != 1 {
-        return Err(FundingError::Conflict);
-    }
+    restore_spent_allocation(tx, &uid, original.id, facts.amount, facts.original_delivery_id)
+        .await?;
     entry(
         tx,
         &uid,
@@ -213,7 +201,7 @@ pub(crate) async fn return_cash_in_tx(
     .bind(facts.contract_id)
     .bind(facts.intake_id)
     .bind(facts.consumption_id)
-    .bind(leg_code(facts.leg))
+    .bind(facts.leg.as_str())
     .bind(source_id)
     .bind(facts.original_delivery_id)
     .bind(spent_entry_id)
@@ -281,7 +269,15 @@ async fn settle_principal(
     let target = match mode {
         FundingMode::StrictCash => allocation(tx, uid, "proprietary", None, None).await?,
         FundingMode::RecordOnly => {
-            contract_allocation(tx, uid, "carrier_writeoff", facts.contract_id, None).await?
+            contract_allocation(
+                tx,
+                uid,
+                "carrier_writeoff",
+                facts.contract_id,
+                None,
+                Binding::Adopt,
+            )
+            .await?
         }
     };
     transfer(tx, uid, &facts.mutation, carrier_allocation, target, facts.amount).await?;

@@ -3,6 +3,7 @@
 
 use auction_application::settlement::{
     SettlementReturnDecision, SettlementReturnError, SettlementReturnMatch,
+    SettlementReturnProgress,
 };
 use auction_domain::{
     CommandId, SETTLEMENT_RETURN_RESEND_LIMIT, SettlementReturnCaseStatus, SettlementReturnPlan,
@@ -297,15 +298,21 @@ pub(super) async fn append_event(
     Ok(())
 }
 
-/// 推进案件并追加对应事件；返回推进后的版本。
+/// 推进案件并追加对应事件；返回推进后的进度。
 pub(super) async fn transition(
     tx: &mut Transaction<'_, Postgres>,
     case: &CaseRow,
     next: &CaseTransition,
     event: CaseEvent<'_>,
     now: Timestamp,
-) -> Result<i64, ReturnTransactionError> {
+) -> Result<SettlementReturnProgress, ReturnTransactionError> {
     let version = advance_case(tx, case, next, now).await?;
+    let event_kind = event.kind;
     append_event(tx, case.return_mail_id, version, next.status, event, now).await?;
-    Ok(version)
+    Ok(SettlementReturnProgress {
+        return_mail_id: case.return_mail_id,
+        status: next.status,
+        case_version: version,
+        event_kind,
+    })
 }

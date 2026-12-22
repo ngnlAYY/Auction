@@ -3,11 +3,10 @@
 use auction_application::core::RequestHash;
 use auction_application::recovery::RecoveryActionClaim;
 use auction_domain::{CommandId, FulfillmentExecutionState};
-use sqlx::{Postgres, Row};
-use uuid::Uuid;
+use sqlx::Postgres;
 
-use crate::database::recovery::scheduler::actions::{RecoveryActionTransactionError, lock_action};
-use crate::database::recovery::scheduler::mapping::map_storage_error;
+use crate::database::fenced_transaction::FencedTxError;
+use crate::database::recovery::scheduler::actions::{lock_action, lock_action_fence};
 use crate::database::recovery::scheduler::repository_error;
 
 pub(crate) async fn mark_action_enqueued_postgres(
@@ -74,65 +73,43 @@ pub(crate) async fn mark_action_enqueued_postgres(
             .bind(prepare_digest.as_slice())
             .execute(&mut **transaction)
             .await
-            .map_err(RecoveryActionTransactionError::from)?;
+            .map_err(FencedTxError::from)?;
             if result.rows_affected() == 1 {
                 return Ok(());
             }
 
-            let current = sqlx::query(
-                r#"SELECT recovery_id, execution_state, state_version, claim_token,
-                          claim_fencing, delivery_id, prepare_command_id,
-                          prepare_request_digest, activate_command_id,
-                          activate_request_digest
-                   FROM public.settlement_recovery_actions
-                   WHERE id = $1
-                   FOR UPDATE"#,
-            )
-            .bind(action_id.as_uuid())
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(RecoveryActionTransactionError::from)?
-            .ok_or_else(|| repository_error("recovery action 不存在"))?;
-            let current_recovery_id: Uuid =
-                current.try_get("recovery_id").map_err(map_storage_error)?;
-            let current_state: String =
-                current.try_get("execution_state").map_err(map_storage_error)?;
-            let current_state_version: i64 =
-                current.try_get("state_version").map_err(map_storage_error)?;
-            let current_claim_token: Option<Uuid> =
-                current.try_get("claim_token").map_err(map_storage_error)?;
-            let current_fencing: i64 =
-                current.try_get("claim_fencing").map_err(map_storage_error)?;
-            let current_delivery_id: Option<Uuid> =
-                current.try_get("delivery_id").map_err(map_storage_error)?;
-            let current_prepare_command: Option<Uuid> =
-                current.try_get("prepare_command_id").map_err(map_storage_error)?;
-            let current_prepare_digest: Option<Vec<u8>> =
-                current.try_get("prepare_request_digest").map_err(map_storage_error)?;
-            let current_activate_command: Option<Uuid> =
-                current.try_get("activate_command_id").map_err(map_storage_error)?;
-            let current_activate_digest: Option<Vec<u8>> =
-                current.try_get("activate_request_digest").map_err(map_storage_error)?;
-            if current_recovery_id == recovery_id.as_uuid()
-                && current_state == "enqueued"
-                && current_state_version == state_version
-                && current_claim_token == Some(claim_token)
-                && current_fencing == fencing_version
-                && current_delivery_id == Some(delivery_id)
-                && current_prepare_command == Some(prepare_command_id.as_uuid())
-                && current_prepare_digest.as_deref() == Some(prepare_digest.as_slice())
-                && current_activate_command == Some(activate_command_id.as_uuid())
-                && current_activate_digest.as_deref() == Some(activate_digest.as_slice())
+            let current = lock_action_fence(transaction, action_id.as_uuid())
+                .await
+                .map_err(FencedTxError::from)?
+                .ok_or_else(|| repository_error("recovery action 不存在"))?;
+            if current.recovery_id == recovery_id.as_uuid()
+                && current.execution_state == "enqueued"
+                && current.state_version == state_version
+                && current.claim_token == Some(claim_token)
+                && current.claim_fencing == fencing_version
+                && current.delivery_id == Some(delivery_id)
+                && current.prepare_command_id == Some(prepare_command_id.as_uuid())
+                && current.prepare_request_digest.as_deref() == Some(prepare_digest.as_slice())
+                && current.activate_command_id == Some(activate_command_id.as_uuid())
+                && current.activate_request_digest.as_deref() == Some(activate_digest.as_slice())
             {
                 return Ok(());
             }
-            if current_delivery_id.is_some_and(|value| value != delivery_id)
-                || current_prepare_command
+            if current.delivery_id.is_some_and(|value| value != delivery_id)
+                || current
+                    .prepare_command_id
                     .is_some_and(|value| value != prepare_command_id.as_uuid())
-                || current_prepare_digest.as_deref().is_some_and(|value| value != prepare_digest)
-                || current_activate_command
+                || current
+                    .prepare_request_digest
+                    .as_deref()
+                    .is_some_and(|value| value != prepare_digest)
+                || current
+                    .activate_command_id
                     .is_some_and(|value| value != activate_command_id.as_uuid())
-                || current_activate_digest.as_deref().is_some_and(|value| value != activate_digest)
+                || current
+                    .activate_request_digest
+                    .as_deref()
+                    .is_some_and(|value| value != activate_digest)
             {
                 return Err(repository_error("recovery action activation identity 冲突").into());
             }
