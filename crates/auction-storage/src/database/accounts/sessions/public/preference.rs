@@ -12,7 +12,7 @@ use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{map_identity, map_preference};
+use super::{map_identity, map_preference, map_session_sql_error};
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
 use crate::database::{
@@ -42,7 +42,7 @@ pub(in crate::database::accounts::sessions) async fn get_postgres(
     .bind(now)
     .fetch_optional(store.pool())
     .await
-    .map_err(map_sql_error)?
+    .map_err(map_session_sql_error)?
     .ok_or(SessionError::Unauthenticated)?;
     let result = PublicSessionPreferenceResult {
         preference: map_preference(&row)?,

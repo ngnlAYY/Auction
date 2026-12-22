@@ -13,10 +13,10 @@ use sqlx::Row;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
+use super::super::reads::load_user_postgres_tx;
+use super::ledger::{AuditActorKind, UserCommandRecord, record_user_command, replay_user_command};
 use crate::database::accounts::users::admin::admin_error;
 use crate::database::accounts::users::admin::postgres::mapping::{
-    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
     map_admin_write_error, map_storage_error,
 };
 
@@ -49,9 +49,7 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command: &RecoveryBuyerBlacklistCommand,
 ) -> Result<RecoveryBuyerBlacklistResult, ApplicationError> {
-    lock_command(transaction, command.command_id).await?;
-
-    if let Some(result) = load_command_postgres_tx(
+    if let Some(result) = replay_user_command(
         transaction,
         command.command_id,
         AdminUserCommandKind::Blacklist,
@@ -121,25 +119,19 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
         return Err(admin_error(AdminUserError::StoredResultCorrupt));
     }
     let command_result = AdminUserCommandResult { user: user.clone(), response_envelope: None };
-    insert_command_postgres(
+    record_user_command(
         transaction,
-        CommandId::from_uuid(command.command_id),
-        AdminUserCommandKind::Blacklist,
-        command.request_hash,
+        UserCommandRecord {
+            command_id: command.command_id,
+            kind: AdminUserCommandKind::Blacklist,
+            request_hash: command.request_hash,
+            user_id: command.buyer_user_id,
+            actor_kind: AuditActorKind::Worker,
+            actor_id: &command.actor_id,
+            request_id: None,
+            now: command.occurred_at,
+        },
         &command_result,
-        UserId::from_uuid(command.buyer_user_id),
-        command.occurred_at,
-    )
-    .await?;
-    insert_audit_postgres(
-        transaction,
-        CommandId::from_uuid(command.command_id),
-        AdminUserCommandKind::Blacklist,
-        UserId::from_uuid(command.buyer_user_id),
-        AuditActorKind::Worker,
-        &command.actor_id,
-        None,
-        command.occurred_at,
     )
     .await?;
     recovery_blacklist_result(command, user)

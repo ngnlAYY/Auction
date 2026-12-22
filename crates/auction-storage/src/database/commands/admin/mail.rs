@@ -1,6 +1,6 @@
 //! 将 Admin 邮件 owner 接入运行时数据库和时钟。
 
-use std::{marker::PhantomData, sync::Arc};
+use std::sync::Arc;
 
 use auction_application::admin::AdminMailService;
 use auction_application::admin::{
@@ -17,7 +17,6 @@ use crate::database::DatabaseStore;
 /// Admin 邮件状态和命令的数据库组合器。
 pub struct DatabaseAdminMailCommands<C> {
     store: Arc<DatabaseStore>,
-    marker: PhantomData<C>,
     clock: Arc<C>,
 }
 
@@ -27,7 +26,7 @@ where
 {
     /// 建立不向 HTTP 暴露具体数据库类型的邮件 owner 端口。
     pub fn new(store: Arc<DatabaseStore>, clock: Arc<C>) -> Self {
-        Self { store, marker: PhantomData, clock }
+        Self { store, clock }
     }
 }
 

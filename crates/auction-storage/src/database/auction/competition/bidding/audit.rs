@@ -63,9 +63,8 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_bid(
         "mechanism": bid.mechanism.as_str(),
         "state_version": bid.state_version,
     });
-    let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        &mut **transaction.transaction_mut(),
         AuditRow {
             // 审计发生时刻取锁后取得的命令时间，而不是事务开始时刻：长事务里的迟到出价不能
             // 排在自己先写入的竞价事实之前。
@@ -100,9 +99,8 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_proxy_ch
             "transition_kind": transition.kind.as_str(),
             "state_version": transition.state_version,
         });
-        let transaction = transaction.transaction_mut();
         insert_audit(
-            &mut **transaction,
+            &mut **transaction.transaction_mut(),
             AuditRow {
                 id: Uuid::new_v4(),
                 occurred_at: AuditTime::TransactionDefault,
@@ -140,9 +138,8 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_slow_pro
     if let Some(next_due_at) = plan.final_lot.slow_due_at {
         metadata["next_due_at"] = json!(next_due_at);
     }
-    let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        &mut **transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(context.executed_at),

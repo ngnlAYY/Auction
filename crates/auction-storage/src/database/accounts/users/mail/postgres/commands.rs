@@ -12,13 +12,12 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use super::mapping::{
-    MailUserTxError, forum_only_identity, lock_command, map_storage_error,
-    persist_user_mail_result, registration_user, validate_rebind_command, validate_register_write,
-    validate_rekey_write,
+    MailUserTxError, forum_only_identity, map_storage_error, persist_user_mail_result,
+    registration_user, validate_rebind_command, validate_register_write, validate_rekey_write,
 };
 use super::reads::load_mail_command_tx;
 use crate::database::accounts::users::envelope::upsert_login_key_envelope;
-use crate::database::storage_error;
+use crate::database::{lock_command_id, storage_error};
 
 pub(crate) async fn register_postgres(
     store: &crate::database::DatabaseStore,
@@ -40,7 +39,7 @@ async fn register_postgres_once(
     write: &MailUserRegisterWrite,
 ) -> Result<MailUserResult, MailUserTxError> {
     let mut transaction = store.pool().begin_serializable().await?;
-    lock_command(&mut transaction, write.command.command_id).await?;
+    lock_command_id(&mut transaction, write.command.command_id).await?;
 
     if let Some(result) = load_mail_command_tx(
         &mut transaction,
@@ -229,7 +228,7 @@ async fn rebind_postgres_once(
     command: &MailUserRebindCommand,
 ) -> Result<MailUserResult, MailUserTxError> {
     let mut transaction = store.pool().begin_serializable().await?;
-    lock_command(&mut transaction, command.command_id).await?;
+    lock_command_id(&mut transaction, command.command_id).await?;
     if let Some(result) = load_mail_command_tx(
         &mut transaction,
         command.command_id,
@@ -377,7 +376,7 @@ async fn rekey_postgres_once(
     write: &MailUserRekeyWrite,
 ) -> Result<MailUserResult, MailUserTxError> {
     let mut transaction = store.pool().begin_serializable().await?;
-    lock_command(&mut transaction, write.command.command_id).await?;
+    lock_command_id(&mut transaction, write.command.command_id).await?;
 
     if let Some(result) = load_mail_command_tx(
         &mut transaction,

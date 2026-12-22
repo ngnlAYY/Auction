@@ -3,24 +3,20 @@
 use std::collections::BTreeMap;
 
 use auction_application::auction::{
-    PUBLIC_LOT_CATEGORIES, PublicAuctionProjection, PublicLiveLotSummary, PublicPreviewLotDetail,
-    PublicPreviewLotSummary,
+    PUBLIC_LOT_CATEGORIES, PublicAuctionProjection, PublicPreviewLotDetail, PublicPreviewLotSummary,
 };
 use auction_application::core::ApplicationError;
 use auction_application::forum::EquipmentColorRule;
-use auction_application::public::lot_code;
 use auction_domain::{AuctionId, EquipmentId, LotStatus};
 use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::RowField;
+use crate::database::SqlContext;
 use crate::database::public::lots::mapping::map_counts;
-use crate::database::public::lots::mapping::map_equipment;
-use crate::database::public::lots::mapping::map_live_fields;
 use crate::database::public::lots::mapping::map_preview_fields;
 use crate::database::public::lots::mapping::map_projection;
-use crate::database::storage_error_from;
 
 pub(super) fn map_postgres_projection(
     row: sqlx::postgres::PgRow,
@@ -46,7 +42,7 @@ pub(super) fn map_postgres_preview(
 ) -> Result<PublicPreviewLotSummary, ApplicationError> {
     let attributes: sqlx::types::Json<Value> =
         row.field("equipment_attributes", "读取 PostgreSQL 预览装备属性失败")?;
-    map_preview_fields(
+    let detail = map_preview_fields(
         world_id,
         row.field("id", "读取 PostgreSQL 预览 lot 标识失败")?,
         EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 预览装备 owner 失败")?),
@@ -60,7 +56,8 @@ pub(super) fn map_postgres_preview(
         row.field("equipment_category", "读取 PostgreSQL 预览装备分类失败")?,
         attributes.0,
         colors,
-    )
+    )?;
+    Ok(detail.summary)
 }
 
 pub(super) fn map_postgres_preview_detail(
@@ -83,56 +80,20 @@ pub(super) fn map_postgres_preview_detail(
     let name: String = row.field("equipment_name", "读取 PostgreSQL 预览详情装备名称失败")?;
     let category: String =
         row.field("equipment_category", "读取 PostgreSQL 预览详情装备分类失败")?;
-    let equipment =
-        map_equipment(world_id, &external_id, &name, &category, attributes.0, false, colors)?;
-    let primary_attribute_initials = equipment.primary_attribute_initials();
-    let summary = PublicPreviewLotSummary {
+    map_preview_fields(
+        world_id,
         id,
-        equipment_id: EquipmentId::from_uuid(
+        EquipmentId::from_uuid(
             row.field("equipment_id", "读取 PostgreSQL 预览详情装备 owner 失败")?,
         ),
-        auction_id,
-        code: lot_code(&category, lot_number),
+        AuctionId::from_uuid(auction_id),
+        lot_number,
         status,
-        seller_name: seller,
         start_price,
-        equipment_name: name,
-        equipment_category: category,
-        equipment_group: equipment.equipment_group,
-        equipment_level: equipment.level,
-        primary_attribute_initials,
-        avg_roll: equipment.avg_roll,
-        game_equipment_url: equipment.game_equipment_url.clone(),
-    };
-    Ok(PublicPreviewLotDetail { summary, equipment })
-}
-
-pub(super) fn map_postgres_live(
-    row: sqlx::postgres::PgRow,
-    world_id: &str,
-    colors: &[EquipmentColorRule],
-) -> Result<PublicLiveLotSummary, ApplicationError> {
-    let attributes: sqlx::types::Json<Value> =
-        row.field("equipment_attributes", "读取 PostgreSQL 正式装备属性失败")?;
-    map_live_fields(
-        world_id,
-        row.field("id", "读取 PostgreSQL 正式 lot 标识失败")?,
-        EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备 owner 失败")?),
-        AuctionId::from_uuid(row.field("auction_id", "读取 PostgreSQL 正式拍卖标识失败")?),
-        i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 正式 lot 序号失败")?),
-        row.named("status", LotStatus::from_name, "读取 PostgreSQL 正式 lot 状态失败")?,
-        row.field("start_price", "读取 PostgreSQL 正式起始价失败")?,
-        row.field("current_price", "读取 PostgreSQL 正式当前价失败")?,
-        row.field("has_leader", "读取 PostgreSQL 正式领先状态失败")?,
-        row.field("policy_bid_increment_ppm", "读取 PostgreSQL 正式竞价增幅失败")?,
-        row.field("policy_minimum_increment", "读取 PostgreSQL 正式最低增量失败")?,
-        row.field("leader_name", "读取 PostgreSQL 正式领先者失败")?,
-        row.field("seller_name", "读取 PostgreSQL 正式卖家失败")?,
-        row.field("effective_end_at", "读取 PostgreSQL 正式结束时间失败")?,
-        row.field("state_version", "读取 PostgreSQL 正式状态版本失败")?,
-        row.field("external_equipment_id", "读取 PostgreSQL 正式装备编号失败")?,
-        row.field("equipment_name", "读取 PostgreSQL 正式装备名称失败")?,
-        row.field("equipment_category", "读取 PostgreSQL 正式装备分类失败")?,
+        Some(seller),
+        external_id,
+        name,
+        category,
         attributes.0,
         colors,
     )
@@ -146,7 +107,7 @@ pub(super) fn map_postgres_counts(
     for (value, key) in values.iter_mut().zip(PUBLIC_LOT_CATEGORIES) {
         *value = row
             .try_get(format!("{key}_count").as_str())
-            .map_err(|error| storage_error_from(error, "读取 PostgreSQL lot 分类统计失败"))?;
+            .sql_context("读取 PostgreSQL lot 分类统计失败")?;
     }
     map_counts(values)
 }

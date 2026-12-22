@@ -19,10 +19,9 @@ use auction_application::operations::{
 };
 use auction_application::shadow_run::{record_comparison, record_uncomparable};
 use auction_time::Timestamp;
-use sqlx::Row;
 
+use crate::database::RowField;
 use crate::database::SqlContext;
-use crate::database::storage_error_from;
 use crate::database::{DatabaseStore, TrackedPool};
 
 /// 分类口径的“未处置”判据，与 `reads::UNDISPOSED` 逐字同义：只按当前 fence 与写入时固定
@@ -247,7 +246,7 @@ async fn paired_counts(
         .await
         .sql_context("读取履约终态配对口径失败")?;
     let column = |row: &sqlx::postgres::PgRow, name: &str| -> Result<i64, ApplicationError> {
-        row.try_get(name).map_err(|error| storage_error_from(error, "读取处置读侧配对计数失败"))
+        row.field(name, "读取处置读侧配对计数失败")
     };
     Ok(PairedCounts {
         legacy: DispositionReadCounts {

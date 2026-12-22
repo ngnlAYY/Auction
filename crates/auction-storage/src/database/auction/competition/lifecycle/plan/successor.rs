@@ -26,10 +26,8 @@ pub(super) async fn insert_successor_postgres(
     }
     // SQL 列与 JSON 必须来自同一新模板，不能从前驱复制旧经济规则。
     let rules = successor.policy.auction_rules().map_err(|_| invalid_state("后继拍卖策略无效"))?;
-    let successor_row = {
-        let transaction = transaction.transaction_mut();
-        sqlx::query(
-            r#"INSERT INTO public.auctions
+    let successor_row = sqlx::query(
+        r#"INSERT INTO public.auctions
                 (id, world_id, sequence, title, status, preview_scheduled_at,
                  scheduled_open_at, default_start_price, soft_close_window_seconds,
                  soft_close_extension_seconds, cancel_cutoff_seconds,
@@ -40,27 +38,26 @@ pub(super) async fn insert_successor_postgres(
              FROM public.auctions AS current
              WHERE current.id = $13 AND current.status = $14
              RETURNING world_id, state_version"#,
-        )
-        .bind(successor.auction_id.as_uuid())
-        .bind(successor.sequence)
-        .bind(&successor.title)
-        .bind(successor.preview_due_at)
-        .bind(successor.open_due_at)
-        .bind(rules.default_start_price.value())
-        .bind(rules.soft_close_window.num_seconds())
-        .bind(rules.soft_close_extension.num_seconds())
-        .bind(rules.cancel_cutoff.num_seconds())
-        .bind(rules.proxy_slow_interval.num_seconds())
-        .bind(successor.policy.snapshot(successor.scheduled_end_at))
-        .bind(auction.updated_at)
-        .bind(auction.id.as_uuid())
-        .bind(current_status)
-        // 早鸟窗口内场次在赛季开始前拒收装备；收件、Admin 录入与重挂都在锁内核对该时刻。
-        .bind(successor.intake_opens_at)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?
-    };
+    )
+    .bind(successor.auction_id.as_uuid())
+    .bind(successor.sequence)
+    .bind(&successor.title)
+    .bind(successor.preview_due_at)
+    .bind(successor.open_due_at)
+    .bind(rules.default_start_price.value())
+    .bind(rules.soft_close_window.num_seconds())
+    .bind(rules.soft_close_extension.num_seconds())
+    .bind(rules.cancel_cutoff.num_seconds())
+    .bind(rules.proxy_slow_interval.num_seconds())
+    .bind(successor.policy.snapshot(successor.scheduled_end_at))
+    .bind(auction.updated_at)
+    .bind(auction.id.as_uuid())
+    .bind(current_status)
+    // 早鸟窗口内场次在赛季开始前拒收装备；收件、Admin 录入与重挂都在锁内核对该时刻。
+    .bind(successor.intake_opens_at)
+    .fetch_optional(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
     let Some(successor_row) = successor_row else {
         return Err(CompetitionTransactionError::InvalidState);
     };
@@ -93,7 +90,6 @@ pub(super) async fn insert_successor_postgres(
         return Ok(());
     }
 
-    let transaction = transaction.transaction_mut();
     sqlx::query(
         "INSERT INTO public.scheduled_rounds
             (id, world_id, local_week, auction_id, status, preview_due_at,
@@ -119,7 +115,7 @@ pub(super) async fn insert_successor_postgres(
             .and_then(|source| source.early_bird)
             .map(|slot| slot.key()),
     )
-    .execute(&mut **transaction)
+    .execute(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
     Ok(())

@@ -15,7 +15,6 @@ use uuid::Uuid;
 use crate::database::SqlContext;
 use crate::database::TrackedPool;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 未证明发送的单行投影。
 #[derive(sqlx::FromRow)]
@@ -184,7 +183,7 @@ pub(super) async fn unproven_sends(
     .fetch_all(pool)
     .await
     .and_then(|rows| decode_batch(world_id, rows))
-    .map_err(|error| storage_error_from(error, "MoogleMail 未证明投递查询失败"))
+    .sql_context("MoogleMail 未证明投递查询失败")
 }
 
 fn decode_batch(world_id: &str, rows: Vec<PgRow>) -> Result<MoogleMailboxSweepBatch, sqlx::Error> {

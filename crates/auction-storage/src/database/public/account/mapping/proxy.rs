@@ -6,62 +6,44 @@ use auction_application::auction::{
 use auction_application::core::ApplicationError;
 use auction_domain::{AuctionRules, BidAmount};
 
+use crate::database::RowField;
 use crate::database::public::account::ProxyBase;
-use crate::database::public::account::mapping::{get_pg, storage_error};
+use crate::database::public::account::mapping::storage_error;
 
 pub(in crate::database::public::account) fn map_postgres_proxy_base(
     row: sqlx::postgres::PgRow,
 ) -> Result<ProxyBase, ApplicationError> {
     Ok(ProxyBase {
-        authorization_id: get_pg(&row, "authorization_id", "读取 PostgreSQL 代理授权标识失败")?,
-        auction_id: get_pg(&row, "auction_id", "读取 PostgreSQL 代理拍卖标识失败")?,
-        lot_id: get_pg(&row, "lot_id", "读取 PostgreSQL 代理 lot 标识失败")?,
-        user_id: get_pg(&row, "user_id", "读取 PostgreSQL 代理用户标识失败")?,
-        lot_number: i64::from(get_pg::<i32>(
-            &row,
-            "lot_number",
-            "读取 PostgreSQL 代理 lot 序号失败",
-        )?),
-        authorization_sequence: get_pg(
-            &row,
-            "authorization_sequence",
-            "读取 PostgreSQL 代理授权序号失败",
-        )?,
-        usage_number: get_pg(&row, "usage_number", "读取 PostgreSQL 代理使用序号失败")?,
-        quota_used: get_pg(&row, "quota_used", "读取 PostgreSQL 代理 quota 使用量失败")?,
-        quota_limit: get_pg(&row, "quota_limit", "读取 PostgreSQL 代理 quota 上限失败")?,
-        policy_bidding_version: get_pg(
-            &row,
-            "policy_bidding_version",
-            "读取 PostgreSQL 代理竞价策略版本失败",
-        )?,
-        policy_bid_increment_ppm: get_pg(
-            &row,
-            "policy_bid_increment_ppm",
-            "读取 PostgreSQL 代理竞价增量比例失败",
-        )?,
-        policy_minimum_increment: get_pg(
-            &row,
-            "policy_minimum_increment",
-            "读取 PostgreSQL 代理最低增量失败",
-        )?,
-        mode: get_pg(&row, "mode", "读取 PostgreSQL 代理模式失败")?,
-        maximum_amount: get_pg(&row, "maximum_amount", "读取 PostgreSQL 代理金额失败")?,
-        status: get_pg(&row, "proxy_status", "读取 PostgreSQL 代理状态失败")?,
-        terminal_reason: get_pg(&row, "terminal_reason", "读取 PostgreSQL 代理终止原因失败")?,
-        state_version: get_pg(&row, "state_version", "读取 PostgreSQL 代理状态版本失败")?,
-        created_at: get_pg(&row, "created_at", "读取 PostgreSQL 代理创建时间失败")?,
-        updated_at: get_pg(&row, "updated_at", "读取 PostgreSQL 代理更新时间失败")?,
-        equipment_name: get_pg(&row, "equipment_name", "读取 PostgreSQL 代理装备名称失败")?,
-        equipment_category: get_pg(&row, "equipment_category", "读取 PostgreSQL 代理装备分类失败")?,
-        start_price: get_pg(&row, "start_price", "读取 PostgreSQL 代理起始价失败")?,
-        current_price: get_pg(&row, "current_price", "读取 PostgreSQL 代理当前价失败")?,
-        leader_user_id: get_pg(&row, "leader_user_id", "读取 PostgreSQL 代理领先用户失败")?,
-        slow_authorization_id: get_pg(
-            &row,
-            "slow_authorization_id",
-            "读取 PostgreSQL 代理等待授权失败",
-        )?,
+        authorization_id: row.field("authorization_id", "读取 PostgreSQL 代理授权标识失败")?,
+        auction_id: row.field("auction_id", "读取 PostgreSQL 代理拍卖标识失败")?,
+        lot_id: row.field("lot_id", "读取 PostgreSQL 代理 lot 标识失败")?,
+        user_id: row.field("user_id", "读取 PostgreSQL 代理用户标识失败")?,
+        lot_number: i64::from(row.field::<i32>("lot_number", "读取 PostgreSQL 代理 lot 序号失败")?),
+        authorization_sequence: row
+            .field("authorization_sequence", "读取 PostgreSQL 代理授权序号失败")?,
+        usage_number: row.field("usage_number", "读取 PostgreSQL 代理使用序号失败")?,
+        quota_used: row.field("quota_used", "读取 PostgreSQL 代理 quota 使用量失败")?,
+        quota_limit: row.field("quota_limit", "读取 PostgreSQL 代理 quota 上限失败")?,
+        policy_bidding_version: row
+            .field("policy_bidding_version", "读取 PostgreSQL 代理竞价策略版本失败")?,
+        policy_bid_increment_ppm: row
+            .field("policy_bid_increment_ppm", "读取 PostgreSQL 代理竞价增量比例失败")?,
+        policy_minimum_increment: row
+            .field("policy_minimum_increment", "读取 PostgreSQL 代理最低增量失败")?,
+        mode: row.field("mode", "读取 PostgreSQL 代理模式失败")?,
+        maximum_amount: row.field("maximum_amount", "读取 PostgreSQL 代理金额失败")?,
+        status: row.field("proxy_status", "读取 PostgreSQL 代理状态失败")?,
+        terminal_reason: row.field("terminal_reason", "读取 PostgreSQL 代理终止原因失败")?,
+        state_version: row.field("state_version", "读取 PostgreSQL 代理状态版本失败")?,
+        created_at: row.field("created_at", "读取 PostgreSQL 代理创建时间失败")?,
+        updated_at: row.field("updated_at", "读取 PostgreSQL 代理更新时间失败")?,
+        equipment_name: row.field("equipment_name", "读取 PostgreSQL 代理装备名称失败")?,
+        equipment_category: row.field("equipment_category", "读取 PostgreSQL 代理装备分类失败")?,
+        start_price: row.field("start_price", "读取 PostgreSQL 代理起始价失败")?,
+        current_price: row.field("current_price", "读取 PostgreSQL 代理当前价失败")?,
+        leader_user_id: row.field("leader_user_id", "读取 PostgreSQL 代理领先用户失败")?,
+        slow_authorization_id: row
+            .field("slow_authorization_id", "读取 PostgreSQL 代理等待授权失败")?,
     })
 }
 
@@ -69,21 +51,18 @@ pub(in crate::database::public::account) fn map_postgres_transition(
     row: sqlx::postgres::PgRow,
 ) -> Result<PublicProxyTransition, ApplicationError> {
     let transition = PublicProxyTransition {
-        transition_number: get_pg(&row, "transition_number", "读取 PostgreSQL 代理转换序号失败")?,
-        kind: get_pg(&row, "kind", "读取 PostgreSQL 代理转换类型失败")?,
-        old_maximum_amount: get_pg(&row, "old_maximum_amount", "读取 PostgreSQL 代理旧上限失败")?,
-        new_maximum_amount: get_pg(&row, "new_maximum_amount", "读取 PostgreSQL 代理新上限失败")?,
-        old_mode: get_pg(&row, "old_mode", "读取 PostgreSQL 代理旧模式失败")?,
-        new_mode: get_pg(&row, "new_mode", "读取 PostgreSQL 代理新模式失败")?,
-        old_status: get_pg(&row, "old_status", "读取 PostgreSQL 代理旧状态失败")?,
-        new_status: get_pg(&row, "new_status", "读取 PostgreSQL 代理新状态失败")?,
-        reason: get_pg(&row, "reason", "读取 PostgreSQL 代理转换原因失败")?,
-        resulting_state_version: get_pg(
-            &row,
-            "resulting_state_version",
-            "读取 PostgreSQL 代理转换状态版本失败",
-        )?,
-        created_at: get_pg(&row, "created_at", "读取 PostgreSQL 代理转换时间失败")?,
+        transition_number: row.field("transition_number", "读取 PostgreSQL 代理转换序号失败")?,
+        kind: row.field("kind", "读取 PostgreSQL 代理转换类型失败")?,
+        old_maximum_amount: row.field("old_maximum_amount", "读取 PostgreSQL 代理旧上限失败")?,
+        new_maximum_amount: row.field("new_maximum_amount", "读取 PostgreSQL 代理新上限失败")?,
+        old_mode: row.field("old_mode", "读取 PostgreSQL 代理旧模式失败")?,
+        new_mode: row.field("new_mode", "读取 PostgreSQL 代理新模式失败")?,
+        old_status: row.field("old_status", "读取 PostgreSQL 代理旧状态失败")?,
+        new_status: row.field("new_status", "读取 PostgreSQL 代理新状态失败")?,
+        reason: row.field("reason", "读取 PostgreSQL 代理转换原因失败")?,
+        resulting_state_version: row
+            .field("resulting_state_version", "读取 PostgreSQL 代理转换状态版本失败")?,
+        created_at: row.field("created_at", "读取 PostgreSQL 代理转换时间失败")?,
     };
     normalize_transition(transition)
 }

@@ -6,10 +6,11 @@ use auction_application::forum::EquipmentColorRule;
 use auction_domain::EquipmentId;
 use uuid::Uuid;
 
-use super::mapping::{map_postgres_live, map_postgres_preview_detail, map_postgres_projection};
+use super::mapping::{map_postgres_preview_detail, map_postgres_projection};
 use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
+use crate::database::public::lots::mapping::map_live;
 use crate::database::storage_error;
 
 pub(in crate::database::public::lots) async fn detail_postgres(
@@ -54,7 +55,7 @@ pub(in crate::database::public::lots) async fn detail_postgres(
         };
         let equipment_id =
             EquipmentId::from_uuid(row.field("equipment_id", "读取 PostgreSQL 正式装备标识失败")?);
-        let summary = map_postgres_live(row, &projection.world_id, colors)?;
+        let summary = map_live(&row, &projection.world_id, colors)?;
         PublicLotDetail {
             equipment_id,
             projection,

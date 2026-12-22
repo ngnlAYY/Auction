@@ -23,18 +23,15 @@ impl PostgresCompetitionTransaction {
         &mut self,
         command_id: auction_domain::CommandId,
     ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
-        let row = {
-            let transaction = self.transaction_mut();
-            sqlx::query(
-                r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
+        let row = sqlx::query(
+            r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
                    FROM public.auction_commands
                    WHERE command_id = $1"#,
-            )
-            .bind(command_id.as_uuid())
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        )
+        .bind(command_id.as_uuid())
+        .fetch_optional(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         self.stored_command_from_row(command_id, row)
     }
 
@@ -43,19 +40,16 @@ impl PostgresCompetitionTransaction {
         &mut self,
         command_id: auction_domain::CommandId,
     ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
-        let row = {
-            let transaction = self.transaction_mut();
-            sqlx::query(
-                r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
+        let row = sqlx::query(
+            r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
                    FROM public.auction_commands
                    WHERE command_id = $1
                    FOR UPDATE"#,
-            )
-            .bind(command_id.as_uuid())
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        )
+        .bind(command_id.as_uuid())
+        .fetch_optional(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         self.stored_command_from_row(command_id, row)
     }
 
@@ -92,9 +86,7 @@ impl PostgresCompetitionTransaction {
         command.validate().map_err(CompetitionTransactionError::from)?;
         let payload: Value =
             serde_json::from_slice(&command.result_payload).map_err(|_| invalid_record())?;
-        let inserted = {
-            let transaction = self.transaction_mut();
-            sqlx::query(
+        let inserted = sqlx::query(
                 r#"INSERT INTO public.auction_commands
                     (command_id, command_kind, aggregate_id, request_hash, result_code, result_payload)
                  VALUES ($1, $2, $3, $4, $5, $6)
@@ -106,10 +98,9 @@ impl PostgresCompetitionTransaction {
             .bind(command.request_hash.as_bytes().as_slice())
             .bind(&command.result_code)
             .bind(&payload)
-            .execute(&mut **transaction)
+            .execute(&mut **self.transaction_mut())
             .await
-            .map_err(map_sql_error)?
-        };
+            .map_err(map_sql_error)?;
 
         if inserted.rows_affected() == 1 {
             return Ok(CommandInsert::Inserted);

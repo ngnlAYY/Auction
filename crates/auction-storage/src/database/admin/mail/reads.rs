@@ -8,14 +8,12 @@ use auction_application::admin::{
 use auction_application::core::ApplicationError;
 use auction_time::Timestamp;
 use serde_json::Value;
-use sqlx::Row;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::mapping::{map_intake_delivery, map_intake_summary, map_mail_poller, map_poll_state};
 use crate::database::RowField;
 use crate::database::SqlContext;
-use crate::database::storage_error_from;
 
 pub(super) async fn get_poll_state_postgres(
     store: &crate::database::DatabaseStore,
@@ -241,10 +239,7 @@ pub(super) async fn get_intake_postgres(
         .sql_context("读取邮件关联 delivery 失败")?;
         let returned_ids = rows
             .iter()
-            .map(|row| {
-                row.try_get::<Uuid, _>("id")
-                    .map_err(|error| storage_error_from(error, "读取邮件关联 delivery 标识失败"))
-            })
+            .map(|row| row.field::<Uuid>("id", "读取邮件关联 delivery 标识失败"))
             .collect::<Result<std::collections::HashSet<_>, _>>()?;
         if rows.len() != delivery_ids.len()
             || returned_ids.len() != delivery_ids.len()
@@ -255,13 +250,11 @@ pub(super) async fn get_intake_postgres(
         rows.iter().map(map_intake_delivery).collect::<Result<Vec<_>, _>>()?
     };
     let message_display = row
-        .try_get::<Option<Json<Value>>, _>("message_display")
-        .map_err(|error| storage_error_from(error, "读取邮件原始信息失败"))?
+        .field::<Option<Json<Value>>>("message_display", "读取邮件原始信息失败")?
         .map(|value| super::mapping::decode_message_display(value.0))
         .transpose()?;
     let equipment_diagnostic = row
-        .try_get::<Option<Json<Value>>, _>("equipment_diagnostic")
-        .map_err(|error| storage_error_from(error, "读取邮件装备诊断失败"))?
+        .field::<Option<Json<Value>>>("equipment_diagnostic", "读取邮件装备诊断失败")?
         .map(|value| super::mapping::decode_equipment_diagnostic(value.0))
         .transpose()?;
     if deliveries.iter().any(|value| !value.validate()) {

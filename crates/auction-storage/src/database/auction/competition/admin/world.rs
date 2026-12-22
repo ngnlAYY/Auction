@@ -59,7 +59,6 @@ async fn load_world_for_update_inner(
     transaction: &mut PostgresCompetitionTransaction,
     world_id: &str,
 ) -> Result<Option<WorldSnapshot>, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "SELECT id, enabled, availability, policy_revision
          FROM public.worlds
@@ -67,7 +66,7 @@ async fn load_world_for_update_inner(
          FOR UPDATE",
     )
     .bind(world_id)
-    .fetch_optional(&mut **transaction)
+    .fetch_optional(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
 
@@ -79,7 +78,6 @@ async fn has_world_deactivation_blocker_inner(
     transaction: &mut PostgresCompetitionTransaction,
     world_id: &str,
 ) -> Result<bool, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     sqlx::query_scalar::<_, bool>(
         r#"SELECT EXISTS (
                SELECT 1
@@ -98,7 +96,7 @@ async fn has_world_deactivation_blocker_inner(
            )"#,
     )
     .bind(world_id)
-    .fetch_one(&mut **transaction)
+    .fetch_one(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)
 }
@@ -109,7 +107,6 @@ async fn update_world_enabled_inner(
     enabled: bool,
     expected_policy_revision: i64,
 ) -> Result<WorldSnapshot, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "UPDATE public.worlds
          SET enabled = $2,
@@ -122,7 +119,7 @@ async fn update_world_enabled_inner(
     .bind(world_id)
     .bind(enabled)
     .bind(expected_policy_revision)
-    .fetch_optional(&mut **transaction)
+    .fetch_optional(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?
     .ok_or(CompetitionTransactionError::Conflict)?;
@@ -145,9 +142,8 @@ async fn append_admin_world_record_inner(
         "policy_revision": result.policy_revision,
         "changed": changed,
     });
-    let transaction = transaction.transaction_mut();
     insert_audit(
-        &mut **transaction,
+        &mut **transaction.transaction_mut(),
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,

@@ -15,12 +15,8 @@ const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// [`Self::recover`] 在新的专用会话上重新取锁；取锁失败时互斥量为空，所有消费入口失败关闭。
 pub struct RealtimeConsumerOwnership {
     pub(super) consumer_key: String,
-    pub(super) backend: OwnedRealtimeBackend,
-}
-
-pub(super) enum OwnedRealtimeBackend {
-    /// `None` 表示上次重取失败，尚未持有锁。
-    Postgres(futures_util::lock::Mutex<Option<TrackedConnection<sqlx::Postgres>>>),
+    /// 持有 advisory lock 的专用会话；`None` 表示上次重取失败，尚未持有锁。
+    pub(super) session: futures_util::lock::Mutex<Option<TrackedConnection<sqlx::Postgres>>>,
 }
 
 /// realtime consumer key 互斥获取失败。
@@ -94,9 +90,7 @@ impl DatabaseStore {
         let connection = lock_session(self, consumer_key).await?;
         Ok(RealtimeConsumerOwnership {
             consumer_key: consumer_key.to_owned(),
-            backend: OwnedRealtimeBackend::Postgres(futures_util::lock::Mutex::new(Some(
-                connection,
-            ))),
+            session: futures_util::lock::Mutex::new(Some(connection)),
         })
     }
 }
@@ -116,8 +110,7 @@ impl RealtimeConsumerOwnership {
         &self,
         store: &DatabaseStore,
     ) -> Result<RealtimeOwnershipRecovery, RealtimeConsumerOwnershipError> {
-        let OwnedRealtimeBackend::Postgres(slot) = &self.backend;
-        let mut slot = slot.lock().await;
+        let mut slot = self.session.lock().await;
         if let Some(connection) = slot.as_mut() {
             let probe = tokio::time::timeout(
                 SESSION_PROBE_TIMEOUT,

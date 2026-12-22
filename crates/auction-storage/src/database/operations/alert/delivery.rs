@@ -21,7 +21,6 @@ use crate::database::delivery::audit::ACTIVATE;
 use crate::database::delivery::audit::{DeliveryAudit, FAIL, append as append_delivery_audit};
 use crate::database::operations::alert::{MAX_ATTEMPTS, MAX_ATTEMPTS_SQL};
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 终结可证明从未激活的告警投递；保持零发送尝试和空执行时间，并原子追加失败审计。
 pub(super) async fn terminalize_prepared_delivery(
@@ -256,7 +255,7 @@ pub(super) async fn mark_claim_failed_postgres(
         .execute(&mut *transaction)
         .await
     }
-    .map_err(|error| storage_error_from(error, "写入 operations alert 失败退避状态失败"))?;
+    .sql_context("写入 operations alert 失败退避状态失败")?;
     if updated.rows_affected() != 1 {
         let _ = transaction.rollback().await;
         return Err(ApplicationError::OperationsAlert(OperationsAlertError::StaleClaim));

@@ -1,9 +1,8 @@
 //! 凭据运行时读取、失效标记与健康投影。
 
 use auction_application::admin::{
-    AdminCredentialEnvelope, AdminCredentialError, AdminCredentialHealthScope,
-    AdminCredentialHealthSnapshot, AdminCredentialKind, AdminCredentialRuntimeRecord,
-    AdminCredentialStatus, AdminCredentialWorld,
+    AdminCredentialError, AdminCredentialHealthScope, AdminCredentialHealthSnapshot,
+    AdminCredentialKind, AdminCredentialRuntimeRecord, AdminCredentialStatus, AdminCredentialWorld,
 };
 use auction_application::core::ApplicationError;
 use auction_time::Timestamp;
@@ -11,8 +10,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::errors::admin_error;
-use super::mapping::map_storage_error;
 use super::mapping::world_from_scope;
+use super::mapping::{envelope_from_row, map_storage_error};
 use crate::database::storage_error;
 
 pub(super) async fn list_active_postgres(
@@ -38,13 +37,7 @@ pub(super) async fn list_active_postgres(
     .map_err(map_storage_error)?;
     rows.into_iter()
         .map(|row| {
-            let envelope = AdminCredentialEnvelope::new(
-                row.try_get("ciphertext").map_err(map_storage_error)?,
-                row.try_get("nonce").map_err(map_storage_error)?,
-                row.try_get("encryption_key_id").map_err(map_storage_error)?,
-                row.try_get("fingerprint").map_err(map_storage_error)?,
-            )
-            .map_err(admin_error)?;
+            let envelope = envelope_from_row(&row)?;
             let record = AdminCredentialRuntimeRecord {
                 id: row.try_get("id").map_err(map_storage_error)?,
                 kind,

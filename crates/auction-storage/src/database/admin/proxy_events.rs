@@ -14,7 +14,6 @@ use crate::database::DatabaseStore;
 use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl AdminProxyEventReader for DatabaseStore {
     fn list_admin_proxy_events(
@@ -150,7 +149,7 @@ async fn list_postgres(
             lot_id: row
                 .try_get::<Uuid, _>("lot_id")
                 .map(auction_domain::LotId::from_uuid)
-                .map_err(|error| storage_error_from(error, "读取 Admin 代理历史 lot 标识失败"))?,
+                .sql_context("读取 Admin 代理历史 lot 标识失败")?,
             user_id: row.field("user_id", "读取 Admin 代理历史用户标识失败")?,
             username: row.field("username", "读取 Admin 代理历史用户名失败")?,
             mode: row.field("mode", "读取 Admin 代理历史模式失败")?,

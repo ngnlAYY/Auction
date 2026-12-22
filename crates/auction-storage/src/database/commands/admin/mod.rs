@@ -1,5 +1,3 @@
-//! Admin 命令的数据库适配装配；mail 与 runtime 各自拥有独立的写入路径，
-//! 事务边界、幂等与审计仍由各子模块在自己的事务内完成。
+//! Admin 命令组合器装配；runtime 配置账本适配器由 [`crate::database::DatabaseStore`] 直接实现端口。
 
 pub(super) mod mail;
-pub(super) mod runtime;

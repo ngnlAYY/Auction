@@ -39,7 +39,6 @@ async fn postgres_report(
     auction_id: AuctionId,
 ) -> Result<Option<SettlementReport>, ApplicationError> {
     use auction_time::Timestamp;
-    use sqlx::Row;
     use uuid::Uuid;
 
     let mut transaction =
@@ -192,9 +191,7 @@ async fn postgres_report(
                 }
                 let final_price: i64 = row.field("final_price", "读取结算成交金额失败")?;
                 let adjustment_metadata: serde_json::Value =
-                    row.try_get("adjustment_metadata").map_err(|error| {
-                        storage_error_from(error, "读取结算 adjustment metadata 失败")
-                    })?;
+                    row.field("adjustment_metadata", "读取结算 adjustment metadata 失败")?;
                 Ok(SettlementLotReport {
                     id: auction_domain::LotId::from_uuid(lot_id),
                     lot_number: row.field("lot_number", "读取结算 lot 序号失败")?,

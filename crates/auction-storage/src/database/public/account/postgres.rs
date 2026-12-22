@@ -11,13 +11,13 @@ use futures_util::TryStreamExt;
 use uuid::Uuid;
 
 use super::mapping::build_proxy;
-use super::mapping::get_pg;
 use super::mapping::map_postgres_bid;
 use super::mapping::map_postgres_proxy_base;
 use super::mapping::map_postgres_proxy_bid;
 use super::mapping::map_postgres_transition;
 use super::mapping::validate_page;
 use crate::database::DatabaseStore;
+use crate::database::RowField;
 use crate::database::SqlContext;
 
 /// 本人出价、代理读取及其总数共用的场次与 lot 状态范围：进行中、结算中与已结算场次的公开 lot。
@@ -250,8 +250,7 @@ async fn load_postgres_transitions(
     .fetch(&mut **transaction);
     while let Some(row) = rows.try_next().await.sql_context("读取 PostgreSQL 代理转换历史失败")?
     {
-        let authorization_id =
-            get_pg(&row, "authorization_id", "读取 PostgreSQL 代理授权标识失败")?;
+        let authorization_id = row.field("authorization_id", "读取 PostgreSQL 代理授权标识失败")?;
         histories.entry(authorization_id).or_default().push(map_postgres_transition(row)?);
     }
     Ok(histories)
@@ -315,8 +314,7 @@ async fn load_postgres_proxy_bids(
     .fetch(&mut **transaction);
     while let Some(row) = rows.try_next().await.sql_context("读取 PostgreSQL 代理最近竞价失败")?
     {
-        let authorization_id =
-            get_pg(&row, "authorization_id", "读取 PostgreSQL 代理授权标识失败")?;
+        let authorization_id = row.field("authorization_id", "读取 PostgreSQL 代理授权标识失败")?;
         bids.insert(authorization_id, map_postgres_proxy_bid(row)?);
     }
     Ok(bids)

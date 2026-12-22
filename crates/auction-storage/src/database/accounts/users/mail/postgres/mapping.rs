@@ -189,13 +189,6 @@ fn parse_result_code(
     Ok(result)
 }
 
-pub(super) async fn lock_command(
-    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
-    command_id: CommandId,
-) -> Result<(), sqlx::Error> {
-    crate::database::lock_command_id(transaction, command_id).await
-}
-
 pub(super) fn validate_register_write(
     write: &MailUserRegisterWrite,
 ) -> Result<(), ApplicationError> {

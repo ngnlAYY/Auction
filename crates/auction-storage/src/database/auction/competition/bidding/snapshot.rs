@@ -47,12 +47,10 @@ impl PostgresCompetitionTransaction {
         lot_id: LotId,
         require_unexpired: bool,
     ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
-        let row = {
-            let transaction = self.transaction_mut();
-            // 竞价只读世界启停和拍卖生命周期，共享锁允许不同 lot 同时通过门禁，仍阻止
-            // 管理/生命周期更新；lot 保持排他锁，锁顺序仍是 world → auction → lot。
-            sqlx::query(concat!(
-                r#"WITH target_lot AS MATERIALIZED (
+        // 竞价只读世界启停和拍卖生命周期，共享锁允许不同 lot 同时通过门禁，仍阻止
+        // 管理/生命周期更新；lot 保持排他锁，锁顺序仍是 world → auction → lot。
+        let row = sqlx::query(concat!(
+            r#"WITH target_lot AS MATERIALIZED (
                        SELECT lot.auction_id, auction.world_id
                        FROM public.lots AS lot
                        INNER JOIN public.auctions AS auction ON auction.id = lot.auction_id
@@ -90,19 +88,18 @@ impl PostgresCompetitionTransaction {
                     locked_auction.cancel_cutoff_seconds,
                     locked_auction.proxy_slow_interval_seconds,
                     "#,
-                competition_policy_columns!("locked_auction"),
-                r#"
+            competition_policy_columns!("locked_auction"),
+            r#"
                  FROM public.lots AS l
                  INNER JOIN locked_auction ON locked_auction.id = l.auction_id
                  INNER JOIN locked_world ON locked_world.id = locked_auction.world_id
                  WHERE l.id = $1
                  FOR UPDATE OF l"#
-            ))
-            .bind(lot_id.as_uuid())
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        ))
+        .bind(lot_id.as_uuid())
+        .fetch_optional(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         let Some(row) = row else {
             return Err(CompetitionTransactionError::NotFound);
         };
@@ -146,10 +143,8 @@ impl PostgresCompetitionTransaction {
         &mut self,
         lot_id: LotId,
     ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
-        let row = {
-            let transaction = self.transaction_mut();
-            sqlx::query(concat!(
-                r#"SELECT
+        let row = sqlx::query(concat!(
+            r#"SELECT
                     a.id AS auction_id,
                     l.start_price, l.current_price, l.leader_user_id, l.leader_proxy_last,
                     l.effective_end_at, l.state_version, l.last_proxy_sequence,
@@ -159,18 +154,17 @@ impl PostgresCompetitionTransaction {
                     a.soft_close_extension_seconds, a.cancel_cutoff_seconds,
                     a.proxy_slow_interval_seconds,
                     "#,
-                competition_policy_columns!("a"),
-                r#"
+            competition_policy_columns!("a"),
+            r#"
                  FROM public.lots AS l
                  INNER JOIN public.auctions AS a ON a.id = l.auction_id
                  WHERE l.id = $1 AND l.status = 'live' AND a.status = 'settling'
                  FOR UPDATE OF l"#
-            ))
-            .bind(lot_id.as_uuid())
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        ))
+        .bind(lot_id.as_uuid())
+        .fetch_optional(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         let Some(row) = row else {
             return Err(CompetitionTransactionError::NotFound);
         };
@@ -249,7 +243,6 @@ impl PostgresCompetitionTransaction {
             slow_due_at: row.try_get("slow_due_at").map_err(map_sql_error)?,
         };
         let active_proxy = {
-            let transaction = self.transaction_mut();
             let row = sqlx::query(
                 r#"SELECT authorization_id, lot_id, user_id, creation_command_id,
                     authorization_sequence, usage_number, maximum_amount, mode, status, state_version
@@ -260,7 +253,7 @@ impl PostgresCompetitionTransaction {
                  FOR UPDATE"#,
             )
             .bind(lot_id.as_uuid())
-            .fetch_optional(&mut **transaction)
+            .fetch_optional(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             row.map(proxy_from_row).transpose()?
@@ -277,23 +270,20 @@ impl PostgresCompetitionTransaction {
         lot_id: LotId,
         user_id: UserId,
     ) -> Result<ProxyUsageContext, CompetitionTransactionError> {
-        let rows = {
-            let transaction = self.transaction_mut();
-            sqlx::query(
-                "SELECT authorization_id, lot_id, user_id, creation_command_id,
+        let rows = sqlx::query(
+            "SELECT authorization_id, lot_id, user_id, creation_command_id,
                         authorization_sequence, usage_number, maximum_amount, mode, status,
                         terminal_reason, state_version
                  FROM public.bid_proxy_authorizations
                  WHERE lot_id = $1 AND user_id = $2
                  ORDER BY usage_number, authorization_sequence, authorization_id
                  FOR UPDATE",
-            )
-            .bind(lot_id.as_uuid())
-            .bind(user_id.as_uuid())
-            .fetch_all(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?
-        };
+        )
+        .bind(lot_id.as_uuid())
+        .bind(user_id.as_uuid())
+        .fetch_all(&mut **self.transaction_mut())
+        .await
+        .map_err(map_sql_error)?;
         let mut history = Vec::with_capacity(rows.len());
         for row in rows {
             let terminal_reason =

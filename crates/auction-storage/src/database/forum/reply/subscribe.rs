@@ -12,7 +12,6 @@ use super::super::super::DatabaseStore;
 use crate::database::SqlContext;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 /// 单帖最多建立这么多条订阅；超出只记系统日志楼。
 pub(super) const MAX_SUBSCRIPTIONS_PER_POST: i64 = 8;
@@ -139,7 +138,7 @@ pub(super) async fn subscribe_notify_postgres(
         },
     )
     .await
-    .map_err(|error| storage_error_from(error, "写入论坛订阅审计失败"))?;
+    .sql_context("写入论坛订阅审计失败")?;
     transaction.commit().await.sql_context("提交论坛订阅事务失败")?;
     Ok(NotifySubscription::Subscribed)
 }

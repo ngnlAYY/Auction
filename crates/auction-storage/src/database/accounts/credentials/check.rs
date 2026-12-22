@@ -7,8 +7,7 @@ use auction_application::core::ApplicationFuture;
 use uuid::Uuid;
 
 use super::errors::admin_error;
-use super::mapping::map_postgres_credential;
-use super::mapping::map_storage_error;
+use super::mapping::{envelope_from_row, map_postgres_credential, map_storage_error};
 use crate::database::DatabaseStore;
 
 impl AdminCredentialCheckStore for DatabaseStore {
@@ -20,31 +19,21 @@ impl AdminCredentialCheckStore for DatabaseStore {
             if credential_id.is_nil() {
                 return Err(admin_error(AdminCredentialError::InvalidRequest));
             }
-            {
-                use auction_application::admin::AdminCredentialEnvelope;
-                use sqlx::Row;
-                let row = sqlx::query(
-                    "SELECT id, credential_kind, scope, label, player_name, status, state_version,
+            let row = sqlx::query(
+                "SELECT id, credential_kind, scope, label, player_name, status, state_version,
                                 created_at, rotated_at, updated_at, ciphertext, nonce,
                                 encryption_key_id, fingerprint
                          FROM public.credential_keys WHERE id = $1",
-                )
-                .bind(credential_id)
-                .fetch_optional(self.pool())
-                .await
-                .map_err(map_storage_error)?
-                .ok_or_else(|| admin_error(AdminCredentialError::NotFound))?;
-                Ok(AdminCredentialCheckRecord {
-                    credential: map_postgres_credential(&row)?,
-                    envelope: AdminCredentialEnvelope::new(
-                        row.try_get("ciphertext").map_err(map_storage_error)?,
-                        row.try_get("nonce").map_err(map_storage_error)?,
-                        row.try_get("encryption_key_id").map_err(map_storage_error)?,
-                        row.try_get("fingerprint").map_err(map_storage_error)?,
-                    )
-                    .map_err(admin_error)?,
-                })
-            }
+            )
+            .bind(credential_id)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(map_storage_error)?
+            .ok_or_else(|| admin_error(AdminCredentialError::NotFound))?;
+            Ok(AdminCredentialCheckRecord {
+                credential: map_postgres_credential(&row)?,
+                envelope: envelope_from_row(&row)?,
+            })
         })
     }
 }

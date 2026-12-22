@@ -4,14 +4,13 @@ use auction_application::admin::{
     AdminRenameRevertWrite, AdminUserCommandKind, AdminUserCommandResult, AdminUserError,
 };
 use auction_application::core::{ApplicationError, TransactionFailure};
-use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
+use super::super::reads::load_user_postgres_tx;
+use super::ledger::{AuditActorKind, UserCommandRecord, record_user_command, replay_user_command};
 use crate::database::accounts::users::admin::postgres::mapping::{
-    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
     map_admin_write_error, map_storage_error,
 };
 use crate::database::accounts::users::admin::{admin_error, validate_revert_write};
@@ -28,8 +27,7 @@ pub(crate) async fn revert_postgres(
             validate_revert_write(&write)?;
             let mut transaction =
                 store.pool().begin_serializable().await.map_err(map_storage_error)?;
-            lock_command(&mut transaction, write.command_id).await?;
-            if let Some(result) = load_command_postgres_tx(
+            if let Some(result) = replay_user_command(
                 &mut transaction,
                 write.command_id,
                 AdminUserCommandKind::RenameRevert,
@@ -98,25 +96,19 @@ pub(crate) async fn revert_postgres(
                 user: load_user_postgres_tx(&mut transaction, user_id).await?,
                 response_envelope: None,
             };
-            insert_command_postgres(
+            record_user_command(
                 &mut transaction,
-                CommandId::from_uuid(write.command_id),
-                AdminUserCommandKind::RenameRevert,
-                write.request_hash,
+                UserCommandRecord {
+                    command_id: write.command_id,
+                    kind: AdminUserCommandKind::RenameRevert,
+                    request_hash: write.request_hash,
+                    user_id,
+                    actor_kind: AuditActorKind::Admin,
+                    actor_id: &write.actor_id,
+                    request_id: write.request_id.as_deref(),
+                    now: write.now,
+                },
                 &result,
-                UserId::from_uuid(user_id),
-                write.now,
-            )
-            .await?;
-            insert_audit_postgres(
-                &mut transaction,
-                CommandId::from_uuid(write.command_id),
-                AdminUserCommandKind::RenameRevert,
-                UserId::from_uuid(user_id),
-                AuditActorKind::Admin,
-                &write.actor_id,
-                write.request_id.as_deref(),
-                write.now,
             )
             .await?;
             transaction.commit().await.map_err(map_storage_error)?;

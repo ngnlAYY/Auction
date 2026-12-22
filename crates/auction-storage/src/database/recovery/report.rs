@@ -18,7 +18,6 @@ use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::recovery::commands::send_attribution_blocker;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
 
 impl RecoveryReportReader for DatabaseStore {
     fn recovery_report(
@@ -101,7 +100,7 @@ async fn postgres_report(
         .iter()
         .map(|row| row.try_get::<Uuid, _>("id"))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| storage_error_from(error, "读取 recovery 标识失败"))?;
+        .sql_context("读取 recovery 标识失败")?;
     let mut actions_by_recovery = HashMap::<Uuid, Vec<RecoveryActionReport>>::new();
     if !recovery_ids.is_empty() {
         // 只读取报告中 case 的动作；流式分组保留各 case 原有 kind/id 顺序，避免逐 case 查询。
@@ -117,41 +116,28 @@ async fn postgres_report(
         while let Some(action_row) =
             action_rows.try_next().await.sql_context("读取 recovery action 失败")?
         {
-            let recovery_id = action_row.try_get("recovery_id").map_err(|error| {
-                storage_error_from(error, "读取 recovery action 所属 case 失败")
-            })?;
-            let action =
-                RecoveryActionReport {
-                    id: SettlementId::from_uuid(action_row.try_get("id").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 标识失败")
-                    })?),
-                    kind: action_row.try_get("kind").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 类型失败")
-                    })?,
-                    state: action_row.named(
-                        "execution_state",
-                        FulfillmentExecutionState::from_name,
-                        "读取 recovery action 状态失败",
-                    )?,
-                    delivery_id: action_row
-                        .try_get::<Option<Uuid>, _>("delivery_id")
-                        .map_err(|error| {
-                            storage_error_from(error, "读取 recovery action 投递标识失败")
-                        })?
-                        .map(SettlementId::from_uuid),
-                    failure_code: action_row.try_get("last_error_code").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 错误码失败")
-                    })?,
-                    proof_kind: action_row.try_get("proof_kind").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 证明类型失败")
-                    })?,
-                    proof_observed_at: action_row.try_get("proof_observed_at").map_err(
-                        |error| storage_error_from(error, "读取 recovery action 证明时间失败"),
-                    )?,
-                    updated_at: action_row.try_get("updated_at").map_err(|error| {
-                        storage_error_from(error, "读取 recovery action 更新时间失败")
-                    })?,
-                };
+            let recovery_id =
+                action_row.field("recovery_id", "读取 recovery action 所属 case 失败")?;
+            let action = RecoveryActionReport {
+                id: SettlementId::from_uuid(
+                    action_row.field("id", "读取 recovery action 标识失败")?,
+                ),
+                kind: action_row.field("kind", "读取 recovery action 类型失败")?,
+                state: action_row.named(
+                    "execution_state",
+                    FulfillmentExecutionState::from_name,
+                    "读取 recovery action 状态失败",
+                )?,
+                delivery_id: action_row
+                    .field::<Option<Uuid>>("delivery_id", "读取 recovery action 投递标识失败")?
+                    .map(SettlementId::from_uuid),
+                failure_code: action_row
+                    .field("last_error_code", "读取 recovery action 错误码失败")?,
+                proof_kind: action_row.field("proof_kind", "读取 recovery action 证明类型失败")?,
+                proof_observed_at: action_row
+                    .field("proof_observed_at", "读取 recovery action 证明时间失败")?,
+                updated_at: action_row.field("updated_at", "读取 recovery action 更新时间失败")?,
+            };
             actions_by_recovery.entry(recovery_id).or_default().push(action);
         }
     }
@@ -195,16 +181,16 @@ async fn postgres_report(
             blocking_code: row.field("blocking_code", "读取 recovery 阻塞码失败")?,
             send_attribution_blocker,
             manual_reconcile_delivery_id: row
-                .try_get::<Option<Uuid>, _>("manual_reconcile_delivery_id")
-                .map_err(|error| storage_error_from(error, "读取 recovery 人工对账投递标识失败"))?
+                .field::<Option<Uuid>>(
+                    "manual_reconcile_delivery_id",
+                    "读取 recovery 人工对账投递标识失败",
+                )?
                 .map(SettlementId::from_uuid),
             relisted_auction_id: row
-                .try_get::<Option<Uuid>, _>("relisted_auction_id")
-                .map_err(|error| storage_error_from(error, "读取 recovery 重挂牌卖标识失败"))?
+                .field::<Option<Uuid>>("relisted_auction_id", "读取 recovery 重挂牌卖标识失败")?
                 .map(AuctionId::from_uuid),
             relisted_lot_id: row
-                .try_get::<Option<Uuid>, _>("relisted_lot_id")
-                .map_err(|error| storage_error_from(error, "读取 recovery 重挂牌 lot 标识失败"))?
+                .field::<Option<Uuid>>("relisted_lot_id", "读取 recovery 重挂牌 lot 标识失败")?
                 .map(LotId::from_uuid),
             actions,
             allowed_commands: Vec::new(),

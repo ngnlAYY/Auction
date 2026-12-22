@@ -4,56 +4,51 @@ use auction_application::core::ApplicationError;
 use auction_application::realtime::{
     PublicRealtimeEvent, RealtimeConsumerBatch, RealtimeConsumerRequest,
 };
-use sqlx::Connection;
+use uuid::Uuid;
 
+use crate::database::RowField;
 use crate::database::SqlContext;
 use crate::database::realtime::event_from_postgres_row;
 
+/// 一条语句取得 stream 目录、消费游标与事件批次，三者来自同一快照。
+///
+/// 零行表示 stream 不存在；唯一一行且 `event_id` 为 NULL 表示游标之后没有事件。游标只由持锁
+/// 会话推进（见 `acknowledge_postgres`），读取本身不需要显式事务。
 pub(super) async fn read_postgres(
     connection: &mut sqlx::PgConnection,
     request: RealtimeConsumerRequest,
 ) -> Result<Option<RealtimeConsumerBatch>, ApplicationError> {
-    let mut transaction =
-        connection.begin().await.sql_context("打开 PostgreSQL 实时消费快照失败")?;
-    let stream_exists: Option<i32> =
-        sqlx::query_scalar("SELECT 1 FROM public.realtime_streams WHERE stream_key = $1")
-            .bind(&request.stream_key)
-            .fetch_optional(&mut *transaction)
-            .await
-            .sql_context("读取 PostgreSQL 实时 stream 目录失败")?;
-    if stream_exists.is_none() {
-        transaction.commit().await.sql_context("提交 PostgreSQL 实时 stream 快照失败")?;
-        return Ok(None);
-    }
-
-    let after = sqlx::query_scalar::<_, i64>(
-        "SELECT last_sequence
-         FROM public.realtime_consumer_offsets
-         WHERE consumer_key = $1 AND stream_key = $2",
+    let rows = sqlx::query(
+        "SELECT COALESCE(o.last_sequence, 0) AS after_sequence, e.*
+         FROM public.realtime_streams AS s
+         LEFT JOIN public.realtime_consumer_offsets AS o
+           ON o.consumer_key = $1 AND o.stream_key = s.stream_key
+         LEFT JOIN LATERAL (
+             SELECT event_id, stream_key, stream_sequence, kind, schema_version,
+                    public_payload, created_at
+             FROM public.realtime_events
+             WHERE stream_key = s.stream_key
+               AND stream_sequence > COALESCE(o.last_sequence, 0)
+             ORDER BY stream_sequence ASC
+             LIMIT $3
+         ) AS e ON true
+         WHERE s.stream_key = $2
+         ORDER BY e.stream_sequence ASC",
     )
     .bind(&request.consumer_key)
     .bind(&request.stream_key)
-    .fetch_optional(&mut *transaction)
-    .await
-    .sql_context("读取 PostgreSQL 实时消费游标失败")?
-    .unwrap_or(0);
-    let rows = sqlx::query(
-        "SELECT event_id, stream_key, stream_sequence, kind, schema_version,
-                public_payload, created_at
-         FROM public.realtime_events
-         WHERE stream_key = $1 AND stream_sequence > $2
-         ORDER BY stream_sequence ASC
-         LIMIT $3",
-    )
-    .bind(&request.stream_key)
-    .bind(after)
     .bind(i64::from(request.batch_size))
-    .fetch_all(&mut *transaction)
+    .fetch_all(connection)
     .await
     .sql_context("读取 PostgreSQL 实时消费事件失败")?;
-    transaction.commit().await.sql_context("提交 PostgreSQL 实时消费快照失败")?;
-
-    let events = rows.iter().map(event_from_postgres_row).collect::<Result<Vec<_>, _>>()?;
+    let Some(first) = rows.first() else { return Ok(None) };
+    let after: i64 = first.field("after_sequence", "读取 PostgreSQL 实时消费游标失败")?;
+    let first_event: Option<Uuid> = first.field("event_id", "读取 PostgreSQL 实时事件标识失败")?;
+    let events = if first_event.is_none() {
+        Vec::new()
+    } else {
+        rows.iter().map(event_from_postgres_row).collect::<Result<Vec<_>, _>>()?
+    };
     Ok(Some(batch(request, after, events)))
 }
 
