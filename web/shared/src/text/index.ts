@@ -46,6 +46,20 @@ export function utf8ByteLength(text: string): number {
   return bytes;
 }
 
+/** 非空且全部为 ASCII 数字；符号、空白、小数点与全角数字都不算。 */
+export function isAsciiDigits(value: string): boolean {
+  if (value.length === 0) {
+    return false;
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 48 || code > 57) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** 判定 UTF-16 码元是否属于 Rust `str::trim`（`White_Space` 子集）；不吞 `\uFEFF`。 */
 export function isRustWhitespaceCode(code: number): boolean {
   return (

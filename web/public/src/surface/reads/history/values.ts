@@ -1,6 +1,7 @@
 // 价格历史筛选值的规范化、查询门槛与校验。
 // 世界是“筛选条件”面板里的一项，只有具体世界计入筛选数。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { compareText } from "@auction/web-shared/text";
 
@@ -101,7 +102,7 @@ export function historyQueryErrors(
   fieldErrors: HistoryFilterErrors = {},
 ): HistoryFilterErrors {
   const errors = { ...fieldErrors };
-  if (query.world !== null && query.world !== "main" && query.world !== "isekai") {
+  if (query.world !== null && !isWorld(query.world)) {
     errors.world ??= "world_invalid";
   }
   const name = historyNameValue(query.name ?? "");

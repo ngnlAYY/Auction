@@ -1,5 +1,6 @@
 // Delivery 检索筛选器组件：状态 + 收件人、参考编号、模板、类别、世界与时间。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { useFocusElementByIdAfterRender } from "@auction/web-shared/platform/a11y";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
@@ -14,7 +15,7 @@ import { DELIVERY_CATEGORIES } from "../../api/delivery/queue";
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { datetimeLocalValue, type LocalTimeError, parseLocalDatetime } from "../../api/validation";
 import { SelectFilter } from "../fields";
-import { ADMIN_WORLDS, adminWorldLabel } from "../presentation";
+import { adminWorldLabel } from "../presentation";
 import { DELIVERY_STATUS_VALUES, deliveryCategoryLabel, deliveryStatusLabel } from "./labels";
 
 /** 提交前的筛选草稿；只在「应用筛选」时写入地址栏，输入过程不触发网络请求。 */
@@ -259,7 +260,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
             id="delivery-world"
             label={t("delivery-world")}
             value={draft().world}
-            options={ADMIN_WORLDS}
+            options={WORLDS}
             optionLabel={adminWorldLabel}
             allLabel={t("delivery-world-all")}
             onChange={(value) => draft.update((current) => ({ ...current, world: value }))}

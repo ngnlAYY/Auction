@@ -8,7 +8,7 @@ import { createEffect, For, Show, untrack } from "solid-js";
 
 import { createCell } from "../../../reactive/cell";
 import { createValueMemo } from "../../../reactive/memo";
-import { rustTrim } from "../../../text";
+import { isAsciiDigits, rustTrim } from "../../../text";
 import { PageSizePicker } from "./size";
 
 /** 分页器当前页、总量口径、文案回调与可选数字页码配置。 */
@@ -133,7 +133,7 @@ export function Pager(props: PagerProps): JSX.Element {
 
   const jumpTarget = createValueMemo(() => {
     const clean = rustTrim(jumpPage());
-    if (!asciiDigits(clean)) {
+    if (!isAsciiDigits(clean)) {
       return null;
     }
     const target = Number(clean);
@@ -351,19 +351,6 @@ function numberedPages(page: number, totalPages: number): (number | null)[] {
     pages = [1, null, page - 1, page, page + 1, null, totalPages];
   }
   return pages.slice(0, Math.min(Math.max(totalPages, 0), 7));
-}
-
-function asciiDigits(value: string): boolean {
-  if (value.length === 0) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 48 || code > 57) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function saturatingAdd(value: number, addend: number): number {

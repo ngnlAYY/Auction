@@ -100,7 +100,7 @@ Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitti
 | `createTaskResource(dependencies, task)` | 随依赖重跑的异步读取，`resource()` 取结果，`resource.state()` 取阶段。`restart()` 与本轮依赖变化合并，另有 `cancel()`、`clear()` |
 | `structuralEquals(a, b)` | 按值比较 JSON 形状的数据 |
 
-与后端字符串语义对齐的文本原语在 `@auction/web-shared/text`（排序、UTF-8 长度、`str::trim`、`str::lines`（`rustLines`）、`hasControlCharacter`、`asciiEqualsIgnoreCase`），两端不另写副本。
+与后端字符串语义对齐的文本原语在 `@auction/web-shared/text`（排序、UTF-8 长度、`str::trim`、`str::lines`（`rustLines`）、`hasControlCharacter`、`asciiEqualsIgnoreCase`、`isAsciiDigits`），两端不另写副本。HTTP `Date` 与 `Retry-After` 的 IMF-fixdate 解析在 `@auction/web-shared/net/http-date`；业务世界闭集 `WORLDS`、`World` 与 `isWorld` 在 `@auction/contracts/dto/world`。
 
 必须遵守的语义：
 

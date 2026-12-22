@@ -1,6 +1,7 @@
 // 玩家支持查询的响应解码与参数编码。
 
 import type { AdminPlayerSupportBundleResponse } from "@auction/contracts/dto/admin/delivery";
+import { isWorld } from "@auction/contracts/dto/world";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { hasControlCharacter, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -8,7 +9,7 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { MAX_JSON_SAFE_INTEGER, validSafeText } from "../validation";
 import { DELIVERY_PROJECTION_INCLUDE, MAX_PLAYER_SUPPORT_ROWS } from "./constants";
 import type { StrictDeliveryEnvelope } from "./decode";
-import { decodeDelivery, parseDeliveryTime, validWorld } from "./decode";
+import { decodeDelivery, parseDeliveryTime } from "./decode";
 
 /** 只放行页面实际展示的闭集与有界数值；任何未知种类或越界 ID 都让整页失败关闭。 */
 export function decodePlayerSupport(
@@ -46,7 +47,7 @@ export function decodePlayerSupport(
       !validUuid(bid.lot_id) ||
       !validUuid(bid.auction_id) ||
       bid.lot_number < 0 ||
-      !validWorld(bid.world_id) ||
+      !isWorld(bid.world_id) ||
       bid.amount < 0 ||
       bid.amount > MAX_JSON_SAFE_INTEGER ||
       (bid.mechanism !== "ordinary" && bid.mechanism !== "proxy") ||
@@ -65,7 +66,7 @@ export function decodePlayerSupport(
       !validUuid(deal.lot_id) ||
       !validUuid(deal.auction_id) ||
       deal.lot_number < 0 ||
-      !validWorld(deal.world_id) ||
+      !isWorld(deal.world_id) ||
       !validEquipmentName(deal.equipment_name) ||
       (deal.effective_end_at !== null &&
         deal.effective_end_at !== undefined &&
@@ -81,7 +82,7 @@ export function decodePlayerSupport(
       !validUuid(obligation.obligation_id) ||
       !validUuid(obligation.auction_id) ||
       !validUuid(obligation.lot_id) ||
-      !validWorld(obligation.world_id) ||
+      !isWorld(obligation.world_id) ||
       !validSafeText(obligation.obligation_kind, 64) ||
       (obligation.business_state !== "ready" &&
         obligation.business_state !== "blocked" &&

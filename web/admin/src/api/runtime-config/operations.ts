@@ -1,12 +1,12 @@
 // 运行参数响应的字段闭集、枚举及安全整数校验。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import { jsonExactObject } from "@auction/web-shared/net/wire";
 
 import { safeU64 } from "../validation";
 import {
   fieldValue,
   hasField,
-  isRuntimeWorldId,
   validScalars,
   validScalarsWithSigned,
   validStringArray,
@@ -275,7 +275,7 @@ function validSchedule(value: unknown): boolean {
 }
 
 function validWorldList(value: unknown): boolean {
-  return Array.isArray(value) && value.every(isRuntimeWorldId);
+  return Array.isArray(value) && value.every(isWorld);
 }
 
 function validEarlyBird(value: unknown): boolean {
@@ -311,7 +311,7 @@ function validAlerts(value: unknown): boolean {
     return false;
   }
   const worldId = fieldValue(value, "world_id");
-  return worldId === "main" || worldId === "isekai";
+  return isWorld(worldId);
 }
 
 function validWorker(value: unknown): boolean {

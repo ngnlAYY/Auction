@@ -2,6 +2,7 @@
 // 共享查询订阅推进位置版本，页面按版本恢复世界、场次、期号与页码，并复位相关的详情上下文。
 // 目录加载后按服务端事实规范化地址，无效链接保留原文供核对。
 
+import { isWorld } from "@auction/contracts/dto/world";
 import {
   type QueryPair,
   readQueryPairs,
@@ -61,7 +62,7 @@ function parseSettlementPairs(
     seen.add(key);
     switch (key) {
       case "world":
-        if (value !== "all" && value !== "main" && value !== "isekai") {
+        if (value !== "all" && !isWorld(value)) {
           return err(INVALID_SETTLEMENT_LINK);
         }
         query.worldId = value;

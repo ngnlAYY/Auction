@@ -13,6 +13,7 @@ import {
   type AdminRecoveryResponse,
 } from "@auction/contracts/dto/admin/recovery";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isWorld } from "@auction/contracts/dto/world";
 import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
@@ -245,7 +246,7 @@ function validateRecovery(recovery: AdminRecovery): boolean {
     !validUuid(recovery.auction_id) ||
     !validUuid(recovery.lot_id) ||
     recovery.lot_number <= 0 ||
-    (recovery.world_id !== "main" && recovery.world_id !== "isekai") ||
+    !isWorld(recovery.world_id) ||
     !validTrimmedText(recovery.equipment_name) ||
     !validTrimmedText(recovery.equipment_category) ||
     !validRecoveryStage(recovery.stage) ||

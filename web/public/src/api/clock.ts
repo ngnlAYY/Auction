@@ -2,6 +2,11 @@
 // 发送、超时取消与错误分类统一由 `@auction/web-shared` 的传输层承担（10 秒取消上限、精确 URL、
 // 结构化 `TransportError`）；本模块只保留 Public 特有的服务端时钟采样。
 
+import {
+  parseImfFixdate,
+  TIMESTAMP_MAX_MILLIS,
+  TIMESTAMP_MIN_MILLIS,
+} from "@auction/web-shared/net/http-date";
 import type {
   ResponseObserver,
   TransportError,
@@ -20,28 +25,6 @@ const SERVER_OFFSET_EMA_NUMERATOR = 3;
 const SERVER_OFFSET_EMA_DENOMINATOR = 10;
 let SERVER_OFFSET_MILLIS = 0;
 let SERVER_OFFSET_KNOWN = false;
-
-const IMF_WEEKDAYS: readonly string[] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const IMF_MONTHS: readonly string[] = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const IMF_FIXDATE_LENGTH = 29;
-
-// 与 `auction-time` 的 jiff Timestamp 边界一致：-9999-01-02T01:59:59Z 至
-// 9999-12-30T22:00:00.999999999Z；毫秒值按 floor 计算。
-const TIMESTAMP_MIN_MILLIS = utcBoundMillis(-9999, 1, 2, 1, 59, 59, 0);
-const TIMESTAMP_MAX_MILLIS = utcBoundMillis(9999, 12, 30, 22, 0, 0, 999);
 
 /** 响应的 `Date` 能否代表此刻的服务端时钟：只有不可能是缓存重放的响应可以。
  *
@@ -247,125 +230,4 @@ export function sendRequest(
     },
     signal,
   );
-}
-
-/** 严格读取 HTTP Date 或 Retry-After 的 IMF-fixdate 写法；形状、取值范围或星期与日期不符时返回 `null`。 */
-export function parseImfFixdate(text: string): number | null {
-  if (text.length !== IMF_FIXDATE_LENGTH) {
-    return null;
-  }
-  // Rust 先按字节切片；只有 ASCII 时 UTF-16 位置才与字节位置一致。
-  for (let index = 0; index < IMF_FIXDATE_LENGTH; index += 1) {
-    if (text.charCodeAt(index) > 0x7f) {
-      return null;
-    }
-  }
-  const part = (start: number, end: number): string => text.slice(start, end);
-  const number = (start: number, end: number): number | null => {
-    const digits = part(start, end);
-    for (let index = 0; index < digits.length; index += 1) {
-      const code = digits.charCodeAt(index);
-      if (code < 0x30 || code > 0x39) {
-        return null;
-      }
-    }
-    return Number(digits);
-  };
-  const separators =
-    part(3, 5) === ", " &&
-    part(7, 8) === " " &&
-    part(11, 12) === " " &&
-    part(16, 17) === " " &&
-    part(19, 20) === ":" &&
-    part(22, 23) === ":" &&
-    part(25, 29) === " GMT";
-  if (!separators) {
-    return null;
-  }
-  const weekdayName = part(0, 3);
-  const weekday = IMF_WEEKDAYS.indexOf(weekdayName);
-  if (weekday < 0) {
-    return null;
-  }
-  const monthName = part(8, 11);
-  const monthIndex = IMF_MONTHS.indexOf(monthName);
-  if (monthIndex < 0) {
-    return null;
-  }
-  const year = number(12, 16);
-  const day = number(5, 7);
-  const hour = number(17, 19);
-  const minute = number(20, 22);
-  const second = number(23, 25);
-  if (year === null || day === null || hour === null || minute === null || second === null) {
-    return null;
-  }
-  const parsed = utcCivilMillis(year, monthIndex + 1, day, hour, minute, second, 0);
-  if (parsed === null) {
-    return null;
-  }
-  if (parsed < TIMESTAMP_MIN_MILLIS || parsed > TIMESTAMP_MAX_MILLIS) {
-    return null;
-  }
-  const date = new Date(parsed);
-  const actualWeekday = (date.getUTCDay() + 6) % 7;
-  return actualWeekday === weekday ? parsed : null;
-}
-
-/** 校验年月日时分秒毫秒并返回 UTC 毫秒；日期或时间无效时返回 `null`。 */
-function utcCivilMillis(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  second: number,
-  millisecond: number,
-): number | null {
-  if (
-    month < 1 ||
-    month > 12 ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59 ||
-    second < 0 ||
-    second > 59 ||
-    millisecond < 0 ||
-    millisecond > 999
-  ) {
-    return null;
-  }
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, millisecond);
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day ||
-    date.getUTCHours() !== hour ||
-    date.getUTCMinutes() !== minute ||
-    date.getUTCSeconds() !== second ||
-    date.getUTCMilliseconds() !== millisecond
-  ) {
-    return null;
-  }
-  const millis = date.getTime();
-  return Number.isSafeInteger(millis) ? millis : null;
-}
-
-/** 已知合法的 Timestamp 边界；用于表达 jiff 的可表示范围，并拒绝越界的 IMF 日期。 */
-function utcBoundMillis(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  second: number,
-  millisecond: number,
-): number {
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, millisecond);
-  return date.getTime();
 }

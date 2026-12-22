@@ -1,14 +1,13 @@
 // 运行配置文档的业务段校验：世界、装备颜色与筛选、模板、装备来源与看板邮箱。
 
+import { isWorld, WORLDS } from "@auction/contracts/dto/world";
 import { type JsonObject, jsonExactObject } from "@auction/web-shared/net/wire";
 
 import { safeI64 } from "../validation";
 import {
   boolField,
   fieldValue,
-  isRuntimeWorldId,
   optionalKeysObject,
-  RUNTIME_WORLD_IDS,
   stringField,
   validScalars,
   validStringArray,
@@ -67,7 +66,7 @@ export function validRuntimeDocument(value: unknown): boolean {
 }
 
 function validWorlds(value: unknown): boolean {
-  const worlds = jsonExactObject(value, RUNTIME_WORLD_IDS);
+  const worlds = jsonExactObject(value, WORLDS);
   return worlds !== null && Object.values(worlds).every(validRuntimeWorld);
 }
 
@@ -174,7 +173,7 @@ function validDashboardMailboxes(value: unknown): boolean {
     value.every(
       (mailbox) =>
         validScalars(mailbox, [], ["mailbox_key", "world_id"], [], []) &&
-        isRuntimeWorldId(fieldValue(mailbox, "world_id")),
+        isWorld(fieldValue(mailbox, "world_id")),
     )
   );
 }

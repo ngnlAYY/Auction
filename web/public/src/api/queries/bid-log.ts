@@ -3,6 +3,7 @@
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
+import { isWorld, worldRank } from "@auction/contracts/dto/world";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -167,12 +168,7 @@ export async function fetchBidLogAuctionStatus(
     // 进入跨世界合并。整页失败关闭，不返回部分目录。
     // fetchAuctionPage 把 ""/"all" 归一为全世界目录；闭集校验必须按同一口径。
     const allWorlds = worldId === null || worldId === "" || worldId === "all";
-    if (
-      allWorlds &&
-      !page.value.auctions.every(
-        (auction) => auction.world_id === "main" || auction.world_id === "isekai",
-      )
-    ) {
+    if (allWorlds && !page.value.auctions.every((auction) => isWorld(auction.world_id))) {
       return err("invalid_response");
     }
     const rowCount = page.value.auctions.length;
@@ -222,7 +218,7 @@ export function orderBidLogAuctions(
     }
   }
   return [...latest.values()].sort((left, right) => {
-    const worldOrder = bidLogWorldRank(left.world_id) - bidLogWorldRank(right.world_id);
+    const worldOrder = worldRank(left.world_id) - worldRank(right.world_id);
     if (worldOrder !== 0) {
       return worldOrder;
     }
@@ -231,13 +227,6 @@ export function orderBidLogAuctions(
     }
     return compareText(right.id, left.id);
   });
-}
-
-function bidLogWorldRank(worldId: string): number {
-  if (worldId === "main") {
-    return 0;
-  }
-  return worldId === "isekai" ? 1 : 2;
 }
 
 /** 读取单个 lot 的编号竞价历史；分页参数沿用公开竞价日志契约。 */

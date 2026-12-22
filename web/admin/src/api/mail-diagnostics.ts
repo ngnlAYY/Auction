@@ -4,6 +4,7 @@ import type {
   AdminMailPollingDiagnosticsResponse,
   AdminMailPollProgressResponse,
 } from "@auction/contracts/dto/admin/mail/progress";
+import { isWorld } from "@auction/contracts/dto/world";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import { parseAdminTime } from "./validation";
@@ -96,7 +97,7 @@ function validProgress(
 ): boolean {
   return (
     value.mailbox_key === mailbox &&
-    (value.world_id === "main" || value.world_id === "isekai") &&
+    isWorld(value.world_id) &&
     (activeStage(value.stage) ||
       value.stage === "idle" ||
       value.stage === "failed" ||

@@ -17,9 +17,6 @@ export function formatAdminTime(value: string): string {
   return formatLocalizedTimeForLanguage(value, currentLanguage());
 }
 
-/** 业务世界闭集，按筛选下拉的展示顺序排列。 */
-export const ADMIN_WORLDS = ["main", "isekai"] as const;
-
 /**
  * 业务世界的当前语言展示名，全站列表、筛选项、表单选项与仪表盘的唯一来源；
  * 页面不得另建世界名译文键，未知值按原文显示。

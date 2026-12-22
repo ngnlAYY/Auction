@@ -20,6 +20,7 @@ import {
   ConsignmentUuidSchema,
   ListingVersionSchema,
 } from "@auction/contracts/dto/public/consignment/scalar";
+import type { World } from "@auction/contracts/dto/world";
 import { decode, strictStruct } from "@auction/contracts/wire";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
@@ -113,7 +114,7 @@ export function RightsPage(): JSX.Element {
   const notice = createCell<string | null>(null);
   const locator = createCell("");
   const identity = createCell("");
-  const world = createCell<"main" | "isekai">("main");
+  const world = createCell<World>("main");
   const code = createCell("");
   const inputs: HTMLInputElement[] = [];
   const wipe = () => {

@@ -1,5 +1,6 @@
 // Public 世界切换控制器、页面按钮组与世界标签辅助。控制器随外壳常驻，页面按钮组只消费它；
 import type { WorldsResponse } from "@auction/contracts/dto/public/account";
+import { isWorld, WORLDS, worldRank } from "@auction/contracts/dto/world";
 import { sleep } from "@auction/web-shared/platform/timer";
 import type { PageVisibility } from "@auction/web-shared/platform/visibility";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
@@ -65,7 +66,7 @@ interface WorldCatalog {
 }
 
 function createWorldCatalog(pageVisibility: PageVisibility) {
-  const current = createCell<WorldCatalog>({ enabled: ["main", "isekai"], loaded: false });
+  const current = createCell<WorldCatalog>({ enabled: WORLDS, loaded: false });
   const tasks = createTaskScope();
   const worlds = createTaskResource(
     () => null,
@@ -306,7 +307,7 @@ function activeSingleWorld(enabled: readonly string[], requested: string): strin
 }
 
 function pickerWorldScope(value: string): WorldScope | null {
-  if (value === "all" || value === "main" || value === "isekai") {
+  if (value === "all" || isWorld(value)) {
     return value;
   }
   return null;
@@ -315,7 +316,7 @@ function pickerWorldScope(value: string): WorldScope | null {
 function headerWorlds(worlds: WorldsResponse): string[] {
   // 只接受两个冻结世界里已开放的；按钮顺序固定为主世界在前、异世界在后，不随接口的键顺序变化。
   return Object.entries(worlds.worlds)
-    .filter(([world, status]) => isSupportedWorld(world) && status.enabled)
+    .filter(([world, status]) => isWorld(world) && status.enabled)
     .map(([world]) => world)
     .sort((left, right) => worldRank(left) - worldRank(right));
 }
@@ -323,22 +324,11 @@ function headerWorlds(worlds: WorldsResponse): string[] {
 /** 历史筛选保留两个受支持世界；业务开关只隐藏当前/可操作世界，不抹除 settled 事实。 */
 export function supportedWorlds(worlds: WorldsResponse): string[] {
   const supported = Object.entries(worlds.worlds)
-    .filter(([world]) => isSupportedWorld(world))
+    .filter(([world]) => isWorld(world))
     .map(([world]) => world);
   // 旧版页面筛选器固定以 Main 为首项。
   supported.sort((left, right) => worldRank(left) - worldRank(right));
   return supported;
-}
-
-function worldRank(world: string): number {
-  if (world === "main") {
-    return 0;
-  }
-  return world === "isekai" ? 1 : 2;
-}
-
-function isSupportedWorld(world: string): boolean {
-  return world === "main" || world === "isekai";
 }
 
 export function worldLabel(world: string): string {

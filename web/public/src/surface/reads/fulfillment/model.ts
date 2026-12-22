@@ -1,6 +1,7 @@
 // 履约进度页的目录排序与资源快照类型。
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
+import { WORLDS } from "@auction/contracts/dto/world";
 import type { Result } from "@auction/web-shared/result";
 
 import type { FulfillmentRead } from "../../../api/fulfillment";
@@ -13,7 +14,7 @@ export function orderFulfillmentAuctionDirectory(
 ): AuctionSummaryResponse[] {
   const ordered: AuctionSummaryResponse[] = [];
   const seen = new Set<string>();
-  for (const world of ["main", "isekai"] as const) {
+  for (const world of WORLDS) {
     for (const auction of auctions) {
       if (auction.world_id !== world || seen.has(auction.id)) {
         continue;

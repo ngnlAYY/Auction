@@ -1,7 +1,7 @@
 // 玩家支持视图的 query 状态：检索入口只有用户与参考编号，二者互斥。
 
 import { type QueryPair, type QueryState, useQueryState } from "@auction/web-shared/net/query";
-import { rustTrim } from "@auction/web-shared/text";
+import { hasControlCharacter, rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { playerSupportUserTooLong } from "../../api/delivery";
@@ -18,7 +18,7 @@ export interface SupportQuery {
 /** 语义校验：恰好一个非空入口，用户检索词须符合字节上限且不含控制字符，参考编号须为规范 UUID。 */
 export function supportQueryValid(query: SupportQuery): boolean {
   if (query.user !== "" && query.reference === "") {
-    return !playerSupportUserTooLong(query.user) && !/\p{Cc}/u.test(query.user);
+    return !playerSupportUserTooLong(query.user) && !hasControlCharacter(query.user);
   }
   if (query.user === "" && query.reference !== "") {
     return validUuid(query.reference);
@@ -30,7 +30,7 @@ export function supportQueryValid(query: SupportQuery): boolean {
 function parseSupportQuery(pairs: readonly QueryPair[]): SupportQuery {
   const user = rustTrim(pairValue(pairs, "user") ?? "");
   return {
-    user: !playerSupportUserTooLong(user) && /\p{Cc}/u.test(user) ? "" : user,
+    user: !playerSupportUserTooLong(user) && hasControlCharacter(user) ? "" : user,
     reference: parseUuidText(pairs, "reference"),
   };
 }

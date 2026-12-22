@@ -6,6 +6,7 @@ import {
   compareText,
   formatOneDecimal,
   hasControlCharacter,
+  isAsciiDigits,
   rustLines,
   utf8ByteLength,
 } from ".";
@@ -100,4 +101,11 @@ test("rustLines 与 str::lines 的换行语义一致", () => {
   expect(rustLines("a\r\nb\n")).toEqual(["a", "b"]);
   expect(rustLines("a\n\nb")).toEqual(["a", "", "b"]);
   expect(rustLines("a\r")).toEqual(["a\r"]);
+});
+
+test("ASCII 数字判定拒绝空串、符号、空白与全角数字", () => {
+  expect(isAsciiDigits("0123456789")).toBe(true);
+  for (const value of ["", "-1", "+1", " 1", "1.0", "1e3", "１"]) {
+    expect(isAsciiDigits(value), value).toBe(false);
+  }
 });

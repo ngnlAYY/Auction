@@ -7,6 +7,7 @@ import type {
   AdminCredentialMutationResponse,
   AdminCredentialResponse,
 } from "@auction/contracts/dto/admin/credentials";
+import { isWorld, WORLDS } from "@auction/contracts/dto/world";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -25,12 +26,10 @@ export function decodeCredentialCheck(
   let worlds: readonly string[];
   if (credential.kind === "forum_cookie") {
     worlds = ["shared"];
-  } else if (credential.kind === "mail_cookie" && credential.world === "main") {
-    worlds = ["main"];
-  } else if (credential.kind === "mail_cookie" && credential.world === "isekai") {
-    worlds = ["isekai"];
+  } else if (credential.kind === "mail_cookie" && isWorld(credential.world)) {
+    worlds = [credential.world];
   } else if (credential.kind === "mail_cookie" && credential.world === "shared") {
-    worlds = ["main", "isekai"];
+    worlds = WORLDS;
   } else {
     return err("invalid_request");
   }
@@ -141,7 +140,7 @@ export function decodeCredential(value: AdminCredential): Result<AdminCredential
   if (
     !validUuid(value.id) ||
     (value.kind !== "forum_cookie" && value.kind !== "mail_cookie") ||
-    (value.world !== "main" && value.world !== "isekai" && value.world !== "shared") ||
+    (!isWorld(value.world) && value.world !== "shared") ||
     !validSafeText(value.label, 256) ||
     (value.player_name !== null &&
       (value.kind !== "mail_cookie" || !validSafeText(value.player_name, 256))) ||

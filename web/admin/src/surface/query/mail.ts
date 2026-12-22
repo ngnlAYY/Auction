@@ -1,6 +1,7 @@
 // 邮件入站列表的 query 状态：世界、类型、状态筛选，页码与排序。
 // 邮箱轮询输入、详情面板开合是瞬态，不入 URL。
 
+import { WORLDS } from "@auction/contracts/dto/world";
 import { type QueryState, useQueryState } from "@auction/web-shared/net/query";
 
 import { ADMIN_MAIL_INTAKE_KIND_VALUES, type AdminMailIntakeQuery } from "../../api/mail";
@@ -62,7 +63,7 @@ export function useMailQueryState(): QueryState<MailQuery> {
   return useQueryState(
     MAIL_KEYS,
     (pairs) => ({
-      world: parseChoice(pairs, "world", ["main", "isekai"]),
+      world: parseChoice(pairs, "world", WORLDS),
       kind: parseChoice(pairs, "kind", ADMIN_MAIL_INTAKE_KIND_VALUES),
       status: parseChoice(pairs, "status", MAIL_STATUS_VALUES),
       page: parsePage(pairs, "page"),
