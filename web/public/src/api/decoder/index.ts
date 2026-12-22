@@ -9,6 +9,7 @@ import type { JsonObject } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { isRustWhitespace, utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
+import { validUuid } from "@auction/web-shared/ui/validation";
 import type * as v from "valibot";
 import { parseStrictRfc3339 } from "../session/rfc3339";
 
@@ -94,38 +95,54 @@ function decodeErrorValue(payload: unknown): Result<readonly [string, unknown], 
   return ok(decoded);
 }
 
-/** 可选键缺省，出现时必须是去首尾 Rust 空白的非空字符串。 */
-export function optionalNonempty(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || nonempty(value[key]);
+/** 按键声明的值谓词；谓词须为纯函数，且只看本键的值。 */
+export type Rules = Readonly<Record<string, (value: unknown) => boolean>>;
+
+/**
+ * 键集合闭包加逐键谓词：`required` 必须全部出现并通过；其余键只能来自 `optional`，出现时才校验。
+ * 查表一律用 `Object.hasOwn`，原型上的 `constructor` 一类键按未知字段拒绝。
+ */
+export function matchesShape(value: JsonObject, required: Rules, optional: Rules = {}): boolean {
+  return (
+    Object.keys(required).every(
+      (key) => Object.hasOwn(value, key) && required[key]?.(value[key]) === true,
+    ) &&
+    Object.keys(value).every(
+      (key) =>
+        Object.hasOwn(required, key) ||
+        (Object.hasOwn(optional, key) && optional[key]?.(value[key]) === true),
+    )
+  );
 }
 
-/** 可选键缺省，出现时必须是非负安全整数。 */
-export function optionalNonnegative(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || nonnegative(value[key]);
+/** 只要求键存在；取值由调用方的跨字段谓词判定。 */
+export function anyValue(): boolean {
+  return true;
 }
 
-/** 可选键缺省，出现时必须是可解析的时刻。 */
-export function optionalTime(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || time(value[key]);
+/** 在原谓词之外另接受显式 null。 */
+export function nullable(rule: (value: unknown) => boolean): (value: unknown) => boolean {
+  return (value) => value === null || rule(value);
 }
 
-/** 可选键缺省，出现时必须是有限数字。 */
-export function optionalFinite(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || finite(value[key]);
+/** 规范形状的 UUID 字符串。 */
+export function uuid(value: unknown): boolean {
+  return typeof value === "string" && validUuid(value);
 }
 
-/** 可选键缺省，出现时必须是 SDAEIW 有序子序列。 */
-export function optionalPrimaryAttributeInitials(value: JsonObject, key: string): boolean {
-  if (!Object.hasOwn(value, key)) {
-    return true;
-  }
-  const text = string(value[key]);
-  return text !== null && validPrimaryAttributeInitials(text);
+/** 任意字符串，允许为空。 */
+export function isString(value: unknown): boolean {
+  return typeof value === "string";
 }
 
-/** 可选键缺省，出现时必须是布尔值。 */
-export function optionalBool(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || boolValue(value[key]) !== null;
+/** 布尔值。 */
+export function isBool(value: unknown): boolean {
+  return typeof value === "boolean";
+}
+
+/** 安全整数，允许为负。 */
+export function isInt(value: unknown): boolean {
+  return int(value) !== null;
 }
 
 /** 可选字符串；缺省、null 或非字符串都读作没有值。 */
@@ -162,20 +179,9 @@ export function positive(value: unknown): boolean {
   return decoded !== null && decoded > 0;
 }
 
-/** 分页数量接受正安全整数；Rust 另接受完整正 i64，超过 2^53−1 的值在 JS 中无法精确表示，
- * 按计划约定以 `invalid_response` 失败关闭。 */
-export function positivePageSize(value: unknown): boolean {
-  return positive(value);
-}
-
 export function nonnegative(value: unknown): boolean {
   const decoded = int(value);
   return decoded !== null && decoded >= 0;
-}
-
-/** revision 是非负版本序号。 */
-export function revision(value: unknown): boolean {
-  return nonnegative(value);
 }
 
 /** 布尔值；其他值返回 null。 */
@@ -183,7 +189,8 @@ export function boolValue(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-function finite(value: unknown): boolean {
+/** 有限数字。 */
+export function finite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value);
 }
 
@@ -257,7 +264,17 @@ export function proxyStatus(value: unknown): boolean {
   );
 }
 
+/** 出价机制闭集。 */
+export function bidMechanism(value: unknown): boolean {
+  return value === "ordinary" || value === "proxy";
+}
+
 /** 装备主属性首字母必须是 SDAEIW 的有序子序列。 */
+export function primaryAttributeInitials(value: unknown): boolean {
+  return typeof value === "string" && validPrimaryAttributeInitials(value);
+}
+
+/** 非空且逐位按 SDAEIW 顺序前进。 */
 function validPrimaryAttributeInitials(value: string): boolean {
   const ordered = "SDAEIW";
   let cursor = 0;

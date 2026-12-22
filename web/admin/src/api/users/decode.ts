@@ -1,13 +1,12 @@
 // Admin 用户与黑名单回执的严格解码；contracts 的 flatten 组合无法表达旧闭集，故在此保留镜像。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import type {
   AdminUserBlacklistHistoryResponse,
   AdminUserPaginationResponse,
   AdminUserResponse,
 } from "@auction/contracts/dto/admin/users";
 import {
-  ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY,
-  ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY,
   AdminUserMutationResponseWithKeySchema,
   AdminUserMutationResponseWithoutKeySchema,
   AdminUserResponseEntries,
@@ -15,7 +14,6 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { integer, strictStruct } from "@auction/contracts/wire";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -75,18 +73,12 @@ const StrictUserListSchema = strictStruct({
   pagination: StrictPaginationSchema,
 });
 
-/** 列表回执的 `state_version` 决定后续操作，必须拒绝重复键与所有非整数词法。 */
-const ADMIN_USER_LIST_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
 /** 解码完整用户列表回执；列表、摘要与分页错误都收敛为 `invalid_response`。 */
 export function decodeUserList(response: TransportResponse): Result<AdminUserPage, string> {
   const receipt = decodeAdminReceipt(
     response,
     apiResponseSchema(StrictUserListSchema),
-    ADMIN_USER_LIST_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!receipt.ok) {
     return err(receipt.error);
@@ -284,7 +276,7 @@ export async function decodeUserMutation(
     const receipt = decodeAdminReceipt(
       response,
       apiResponseSchema(AdminUserMutationResponseWithKeySchema),
-      ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY,
+      ADMIN_INTEGER_FIELD_POLICY,
     );
     if (!receipt.ok) {
       return err(writeOutcomeUnknown(receipt.error));
@@ -303,7 +295,7 @@ export async function decodeUserMutation(
   const receipt = decodeAdminReceipt(
     response,
     apiResponseSchema(AdminUserMutationResponseWithoutKeySchema),
-    ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!receipt.ok) {
     return err(writeOutcomeUnknown(receipt.error));

@@ -35,13 +35,6 @@ export const AdminMailTemplateListResponseSchema = strictStruct({
   templates: v.pipe(v.array(AdminMailTemplateDtoSchema), v.readonly()),
 });
 
-/** 模板列表中的 `revision` 决定编辑与提交能否继续；解析完整响应原文时必须传入，
- * 拒绝重复键与小数、指数、`-0` 等非整数词法。 */
-export const ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** 保存或恢复默认一个模板的稳定命令。
  *
  * 结果未知时必须连同 `command_id`、`expected_revision` 与 `body` 原样重试。 */
@@ -58,10 +51,3 @@ export interface AdminMailTemplateUpdateRequest {
 export const AdminMailTemplateUpdateResponseSchema = strictStruct({
   template: AdminMailTemplateDtoSchema,
 });
-
-/** 模板保存/恢复回执用于判定写入是否被接受；解析原文时必须传入。
- * 回执里的具型数字只有修订号，因此可以整份拒绝小数、指数与 `-0`。 */
-export const ADMIN_MAIL_TEMPLATE_UPDATE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;

@@ -49,13 +49,6 @@ export const AdminMailPollTriggerResponseSchema = struct({
 
 export type AdminMailPollTriggerResponse = v.InferOutput<typeof AdminMailPollTriggerResponseSchema>;
 
-/** 暂停/恢复与立即轮询回执用于判定命令是否被接受；解析原文时必须传入。
- * 回执里的具型数字全部是整数，因此可以整份拒绝小数、指数与 `-0`。 */
-export const ADMIN_MAIL_RECEIPT_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** Admin 入站邮件列表安全摘要。 */
 export const AdminMailIntakeSummaryResponseSchema = struct({
   id: v.string(),
@@ -175,10 +168,3 @@ export const AdminMailIntakeDetailResponseSchema = strictStruct({
 export type AdminMailIntakeDetailResponse = v.InferOutput<
   typeof AdminMailIntakeDetailResponseSchema
 >;
-
-/** 入站详情中的 `deliveries[*].fencing_version` 参与重排确认；解析完整响应原文时必须传入，
- * 拒绝重复键与小数、指数、`-0` 等非整数词法。 */
-export const ADMIN_MAIL_INTAKE_DETAIL_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;

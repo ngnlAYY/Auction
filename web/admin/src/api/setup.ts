@@ -1,5 +1,6 @@
 // 一次性本机初始化接口；不会复用常规 Admin 会话或 CSRF API。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import type { SetupRequest, SetupResponse } from "@auction/contracts/setup";
 import { SetupErrorResponseSchema, SetupResponseSchema } from "@auction/contracts/setup";
 import { decode } from "@auction/contracts/wire";
@@ -8,15 +9,9 @@ import {
   type TransportRequest,
   type TransportResponse,
 } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import { sendRequest } from "./transport";
-
-// Setup 回执只含字符串与布尔值；用它判定成功、拒绝或结果未知，必须按严格词法解析。
-// 重复键与浮点/指数数字一律拒绝，已知字段与扩展字段的字符串都由解析器校验 Unicode。
-// 位置数组、未知字段中的超大数等生产环境不会返回的输入不处理，不为它们加兼容。
-const SETUP_JSON_POLICY: JsonFieldPolicy = { uniqueKeys: "all", numbers: "integers" };
 
 /** 首次运行阶段闭集；与设置接口 `status` 的成功取值一致。 */
 type SetupStage = "verified" | "validated" | "completed";
@@ -117,7 +112,10 @@ function setupResponse(
   response: TransportResponse,
   expected: SetupStage,
 ): Result<SetupResponse, string> {
-  const parsed = response.json(SETUP_JSON_POLICY);
+  // Setup 回执只含字符串与布尔值；用它判定成功、拒绝或结果未知，必须按严格词法解析。
+  // 重复键与浮点/指数数字一律拒绝，已知字段与扩展字段的字符串都由解析器校验 Unicode。
+  // 位置数组、未知字段中的超大数等生产环境不会返回的输入不处理，不为它们加兼容。
+  const parsed = response.json(ADMIN_INTEGER_FIELD_POLICY);
   if (!isResponseOk(response.status)) {
     if (!parsed.ok) {
       return err("setup_unknown");

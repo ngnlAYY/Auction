@@ -2,23 +2,37 @@
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
-import { validUuid } from "@auction/web-shared/ui/validation";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 
 import { type CatalogLevelFilter, catalogLevelFilterMatchesLevel } from "../../model";
 import {
+  anyValue,
   boolValue,
   int,
+  matchesShape,
   nonnegative,
   object,
   positive,
-  positivePageSize,
-  revision,
+  type Rules,
   string,
   time,
+  uuid,
 } from "..";
 import { validLiveLot } from "./live-lot";
 import { validPreviewLot } from "./preview-equipment";
+
+/** 目录页与详情页共有的投影键；取值由 `validProjection` 跨字段判定。 */
+const PROJECTION_KEYS: Rules = {
+  auction_id: anyValue,
+  auction_status: anyValue,
+  projection_kind: anyValue,
+  presentation_mode: anyValue,
+  bidding_open: anyValue,
+  opens_at: anyValue,
+  preview_revision: anyValue,
+};
+
+const FINAL_RESTRICTION_KEY: Rules = { final_restriction: anyValue };
 
 /** 校验 lot 目录页的投影绑定、编号页、分类计数与逐行筛选一致性。
  * 请求可带逗号分隔的分类集合。 */
@@ -32,29 +46,19 @@ export function validLotList(
   const decoded = object(value);
   if (decoded === null) return false;
   if (
-    !jsonKeysOnly(
+    !matchesShape(
       decoded,
-      [
-        "auction_id",
-        "auction_status",
-        "projection_kind",
-        "presentation_mode",
-        "bidding_open",
-        "opens_at",
-        "preview_revision",
-        "lots",
-        "total",
-        "page",
-        "page_size",
-        "category_counts",
-      ],
-      ["final_restriction"],
+      {
+        ...PROJECTION_KEYS,
+        lots: anyValue,
+        total: nonnegative,
+        page: positive,
+        page_size: positive,
+        category_counts: validCategoryCounts,
+      },
+      FINAL_RESTRICTION_KEY,
     ) ||
-    !validProjection(decoded, auctionId) ||
-    !positive(decoded.page) ||
-    !positivePageSize(decoded.page_size) ||
-    !nonnegative(decoded.total) ||
-    !validCategoryCounts(decoded.category_counts)
+    !validProjection(decoded, auctionId)
   ) {
     return false;
   }
@@ -109,20 +113,7 @@ export function validLotDetail(value: unknown, auctionId: string | null, lotId: 
   if (responseAuctionId === null) return false;
   if (
     (auctionId !== null && auctionId !== responseAuctionId) ||
-    !jsonKeysOnly(
-      decoded,
-      [
-        "auction_id",
-        "auction_status",
-        "projection_kind",
-        "presentation_mode",
-        "bidding_open",
-        "opens_at",
-        "preview_revision",
-        "lot",
-      ],
-      ["final_restriction"],
-    ) ||
+    !matchesShape(decoded, { ...PROJECTION_KEYS, lot: anyValue }, FINAL_RESTRICTION_KEY) ||
     !validProjection(decoded, responseAuctionId)
   ) {
     return false;
@@ -143,7 +134,7 @@ function validProjection(value: JsonObject, auctionId: string): boolean {
   const biddingOpen = boolValue(value.bidding_open);
   return (
     string(value.auction_id) === auctionId &&
-    validUuid(auctionId) &&
+    uuid(auctionId) &&
     (status === "final" ||
       status === "live" ||
       status === "preview" ||
@@ -155,7 +146,7 @@ function validProjection(value: JsonObject, auctionId: string): boolean {
       presentationMode === "preview") &&
     biddingOpen !== null &&
     time(value.opens_at) &&
-    revision(value.preview_revision) &&
+    nonnegative(value.preview_revision) &&
     validFinalRestriction(value) &&
     (projectionKind === "preview"
       ? status === "preview" &&
@@ -177,13 +168,10 @@ function validFinalRestriction(value: JsonObject): boolean {
     case "final":
       return (
         restriction !== null &&
-        jsonKeysOnly(
-          restriction,
-          ["new_slow_proxy_allowed", "existing_slow_proxy_converted"],
-          [],
-        ) &&
-        boolValue(restriction.new_slow_proxy_allowed) === false &&
-        boolValue(restriction.existing_slow_proxy_converted) === true
+        matchesShape(restriction, {
+          new_slow_proxy_allowed: (allowed) => allowed === false,
+          existing_slow_proxy_converted: (converted) => converted === true,
+        })
       );
     default:
       return !Object.hasOwn(value, "final_restriction");
@@ -199,8 +187,9 @@ function validCategoryCounts(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
   const keys = categoryCountKeys();
-  if (!jsonKeysOnly(decoded, keys, []) || !keys.every((key) => nonnegative(decoded[key])))
+  if (!matchesShape(decoded, Object.fromEntries(keys.map((key) => [key, nonnegative])))) {
     return false;
+  }
   let categoriesTotal = 0n;
   for (const key of keys.slice(1)) {
     const count = categoryCountBigInt(decoded[key]);

@@ -3,8 +3,6 @@
 // 列表和命令响应只包含凭据安全投影。
 
 import {
-  ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY,
-  ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY,
   type AdminCredentialCheckRequest,
   type AdminCredentialCheckResponse,
   AdminCredentialCheckResponseSchema,
@@ -14,9 +12,9 @@ import {
   type AdminCredentialMutationResponse,
   AdminCredentialMutationResponseSchema,
 } from "@auction/contracts/dto/admin/credentials";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -64,18 +62,6 @@ const SHARED_MAIL_CHECK_TIMEOUT_MILLIS = 18_000;
 // 结构闭集由 contracts 的 `AdminCredentialResponse`（`rotated_at` 保持必填 nullable 语义）、
 // `AdminCredentialListResponse`/`AdminCredentialMutationResponse`/`AdminCredentialDeleteResponse`
 //（均为 `deny_unknown_fields`）负责；本文件只保留筛选回显与版本递增等跨字段谓词。
-
-/** 凭据列表与检查结果中的版本、计数会决定后续操作，因此按整数词法严格解析。 */
-const ADMIN_CREDENTIAL_LIST_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
-
-/** 检查结果回执同样只用于提示，但版本与状态仍按服务端整数闭集解析。 */
-const ADMIN_CREDENTIAL_CHECK_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
-  uniqueKeys: "all",
-  numbers: "integers",
-};
 
 /** 凭据安全投影；与 Rust 的 `AdminCredential` 对应。 */
 export type { AdminCredential } from "./decode";
@@ -132,7 +118,7 @@ export async function checkAdminCredential(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminCredentialCheckResponseSchema),
-    ADMIN_CREDENTIAL_CHECK_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(payload.error);
@@ -181,7 +167,7 @@ export async function fetchAdminCredentials(
     host,
     `/api/v1/admin/credentials?${query.toString()}`,
     apiResponseSchema(AdminCredentialListResponseSchema),
-    ADMIN_CREDENTIAL_LIST_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -231,7 +217,7 @@ export async function createAdminCredential(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminCredentialMutationResponseSchema),
-    ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -274,7 +260,7 @@ export async function mutateAdminCredential(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminCredentialMutationResponseSchema),
-    ADMIN_CREDENTIAL_MUTATION_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -339,7 +325,7 @@ export async function deleteAdminCredential(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminCredentialDeleteResponseSchema),
-    ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

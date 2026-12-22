@@ -74,49 +74,22 @@ export type AdminUserBlacklistHistoryResponse = v.InferOutput<
   typeof AdminUserBlacklistHistoryResponseSchema
 >;
 
-/** Admin 用户列表条目；写命令响应仍只使用 `AdminUserResponse`。 */
-export const AdminUserListItemResponseSchema = struct({
-  ...AdminUserResponseEntries,
-  blacklist_count: integer,
-  blacklist_history: v.pipe(v.array(AdminUserBlacklistHistoryResponseSchema), v.readonly()),
-});
-
-/** Admin 用户修改响应；生成 key 只在本次创建/重签响应中出现，调试输出必须脱敏。 */
-export const AdminUserMutationResponseSchema = struct({
-  user: AdminUserResponseSchema,
-  generated_key: optionalNullable(v.string()),
-});
-
 /** 用户写回执的旧 decoder 闭集镜像；`user` 的未知字段同样拒绝。 */
 const AdminStrictUserResponseSchema = strictStruct(AdminUserResponseEntries);
 
 /** 创建（`key_mode = "generated"`）与重签 key 的成功回执：`generated_key` 必须出现且为
  * 字符串，显式 `null` 或缺失都会失败；值的字符集与长度仍由用户 API 校验。接口层解析
- * 这类回执时必须传入下面的字段策略。 */
+ * 这类回执时必须传入 `ADMIN_INTEGER_FIELD_POLICY`。 */
 export const AdminUserMutationResponseWithKeySchema = strictStruct({
   user: AdminStrictUserResponseSchema,
   generated_key: v.string(),
 });
 
-/** 解析 `AdminUserMutationResponseWithKeySchema` 的创建/重签命令回执必须传入的字段策略：
- * 任意一层出现重复键，或数字使用小数、指数与 `-0` 词法时整份响应失败。 */
-export const ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** 其他用户写命令（修改、封禁、解封、改名回滚）的成功回执：`generated_key` 必须缺席，
- * 显式 `null` 也会作为未知字段失败。接口层解析这类回执时必须传入下面的字段策略。 */
+ * 显式 `null` 也会作为未知字段失败。接口层解析这类回执时必须传入 `ADMIN_INTEGER_FIELD_POLICY`。 */
 export const AdminUserMutationResponseWithoutKeySchema = strictStruct({
   user: AdminStrictUserResponseSchema,
 });
-
-/** 解析 `AdminUserMutationResponseWithoutKeySchema` 的其他用户写命令回执必须传入的字段
- * 策略：任意一层出现重复键，或数字使用小数、指数与 `-0` 词法时整份响应失败。 */
-export const ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
 
 /** Admin 改名历史安全投影。 */
 export const AdminRenameResponseSchema = struct({

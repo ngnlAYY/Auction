@@ -1,24 +1,37 @@
 // 预览 lot、详情装备摘要与完整装备结构的字段闭集和跨字段校验。
 
-import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
-import { validUuid } from "@auction/web-shared/ui/validation";
+import type { JsonObject } from "@auction/web-shared/net/wire";
 
 import {
+  anyValue,
+  finite,
   gameUrl,
+  isBool,
+  isString,
+  matchesShape,
   nonempty,
+  nonnegative,
+  nullable,
   object,
-  optionalBool,
-  optionalFinite,
   optionalInt,
-  optionalNonempty,
-  optionalNonnegative,
-  optionalPrimaryAttributeInitials,
   optionalString,
   positive,
+  primaryAttributeInitials,
+  type Rules,
   rawNonemptyStr,
   string,
   trimmedNonemptyStr,
+  uuid,
 } from "..";
+
+/** 详情内两种装备结构共有的可选键。 */
+const EQUIPMENT_OPTIONAL: Rules = {
+  level: nonnegative,
+  primary_attribute_initials: primaryAttributeInitials,
+  info_summary: nonempty,
+  stats: validStats,
+  avg_roll: finite,
+};
 
 /** 校验预览 lot 的字段闭集、身份、装备摘要及详情中的完整装备。 */
 export function validPreviewLot(
@@ -29,45 +42,30 @@ export function validPreviewLot(
 ): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  const optional = detail
-    ? [
-        "equipment_category",
-        "equipment_level",
-        "primary_attribute_initials",
-        "avg_roll",
-        "equipment",
-      ]
-    : ["equipment_category", "equipment_level", "primary_attribute_initials", "avg_roll"];
+  const summary: Rules = {
+    equipment_category: nonempty,
+    equipment_level: nonnegative,
+    primary_attribute_initials: primaryAttributeInitials,
+    avg_roll: finite,
+  };
   return (
-    jsonKeysOnly(
+    matchesShape(
       decoded,
-      [
-        "id",
-        "auction_id",
-        "code",
-        "status",
-        "seller_name",
-        "start_price",
-        "equipment_name",
-        "equipment_group",
-        "game_equipment_url",
-      ],
-      optional,
+      {
+        id: uuid,
+        auction_id: anyValue,
+        code: nonempty,
+        status: (status) => status === "pending",
+        seller_name: nonempty,
+        start_price: positive,
+        equipment_name: nonempty,
+        equipment_group: validEquipmentGroup,
+        game_equipment_url: gameUrl,
+      },
+      detail ? { ...summary, equipment: anyValue } : summary,
     ) &&
-    validUuid(string(decoded.id) ?? "") &&
     (lotId === null || string(decoded.id) === lotId) &&
     string(decoded.auction_id) === auctionId &&
-    nonempty(decoded.code) &&
-    string(decoded.status) === "pending" &&
-    nonempty(decoded.seller_name) &&
-    positive(decoded.start_price) &&
-    nonempty(decoded.equipment_name) &&
-    validEquipmentGroup(decoded.equipment_group) &&
-    optionalNonempty(decoded, "equipment_category") &&
-    optionalNonnegative(decoded, "equipment_level") &&
-    optionalPrimaryAttributeInitials(decoded, "primary_attribute_initials") &&
-    optionalFinite(decoded, "avg_roll") &&
-    gameUrl(decoded.game_equipment_url) &&
     (!detail || validPreviewDetailEquipment(decoded))
   );
 }
@@ -88,21 +86,10 @@ function validPreviewDetailEquipment(summary: JsonObject): boolean {
 }
 
 function validPreviewEquipment(value: JsonObject): boolean {
-  return (
-    jsonKeysOnly(
-      value,
-      ["name", "equipment_group", "game_equipment_url"],
-      ["category", "level", "primary_attribute_initials", "info_summary", "stats", "avg_roll"],
-    ) &&
-    nonempty(value.name) &&
-    validEquipmentGroup(value.equipment_group) &&
-    optionalNonempty(value, "category") &&
-    optionalNonnegative(value, "level") &&
-    optionalPrimaryAttributeInitials(value, "primary_attribute_initials") &&
-    optionalNonempty(value, "info_summary") &&
-    optionalStats(value, "stats") &&
-    optionalFinite(value, "avg_roll") &&
-    gameUrl(value.game_equipment_url)
+  return matchesShape(
+    value,
+    { name: nonempty, equipment_group: validEquipmentGroup, game_equipment_url: gameUrl },
+    { ...EQUIPMENT_OPTIONAL, category: nonempty },
   );
 }
 
@@ -110,27 +97,17 @@ function validPreviewEquipment(value: JsonObject): boolean {
 export function validEquipment(value: unknown, full: boolean): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  const required = ["name", "category", "equipment_group", "game_equipment_url"];
-  const optional = [
-    "attributes",
-    "level",
-    "primary_attribute_initials",
-    "info_summary",
-    "stats",
-    "avg_roll",
-  ];
   return (
-    jsonKeysOnly(decoded, required, optional) &&
-    nonempty(decoded.name) &&
-    validEquipmentGroup(decoded.equipment_group) &&
-    nonempty(decoded.category) &&
-    optionalNonnegative(decoded, "level") &&
-    optionalPrimaryAttributeInitials(decoded, "primary_attribute_initials") &&
-    optionalNonempty(decoded, "info_summary") &&
-    optionalStats(decoded, "stats") &&
-    optionalFinite(decoded, "avg_roll") &&
-    gameUrl(decoded.game_equipment_url) &&
-    (!Object.hasOwn(decoded, "attributes") || validAttributes(decoded.attributes)) &&
+    matchesShape(
+      decoded,
+      {
+        name: nonempty,
+        category: nonempty,
+        equipment_group: validEquipmentGroup,
+        game_equipment_url: gameUrl,
+      },
+      { ...EQUIPMENT_OPTIONAL, attributes: validAttributes },
+    ) &&
     (!full || Object.hasOwn(decoded, "attributes"))
   );
 }
@@ -142,64 +119,43 @@ function validEquipmentGroup(value: unknown): boolean {
 function validAttributes(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  return (
-    jsonKeysOnly(
-      decoded,
-      ["quality"],
-      ["type", "prefix", "suffix", "level", "tradeable", "stats"],
-    ) &&
-    nonempty(decoded.quality) &&
-    // 已存装备允许缺省的词缀为空串，无等级以 null 保存。
-    ["type", "prefix", "suffix"].every(
-      (key) => !Object.hasOwn(decoded, key) || typeof decoded[key] === "string",
-    ) &&
-    (decoded.level === null || optionalNonnegative(decoded, "level")) &&
-    optionalBool(decoded, "tradeable") &&
-    optionalAttributeStats(decoded, "stats")
+  return matchesShape(
+    decoded,
+    { quality: nonempty },
+    {
+      // 已存装备允许缺省的词缀为空串，无等级以 null 保存。
+      type: isString,
+      prefix: isString,
+      suffix: isString,
+      level: nullable(nonnegative),
+      tradeable: isBool,
+      stats: validAttributeStats,
+    },
   );
 }
 
 function validAttributeStats(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  for (const [name, stat] of Object.entries(decoded)) {
-    if (!trimmedNonemptyStr(name)) return false;
+  return Object.entries(decoded).every(([name, stat]) => {
     const statObject = object(stat);
-    if (
-      statObject === null ||
-      !jsonKeysOnly(statObject, ["value"], ["base"]) ||
-      !nonempty(statObject.value) ||
-      (statObject.base !== null && !optionalFinite(statObject, "base"))
-    ) {
-      return false;
-    }
-  }
-  return true;
+    return (
+      trimmedNonemptyStr(name) &&
+      statObject !== null &&
+      matchesShape(statObject, { value: nonempty }, { base: nullable(finite) })
+    );
+  });
 }
 
 function validStats(value: unknown): boolean {
   const decoded = object(value);
   if (decoded === null) return false;
-  for (const [name, stat] of Object.entries(decoded)) {
-    if (!rawNonemptyStr(name)) return false;
+  return Object.entries(decoded).every(([name, stat]) => {
     const statObject = object(stat);
-    if (
-      statObject === null ||
-      !jsonKeysOnly(statObject, ["value"], ["base", "roll"]) ||
-      !nonempty(statObject.value) ||
-      !optionalFinite(statObject, "base") ||
-      !optionalFinite(statObject, "roll")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function optionalStats(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || validStats(value[key]);
-}
-
-function optionalAttributeStats(value: JsonObject, key: string): boolean {
-  return !Object.hasOwn(value, key) || validAttributeStats(value[key]);
+    return (
+      rawNonemptyStr(name) &&
+      statObject !== null &&
+      matchesShape(statObject, { value: nonempty }, { base: finite, roll: finite })
+    );
+  });
 }

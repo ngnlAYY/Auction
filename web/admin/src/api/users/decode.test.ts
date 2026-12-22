@@ -1,9 +1,8 @@
 // 用户列表与写命令的实际 schema 和回执解码，直接读取 Rust 契约样本。
 
 import { expect, test } from "bun:test";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
-  ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY,
-  ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY,
   AdminUserMutationResponseWithKeySchema,
   AdminUserMutationResponseWithoutKeySchema,
 } from "@auction/contracts/dto/admin/users";
@@ -36,7 +35,7 @@ test("rename_revert_contract_fixture", async () => {
     decodeAdminReceipt(
       bufferedAdminResponse(input),
       apiResponseSchema(AdminUserMutationResponseWithoutKeySchema),
-      ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY,
+      ADMIN_INTEGER_FIELD_POLICY,
     );
   expect(decodeReceipt(text).ok).toBe(true);
   expect(decodeReceipt(withoutFixtureField(text, "/data/user/username"))).toEqual(
@@ -59,7 +58,7 @@ test("generated_user_key_receipt_contract_fixture", async () => {
     decodeAdminReceipt(
       bufferedAdminResponse(input),
       apiResponseSchema(AdminUserMutationResponseWithKeySchema),
-      ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY,
+      ADMIN_INTEGER_FIELD_POLICY,
     );
   const receipt = mustSucceed(decodeReceipt(text));
   expect(decodeReceipt(withoutFixtureField(text, "/data/generated_key"))).toEqual(

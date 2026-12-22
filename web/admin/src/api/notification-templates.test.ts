@@ -2,11 +2,11 @@
 
 import { afterEach, expect, test } from "bun:test";
 import {
-  ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY,
   type AdminMailTemplateDto,
   AdminMailTemplateListResponseSchema,
   AdminMailTemplateUpdateResponseSchema,
 } from "@auction/contracts/dto/admin/mail-templates";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
@@ -66,7 +66,7 @@ function templatesBody(template: AdminMailTemplateDto): string {
 
 /** 先证明 DTO schema 接受该条目，再让读取入口拒绝；负例只取决于条目自洽校验。 */
 function expectListSchemaAccepts(template: AdminMailTemplateDto): void {
-  const parsed = parseJson(templatesBody(template), ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY);
+  const parsed = parseJson(templatesBody(template), ADMIN_INTEGER_FIELD_POLICY);
   expect(parsed.ok).toBe(true);
   if (!parsed.ok) {
     throw new Error("模板列表样本应是合法 JSON");

@@ -3,11 +3,11 @@
 // 幂等和审计仍由服务端应用端口负责。
 
 import {
-  ADMIN_AUCTION_LIFECYCLE_RESPONSE_FIELD_POLICY,
   type AdminAuctionLifecycleResponse,
   AdminAuctionLifecycleResponseSchema,
 } from "@auction/contracts/dto/admin/auction";
 import type { AdminAuctionLifecycleRequest } from "@auction/contracts/dto/admin/commands";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -85,7 +85,7 @@ export async function executeAdminAuctionLifecycle(
     url,
     prepared.value,
     apiResponseSchema(AdminAuctionLifecycleResponseSchema),
-    ADMIN_AUCTION_LIFECYCLE_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {

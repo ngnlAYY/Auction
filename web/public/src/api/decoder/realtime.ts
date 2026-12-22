@@ -9,22 +9,86 @@ import {
 } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonObject, jsonKeysOnly, parseJson } from "@auction/web-shared/net/wire";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
-  boolValue,
+  anyValue,
+  bidMechanism,
   decodeSuccess,
   int,
+  isBool,
+  matchesShape,
   nonnegative,
   object,
   positive,
-  revision,
+  type Rules,
   string,
   time,
+  uuid,
   world,
 } from "./index";
+
+/** 只带场次与版本号的状态事件。 */
+const STATE_ONLY: Rules = { auction_id: uuid, state_version: positive };
+
+/** 按 `kind@schema_version` 列出 payload 的精确同形键与单字段谓词；表外组合一律拒绝。 */
+const PAYLOAD_RULES: Readonly<Record<string, Rules>> = {
+  "auction.created@1": {
+    auction_id: uuid,
+    world_id: world,
+    sequence: positive,
+    state_version: positive,
+  },
+  "auction.preview_updated@1": {
+    auction_id: uuid,
+    preview_revision: nonnegative,
+    item_count: nonnegative,
+    manual_open: isBool,
+    state_version: positive,
+  },
+  "preview_catalog_changed@1": { world, auction_id: uuid, preview_revision: positive },
+  "auction.opened@1": {
+    auction_id: uuid,
+    world_id: world,
+    state_version: positive,
+    preview_revision: positive,
+  },
+  "auction.schedule_updated@1": {
+    auction_id: uuid,
+    world_id: world,
+    scheduled_end_at: time,
+    state_version: positive,
+  },
+  "auction.final_phase_entered@1": STATE_ONLY,
+  "auction.early_settlement_requested@1": STATE_ONLY,
+  "auction.cancelled@1": STATE_ONLY,
+  "auction.settling@1": STATE_ONLY,
+  "auction.settled@1": {
+    auction_id: uuid,
+    sold_count: nonnegative,
+    unsold_count: nonnegative,
+    state_version: positive,
+  },
+  "auction.settled@2": {
+    auction_id: uuid,
+    state_version: positive,
+    policy_version: nonnegative,
+    sold_count: nonnegative,
+    unsold_count: nonnegative,
+    obligation_count: positive,
+  },
+  "lot.bid_accepted@2": {
+    auction_id: uuid,
+    lot_id: uuid,
+    bid_id: uuid,
+    amount: positive,
+    effective_end: time,
+    state_version: positive,
+    fact_index: positive,
+    mechanism: bidMechanism,
+  },
+};
 
 /** 解码旧版单拍卖 catch-up 页；共享 envelope 允许扩展，但 data/event/payload 必须精确同形。 */
 export function decodeAuctionRealtimePage(
@@ -61,23 +125,16 @@ function validAuctionRealtimePage(value: unknown, auctionId: string): boolean {
     return false;
   }
   return (
-    jsonKeysOnly(
-      page,
-      ["auction_id", "events", "next_after", "has_more", "refetch_required"],
-      [],
-    ) &&
+    matchesShape(page, {
+      auction_id: anyValue,
+      events: anyValue,
+      next_after: nonnegative,
+      has_more: isBool,
+      refetch_required: isBool,
+    }) &&
     string(page.auction_id) === auctionId &&
-    validUuid(auctionId) &&
-    validRealtimeEvents(page.events, auctionId) &&
-    validRealtimePageMetadata(page)
-  );
-}
-
-function validRealtimePageMetadata(value: JsonObject): boolean {
-  return (
-    nonnegative(value.next_after) &&
-    boolValue(value.has_more) !== null &&
-    boolValue(value.refetch_required) !== null
+    uuid(auctionId) &&
+    validRealtimeEvents(page.events, auctionId)
   );
 }
 
@@ -93,171 +150,31 @@ function validRealtimeEvent(value: unknown, auctionId: string): boolean {
     return false;
   }
   if (
-    !jsonKeysOnly(
-      event,
-      ["event_id", "stream_sequence", "kind", "schema_version", "payload", "created_at"],
-      [],
-    ) ||
-    !validUuid(string(event.event_id) ?? "") ||
-    !positive(event.stream_sequence) ||
-    !time(event.created_at)
+    !matchesShape(event, {
+      event_id: uuid,
+      stream_sequence: positive,
+      kind: anyValue,
+      schema_version: anyValue,
+      payload: anyValue,
+      created_at: time,
+    })
   ) {
     return false;
   }
   const payload = object(event.payload);
-  if (payload === null) {
+  if (payload === null || string(payload.auction_id) !== auctionId) {
     return false;
   }
-  const kind = string(event.kind);
-  const schemaVersion = int(event.schema_version);
-  if (string(payload.auction_id) !== auctionId) {
+  const shape = `${string(event.kind)}@${int(event.schema_version)}`;
+  const rules = Object.hasOwn(PAYLOAD_RULES, shape) ? PAYLOAD_RULES[shape] : undefined;
+  if (rules === undefined || !matchesShape(payload, rules)) {
     return false;
   }
-
-  switch (kind) {
-    case "auction.created":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(payload, ["auction_id", "world_id", "sequence", "state_version"], []) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        world(payload.world_id) &&
-        positive(payload.sequence) &&
-        positive(payload.state_version)
-      );
-    case "auction.preview_updated":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(
-          payload,
-          ["auction_id", "preview_revision", "item_count", "manual_open", "state_version"],
-          [],
-        ) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        revision(payload.preview_revision) &&
-        nonnegative(payload.item_count) &&
-        boolValue(payload.manual_open) !== null &&
-        positive(payload.state_version)
-      );
-    case "preview_catalog_changed":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(payload, ["world", "auction_id", "preview_revision"], []) &&
-        world(payload.world) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        positive(payload.preview_revision)
-      );
-    case "auction.opened":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(
-          payload,
-          ["auction_id", "world_id", "state_version", "preview_revision"],
-          [],
-        ) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        world(payload.world_id) &&
-        positive(payload.state_version) &&
-        positive(payload.preview_revision)
-      );
-    case "auction.schedule_updated":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(
-          payload,
-          ["auction_id", "world_id", "scheduled_end_at", "state_version"],
-          [],
-        ) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        world(payload.world_id) &&
-        time(payload.scheduled_end_at) &&
-        positive(payload.state_version)
-      );
-    case "auction.final_phase_entered":
-    case "auction.early_settlement_requested":
-    case "auction.cancelled":
-    case "auction.settling":
-      return (
-        schemaVersion === 1 &&
-        jsonKeysOnly(payload, ["auction_id", "state_version"], []) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        positive(payload.state_version)
-      );
-    case "auction.settled": {
-      if (schemaVersion === 1) {
-        return (
-          jsonKeysOnly(
-            payload,
-            ["auction_id", "sold_count", "unsold_count", "state_version"],
-            [],
-          ) &&
-          validUuid(string(payload.auction_id) ?? "") &&
-          nonnegative(payload.sold_count) &&
-          nonnegative(payload.unsold_count) &&
-          positive(payload.state_version)
-        );
-      }
-      if (schemaVersion !== 2) {
-        return false;
-      }
-      const sold = int(payload.sold_count);
-      const unsold = int(payload.unsold_count);
-      return (
-        jsonKeysOnly(
-          payload,
-          [
-            "auction_id",
-            "state_version",
-            "policy_version",
-            "sold_count",
-            "unsold_count",
-            "obligation_count",
-          ],
-          [],
-        ) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        positive(payload.state_version) &&
-        nonnegative(payload.policy_version) &&
-        nonnegative(payload.sold_count) &&
-        nonnegative(payload.unsold_count) &&
-        sold !== null &&
-        unsold !== null &&
-        sold + unsold > 0 &&
-        positive(payload.obligation_count)
-      );
-    }
-    case "lot.bid_accepted": {
-      if (schemaVersion !== 2) {
-        return false;
-      }
-      const mechanism = string(payload.mechanism);
-      return (
-        jsonKeysOnly(
-          payload,
-          [
-            "auction_id",
-            "lot_id",
-            "bid_id",
-            "amount",
-            "effective_end",
-            "state_version",
-            "fact_index",
-            "mechanism",
-          ],
-          [],
-        ) &&
-        validUuid(string(payload.auction_id) ?? "") &&
-        validUuid(string(payload.lot_id) ?? "") &&
-        validUuid(string(payload.bid_id) ?? "") &&
-        positive(payload.amount) &&
-        time(payload.effective_end) &&
-        positive(payload.state_version) &&
-        positive(payload.fact_index) &&
-        (mechanism === "ordinary" || mechanism === "proxy")
-      );
-    }
-    default:
-      return false;
-  }
+  // 第二版结算事件至少结算一件 lot；两个计数已由形状表保证为非负整数。
+  return (
+    shape !== "auction.settled@2" ||
+    (int(payload.sold_count) ?? 0) + (int(payload.unsold_count) ?? 0) > 0
+  );
 }
 
 /** 旧版 auction-specific WebSocket 还会把带 world 的事件与当前页面目标核对；HTTP catch-up

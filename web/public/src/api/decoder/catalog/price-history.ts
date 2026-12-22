@@ -1,10 +1,20 @@
 // 价格历史编号页、行字段闭集与精确中位数字段校验。
 
-import { JSON_MAX_SAFE_INTEGER, type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
-import { validUuid } from "@auction/web-shared/ui/validation";
+import { JSON_MAX_SAFE_INTEGER, type JsonObject } from "@auction/web-shared/net/wire";
 
-import { accountNonempty, int, object, optionalNonnegative, positive, string, time } from "..";
-import { validNumberedPage } from "./auction";
+import {
+  accountNonempty,
+  anyValue,
+  int,
+  matchesShape,
+  nonnegative,
+  nullable,
+  object,
+  positive,
+  time,
+  uuid,
+} from "..";
+import { NUMBERED_PAGE_RULES } from "./auction";
 
 /** 精确中位数的整数部分最多这么多位十进制：合法值不超过安全整数。 */
 const EXACT_MEDIAN_MAX_DIGITS = JSON_MAX_SAFE_INTEGER.toString().length;
@@ -14,52 +24,41 @@ export function validPriceHistoryPage(value: unknown): boolean {
   const page = object(value);
   if (page === null) return false;
   const rows = page.rows;
-  if (!jsonKeysOnly(page, ["page", "page_size", "rows", "stats", "total"], [])) return false;
-  if (!validNumberedPage(page) || !Array.isArray(rows)) return false;
+  if (!matchesShape(page, { ...NUMBERED_PAGE_RULES, rows: anyValue, stats: anyValue })) {
+    return false;
+  }
+  if (!Array.isArray(rows)) return false;
   return rows.every(validPriceHistoryEntry) && validPriceHistoryStats(page.stats);
 }
 
 function validPriceHistoryEntry(value: unknown): boolean {
   const entry = object(value);
   if (entry === null) return false;
-  return (
-    jsonKeysOnly(
-      entry,
-      [
-        "lot_id",
-        "auction_id",
-        "world_id",
-        "auction_sequence",
-        "lot_number",
-        "equipment_name",
-        "equipment_category",
-        "price",
-        "buyer_name",
-        "seller_name",
-        "closed_at",
-      ],
-      ["equipment_level"],
-    ) &&
-    validUuid(string(entry.lot_id) ?? "") &&
-    validUuid(string(entry.auction_id) ?? "") &&
-    accountNonempty(entry.world_id) &&
-    positive(entry.auction_sequence) &&
-    positive(entry.lot_number) &&
-    accountNonempty(entry.equipment_name) &&
-    accountNonempty(entry.equipment_category) &&
+  return matchesShape(
+    entry,
+    {
+      lot_id: uuid,
+      auction_id: uuid,
+      world_id: accountNonempty,
+      auction_sequence: positive,
+      lot_number: positive,
+      equipment_name: accountNonempty,
+      equipment_category: accountNonempty,
+      price: positive,
+      buyer_name: accountNonempty,
+      seller_name: accountNonempty,
+      closed_at: time,
+    },
     // 契约里 `equipment_level` 是 optionalNullable(integer)：显式 null 是合法的无等级成交。
-    (entry.equipment_level === null || optionalNonnegative(entry, "equipment_level")) &&
-    positive(entry.price) &&
-    accountNonempty(entry.buyer_name) &&
-    accountNonempty(entry.seller_name) &&
-    time(entry.closed_at)
+    { equipment_level: nullable(nonnegative) },
   );
 }
 
 function validPriceHistoryStats(value: unknown): boolean {
   const stats = object(value);
   if (stats === null) return false;
-  if (!jsonKeysOnly(stats, ["count", "min", "max", "median"], ["median_exact"])) return false;
+  const required = { count: anyValue, min: anyValue, max: anyValue, median: anyValue };
+  if (!matchesShape(stats, required, { median_exact: anyValue })) return false;
   const count = int(stats.count);
   const minimum = int(stats.min);
   const maximum = int(stats.max);

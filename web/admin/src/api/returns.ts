@@ -4,12 +4,12 @@
 // 让整页读取失败，而不是被浏览器猜测成相近含义。处理命令携带页面命令宿主生成、在重试间保持
 // 不变的 `command_id` 与读取时的案件版本；资格、锁与幂等都由服务端判定。
 
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import {
   ADMIN_SETTLEMENT_RETURN_ACTIONS,
   ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS,
   ADMIN_SETTLEMENT_RETURN_BLOCKERS,
   ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES,
-  ADMIN_SETTLEMENT_RETURN_COMMAND_RESPONSE_FIELD_POLICY,
   ADMIN_SETTLEMENT_RETURN_EVENT_KINDS,
   ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
   ADMIN_SETTLEMENT_RETURN_MAX_OFFSET,
@@ -320,7 +320,7 @@ async function postCommand(
   const payload = decodeAdminReceipt(
     response.value,
     apiResponseSchema(AdminSettlementReturnCommandResponseSchema),
-    ADMIN_SETTLEMENT_RETURN_COMMAND_RESPONSE_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));

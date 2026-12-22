@@ -5,8 +5,6 @@
 // 摘要或错误投递身份一律 fail-closed。
 
 import {
-  ADMIN_DELIVERY_DECISION_FIELD_POLICY,
-  ADMIN_DELIVERY_LIST_FIELD_POLICY,
   type AdminDeliveryAcknowledgeRequest,
   type AdminDeliveryAcknowledgeResponse,
   AdminDeliveryAcknowledgeResponseSchema,
@@ -23,6 +21,7 @@ import {
   AdminPlayerSupportBundleResponseSchema,
   adminDeliveryDigest32,
 } from "@auction/contracts/dto/admin/delivery";
+import { ADMIN_INTEGER_FIELD_POLICY } from "@auction/contracts/dto/admin/policy";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -205,7 +204,7 @@ export async function fetchDeliveryDetail(
     host,
     deliveryDetailUrl(deliveryId),
     strictDeliveryEnvelopeSchema(AdminDeliveryDetailWithActionsResponseSchema),
-    ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {
@@ -245,7 +244,7 @@ export async function previewDeliverySentProof(
   const payload = decodeAdminReceipt(
     response.value,
     strictDeliveryEnvelopeSchema(AdminDeliverySentProofPreviewResponseSchema),
-    ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(adminApiFailureClient(payload.error));
@@ -280,7 +279,7 @@ export async function acknowledgeDelivery(
   const payload = decodeAdminReceipt(
     response.value,
     strictDeliveryEnvelopeSchema(AdminDeliveryAcknowledgeResponseSchema),
-    ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -333,7 +332,7 @@ export async function confirmDeliverySentProof(
   const payload = decodeAdminReceipt(
     response.value,
     strictDeliveryEnvelopeSchema(AdminDeliverySentProofResponseSchema),
-    ADMIN_DELIVERY_DECISION_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
   );
   if (!payload.ok) {
     return err(writeOutcomeUnknown(payload.error));
@@ -377,7 +376,7 @@ export async function fetchPlayerSupport(
     host,
     playerSupportUrl(key, value),
     strictDeliveryEnvelopeSchema(AdminPlayerSupportBundleResponseSchema),
-    ADMIN_DELIVERY_LIST_FIELD_POLICY,
+    ADMIN_INTEGER_FIELD_POLICY,
     signal,
   );
   if (!payload.ok) {

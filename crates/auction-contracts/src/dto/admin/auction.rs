@@ -149,7 +149,7 @@ pub struct AdminCanonicalEquipmentRequest {
 }
 
 /// canonical 装备属性 DTO。
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminCanonicalEquipmentStatRequest {
     #[serde(default)]
@@ -187,16 +187,6 @@ impl std::fmt::Debug for AdminCanonicalEquipmentRequest {
             .field("tradeable", &self.tradeable)
             .field("stats", &self.stats)
             .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
-
-impl std::fmt::Debug for AdminCanonicalEquipmentStatRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("AdminCanonicalEquipmentStatRequest")
-            .field("value", &self.value)
-            .field("base", &self.base)
             .finish()
     }
 }

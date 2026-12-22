@@ -19,6 +19,7 @@ import {
   consignmentTextSchema,
   LISTING_PRICE_MAX,
   ListingPriceSchema,
+  Sha256HexSchema,
 } from "../../public/consignment/scalar";
 import { ListingWorldSchema } from "../../public/consignment/states";
 import { OrderResolveActionSchema } from "./order-resolve";
@@ -84,8 +85,6 @@ export type AdminOrderV2 = v.InferOutput<typeof AdminOrderV2Schema>;
 export const AdminOrderPageV2Schema = listingPageSchema(AdminOrderV2Schema);
 
 const FENCE = v.pipe(integer, v.minValue(1));
-const DIGEST = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u));
-
 /** 订单证据条目。只含 ID、阶段、金额、摘要与时刻，不含预约码、装备 key 与原信正文。 */
 export const OrderEvidenceItemV2Schema = v.union([
   strictStruct({
@@ -127,7 +126,7 @@ export const OrderEvidenceItemV2Schema = v.union([
     observation_id: ConsignmentUuidSchema,
     category: v.picklist(["sent", "take", "rts", "payment", "claim"]),
     conclusion: v.picklist(["pending", "accepted", "rejected", "conflict"]),
-    digest: DIGEST,
+    digest: Sha256HexSchema,
     observed_at: ConsignmentTimestampSchema,
   }),
   v.pipe(
