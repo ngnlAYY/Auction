@@ -424,7 +424,9 @@ pub(super) async fn update_recovery(
     now: Timestamp,
 ) -> Result<i64, RecoveryCommandError> {
     let completed_at = (relist.stage == RecoveryStage::Completed).then_some(now);
-    // 永久阻断的重挂不再安排自动重试，等待 Admin 按阻断码处理。
+    // 永久阻断的重挂不再安排自动重试，等待 Admin 按阻断码处理。装备已收回的成交写入重挂阻断码
+    // 的同一条 UPDATE 记下买方退款放行时刻：装备留在库里，退款不再等重挂；只有带这一持久事实的
+    // 记录才会在 relist_pending 放行退款，历史阻断行保持为空（不变量 2、6）。
     let next_attempt_at =
         if relist.stage == RecoveryStage::RelistPending && relist.blocking_code.is_none() {
             Some(now.checked_add_signed(TimeDelta::minutes(1)).ok_or_else(|| {
@@ -437,7 +439,12 @@ pub(super) async fn update_recovery(
         r#"UPDATE public.settlement_recoveries
            SET stage = $1, resolution = $2, relisted_auction_id = $3, relisted_lot_id = $4,
                next_attempt_at = $5, completed_at = $6, state_version = $7, updated_at = $8,
-               blocking_code = COALESCE($11, blocking_code)
+               blocking_code = COALESCE($11, blocking_code),
+               refund_released_at = CASE
+                   WHEN $11::text IS NOT NULL AND $2 = 'equipment_recovered'
+                   THEN COALESCE(refund_released_at, $8)
+                   ELSE refund_released_at
+               END
            WHERE id = $9 AND stage = 'reclaiming' AND resolution IS NULL
              AND state_version = $10 AND relisted_auction_id IS NULL AND relisted_lot_id IS NULL
            RETURNING state_version"#,

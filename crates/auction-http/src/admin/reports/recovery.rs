@@ -67,6 +67,9 @@ fn map_recovery_error_code(
         "delivery_failed" | "send_rejected" | "invalid_payload" => {
             Ok(PublicRecoveryErrorCode::DeliveryFailed)
         }
+        // 原 COD 被人工判为失败之后又收到退件：恢复流程停下等人工处理，归并为既有的投递失败码，
+        // 不新增公开码或页面译名。
+        "cod_delivery_admin_failed" => Ok(PublicRecoveryErrorCode::DeliveryFailed),
         "send_rejected_after_stage"
         | "write_unknown"
         | "gateway_outcome_unknown"
@@ -424,6 +427,15 @@ mod tests {
         assert_eq!(
             map_optional_recovery_error_code(Some("recovery_prepare_identity_unproven".to_owned())),
             Ok(Some("recovery_delivery_unavailable".to_owned()))
+        );
+    }
+
+    /// 原 COD 被判失败后又到退件的阻断码归并为既有公开码，整场报告不因它返回 503。
+    #[test]
+    fn admin_failed_cod_block_maps_to_the_published_delivery_failed() {
+        assert_eq!(
+            map_optional_recovery_error_code(Some("cod_delivery_admin_failed".to_owned())),
+            Ok(Some("recovery_delivery_failed".to_owned()))
         );
     }
 

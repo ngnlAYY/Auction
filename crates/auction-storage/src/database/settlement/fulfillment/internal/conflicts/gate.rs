@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::AssetConflictTarget;
 use super::intake::closed_source_history;
 use super::payload::unrelated_attachment_payload;
+use super::recovery::recovery_conflicts_sql;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::storage as sql_error;
 
@@ -18,7 +19,7 @@ pub(super) async fn exclude_conflicts(
     target: &AssetConflictTarget<'_>,
     ignored_delivery: Option<Uuid>,
 ) -> Result<(), FundingError> {
-    // 仅原equipment_recovered门已闭合且原handoff有明确Sent成功时排除该旧出站。
+    // 仅原equipment_recovered门已闭合（退款已放行，含重挂被阻断但已放行）且原handoff有明确Sent成功时排除该旧出站。
     // handoff 须仍为确认前的 enqueued，或已由确认事务以精确收口事实（failed/
     // recovery_equipment_recovered 与当前 fence 上的恢复来源处置）终结；只排除这一条原投递，
     // prepared/sending/manual_reconcile、任意其他 failed 及未知结果不在此例外内，也不改写旧义务。
@@ -34,8 +35,9 @@ pub(super) async fn exclude_conflicts(
                    JOIN public.settlement_recovery_actions a ON a.recovery_id=r.id
                      AND a.kind='recover_equipment_take'
                    WHERE r.buyer_refund_obligation_id=$1
-                     AND r.stage='refunding'
-                     AND r.resolution='equipment_recovered'
+                     AND "#,
+                crate::database::settlement::fulfillment::recovery_refund_released!("r"),
+                r#"
                      AND r.custody_proof_digest=a.proof_digest
                      AND a.execution_state='satisfied'
                      AND a.proof_digest IS NOT NULL
@@ -52,7 +54,9 @@ pub(super) async fn exclude_conflicts(
         } else {
             ignored_delivery
         };
-    let conflict: bool = sqlx::query_scalar(
+    // 其它 lot 的或有义务（dormant，从未激活、永远不会执行）不算未结清：正常成交后买方退款一直
+    // 休眠，把它算作冲突会让同一件装备再次成交后永久过不了门。一旦激活即不再休眠，照常拦住。
+    let conflict: bool = sqlx::query_scalar(concat!(
         r#"SELECT EXISTS(
                       SELECT 1
                       FROM public.settlement_obligations o
@@ -63,7 +67,9 @@ pub(super) async fn exclude_conflicts(
                         AND o.id<>$3
                         AND (f.delivery_id IS NULL OR f.delivery_id IS DISTINCT FROM $5)
                         AND (
-                            (o.lot_id<>$4 AND COALESCE(f.execution_state,'pending')<>'satisfied')
+                            (o.lot_id<>$4
+                             AND COALESCE(f.execution_state,'pending')<>'satisfied'
+                             AND NOT COALESCE(f.dormant,false))
                             OR f.execution_state IN ('prepared','enqueued','manual_reconcile')
                             OR (
                                 f.execution_state='pending'
@@ -74,32 +80,9 @@ pub(super) async fn exclude_conflicts(
                                 )
                             )
                         )
-                  )
-                  OR EXISTS(
-                      SELECT 1
-                      FROM public.settlement_recoveries r
-                      JOIN public.settlement_obligations o ON o.id=r.payment_obligation_id
-                      JOIN public.equipment e ON e.id=o.equipment_id
-                      WHERE e.external_equipment_id=$1
-                        AND e.world_id=$2
-                        AND (
-                            r.blocking_code IS NOT NULL
-                            OR r.manual_reconcile_delivery_id IS NOT NULL
-                            OR (r.lot_id<>$4 AND r.stage<>'completed')
-                            OR (r.lot_id=$4 AND r.stage IN ('reclaiming','relist_pending'))
-                        )
-                  )
-                  OR EXISTS(
-                      SELECT 1
-                      FROM public.settlement_recovery_actions a
-                      JOIN public.settlement_recoveries r ON r.id=a.recovery_id
-                      JOIN public.settlement_obligations o ON o.id=r.payment_obligation_id
-                      JOIN public.equipment e ON e.id=o.equipment_id
-                      WHERE e.external_equipment_id=$1
-                        AND e.world_id=$2
-                        AND a.execution_state<>'satisfied'
                   )"#,
-    )
+        recovery_conflicts_sql!()
+    ))
     .bind(target.external_equipment_id)
     .bind(target.equipment_world.as_str())
     .bind(target.obligation_id.as_uuid())
@@ -140,8 +123,9 @@ pub(super) async fn exclude_conflicts(
         }
     }
     drop(deliveries);
-    // 当前标的的最终入库证明只闭合精确绑定的 take 及更早已完成 return；
-    // 未知、后续动作或其他标的历史仍进入原有冲突门，不能仅凭 succeeded 放行。
+    // 当前标的的最终入库证明只闭合精确绑定的 take 及更早已完成 return；同一装备已彻底结束的前场
+    // 按同一精确证明闭合。未知、后续动作或未结束的其他标的历史仍进入原有冲突门，不能仅凭
+    // succeeded 放行。
     unrelated_attachments.extend(closed_source_history(tx, target).await?);
     // JSON只用于定位出站资产，不是资金授权。schema损坏/未知世界无法排除关联，保守阻断。
     // 成功delivery必须有对应的已满足fulfillment或recovery action；孤儿成功也不是清白。

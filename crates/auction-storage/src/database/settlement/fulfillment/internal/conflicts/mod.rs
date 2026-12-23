@@ -10,6 +10,7 @@ use crate::database::TrackedTransaction as Transaction;
 mod gate;
 mod intake;
 mod payload;
+mod recovery;
 
 pub(crate) use payload::{assetless_mail_notification, assetless_send_notification};
 

@@ -1,4 +1,5 @@
-//! 以当前标的的最终邮件入库事实闭合旧动作；只读取历史，不把已完成退回当作当前持有证明。
+//! 以当前标的的最终邮件入库事实闭合旧动作，并按同一精确证明闭合同一装备已彻底结束的前场；只读取
+//! 历史，不把已完成退回当作当前持有证明。已放行的买方退款与库存动作同样闭合本标的的投稿来源。
 
 use auction_application::settlement::FundingError;
 use auction_time::Timestamp;
@@ -9,24 +10,81 @@ use uuid::Uuid;
 
 use super::AssetConflictTarget;
 use super::payload::AttachmentPayload;
+use super::recovery::finished_prior_lots_sql;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::storage as sql_error;
 
-/// 调用方已持有业务行锁并验证同会话新鲜正向库存；仅返回本标的可精确闭合的历史投递。
+/// 调用方已持有业务行锁并验证同会话新鲜正向库存；仅返回本标的与已结束前场可精确闭合的历史投递。
 pub(super) async fn closed_source_history(
     tx: &mut Transaction<'_, Postgres>,
     target: &AssetConflictTarget<'_>,
 ) -> Result<Vec<Uuid>, FundingError> {
-    // 仅成交自留及无成交返还库存动作共享例外；普通内部路径已由 validation 验证精确装备证明，
-    // 专用修复路径也已在写事务核对同一新鲜快照。卖家留款等无库存动作保持原门。
-    if !matches!(
-        target.kind,
+    // 成交自留及无成交返还库存动作共享例外；普通内部路径已由 validation 验证精确装备证明，
+    // 专用修复路径也已在写事务核对同一新鲜快照。装备已收回的买方退款同样在 validation 核对新鲜
+    // 装备证明与收回证明，且须在放行谓词内（下方）：装备经投稿 take 入库、成交寄出、退回后再被收回，
+    // 投稿 take 早已是收口的历史，不闭合它，邮件投稿来的成交永远退不了款。载体付款、交付与卖家留款
+    // 保持原门，前场历史同样不为它们闭合。
+    match target.kind {
         auction_domain::SettlementObligationKind::WinnerEquipmentCod
-            | auction_domain::SettlementObligationKind::UnsoldReturn
-            | auction_domain::SettlementObligationKind::WithdrawnReturn
-    ) {
-        return Ok(Vec::new());
+        | auction_domain::SettlementObligationKind::UnsoldReturn
+        | auction_domain::SettlementObligationKind::WithdrawnReturn => {}
+        auction_domain::SettlementObligationKind::BuyerRefund => {
+            // 与履约校验、资金转换同一放行谓词；不在放行内的退款不闭合任何历史（不变量 2、6）。
+            let released: bool = sqlx::query_scalar(concat!(
+                r#"SELECT EXISTS(
+                       SELECT 1
+                       FROM public.settlement_recoveries r
+                       WHERE r.buyer_refund_obligation_id=$1
+                         AND r.lot_id=$2
+                         AND "#,
+                crate::database::settlement::fulfillment::recovery_refund_released!("r"),
+                ")"
+            ))
+            .bind(target.obligation_id.as_uuid())
+            .bind(target.lot_id.as_uuid())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(sql_error)?;
+            if !released {
+                return Ok(Vec::new());
+            }
+        }
+        auction_domain::SettlementObligationKind::WinnerPaymentCarrierCod
+        | auction_domain::SettlementObligationKind::WinnerEquipmentHandoff
+        | auction_domain::SettlementObligationKind::SellerPayout => return Ok(Vec::new()),
     }
+    let mut closed = closed_lot_history(
+        tx,
+        target,
+        target.lot_id.as_uuid(),
+        Some(target.obligation_id.as_uuid()),
+    )
+    .await?;
+    // 同一件装备更早的成交已彻底结束（义务全部满足或从未激活、无未完成恢复记录、场次已结算）时，
+    // 它的投稿 take 与更早的拒收退回按与当前标的相同的精确证明闭合；缺任何一项证明就留在冲突里
+    // （不变量 6）。当前标的自己的来源 take 仍只由上面的调用单独证明。
+    let prior_lots: Vec<Uuid> = sqlx::query_scalar(finished_prior_lots_sql!())
+        .bind(target.external_equipment_id)
+        .bind(target.equipment_world.as_str())
+        .bind(target.lot_id.as_uuid())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(sql_error)?;
+    for prior_lot in prior_lots {
+        closed.extend(closed_lot_history(tx, target, prior_lot, None).await?);
+    }
+    Ok(closed)
+}
+
+/// 一个 lot 的邮件投稿来源可精确闭合的历史投递：投稿 take 与它之前对同一寄件人的拒收退回。
+/// `obligation` 为当前标的的目标义务（须属于该 lot，且是三种库存动作之一或调用方已确认放行的买方
+/// 退款）；前场传 `None`，其“已彻底结束”由调用方的候选查询保证。
+async fn closed_lot_history(
+    tx: &mut Transaction<'_, Postgres>,
+    target: &AssetConflictTarget<'_>,
+    lot_id: Uuid,
+    obligation: Option<Uuid>,
+) -> Result<Vec<Uuid>, FundingError> {
     // 入站决定的 delivery_ids 在回执入队后是 [take, receipt]，因此用数组包含匹配而非相等；
     // 只因“数组多了回执”这一点放宽。回执（payload_operation='send'）经 take 限定被排除，
     // 候选唯一，其余闭合证明条件与 Rust 侧校验不变（不变量 6：失败关闭）。
@@ -42,11 +100,7 @@ pub(super) async fn closed_source_history(
                   s.external_mail_id,
                   s.seller,
                   im.decision_metadata->'attachment_count' AS attachment_count
-           FROM public.settlement_obligations o
-           JOIN public.lots l ON l.id=o.lot_id
-             AND l.auction_id=o.auction_id
-             AND l.equipment_id=o.equipment_id
-             AND l.submission_id=o.submission_id
+           FROM public.lots l
            JOIN public.equipment e ON e.id=l.equipment_id
            JOIN public.auction_submissions s ON s.id=l.submission_id
              AND s.auction_id=l.auction_id
@@ -56,11 +110,24 @@ pub(super) async fn closed_source_history(
            JOIN public.deliveries d
              ON jsonb_typeof(im.decision_metadata->'delivery_ids')='array'
              AND im.decision_metadata->'delivery_ids' @> jsonb_build_array(d.id::text)
-           WHERE o.id=$1
-             AND o.lot_id=$2
+           WHERE l.id=$2
              AND e.external_equipment_id=$3
              AND e.world_id=$4
-             AND o.obligation_kind IN ('winner_equipment_cod','unsold_return','withdrawn_return')
+             AND (
+                 $1::uuid IS NULL
+                 OR EXISTS(
+                     SELECT 1
+                     FROM public.settlement_obligations o
+                     WHERE o.id=$1
+                       AND o.lot_id=l.id
+                       AND o.auction_id=l.auction_id
+                       AND o.equipment_id=l.equipment_id
+                       AND o.submission_id=l.submission_id
+                       AND o.obligation_kind IN (
+                           'winner_equipment_cod','unsold_return','withdrawn_return','buyer_refund'
+                       )
+                 )
+             )
              AND s.source_kind='mail'
              AND s.mailbox_key='mooglemail:'||e.world_id
              AND im.status='accepted'
@@ -79,8 +146,8 @@ pub(super) async fn closed_source_history(
              AND d.completed_at>=d.sending_at
              AND d.completed_at>=im.processed_at"#,
     )
-    .bind(target.obligation_id.as_uuid())
-    .bind(target.lot_id.as_uuid())
+    .bind(obligation)
+    .bind(lot_id)
     .bind(target.external_equipment_id)
     .bind(target.equipment_world.as_str())
     .fetch_optional(&mut **tx)

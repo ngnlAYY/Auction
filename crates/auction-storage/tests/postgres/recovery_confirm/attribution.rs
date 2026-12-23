@@ -55,7 +55,7 @@ async fn recovery_audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> Vec<
 
 /// 被退回的那次发送（fence 1，+5 分钟）留作冻结尝试；退件之后（+40 分钟）投递又以 fence 2 准备
 /// 发送，但在写出前确定失败（明确记录 `write_started=false`、`outcome_unknown=false`）。
-async fn retried_after_return(pool: &PgPool, sale: &Sale, at: Timestamp) {
+pub(super) async fn retried_after_return(pool: &PgPool, sale: &Sale, at: Timestamp) {
     insert_attempt(pool, sale.payment_delivery, 1, at + Duration::minutes(5)).await;
     freeze_current_attempt(pool, sale.payment_delivery, 2, at + Duration::minutes(40)).await;
     sqlx::query(

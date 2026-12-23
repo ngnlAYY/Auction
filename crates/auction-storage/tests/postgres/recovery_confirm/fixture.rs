@@ -170,8 +170,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
             "INSERT INTO public.settlement_obligations
                 (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
                  obligation_kind, business_state, recipient_user_id, recipient_game_identity,
-                 amount, carrier_credit, equipment_id, prerequisite_obligation_id)
-             VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13)",
+                 amount, carrier_credit, equipment_id, prerequisite_obligation_id, submission_id)
+             VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(id)
         .bind(auction_id)
@@ -186,6 +186,8 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         .bind(carrier)
         .bind(equipment_id)
         .bind(prerequisite)
+        // 与生产结算写入同形：每条义务都带所属 lot 的投稿引用（该列写入后不可修改）。
+        .bind(submission_id)
         .run(pool, "写入结算义务")
         .await;
     }
