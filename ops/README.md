@@ -770,7 +770,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 | 来源 | 现象与处置 | 恢复判定 |
 | --- | --- | --- |
 | process | `service_missing`/`service_degraded`、`audit_failure` 增长：`systemctl status auction-{public-api,admin-api,worker}`，核对 `/health/ready` 与 `auction::*` 日志；Worker 反复退出先停 unit，按[Panic](#panic-排障)与[告警处置手册](#告警处置手册)的 recovery 行定位。三角色同时降级多为数据库问题：查 PostgreSQL、`statement_timeout` 与[连接预算](#数据库连接预算与启用顺序)。 | 连续两轮均 `ready`，`audit_failure` 不再增长 |
-| delivery | `delivery_pending`、`delivery_manual_reconcile`、`delivery_returned_mail`、`queue_latency`：在 Admin“投递队列”按状态过滤，人工对账/退信按[日常运维](#日常运维)处理，绝不自动重发；结算退件 Take 投递（来源 `settlement_return_action`）不计入投递积压、失败与人工对账，由结算退件告警承担，见[结算退件处理](#结算退件处理)；`queue_latency` 检查 Worker、账号忙与 `request_timeout_seconds` 是否超过停机预算。 | 积压与最老年龄低于阈值，已领取行终态 |
+| delivery | `delivery_pending`、`delivery_manual_reconcile`、`delivery_returned_mail`、`queue_latency`：在 Admin“投递队列”按状态过滤，人工对账/退信按[日常运维](#日常运维)处理，绝不自动重发；结算退件 Take 投递（来源 `settlement_return_action`）不计入投递积压、失败与人工对账，由结算退件告警承担，见[结算退件处理](#结算退件处理)；寄售处置与寄售退件接管的 Take 投递（来源 `consignment_disposition`）计入投递积压与人工对账，退件接管的 Take 按[寄售退件的人工解除接管](#寄售市场的停用与恢复)的“接管后跟踪”清点核对；`queue_latency` 检查 Worker、账号忙与 `request_timeout_seconds` 是否超过停机预算。 | 积压与最老年龄低于阈值，已领取行终态 |
 | fulfillment | `fulfillment_backlog`、`fulfillment_failed`、`fulfillment_manual_reconcile`、`fulfillment_collection_overdue`：在结算报表看义务状态，失败项核对 `last_error_code`，人工对账与投递同源。积压只统计尚未寄出的工作；已寄出、只等收件人领取的义务在仪表盘“等待领取”分组（原投递的系统退件已被恢复流程消费的交付不在其中，也不算积压，按恢复记录处理），其中“最近一次读取 Sent 失败”（`last_error_code = evidence_unavailable`）只说明读不到、不代表未领取，日志按[安全错误与未持久化指标](#安全错误与未持久化指标)区分 `read_sent_receipt`（读取失败）与 `wait_asset_collection`（已读到、未领取）；已寄出的投递不得重试或重发。`fulfillment_collection_overdue`（每日摘要级）表示有等待领取的寄出时长达到 `fulfillment_collection_overdue_age_seconds`（默认 72 小时），计数是达到阈值的件数（超期件数），年龄是最久一笔的寄出时长，仪表盘“长期未领取清单”逐项列出（最多 20 条）：资产仍在已寄出的邮件里，只需在游戏内核对 Sent 的 Read 列与附件并联系收件人；系统不会自动重发、撤回或改写义务，手工重发等于重复付款；`settlement_return_pending`、`settlement_return_quarantined`、`settlement_return_take_unknown`：在 Admin 结算退件页按案件处理——已绑定的选择领回补寄、领回代管或留箱结案，`untrusted` 只能标记已核对，`unbound` 可标记已核对或提交只读重新核验；`take_unknown` 按详情 `take_unknown_reason` 与指引处理，只有 `assets_claimable` 且自动重排用满时才出现“再次领回”，其余等原会话观察或系统可验证的领取证明（投递台不能对该 Take 人工重试或声明结果） | 义务 `satisfied` 或进入人工决定，年龄回落；长期未领取在超期件全部领取或离开等待领取（超期件数回落到 0）后解除；退件告警在案件全部结案后由扫描关闭，`settlement_return_take_unknown` 按原因作用域随原因改变或结案关闭，确认或静音不改变案件 |
 | recovery | `recovery_payment_overdue`、`recovery_payment_mail_unsent`、`recovery_relist_pending`、`recovery_failed`、`recovery_manual_reconcile`、`balance_low`、`evidence_stale`、`account_busy`：付款邮件未证明时先核对投递与 Sent，不能重发或改期限；提醒后 24 小时仍未付款会被判定违约并自动召回付款邮件（`payment_recall`），召回失败或停在人工核对时可在 HV 手工召回，退件到达后系统自动接续（结果未知的召回投递随退件消费自动收口为成功，之后 Bot 自己取回装备、拉黑买家并寄回卖家，不需要人工领取）；账号忙停止人为触发并等待退避，超过 15 分钟查第二个 Worker/CLI；余额与 evidence 分别补 Credits 或恢复页面读取。 | 两世界余额与 evidence 为 `ok`，逾期/重挂归零 |
 | mail | `mail_poll_stalled`、`mail_sent_page_limit_approaching`：核对 `mail_poll_state` 的 `last_poll_at`、`consecutive_failures`、`paused`；页数告警在硬上限 100 内提高 `maximum_pages` 或清理旧 Sent，不能把前缀扫描当完整枚举；Cookie 失效按 credential 处理。 | 成功轮询后 `last_poll_at` 前进、失败数归零 |
@@ -837,7 +837,7 @@ LEFT JOIN public.settlement_recoveries r ON r.payment_obligation_id = p.id
 WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_lots f WHERE f.lot_id = l.lot_id);
 ```
 
-步骤：补足 Bot 现金 → 停止 Worker → `auction-cli funds preview` 取新的版本、摘要与 `cash_floor.reverify` → `funds reconcile --proprietary-credits 0 --compensation-credits 0` → 输出 `committed` 且账户 `ready`（退出码 0）后启动 Worker。追加额度（`P > 0` 或 `C > 0`，含补偿额度不足时的 `--compensation-credits`）同样先做这份清点：预览 `collection_reserve_lots` 列出的付款（有寄出时刻、`cod` 为正且等于付款义务的 `amount + carrier_credit`）本身不再挡住追加，提交时逐笔按 `cod` 面额登记收款预留；清单里没有寄出时刻或面额与义务不符的行，以及带其他非空 `blocking_code`（召回结果未知、提醒结果未知、证据不符等；阻断只来自确定未外写的召回或寄送失败的零资产付款提醒的不在此列）的行，仍以 `Unproven` 挡住追加且不写入，能否追加以预览的 `blocks.add_funds` 为空为准；重挂阻断在退款付清或成交已撤销后只进 `notices`，仍会长期留在 `blocks.add_funds` 里的记录与只读清单见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)的“补偿额度不足时的操作”。所需观察现金为 `cash_floor.add_funds_base + P + C`，基数含 `collection_reserve_lots` 全部付款的面额（买家尚未付款的也计入），提交后按[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)确认实收已入账；`blocking_code` 为 `recovery_delivery_failed`、`recall_state` 为 `failed` 且召回投递是 `failed/recall_unavailable` 的行（买家在召回前已付款）解冻后照常入账并由恢复推进收口召回；`recall_state` 为空、阻断只来自寄送失败或结果未知的零资产付款提醒的行解冻后同样照常入账并由恢复推进收口提醒（判据见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)）；其他非空 `blocking_code`（召回结果未知、证据不符等）解冻后仍挡实收，先按恢复流程收口。升级到含对账模式的版本后，此前取得的预览摘要与确认短语须在新版本上重新生成。升级到含收款预留（迁移 `000176`）的版本后同样须重新 `funds preview`；程序回退前的清点见[ops/deploy/RECOVERY.md#程序回退](deploy/RECOVERY.md#程序回退)。
+步骤：补足 Bot 现金 → 停止 Worker → `auction-cli funds preview` 取新的版本、摘要与 `cash_floor.reverify` → `funds reconcile --proprietary-credits 0 --compensation-credits 0` → 输出 `committed` 且账户 `ready`（退出码 0）后启动 Worker。追加额度（`P > 0` 或 `C > 0`，含补偿额度不足时的 `--compensation-credits`）同样先做这份清点：预览 `collection_reserve_lots` 列出的付款（有寄出时刻、`cod` 为正且等于付款义务的 `amount + carrier_credit`）本身不再挡住追加，提交时逐笔按 `cod` 面额登记收款预留；清单里没有寄出时刻或面额与义务不符的行，以及带其他非空 `blocking_code`（召回结果未知、提醒结果未知、证据不符等；阻断只来自确定未外写的召回或寄送失败的零资产付款提醒的不在此列）的行，仍以 `Unproven` 挡住追加且不写入，能否追加以预览的 `blocks.add_funds` 为空为准；重挂阻断在退款付清或成交已撤销后只进 `notices`，仍会长期留在 `blocks.add_funds` 里的记录与只读清单见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)的“补偿额度不足时的操作”。所需观察现金为 `cash_floor.add_funds_base + P + C`，基数含 `collection_reserve_lots` 全部付款的面额（买家尚未付款的也计入），提交后按[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)确认实收已入账；`blocking_code` 为 `recovery_delivery_failed`、`recall_state` 为 `failed` 且召回投递是 `failed/recall_unavailable` 的行（买家在召回前已付款）解冻后照常入账并由恢复推进收口召回；`recall_state` 为空、阻断只来自寄送失败或结果未知的零资产付款提醒的行解冻后同样照常入账并由恢复推进收口提醒（判据见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)）；其他非空 `blocking_code`（召回结果未知、证据不符等）解冻后仍挡实收，先按恢复流程收口。升级到含对账模式的版本后，此前取得的预览摘要与确认短语须在新版本上重新生成。升级到含收款预留（迁移 `000176`）的版本后同样须重新 `funds preview`。寄售退件接管的 Take 停在人工核对（`manual_reconcile`）、从未起写且 Credits 与 COD 均为 0 时不挡预览、开户与追加，只在 `notices` 列为 `delivery:<id>:return_take_reconciled_unwritten`（邮件仍在 Bot 收件箱，等人工处置）；已有起写的退件 Take 与寄件原信的寄售处置停在 `manual_reconcile` 时照旧报 `delivery:<id>:outcome_unknown`，判定见[数据库契约](../docs/contracts/database.md#资金预览的阻断类别预留与提示)。这项判定让预览的 `facts` 增列，升级到含它的版本后也须重新 `funds preview`；程序回退前的清点见[ops/deploy/RECOVERY.md#程序回退](deploy/RECOVERY.md#程序回退)。
 
 ### 寄售市场的停用与恢复
 
@@ -849,18 +849,20 @@ Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提�
 
 隔离解除只接受最新一条观察。仍停在初始版本的隔离要有一次已完成的重检才能解除：列入滞留清单 `rechecked_quarantine_still_active` 的隔离已经具备，没有排队或执行中的重检时可直接解除，不必再发起重检（再排一次反而要等它完成）；从未完成过重检、或重检被取消的初始版本隔离，先在详情页发起重检并等它完成。最近一次重检被取消的隔离（即使更早完成过重检）同样须重新发起重检并等它完成，更早的完成不再算数。重读的清单或认证身份与已存观察不一致时，重检不会结束、隔离不可解除：重检保持待处理并按退避重读（5 秒起、上限 300 秒），原信恢复一致后同一条重检自行完成，见滞留清单 `quarantine_recheck_unconfirmed`。没有已完成的重检、或仍有排队/执行中的重检时，解除返回“证据未证明”，等重检结束后重试即可。解除为接受另要求原信 Credits 与 COD 均为 0、可领取且 Take 能力就绪，不满足时同样返回“证据未证明”，改按退回或交还原 owner 解除。
 
-寄售处置（Take / Return）的冻结主题取自所引观察行持久的主题摘要，写前重读按它精确比对；此前写入的是占位主题 `consign`，主题不是全小写 `consign` 的寄件原信与隔离解除的处置会在写前被拒并转人工核对（`manifest_changed`）。升级到带这项修复的版本不改任何持久数据、没有迁移，回退到旧程序后行为回到“恒拒”。升级后的行为变化：
+寄售处置（Take / Return）的冻结主题取自所引观察行持久的主题摘要，写前重读按它精确比对；此前写入的是占位主题 `consign`，主题不是全小写 `consign` 的寄件原信与隔离解除的处置会在写前被拒并转人工核对（`manifest_changed`）。这项主题修复本身不改任何持久数据、不带迁移；同一版本另含 `breaking` 的迁移 `000177`，回退按下文“寄售退件的人工解除接管”末尾的说明执行。升级后的行为变化：
 
 - 清单可冻结（只含装备附件、没有未判标记）的这类处置开始正常执行。存量里仍可领取（投递 `prepared` 或过租的 `claimed`）的工作会在升级后按原决定执行，其中 Return 会把资产寄还发件人，执行时间可能与决定相隔很久；已转 `manual_reconcile` 的不会自动重排，仍由人工处理。
-- 寄售 Take 遇原信 COD 不为 0（或读不出）一律不领取：普通处置转人工核对（原因 `action_unavailable`）；退件接管的 Take 页面读得出 COD 不为 0 时同样转人工核对，读不出时按长退避重试，见下文“寄售退件的人工解除接管”。系统退件（发件人 `MoogleMail`）被决定为 Return 时同样在 POST 之前拒绝并转人工核对。
+- 寄售 Take 遇原信 COD 不为 0（或读不出）一律不领取：普通处置转人工核对（原因 `action_unavailable`）；退件接管的 Take 页面读得出 COD 不为 0 时同样转人工核对，读不出时按长退避重试，见下文“寄售退件的人工解除接管”。系统退件（发件人 `MoogleMail`）不执行 Return：此前已决定为 Return 的存量工作在 POST 之前被拒并转人工核对，隔离解除则直接拒绝把系统退件解除为退回或接受（见下文）。
 - 含 Credits 附件的 Return 不受这项修复影响：清单不可冻结，写前重读恒为清单不符，仍转人工核对（遗留问题）。
 - 真实的寄售退件不会被自动领回：收件轮询的首次决定一律隔离，资产留在 Bot 收件箱。装备腿的退件可由管理员解除隔离为接管并领回，现金腿的退件仍只隔离，见下文“寄售退件的人工解除接管”。翻转寄售收件门控前应知晓这一点。
 
-升级前在只读事务里做三项清点：
+升级前在只读事务里做三项清点（清点 A 在升级后同样可用，用来看等待领取与退避中的退件 Take）：
 
 ```sql
--- A. 未起写、未消费的退件接管 Take。预计为空；非空说明线上存在“退件 MID 与原 Sent MID 不同”的形状，
---    先查清再升级。cod 不为 0 的行升级后被拒（零 POST、持续重试），cod 为 0 的装备行会被领进 Bot 库存。
+-- A. 未起写、未消费的退件接管 Take。首次升级到含迁移 000177 的版本之前预计为空；非空先比对 external_mid 与
+--    sent_mid：两者不同的是旧判定写入的行，查清来源再升级。升级之后非空是正常的：已解除为接管、等待领取或
+--    退避中的工作（status 为 prepared 且投递载荷带 retry_at 的在退避中）。cod 不为 0 的行不会被领进库存：
+--    页面读得出时零 POST 并转人工核对，读不出时按长退避重试；cod 为 0 的装备行会被领进 Bot 库存。
 SELECT i.id AS intake_id, i.world_id, i.external_mid, i.sent_mid, i.leg,
        o.credits, o.cod, d.status, d.attempt_count, d.created_at
 FROM public.consignment_return_intakes AS i
@@ -889,7 +891,7 @@ WHERE d.origin_kind = 'consignment_disposition'
   AND o.subject_digest <> sha256('consign'::bytea)
   AND NOT EXISTS (SELECT 1 FROM public.consignment_return_intakes AS i WHERE i.take_work_id = w.id);
 
--- C. 仍在隔离的寄售系统退件数（真实退件目前都在这里）；只为掌握规模。
+-- C. 仍在隔离、尚未解除的寄售系统退件数；只为掌握规模，逐封候选见下文“寄售退件的人工解除接管”的清点。
 SELECT count(DISTINCT o.quarantine_id)
 FROM public.mail_envelope_observations AS o
 WHERE o.quarantine_id IS NOT NULL
@@ -903,13 +905,19 @@ WHERE o.quarantine_id IS NOT NULL
 
 **寄售退件的人工解除接管。** 系统退件沿用原邮件 MID、COD 为 0。带迁移 `000177` 的版本把接管判定改为“同一 MID 的正向证明”：退件的 MID 必须就是原发送绑定的 Sent MID，并逐项证明正文末行的派发引用指向该轮、退回方是该轮冻结的收件人、原正文摘要与主题摘要（`[RTS] ` 加原主题）相符、收件人是当前会话的 Bot、观察可领取且没有未判附件；带回的装备集合等于原发送且非空、Credits 相等、COD 为 0。全部成立才建立接管与一份冻结 COD 为 0 的 Take 工作，否则继续隔离。MID 不同的来信永不接管。
 
-- 只有**装备腿**（main 装备 COD、isekai 原件交割、撤回寄还）可以接管。收件轮询的首次决定仍一律隔离（责任码 `suspected_system_rts`）；管理员在隔离详情页等系统重检完成后，以“解除为接管”（`acquire_return`）解除。解除返回“证据未证明”表示上面某一项没有成立，隔离保持不变，不要改用“接受”解除。
+- 只有**装备腿**（main 装备 COD、isekai 原件交割、撤回寄还）可以接管。收件轮询的首次决定仍一律隔离（责任码 `suspected_system_rts`）；管理员在隔离详情页等系统重检完成后，以“接管寄售退件”（`acquire_return`，下文称解除为接管）解除。解除返回“证据未证明”表示上面某一项没有成立，隔离保持不变。解除成功后该隔离的详情页仍可读：状态为已解除，最终决定列出接管记录、原轮、Take 工作与 Take 投递四个标识（与解除回执一致），原观察照常列出；之后的进展看下文“接管后跟踪”清点。最新观察是系统退件（发件人 `MoogleMail`）的隔离只有三类解除决定可用：装备腿的寄售退件解除为接管；确定没有资产的用“空信归档”；旧拍卖归属的用“交给原拍卖退件案件”或“交给原拍卖恢复记录”。“原样退回”对系统退件一律被拒为“证据未证明”，“接受整封邮件”同样被拒；两者都不改隔离（保持 active）、不产生任何处置工作，被拒之后仍可解除为接管。
 - **现金腿**（买方退款、卖款、isekai 付款载体）的退件仍只隔离：不建立接管、Take 工作或 attempt，也不出现在 `open_cash_return_blocks` 里，在隔离详情页逐封核对后于游戏内人工处理。
 - 解除后 Take 由 Worker 的退件 Take 循环执行。写前准备失败时：暂时性失败按 5–300 秒退避自动重试（日志码 `return_take_retry`）；读不出可判定的页面（协议漂移、页面的世界声明读不出、动作区或清单解析不出、身份证据没证明出来；仍有附件却不可领取、带清单外资产的退件也被动作区解析拒绝，归在这一类）按 15 分钟–6 小时长退避重试、永不自动终局（`return_take_unreadable`，持续出现时人工打开该信核对）；页面读得出来并给出否定结论（清单变了——含附件已被人工领走后的页面、收件人不是 Bot、COD 不为 0）转人工核对（`return_take_reconciled`，投递进入 `manual_reconcile`，不再自动领取）。
-- 没有出口的情形（保持隔离或长退避，只能人工核对）：首次观察时页面不可领取、收件人或正文读不出、带未判附件的退件（重检只确认内容不变，不会用新观察替换首次观察）；退件正文被截断或被改写导致派发引用、原正文摘要对不上；同一投递有多个或没有 Sent 绑定；系统退件“有附件但不可领取”或带清单外资产的 Take 工作（动作区解析不出，长退避、不转人工核对）。附件已被人工领走的退件不在此列：页面读得出来，其 Take 转人工核对（`return_take_reconciled`）。
+- **首次使用只解除一封。** 首次在线上使用时只解除一封，用下文的“接管后跟踪”清点跟到它走完全程再解除下一封：`write_started` 与 `consumed` 都为真、Take 投递的 `status` 为 `succeeded`，`position_state` 回到应有状态（成交合同的原件为 `committed`，撤回寄还为 `in_custody`）。真实寄售退件的 Take 回执形状没有线上样本：`write_started` 为真而 `consumed` 一直为假（Worker 日志 `take_write_unknown`、“退件 Take 证明未获证，保留核对”或 `take_consume_unconfirmed`）时，附件可能已经离开收件箱，这份工作不会再被领取，订单复核（`recheck`）也只按已有的证据收口、不重读不重领。此时不要重试、不要在游戏内重复操作，也不要再解除其他退件；保留该信与 Bot 库存的页面证据，登记给维护者。
+- **解除为接管会登记拒收，可能导致买家被拉黑。** 接管与拒收事实在同一事务写入：main 装备 COD 的未付款退件记为一次合格拒收，计入该合同的拒收次数；同一合同在买家当前拒收周期内的合格拒收达到成交时冻结的 `cod_return_limit`（配置默认 3，范围 2–10）时，同一事务形成处罚，处罚待执行期间买家不能新购，Worker 的处罚执行循环随后自动拉黑该买家。isekai 原件交割与撤回寄还的接管不登记拒收。Admin 页面不显示拒收计数与上限，解除前用下文“解除前清点”的 `buyer_user_id`、`cod_return_limit`、`counted_refusals` 与 `cycle_sanctioned` 四列预判：main 合同的原件腿、买家尚未付款时，`counted_refusals + 1` 达到 `cod_return_limit` 且 `cycle_sanctioned` 为假，这次解除预计形成处罚并拉黑（`counted_refusals` 数的是该合同在买家当前 open 周期内、尚未被处罚占用的合格拒收；`cycle_sanctioned` 为真表示该周期已有处罚，不再形成第二项；周期按退回时刻归属，退回早于买家最近一次解禁的归旧周期，以解除后的实际结果为准）。接管记录与拒收事实只追加，解除之后没有撤回接管的入口，拉黑只能事后由 Admin 解禁（规则见[拒收与处罚](../docs/business-rules.md#寄售市场)）。
+- 没有出口的情形（保持隔离或长退避，只能人工核对）：首次观察时页面不可领取、收件人或正文读不出、带未判附件的退件（重检只确认内容不变，不会用新观察替换首次观察）；退件正文被截断或被改写导致派发引用、原正文摘要对不上；同一投递有多个或没有 Sent 绑定；系统退件“有附件但不可领取”或带清单外资产的 Take 工作（动作区解析不出，长退避、不转人工核对）。附件已被人工领走的退件不在此列：页面读得出来，其 Take 转人工核对（`return_take_reconciled`）。另有四种接管之后没有出口的情形：
+  - 已起写而没有消费的 Take（见上文“首次使用只解除一封”）：投递停在 `claimed`，不再被领取。
+  - 已转人工核对的退件 Take（`manual_reconcile`，未起写）：Admin“投递队列”的释放、重试与三种对账动作一律拒绝来源为 `consignment_disposition` 的投递，季末收口也不处理它，系统内目前没有任何动作能改这一行；它一直计入 `delivery_manual_reconcile` 告警与滞留清单。在游戏内核对该信后把结论登记给维护者。
+  - position 已季末终结（`season_ended`）的 isekai 装备腿退件（原件交割与撤回寄还）：接管仍会成立，Take 也会执行（装备进入 Bot 库存），但消费只接受 `in_transit` 的 position、整笔被拒——Worker 以同一份证明重试后记 `take_consume_unconfirmed`，不留消费事实与证明，Take 投递停在 `claimed`，没有自动出口。原件交割的接管记录此时只用于满足季末退款（`refund_season`）对原件的核对（见[寄售滞留清单](#寄售滞留清单)的 `funded_sale_past_season`）；撤回寄还没有退款，季末终结后解除为接管没有任何用处，不要解除，保持隔离并登记给维护者。是否在接管处拦截这类退件留给维护者决定。
+  - 赛季结束后仍在长退避的 isekai 退件 Take：季末关闭只收口寄件入库的 Take（position 为 `awaiting_take`），不处理退件接管的 Take。因“读不出可判定的页面”处于长退避的工作在赛季结束后仍按 6 小时封顶继续只读重试（零 POST），投递停在 `prepared`，系统没有出口；用“接管后跟踪”清点里 `season_over` 为真、`write_started` 为假、`status` 为 `prepared` 的行识别，是否由季末关闭一并收口留给维护者决定。
 - 对停在隔离、长退避或已转人工核对的退件按“丢失”处理（确认损失、退款等）之前，先在游戏内打开 Bot 收件箱确认该信与附件的实际状态：信还在、附件还在时资产并没有丢；附件是被人工领走的，装备在 Bot 库存里，同样没有丢。
 
-解除前用下面的只读清点预判哪些隔离是候选（在只读事务里执行）：`mid_is_bound_sent_mid` 为真、`cod = 0`、`reference_matches` 为真、`leg = 'original'`、`sent_bindings = 1` 且 `existing_intake` 为空的行可尝试解除为接管；它同时是检验“寄售退件沿用原 MID”这条推断的第一手数据。第二条语句数存量里 MID 不同的接管行（新约束 `NOT VALID` 不校验它们，预期为 0；非 0 时先查清来源再升级）。
+解除前用下面的只读清点预判哪些隔离是候选（在只读事务里执行）：`mid_is_bound_sent_mid` 为真、`cod = 0`、`reference_matches` 为真、`leg = 'original'`、`sent_bindings = 1` 且 `existing_intake` 为空的行可尝试解除为接管；末尾四列用于预判这次解除是否触发拒收处罚（读法见上文“解除为接管会登记拒收”，撤回寄还没有成交记录，四列为空或 0）；它同时是检验“寄售退件沿用原 MID”这条推断的第一手数据。第二条语句数存量里 MID 不同的接管行（新约束 `NOT VALID` 不校验它们，预期为 0；非 0 时先查清来源再升级）。
 
 ```sql
 BEGIN READ ONLY;
@@ -932,7 +940,18 @@ SELECT q.id AS quarantine_id, q.world_id, q.external_mid, q.version, q.created_a
        a.leg,
        (SELECT count(*) FROM public.delivery_sent_bindings AS b2
          WHERE b2.delivery_id = r.delivery_id AND b2.world_id = q.world_id) AS sent_bindings,
-       i.id AS existing_intake
+       i.id AS existing_intake,
+       sale.buyer_user_id, sale.cod_return_limit,
+       (SELECT count(*) FROM public.consignment_refusals AS f
+          JOIN public.consignment_refusal_cycles AS y ON y.id = f.cycle_id
+         WHERE f.contract_id = r.contract_id AND f.kind = 'main_cod_return'
+           AND y.state = 'open'
+           AND NOT EXISTS (SELECT 1 FROM public.consignment_sanction_members AS m
+                            WHERE m.return_fact_id = f.return_fact_id)) AS counted_refusals,
+       EXISTS (SELECT 1 FROM public.consignment_sanctions AS x
+                 JOIN public.consignment_refusal_cycles AS y ON y.id = x.cycle_id
+                WHERE x.buyer_user_id = sale.buyer_user_id
+                  AND y.state = 'open')              AS cycle_sanctioned
 FROM public.mail_quarantines AS q
 JOIN latest AS l USING (bot_uid, world_id, external_mid)
 LEFT JOIN public.delivery_sent_bindings AS b
@@ -943,6 +962,7 @@ LEFT JOIN public.consignment_dispatch_attempts AS a
 LEFT JOIN public.consignment_return_intakes AS i
        ON i.contract_id = r.contract_id AND i.obligation_id = r.obligation_id
       AND i.original_round = r.round
+LEFT JOIN public.consignment_sales AS sale ON sale.contract_id = r.contract_id
 WHERE q.state = 'active' AND q.responsibility_code = 'suspected_system_rts'
 ORDER BY q.created_at;
 
@@ -950,7 +970,40 @@ SELECT count(*) FROM public.consignment_return_intakes WHERE external_mid <> sen
 ROLLBACK;
 ```
 
-迁移 `000177` 是 `breaking`：换回旧程序后，旧程序只会写“退件 MID 与 Sent MID 不同”的接管行，被 `c6_intake_mail_same_ck` 拒绝，退件一律停在隔离（失败关闭，不丢资产）；已由新程序建立的接管与 Take 工作旧程序仍可执行。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
+解除之后用“接管后跟踪”清点看每条接管走到哪一步（只读事务）；`contract_id`、`obligation_id`、`original_round` 与 `canonical_eid` 用来对应订单与装备，回退前也靠这几列留存逐行记录：
+
+```sql
+BEGIN READ ONLY;
+SELECT i.id AS intake_id, i.world_id, i.external_mid, i.leg, i.created_at AS acquired_at,
+       i.contract_id, i.obligation_id, i.original_round, p.canonical_eid,
+       d.id AS take_delivery_id, d.status, d.attempt_count,
+       d.payload->>'retry_at'                       AS retry_at,
+       (s.work_id IS NOT NULL)                      AS write_started,
+       (c.id IS NOT NULL)                           AS consumed,
+       p.state                                      AS position_state,
+       COALESCE(n.end_utc <= now(), false)          AS season_over
+FROM public.consignment_return_intakes AS i
+JOIN public.deliveries AS d ON d.id = i.take_delivery_id
+JOIN public.consignment_contracts AS k ON k.contract_id = i.contract_id
+JOIN public.consignment_custody_positions AS p ON p.id = k.position_id
+LEFT JOIN public.consignment_season_windows AS n ON n.id = k.season_window_id
+LEFT JOIN public.mail_disposition_write_starts AS s ON s.work_id = i.take_work_id
+LEFT JOIN public.consignment_return_consumptions AS c ON c.intake_id = i.id
+ORDER BY i.created_at DESC;
+ROLLBACK;
+```
+
+| `status` | `write_started` / `consumed` | 含义与处理 |
+| --- | --- | --- |
+| `prepared` | 假 / 假 | 等待领取；`retry_at` 非空表示写前失败后在退避中，到该时刻之前不会被领取。`attempt_count` 持续增长而始终不起写时对照 Worker 日志 `return_take_retry` / `return_take_unreadable`，后者持续出现即人工打开该信核对 |
+| `claimed` | 假 / 假 | Worker 正在执行写前准备，或租约到期后等待重领 |
+| `manual_reconcile` | 假 / 假 | 页面给出否定结论，已转人工核对（`return_take_reconciled`），零 POST，邮件仍在 Bot 收件箱（附件被人工领走的除外）；不再自动领取，在游戏内打开该信核对；系统内没有出口（见上文“没有出口的情形”），核对后登记给维护者 |
+| `succeeded` | 真 / 真 | 已领回并消费：消费事务同时把投递记为 `succeeded`（`completed_at` 写入、租约清空、追加一条 `delivery.succeed` 审计） |
+| `claimed` | 真 / 假 | 已起写而没有消费：结果未知、证明未获证或消费被拒，属上文“没有出口的情形”，按原 attempt 人工核对，绝不重领 |
+
+未消费的接管，其 Take 投递在 `prepared` / `claimed` 期间计入投递积压告警（`delivery_pending`、`queue_latency`）与寄售邮件存量（寄售关闭后 Worker 仍因此要求邮件能力）；消费成功后投递为 `succeeded`，随即退出两者。转人工核对的计入 `delivery_manual_reconcile` 与滞留清单 `manual_reconcile_disposition_work`（`action` 为 `take`、`write_started` 为 `false`），但不挡资金预览，见 [Bot 资金账户解冻前清点](#bot-资金账户解冻前清点)。没有出口的 `claimed` / `prepared` 残留会让 `delivery_pending`、`queue_latency` 与邮件存量长期不归零，转人工核对的那一行会让 `delivery_manual_reconcile` 长期不归零，核对时按本清点区分，不要当作普通积压处理。
+
+迁移 `000177` 是 `breaking`：升级后不能就地换回旧程序，回退只能恢复升级前备份（见[程序回退](deploy/RECOVERY.md#程序回退)）。恢复前先按[寄售 000136 回退前的只读核对](deploy/RECOVERY.md#寄售-000136-回退前的只读核对)第 3 项清点未消费的接管与已起写的 Take；该项只有分组计数，恢复后认不出是哪封信，因此另执行上文“接管后跟踪”清点并保存全部输出（含 `consumed` 为真的行）。`write_started` 为真的每一行（不论是否已消费）都可能已把装备领进 Bot 库存，而升级前的备份里没有接管、起写与消费事实，恢复后按保存的 `external_mid`、`contract_id` 与 `canonical_eid` 对照 Bot 收件箱与库存逐件核对，并按[外部历史核对与启动](deploy/RECOVERY.md#6-外部历史核对与启动)人工核对。旧程序的就绪判定会拒绝这个库，但 Worker 在就绪失败之前可能已经处理任务；旧程序若被强行运行在 `000177` 之后的库上：同 MID 的退件仍停在隔离（旧判定要求两个 MID 不同）；MID 不同而被旧判定放行的接管写入被 `c6_intake_mail_same_ck` 拒绝，该封来信的寄售事务每轮失败、不落任何决定，所在邮箱的收件停在这一封；v0.1.16 及更早版本执行不了新程序建立的退件 Take——它们把冻结主题固定为占位值 `consign`，写前重读与 `[RTS] ` 开头的真实主题恒不一致，准备恒失败，零外写，但租约每到期一次就重领一次、没有上限。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
 
 跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
 
@@ -1068,8 +1121,8 @@ ORDER BY void.fence;
 | --- | --- | --- |
 | `refund_closed_sale_pending` | 退款已封闭而挂单仍停在 `sale_pending`，按 position 状态与退款动作分组 | position 为 `season_ended` 的由季末残留收口自动关闭；其余等待对应出口，持续不降时人工核对 |
 | `carrier_hold_dispositions` | 已写入的载体腿 HOLD 处置 | 只作记录，逐案核对买家权利 |
-| `funded_sale_past_season` | 买家已付款未退款、position 已季末终结的成交，按挂单状态与收款处置分组：挂单仍 `sale_pending`（付款先于季末收口认证），或已是 `closed`（挂单被季末收口关闭之后付款才认证） | 系统不自动退款，也不产生告警。先看订单证据里的原件轮次：原件从未起写、每次寄出都有退件接管记录，或每次起写都已被系统作废且没有任何寄出、领取或迟到证据痕迹的，由 Admin 在订单上执行季末退款（`refund_season`），退款后 `sale_pending` 的挂单由季末残留收口关闭；已寄出而无退件接管、已有领取观察，或寄出结果未知（仍有未作废的起写、作废后收到过迟到证据、投递或履约因其他原因转人工）的，`refund_season` 被拒为 `evidence_unproven` / `evidence_conflict`，目前没有系统出口，逐案登记给维护者（判据见下文“退款类处置与挂单出口的对应”） |
-| `manual_reconcile_disposition_work` | 转人工对账的处置工作，按动作与是否已起写分组 | 未起写的 isekai Take 由季末残留收口关闭；已起写的按原 attempt 人工核对，不重发 |
+| `funded_sale_past_season` | 买家已付款未退款、position 已季末终结的成交，按挂单状态与收款处置分组：挂单仍 `sale_pending`（付款先于季末收口认证），或已是 `closed`（挂单被季末收口关闭之后付款才认证） | 系统不自动退款，也不产生告警。先看订单证据里的原件轮次：原件从未起写、每次寄出都有退件接管记录，或每次起写都已被系统作废且没有任何寄出、领取或迟到证据痕迹的，由 Admin 在订单上执行季末退款（`refund_season`），退款后 `sale_pending` 的挂单由季末残留收口关闭；已寄出而无退件接管、已有领取观察，或寄出结果未知（仍有未作废的起写、作废后收到过迟到证据、投递或履约因其他原因转人工）的，`refund_season` 被拒为 `evidence_unproven` / `evidence_conflict`（判据见下文“退款类处置与挂单出口的对应”）。其中“已寄出而无退件接管”的：若该轮原件的系统退件正停在 `suspected_system_rts` 隔离，先按[寄售退件的人工解除接管](#寄售市场的停用与恢复)核对并解除为接管，再以新命令 ID 重试退款（退款只要求接管记录存在，不要求已消费）；position 已季末终结时这次领回无法消费，Take 投递会停在 `claimed`，属该节“没有出口的情形”，解除前先知晓。没有退件来信、解除返回“证据未证明”，以及其余被拒情形目前没有系统出口，逐案登记给维护者 |
+| `manual_reconcile_disposition_work` | 转人工对账的处置工作，按动作与是否已起写分组 | 未起写的 isekai 寄件入库 Take 由季末残留收口关闭；已起写的按原 attempt 人工核对，不重发。退件接管的 Take（写前核对转人工、未起写）不由季末收口关闭，也不再自动领取：在游戏内打开该信核对，见[寄售退件的人工解除接管](#寄售市场的停用与恢复) |
 | `open_cash_return_blocks` | 仍打开的现金退件阻断，附最早打开时间 | 按订单人工处置 |
 | `returned_withdrawal_in_custody` | 撤回寄还被退回过、装备仍在 Bot 的撤回合同 | 系统不自动再寄，联系卖家后逐案处理；isekai 到季末自动终结 |
 | `active_reservation_on_closed_listing` | 非待寄挂单上仍有效的寄件预约（装备占用不会自行释放） | **开放寄售前必须为 0**（输出的 `reservation_gate_clear` 为 `true`）；非零是旧版本季末关闭留下的存量，系统不自愈，须先由维护者决定清理办法 |
@@ -1080,9 +1133,9 @@ ORDER BY void.fence;
 
 季末关闭在到达冻结季末后按残留集合反复执行，直到残留为空（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“季末残留收口”）。Worker 日志 `season_close_residual`（warn，同一季窗限频）表示一轮季末关闭没有让残留集合发生任何变化：同一残留不再重复执行，直到集合变化或 Worker 重启。此时按残留集合排查：旧季仍未终态的挂单、仍停在代管类状态的 position、未起写的 Take，以及 position 已季末终结而未付款的 `sale_pending` 挂单，对照 Worker 同期的“寄售季末关闭失败”日志核对哪一行没有被关闭。已起写而结果未证的 Take 与已收款未退款的成交不在残留集合内，**不会**触发该告警，没有告警不代表没有这两类存量：它们只能用滞留清单查看（`manual_reconcile_disposition_work` 中 `write_started` 为 `true` 的 Take、`funded_sale_past_season`），前者按原 attempt 核对后经订单或隔离复核收口，后者按滞留清单 `funded_sale_past_season` 一行处理：原件腿查得清的由 Admin 执行季末退款，查不清的 `refund_season` 会被拒，逐案登记。
 
-退款类处置与挂单出口的对应（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“退款后的挂单去向”与“退款前的原件核对”）：`refund_returned` 成功即把挂单转为 `held_off_market / paid_returned`，不需要后续操作；`refund_season` 之后挂单由季末残留收口关闭；`refund_lost` 之后还须在该 position 上执行灭失确认，挂单才关闭为 `closed / loss_confirmed`，在此之前它列在 `refund_closed_sale_pending`。灭失确认只在原件确实收不回时通过：原件从未寄出（没有建过原件交割轮，或交割轮已建而投递仍停在 `prepared` / `pending`、没有起写——`refund_lost` 之后这条投递不会再被领取），或原件腿退件接管的 Take 未起写且投递已终止（`failed` / `manual_reconcile`）。原件交割投递在退款之前已被执行器领取（`claimed`）而尚未起写的，灭失确认仍被拒为 `evidence_conflict` 并留一条核对记录：不要重试，isekai 等季末残留收口关闭挂单（`season_closed`，不建立灭失事实）。该 Take 仍可被 Worker 领取、执行中，或已起写而未消费时，灭失确认被拒为 `evidence_conflict` 并留一条核对记录，等 Take 有结论后以新命令重试；因此原件已被退回并接管的订单，先等退件 Take 有结论再决定按 `refund_returned` 还是 `refund_lost` 退款。原件腿已有退件消费且 position 为 `committed`（原件已领回在库）时一律用 `refund_returned`：此时 `refund_lost` 被拒为 `action_not_allowed`，资金不动；装备之后若在库内灭失，再对已下架的挂单执行灭失确认。若 `refund_lost` 之后原件仍被取回（position 回到 `committed`），灭失确认一律被拒，装备在 Bot 代管而挂单停在 `sale_pending`：这类订单目前没有自动出口，留在 `refund_closed_sale_pending`，由维护者逐案决定。Take 已起写而没有消费证明的订单同样如此：`refund_lost` 之后灭失确认一直被拒，没有自动出口，列在 `refund_closed_sale_pending`。退款被拒为 `evidence_conflict` 或 `evidence_unproven` 而退款证据本身无误时，先看订单证据里原件腿的寄出：已有领取观察、寄出结果未知或已寄出而没有退件接管记录的订单不退款，逐案核对原件去向。寄出结果未知只有一种例外，且只对 `refund_season`：position 已季末终结，原件交割的每次起写都已被系统证明未写信并作废（依据 `executor_no_write` 或 `compose_discarded`；含累计 5 次作废、履约因 `consignment_dispatch_void_limit` 转人工的），没有任何 Sent 绑定、证据行、退件接管记录与指向这些尝试的证据命令时，视为从未寄出，可以退款。季末未到、仍有未作废的起写、作废后收到过迟到证据（履约为 `consignment_dispatch_sent_after_void`，或只在命令账本里留下被拒的证据命令）、投递或履约因其他原因转人工的照旧被拒为 `evidence_unproven`，`refund_lost` 与 `refund_returned` 不适用这一例外；这些订单目前没有系统出口，逐案登记给维护者。此前被拒的命令 ID 重放仍返回原拒绝，条件满足后须提交新命令。已建原件交割轮而未寄出就退款的订单（含上述例外），退款成功后原件交割的履约行不会被收口（投递停在 `prepared` / `pending` / `claimed`，履约为未终结或 `manual_reconcile`），订单态因此长期显示为 `reconcile`，买家领取退款后也不会变为 `cancelled`：是否办结以退款腿的阶段为准。修复之前已按 `refund_returned` 退款而挂单仍是 `sale_pending` 的存量不会被自动改走，同样列在 `refund_closed_sale_pending`，由人工核对。isekai 未付载体的退件在不能定论时不落处置：Worker 每轮（空闲时约 30 秒一轮）重判，日志为 `kind=resolve_return`、`code=evidence_unproven`：同一退件、同一拒绝码首次被拒时记一条 warn（“恢复处置被确定拒绝，等待事实补齐”），之后每 30 分钟至多一条 warn，其间的重判只记 debug（Worker 重启后重新从 warn 开始），不触发运维告警信号；到季末后按“只了结载体腿”处置，挂单随残留收口关闭。
+退款类处置与挂单出口的对应（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“退款后的挂单去向”与“退款前的原件核对”）：`refund_returned` 成功即把挂单转为 `held_off_market / paid_returned`，不需要后续操作；`refund_season` 之后挂单由季末残留收口关闭；`refund_lost` 之后还须在该 position 上执行灭失确认，挂单才关闭为 `closed / loss_confirmed`，在此之前它列在 `refund_closed_sale_pending`。灭失确认只在原件确实收不回时通过：原件从未寄出（没有建过原件交割轮，或交割轮已建而投递仍停在 `prepared` / `pending`、没有起写——`refund_lost` 之后这条投递不会再被领取），或原件腿退件接管的 Take 未起写且投递已终止（`failed` / `manual_reconcile`）。原件交割投递在退款之前已被执行器领取（`claimed`）而尚未起写的，灭失确认仍被拒为 `evidence_conflict` 并留一条核对记录：不要重试，isekai 等季末残留收口关闭挂单（`season_closed`，不建立灭失事实）。该 Take 仍可被 Worker 领取、执行中，或已起写而未消费时，灭失确认被拒为 `evidence_conflict` 并留一条核对记录，等 Take 有结论后以新命令重试；因此原件已被退回并接管的订单，先等退件 Take 有结论再决定按 `refund_returned` 还是 `refund_lost` 退款。原件腿已有退件消费且 position 为 `committed`（原件已领回在库）时一律用 `refund_returned`：此时 `refund_lost` 被拒为 `action_not_allowed`，资金不动；装备之后若在库内灭失，再对已下架的挂单执行灭失确认。若 `refund_lost` 之后原件仍被取回（position 回到 `committed`），灭失确认一律被拒，装备在 Bot 代管而挂单停在 `sale_pending`：这类订单目前没有自动出口，留在 `refund_closed_sale_pending`，由维护者逐案决定。Take 已起写而没有消费证明的订单同样如此：`refund_lost` 之后灭失确认一直被拒，没有自动出口，列在 `refund_closed_sale_pending`。退款被拒为 `evidence_conflict` 或 `evidence_unproven` 而退款证据本身无误时，先看订单证据里原件腿的寄出：已有领取观察、寄出结果未知或已寄出而没有退件接管记录的订单不退款，逐案核对原件去向。已寄出而没有退件接管记录的，若该轮原件的系统退件正停在 `suspected_system_rts` 隔离，先按[寄售退件的人工解除接管](#寄售市场的停用与恢复)核对并解除为接管，再以新命令 ID 重试退款；没有退件来信、或解除返回“证据未证明”的才逐案登记。三种退款的原件核对都只要求接管记录存在；`refund_returned` 另要求退件已消费、原件回到 `committed`，position 已季末终结时领回无法消费（见该节“没有出口的情形”），只能走 `refund_season`。寄出结果未知只有一种例外，且只对 `refund_season`：position 已季末终结，原件交割的每次起写都已被系统证明未写信并作废（依据 `executor_no_write` 或 `compose_discarded`；含累计 5 次作废、履约因 `consignment_dispatch_void_limit` 转人工的），没有任何 Sent 绑定、证据行、退件接管记录与指向这些尝试的证据命令时，视为从未寄出，可以退款。季末未到、仍有未作废的起写、作废后收到过迟到证据（履约为 `consignment_dispatch_sent_after_void`，或只在命令账本里留下被拒的证据命令）、投递或履约因其他原因转人工的照旧被拒为 `evidence_unproven`，`refund_lost` 与 `refund_returned` 不适用这一例外；这些订单目前没有系统出口，逐案登记给维护者。此前被拒的命令 ID 重放仍返回原拒绝，条件满足后须提交新命令。已建原件交割轮而未寄出就退款的订单（含上述例外），退款成功后原件交割的履约行不会被收口（投递停在 `prepared` / `pending` / `claimed`，履约为未终结或 `manual_reconcile`），订单态因此长期显示为 `reconcile`，买家领取退款后也不会变为 `cancelled`：是否办结以退款腿的阶段为准。修复之前已按 `refund_returned` 退款而挂单仍是 `sale_pending` 的存量不会被自动改走，同样列在 `refund_closed_sale_pending`，由人工核对。isekai 未付载体的退件在不能定论时不落处置：Worker 每轮（空闲时约 30 秒一轮）重判，日志为 `kind=resolve_return`、`code=evidence_unproven`：同一退件、同一拒绝码首次被拒时记一条 warn（“恢复处置被确定拒绝，等待事实补齐”），之后每 30 分钟至多一条 warn，其间的重判只记 debug（Worker 重启后重新从 warn 开始），不触发运维告警信号；到季末后按“只了结载体腿”处置，挂单随残留收口关闭。
 
-寄件处置（Take / RTS）工作项被领取后先按持久事实裁决，再决定是否外写：尚未起写的照常准备、起写、执行；起写没有确认提交时（存储暂不可用、提交结果未知，或 isekai 的 Take 季窗已结束）把工作放回待执行并按持久化的退避时刻重试，不转人工，起写行仍保证外写至多一次；季窗已结束的 Take 不会再起写，由季末残留收口终结这份未起写的工作；已有结论性证明而收口前中断的，租约过期后重新领取时直接收口为成功，不再准备、不再外写；已起写而没有证明的转 `manual_reconcile`（失败码 `already_committed`），按原 attempt 人工核对，绝不重发。证明应用遇到暂时性失败时在本轮内以同一份证明有界重试（最多 3 次，间隔 1 秒、2 秒，不越过本轮截止），仍失败则保留租约、等过期后按上述规则重新裁决。退件接管的 Take 同理：Take 已证明而消费遇到暂时性失败时，Worker 以同一份证明有界重试（日志码 `take_consume_retry`），重试耗尽记 `take_consume_unconfirmed`（带接管、工作、投递、attempt 与 fence，不含凭据），该笔按原 attempt 人工核对；Take 只执行一次，现金腿阻断只随消费提交解除，Take 结果未知时保持打开。
+寄件处置（Take / RTS）工作项被领取后先按持久事实裁决，再决定是否外写：尚未起写的照常准备、起写、执行；起写没有确认提交时（存储暂不可用、提交结果未知，或 isekai 的 Take 季窗已结束）把工作放回待执行并按持久化的退避时刻重试，不转人工，起写行仍保证外写至多一次；季窗已结束的 Take 不会再起写，由季末残留收口终结这份未起写的工作（季窗判据只管寄件入库的 Take，退件接管的 Take 起写不看季窗，见下文“寄售退件的人工解除接管”里没有出口的情形）；已有结论性证明而收口前中断的，租约过期后重新领取时直接收口为成功，不再准备、不再外写；已起写而没有证明的转 `manual_reconcile`（失败码 `already_committed`），按原 attempt 人工核对，绝不重发。证明应用遇到暂时性失败时在本轮内以同一份证明有界重试（最多 3 次，间隔 1 秒、2 秒，不越过本轮截止），仍失败则保留租约、等过期后按上述规则重新裁决。退件接管的 Take 同理：Take 已证明而消费遇到暂时性失败时，Worker 以同一份证明有界重试（日志码 `take_consume_retry`），重试耗尽记 `take_consume_unconfirmed`（带接管、工作、投递、attempt 与 fence，不含凭据），该笔按原 attempt 人工核对；消费因持久事实不成立而被拒（如 position 已不在 `in_transit`）时走同一条路径，整笔回滚、投递仍停在 `claimed`。消费成功的同一事务把这条 Take 投递由 `claimed` 记为 `succeeded`，它随即退出投递积压告警与寄售邮件存量；Take 只执行一次，现金腿阻断只随消费提交解除，Take 结果未知时保持打开。
 
 ### 装备数据密钥轮换
 
@@ -1164,7 +1217,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | 浏览器写请求返回 `origin_forbidden` | `allowed_origins` 与浏览器访问的 origin 不完全一致（协议、主机、端口） |
 | 所有客户端被同一地址限流 | 反向代理地址未加入 `trusted_proxy_cidrs`，服务端把代理当作客户端 |
 | 页面返回 503 | 程序不是内嵌页面构建（`web-embed`），或内嵌资源缺失 |
-| 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`（失败码 `write_unknown` 与发送租约过期的 `lease_expired_outcome_unknown` 都接受；资金账户处于 `frozen` 时也可确认，确认只把未知占用记为已支出、不解冻，之后做一次零额 `funds reconcile` 复核；租约过期的确认要求数据库已迁移到 `000174`，否则被拒且不写任何行）；被外部恢复核对凭 Sent 匹配隔离的投递（失败码 `external_recovery_sent_match`、`external_recovery_payload_match`）也返回该码，但 `confirm-sent` 不接受它们，保持人工核对状态并按[ops/deploy/RECOVERY.md#6-外部历史核对与启动](deploy/RECOVERY.md#6-外部历史核对与启动)步骤 4 列入清单；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
+| 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。来源为 `consignment_disposition` 的投递（寄售处置与退件接管的 Take）例外：投递队列的全部动作都拒绝它，按[寄售退件的人工解除接管](#寄售市场的停用与恢复)与[寄售滞留清单](#寄售滞留清单)的 `manual_reconcile_disposition_work` 处理。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`（失败码 `write_unknown` 与发送租约过期的 `lease_expired_outcome_unknown` 都接受；资金账户处于 `frozen` 时也可确认，确认只把未知占用记为已支出、不解冻，之后做一次零额 `funds reconcile` 复核；租约过期的确认要求数据库已迁移到 `000174`，否则被拒且不写任何行）；被外部恢复核对凭 Sent 匹配隔离的投递（失败码 `external_recovery_sent_match`、`external_recovery_payload_match`）也返回该码，但 `confirm-sent` 不接受它们，保持人工核对状态并按[ops/deploy/RECOVERY.md#6-外部历史核对与启动](deploy/RECOVERY.md#6-外部历史核对与启动)步骤 4 列入清单；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
 | 货款或退款投递 `failed`，“投递队列”的重试、释放与对账都返回 `funded_delivery` | 投递已占用资金分配，Admin 动作不处理。用 `auction-cli settlement release-unsent <DELIVERY_UUID>` 预览：`eligible=true` 说明系统已记录这次发送没有开始外写，按预览给出的版本与确认短语执行后占用恢复、旧投递退役，义务由 Worker 换新投递重寄（`strict_cash` 下同账户被延期的其他现金外发随之恢复）。预览列出阻断码时不要绕过：`requires_system_unsent_proof` 表示结果未知或缺少未外写记录，按上一行等待 Sent 恢复或提交人工 Sent 证明；确未寄出且 Sent 里没有邮件的这类投递目前没有出口，记录后交维护者决定。退件案件授权的补寄同样可以释放：案件保持待补寄，等换号重寄的派发寄出并取得 Sent 证明后自动结束。不要直接改数据库 |
 | `deploy` 报“仍有 N 笔已越过 sending 围栏的投递在途” | 门禁只拒绝部署，不改队列或租约。等待这些 delivery/PM 完成（或在 Admin 核对后处置），必要时调大 `--send-gate-timeout-seconds`；不得用停机打断外部写入 |
 | `deploy` 报“制品内嵌 schema 版本低于数据库” | 这是回退方向：不要用 `deploy` 覆盖新版库；按[程序回退](deploy/RECOVERY.md#程序回退)核对 `(E,D]` 区间，含 `breaking` 时恢复升级前备份 |

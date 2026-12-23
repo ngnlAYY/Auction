@@ -6,6 +6,6 @@
 //! - `order_exits`：从购买到接管之后分流的端到端（多轮补寄、未付款不退款、已付款退款一次）。
 
 mod loss_path;
-mod order_exits;
+pub(in crate::consignment) mod order_exits;
 mod production_shape;
 mod take_settle;

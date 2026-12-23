@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use auction_application::consignment::{ConsignmentError, DepositBusinessRejection, WriteStart};
+use auction_application::consignment::{
+    AcquireReceipt, ConsignmentError, DepositBusinessRejection, WriteStart,
+};
+use auction_application::mail::{DispositionReconcileReason, ReturnTakeLease, ReturnTakeWorkStore};
 use auction_application::settlement::{
     FundingCommitOutcome, FundingError, FundingReconciliationReader,
 };
@@ -19,7 +22,9 @@ use super::super::ledger136::purchase::buyer_claimed_original_from;
 use super::fixture::{
     AMOUNT, Claim, PAYOUT, Rts, SIGNED_VALIDATOR, UNSIGNED_VALIDATOR, consume_input, seed_consumed,
     seed_original_started, seed_payout_started, seed_started_unproven, service, start,
+    take_delivery,
 };
+use super::rt1_subject_digest::take_follow_up;
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
 use crate::support::query_ext::FetchExt;
@@ -173,6 +178,41 @@ async fn postgres_consignment_returns_stock_constructors_build_started_and_consu
     assert_eq!(effects(pool).await, (1, 1, 1, 0), "已消费：证明、消费、回补各一，阻断解除");
 }
 
+/// Take 投递的（状态, 是否仍持租约, 是否已有完成时刻, 远端引用, 更新时刻文本）与它的
+/// `delivery.succeed` 审计条数。
+async fn take_row(
+    pool: &PgPool,
+    receipt: &AcquireReceipt,
+) -> ((String, bool, bool, Option<String>, String), i64) {
+    let delivery = take_delivery(pool, receipt).await;
+    let row = sqlx::query_as(
+        "SELECT status, lease_token IS NOT NULL OR lease_expires_at IS NOT NULL,
+                completed_at IS NOT NULL, external_reference, updated_at::text
+         FROM public.deliveries WHERE id = $1",
+    )
+    .bind(delivery)
+    .one(pool, "读取 Take 投递")
+    .await;
+    let audits = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'delivery' AND entity_id = $1 AND action = 'delivery.succeed'",
+    )
+    .bind(delivery.to_string())
+    .one(pool, "读取投递审计")
+    .await;
+    (row, audits)
+}
+
+/// 告警快照的投递水位（生产查询原文）：(pending, claimed)。
+async fn delivery_backlog(pool: &PgPool) -> (i64, i64) {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT pending, claimed FROM ({}) AS snapshot",
+        auction_storage::alert_benchmark_sql::delivery_snapshot_sql()
+    )))
+    .one(pool, "读取投递水位")
+    .await
+}
+
 /// (position 状态, 版本, 该版本之后的代管事件数)。
 async fn position_of(pool: &PgPool) -> (String, i64, i64) {
     let (state, version): (String, i64) = sqlx::query_as(
@@ -200,10 +240,31 @@ async fn postgres_consignment_returns_consume_original_leg_restores_position_wit
     let (receipt, claim) = seed_original_started(pool, &store, Rts { n: 1 }).await;
     let service = service(&store);
     assert_eq!(position_of(pool).await, ("in_transit".to_owned(), 4, 0), "消费前仍在途");
+    let (before, audits) = take_row(pool, &receipt).await;
+    assert_eq!((before.0.as_str(), before.1, before.2, audits), ("claimed", true, false, 0));
+    let backlog = delivery_backlog(pool).await;
+    assert_eq!(
+        take_follow_up(pool).await,
+        [("claimed".to_owned(), None, true, false, "in_transit".to_owned(), false)],
+        "接管后跟踪：已起写、未消费"
+    );
 
     let input = consume_input(&receipt, Rts { n: 1 }, claim, SIGNED_VALIDATOR, 0xa7);
     let consumed = service.consume(input.clone()).await.expect("消费");
     assert!(!consumed.replayed);
+    // 消费同事务把 Take 投递收口：succeeded、租约清空、远端引用是证明摘要，审计恰一条；
+    // 告警快照的积压与已领取各少这一行。
+    let closed = take_row(pool, &receipt).await;
+    assert_eq!(
+        (closed.0.0.as_str(), closed.0.1, closed.0.2, closed.0.3.clone(), closed.1),
+        ("succeeded", false, true, Some("a7".repeat(32)), 1)
+    );
+    assert_eq!(delivery_backlog(pool).await, (backlog.0 - 1, backlog.1 - 1));
+    assert_eq!(
+        take_follow_up(pool).await,
+        [("succeeded".to_owned(), None, true, true, "committed".to_owned(), false)],
+        "接管后跟踪：已消费，投递收口"
+    );
     assert_eq!(
         position_of(pool).await,
         ("committed".to_owned(), 5, 1),
@@ -232,9 +293,39 @@ async fn postgres_consignment_returns_consume_original_leg_restores_position_wit
     // 原件腿不动资金：没有回补，也没有现金阻断。
     assert_eq!(effects(pool).await, (1, 1, 0, 0));
 
-    // 重放不再改 position，也不再追加事件。
+    // 重放不再改 position，也不再追加事件；Take 投递逐列不变，不重复写审计。
     assert!(service.consume(input).await.expect("重放").replayed);
     assert_eq!(position_of(pool).await, ("committed".to_owned(), 5, 1));
+    assert_eq!(take_row(pool, &receipt).await, closed);
+}
+
+/// 不变量 6：Take 投递不再停在起写那次领取的 `claimed`（这里经生产端口转成人工核对）时，消费
+/// 整笔失败关闭——零证明、零消费、position 不动、投递保持原状，不静默跳过收口。
+#[tokio::test]
+async fn postgres_consignment_returns_consume_fails_closed_when_the_take_delivery_left_the_claim() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let (store, owner) = setup(&database).await;
+    let pool = owner.postgres_pool();
+    let (receipt, claim) = seed_original_started(pool, &store, Rts { n: 1 }).await;
+    store
+        .reconcile_return_take(
+            ReturnTakeLease {
+                intake_id: receipt.intake_id,
+                attempt_id: claim.attempt,
+                fence: claim.fence,
+                claim_token: claim.token,
+            },
+            DispositionReconcileReason::WriteUnknown,
+        )
+        .await
+        .expect("已起写的 Take 转人工核对");
+
+    let input = consume_input(&receipt, Rts { n: 1 }, claim, SIGNED_VALIDATOR, 0xa7);
+    assert!(service(&store).consume(input).await.is_err(), "投递已离开原领取，不得消费");
+    assert_eq!(effects(pool).await, (0, 0, 0, 0), "证明与消费回滚");
+    assert_eq!(position_of(pool).await, ("in_transit".to_owned(), 4, 0), "position 不动");
+    let (row, audits) = take_row(pool, &receipt).await;
+    assert_eq!((row.0.as_str(), audits), ("manual_reconcile", 0));
 }
 
 /// 回位事件写入失败则证明、消费与回位一并回滚；同一命令重试成功。
@@ -258,10 +349,14 @@ async fn postgres_consignment_returns_consume_original_leg_rolls_back_when_the_c
     assert!(service.consume(input.clone()).await.is_err());
     assert_eq!(effects(pool).await, (0, 0, 0, 0), "证明与消费回滚");
     assert_eq!(position_of(pool).await, ("in_transit".to_owned(), 4, 0), "position 不动");
+    let (row, audits) = take_row(pool, &receipt).await;
+    assert_eq!((row.0.as_str(), row.1, audits), ("claimed", true, 0), "投递收口随消费回滚");
 
     succeeds(pool, "DROP TRIGGER fixture_fail_event ON public.consignment_custody_events;").await;
     service.consume(input).await.expect("同一命令重试成功");
     assert_eq!(position_of(pool).await, ("committed".to_owned(), 5, 1));
+    let (row, audits) = take_row(pool, &receipt).await;
+    assert_eq!((row.0.as_str(), row.1, audits), ("succeeded", false, 1));
 }
 
 /// 不变量 6：原件 position 不在 in_transit（如核对中）时失败关闭，整笔回滚、不占命令 ID。
@@ -290,6 +385,8 @@ async fn postgres_consignment_returns_consume_original_leg_fails_closed_on_illeg
     assert!(service.consume(input).await.is_err(), "非法前态不得消费");
     assert_eq!(effects(pool).await, (0, 0, 0, 0), "证明与消费回滚");
     assert_eq!(position_of(pool).await, ("reconcile".to_owned(), 5, 0), "position 保持核对中");
+    let (row, audits) = take_row(pool, &receipt).await;
+    assert_eq!((row.0.as_str(), row.1, audits), ("claimed", true, 0), "Take 投递仍为 claimed");
     assert_eq!(
         count(
             pool,

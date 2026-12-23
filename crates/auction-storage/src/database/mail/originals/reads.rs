@@ -107,6 +107,8 @@ pub(crate) async fn release_facts(
             .recipient
             .as_deref()
             .is_some_and(|recipient| !recipient.is_empty()),
+        // 取自本事务锁内重读的观察行（`load_observation`），请求不携带这一项。
+        system_rts: observation.system_rts,
         matched_items: matched.into_iter().map(|(item, _, _)| item).collect(),
         reservation_codes_matched,
         observed_credits: observation.credits,
@@ -390,25 +392,36 @@ pub(crate) async fn release_receipt_from_existing(
         receipt.listing_changes = accepted_listing_changes(connection, release.decision_id).await?;
     }
     if release.kind == ReleaseKind::AcquireReturn {
-        // 回执形状要求接管四项齐全：从同一最终决定的接管行回填，与首个解除命令的回执一致（不变量 1）。
-        // 接管与解除同事务提交，缺行即矛盾，失败关闭（不变量 6）。
+        // 回执形状要求接管四项齐全，与首个解除命令的回执一致（不变量 1）。
         let (intake_id, round, take_work_id, take_delivery_id) =
-            sqlx::query_as::<_, (Uuid, i32, Uuid, Uuid)>(
-                "SELECT id, original_round, take_work_id, take_delivery_id
-                 FROM public.consignment_return_intakes WHERE decision_id = $1",
-            )
-            .bind(release.decision_id)
-            .fetch_optional(&mut *connection)
-            .await?
-            .ok_or_else(|| WriteError::invariant("consignment_release_intake_missing"))?;
+            acquired_intake_refs(connection, release.decision_id).await?;
         receipt.return_intake_id = Some(intake_id);
-        receipt.original_round = Some(
-            u32::try_from(round).map_err(invariant_decoding("consignment_release_intake_round"))?,
-        );
+        receipt.original_round = Some(round);
         receipt.take_work_id = Some(take_work_id);
         receipt.take_delivery_id = Some(take_delivery_id);
     }
     Ok(receipt)
+}
+
+/// 解除为接管的最终决定所建立的接管行：(接管 ID, 原轮, Take 工作, Take 投递)。
+///
+/// 接管与解除同事务提交，缺行即矛盾，失败关闭、不补空（不变量 6）；重放回执与 Admin 详情共用。
+async fn acquired_intake_refs(
+    connection: &mut PgConnection,
+    decision_id: Uuid,
+) -> Result<(Uuid, u32, Uuid, Uuid), WriteError> {
+    let (intake_id, round, take_work_id, take_delivery_id) =
+        sqlx::query_as::<_, (Uuid, i32, Uuid, Uuid)>(
+            "SELECT id, original_round, take_work_id, take_delivery_id
+             FROM public.consignment_return_intakes WHERE decision_id = $1",
+        )
+        .bind(decision_id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .ok_or_else(|| WriteError::invariant("consignment_release_intake_missing"))?;
+    let round =
+        u32::try_from(round).map_err(invariant_decoding("consignment_release_intake_round"))?;
+    Ok((intake_id, round, take_work_id, take_delivery_id))
 }
 
 /// 读取整封接受时的逐件 L；状态取接受版本的事件，不使用之后的挂单投影。
@@ -490,8 +503,14 @@ pub(crate) async fn read_final_decision(
     let recovery_return_mail_id: Option<Uuid> =
         row.try_get("recovery_return_mail_id").map_err(storage)?;
     let return_mail_id = case_return_mail_id.or(recovery_return_mail_id);
-    let internal =
-        matches!(kind, ReleaseKind::Accept | ReleaseKind::Return | ReleaseKind::ArchiveEmpty);
+    // 接管分支与三种内部决定一样，不带旧拍卖归属与任何案件、恢复引用。
+    let internal = matches!(
+        kind,
+        ReleaseKind::Accept
+            | ReleaseKind::Return
+            | ReleaseKind::ArchiveEmpty
+            | ReleaseKind::AcquireReturn
+    );
     if internal
         && (owner.is_some()
             || return_mail_id.is_some()
@@ -502,10 +521,12 @@ pub(crate) async fn read_final_decision(
     {
         return Err(ConsignmentError::Unavailable);
     }
-    if kind == ReleaseKind::AcquireReturn {
-        // 缺少分支必填引用时失败关闭，不能补空。
-        return Err(ConsignmentError::Unavailable);
-    }
+    let acquired = if kind == ReleaseKind::AcquireReturn {
+        let refs = acquired_intake_refs(connection, decision_id).await;
+        Some(refs.map_err(WriteError::into_application)?)
+    } else {
+        None
+    };
     if kind == ReleaseKind::AuctionReturnCase
         && (!is_case_owner(owner)
             || return_mail_id.is_none()
@@ -544,10 +565,10 @@ pub(crate) async fn read_final_decision(
         return_evidence_id: case_evidence_id,
         recovery_id,
         recovery_handoff_id,
-        return_intake_id: None,
-        original_round: None,
-        take_work_id: None,
-        take_delivery_id: None,
+        return_intake_id: acquired.map(|refs| refs.0),
+        original_round: acquired.map(|refs| refs.1),
+        take_work_id: acquired.map(|refs| refs.2),
+        take_delivery_id: acquired.map(|refs| refs.3),
     })
 }
 

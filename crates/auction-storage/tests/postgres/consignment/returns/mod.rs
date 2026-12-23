@@ -11,7 +11,7 @@ mod intake_effects;
 mod poll_origin;
 mod release;
 mod rt1_subject_digest;
-mod rt2;
+pub(in crate::consignment) mod rt2;
 mod season_take;
 mod stock_probe;
 mod take_work;

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, ConsumeReturnInput, DepositActor, DepositBusinessRejection,
+    ConsignmentError, ConsumeReceipt, ConsumeReturnInput, DepositActor, DepositBusinessRejection,
     DispatchWorkStore, EnvelopeStore, OrderResolveAction, OrderResolveReceipt,
     ReleaseQuarantineCommand, ReleaseReceipt, ReturnIntakeStore, ReturnService, StartTakeInput,
     WriteStart,
@@ -54,21 +54,25 @@ fn deposits(order: &Order) -> DepositRepository {
     .with_dispatch_content(Arc::new(FakeContent))
 }
 
-fn returns(order: &Order) -> ReturnService {
+pub(in crate::consignment) fn returns(order: &Order) -> ReturnService {
     let port: Arc<dyn ReturnIntakeStore> = Arc::new(order.runtime.clone());
     ReturnService::new(port)
 }
 
 /// 一封已被隔离的系统退件。
-struct Returned {
-    rts: Rts,
-    session: &'static str,
-    sent_mid: String,
+pub(in crate::consignment) struct Returned {
+    pub rts: Rts,
+    pub session: &'static str,
+    pub sent_mid: String,
 }
 
 /// 外部事件：某义务第 `round` 轮寄出的信被 MoogleMail 原样退回，收件轮询已把它隔离
 /// （`suspected_system_rts`）。退件沿用原信 MID、COD 为 0，其余内容取自生产写下的冻结发送身份。
-async fn quarantine_returned_round(order: &Order, obligation: Uuid, round: i32) -> Returned {
+pub(in crate::consignment) async fn quarantine_returned_round(
+    order: &Order,
+    obligation: Uuid,
+    round: i32,
+) -> Returned {
     let pool = order.pool();
     let (bot_uid, world, round_id, sent_mid, minute): (String, String, Uuid, String, String) =
         sqlx::query_as(
@@ -135,7 +139,11 @@ fn release_command(returned: &Returned, command: u128) -> ReleaseQuarantineComma
 }
 
 /// Admin 解除隔离为接管（唯一的生产接管入口）；返回回执。
-async fn release_as_acquire(order: &Order, returned: &Returned, command: u128) -> ReleaseReceipt {
+pub(in crate::consignment) async fn release_as_acquire(
+    order: &Order,
+    returned: &Returned,
+    command: u128,
+) -> ReleaseReceipt {
     let receipt = deposits(order)
         .release_quarantine(release_command(returned, command))
         .await
@@ -155,8 +163,12 @@ async fn intake_row(pool: &PgPool, intake: Uuid) -> (String, String, String, i32
     .await
 }
 
-/// Worker 领取该接管的 Take（以 SQL 模拟领取步骤），经生产写口起写一次并精确消费；返回消费 ID。
-async fn take_and_consume(order: &Order, returned: &Returned, receipt: &ReleaseReceipt) -> Uuid {
+/// Worker 领取该接管的 Take（以 SQL 模拟领取步骤）并经生产写口起写一次；返回本次领取的 attempt。
+pub(in crate::consignment) async fn claim_and_start_take(
+    order: &Order,
+    returned: &Returned,
+    receipt: &ReleaseReceipt,
+) -> Uuid {
     let pool = order.pool();
     let intake = receipt.return_intake_id.expect("回执带接管");
     let work = receipt.take_work_id.expect("回执带 Take 工作");
@@ -185,8 +197,7 @@ async fn take_and_consume(order: &Order, returned: &Returned, receipt: &ReleaseR
     .bind(session)
     .one(pool, "会话绑定")
     .await;
-    let service = returns(order);
-    let started = service
+    let started = returns(order)
         .start_take(StartTakeInput {
             intake_id: intake,
             work_id: work,
@@ -200,9 +211,19 @@ async fn take_and_consume(order: &Order, returned: &Returned, receipt: &ReleaseR
         .await
         .expect("Take 起写");
     assert!(matches!(started, WriteStart::FirstCommitted { .. }), "首次起写得到许可");
-    service
+    attempt
+}
+
+/// 凭已签收验证器的精确证明消费该接管（`attempt` 是起写的那次领取）。
+pub(in crate::consignment) async fn consume_take(
+    order: &Order,
+    returned: &Returned,
+    receipt: &ReleaseReceipt,
+    attempt: Uuid,
+) -> Result<ConsumeReceipt, ConsignmentError> {
+    returns(order)
         .consume(ConsumeReturnInput {
-            intake_id: intake,
+            intake_id: receipt.return_intake_id.expect("回执带接管"),
             original_attempt_id: attempt,
             fence: 1,
             observation_id: returned.rts.observation(),
@@ -210,11 +231,39 @@ async fn take_and_consume(order: &Order, returned: &Returned, receipt: &ReleaseR
             proof_digest: [0xa7; 32],
         })
         .await
-        .expect("消费");
+}
+
+/// 领取、起写一次并精确消费；返回消费 ID。
+async fn take_and_consume(order: &Order, returned: &Returned, receipt: &ReleaseReceipt) -> Uuid {
+    let attempt = claim_and_start_take(order, returned, receipt).await;
+    consume_take(order, returned, receipt, attempt).await.expect("消费");
     sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions WHERE intake_id = $1")
-        .bind(intake)
-        .one(pool, "消费")
+        .bind(receipt.return_intake_id.expect("回执带接管"))
+        .one(order.pool(), "消费")
         .await
+}
+
+/// Take 投递的（状态, 是否仍持租约, 是否已有完成时刻, 远端引用）与它的 `delivery.succeed` 审计条数。
+async fn take_delivery_state(
+    pool: &PgPool,
+    delivery: Uuid,
+) -> ((String, bool, bool, Option<String>), i64) {
+    let row = sqlx::query_as(
+        "SELECT status, lease_token IS NOT NULL OR lease_expires_at IS NOT NULL,
+                completed_at IS NOT NULL, external_reference
+         FROM public.deliveries WHERE id = $1",
+    )
+    .bind(delivery)
+    .one(pool, "读取 Take 投递")
+    .await;
+    let audits = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'delivery' AND entity_id = $1 AND action = 'delivery.succeed'",
+    )
+    .bind(delivery.to_string())
+    .one(pool, "读取投递审计")
+    .await;
+    (row, audits)
 }
 
 /// 订单事件流的当前版本（Admin resolve 的期望版本）。
@@ -276,8 +325,15 @@ async fn postgres_rt2_main_cod_returns_are_acquired_round_by_round_and_never_ref
         intake_row(pool, first_intake).await,
         (first.sent_mid.clone(), first.sent_mid.clone(), "original".to_owned(), 1)
     );
+    let first_take = first_receipt.take_delivery_id.expect("Take 投递");
+    assert_eq!(take_delivery_state(pool, first_take).await.0.0, "prepared", "接管只建工作");
     let consumption = take_and_consume(&order, &first, &first_receipt).await;
     assert_eq!(order.position_state().await, "committed", "原件回到代管");
+    // 消费同事务把 Take 投递收口：succeeded、租约清空、远端引用是证明摘要，审计恰一条。
+    assert_eq!(
+        take_delivery_state(pool, first_take).await,
+        (("succeeded".to_owned(), false, true, Some("a7".repeat(32))), 1)
+    );
 
     // 反例：未付款订单不得按“退回”退款；资金、封闭事实与挂单都不变。
     let refused = resolve(&order, 1, OrderResolveAction::RefundReturned, consumption)

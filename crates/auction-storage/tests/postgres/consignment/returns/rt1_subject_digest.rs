@@ -115,6 +115,28 @@ WHERE o.quarantine_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM public.mail_quarantine_releases AS r
                   WHERE r.quarantine_id = o.quarantine_id)";
 
+/// “接管后跟踪”清点（同一节）：每条接管的 Take 投递状态、是否起写与消费、position 状态与是否已过季末。
+const INVENTORY_TAKE_FOLLOW_UP: &str =
+    "SELECT i.id AS intake_id, i.world_id, i.external_mid, i.leg, i.created_at AS acquired_at,
+       i.contract_id, i.obligation_id, i.original_round, p.canonical_eid,
+       d.id AS take_delivery_id, d.status, d.attempt_count,
+       d.payload->>'retry_at'                       AS retry_at,
+       (s.work_id IS NOT NULL)                      AS write_started,
+       (c.id IS NOT NULL)                           AS consumed,
+       p.state                                      AS position_state,
+       COALESCE(n.end_utc <= now(), false)          AS season_over
+FROM public.consignment_return_intakes AS i
+JOIN public.deliveries AS d ON d.id = i.take_delivery_id
+JOIN public.consignment_contracts AS k ON k.contract_id = i.contract_id
+JOIN public.consignment_custody_positions AS p ON p.id = k.position_id
+LEFT JOIN public.consignment_season_windows AS n ON n.id = k.season_window_id
+LEFT JOIN public.mail_disposition_write_starts AS s ON s.work_id = i.take_work_id
+LEFT JOIN public.consignment_return_consumptions AS c ON c.intake_id = i.id
+ORDER BY i.created_at DESC";
+
+/// 运维手册原文；清点语句必须与其中的代码块逐字一致。
+const OPS_MANUAL: &str = include_str!("../../../../../../ops/README.md");
+
 /// 清点语句命中的行数；语句与运维文档逐字一致，用例顺带锁定其列名与口径。
 async fn inventory_rows(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM ({sql}) AS inventory")))
@@ -122,7 +144,24 @@ async fn inventory_rows(pool: &PgPool, sql: &'static str) -> i64 {
         .await
 }
 
-async fn quarantined_rts_count(pool: &PgPool) -> i64 {
+/// “接管后跟踪”各行的（投递状态, 重领时刻, 已起写, 已消费, position 状态, 已过季末），在只读事务里执行。
+pub(super) type FollowUpRow = (String, Option<String>, bool, bool, String, bool);
+
+pub(super) async fn take_follow_up(pool: &PgPool) -> Vec<FollowUpRow> {
+    let mut tx = pool.begin().await.expect("开启事务");
+    sqlx::query("SET TRANSACTION READ ONLY").execute(&mut *tx).await.expect("只读事务");
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT status, retry_at, write_started, consumed, position_state, season_over
+         FROM ({INVENTORY_TAKE_FOLLOW_UP}) AS follow_up"
+    )))
+    .fetch_all(&mut *tx)
+    .await
+    .expect("执行接管后跟踪清点");
+    tx.rollback().await.expect("回滚只读事务");
+    rows
+}
+
+pub(super) async fn quarantined_rts_count(pool: &PgPool) -> i64 {
     sqlx::query_scalar(INVENTORY_QUARANTINED_RTS).one(pool, "执行清点 C").await
 }
 
@@ -194,6 +233,19 @@ async fn close_other_work(pool: &PgPool, keep: Uuid) {
     .await;
 }
 
+/// 清点 A/B/C 与“接管后跟踪”四条语句逐字出现在运维手册里（各用例另在真实表结构上执行它们）。
+#[test]
+fn postgres_rt1_ops_inventory_statements_match_the_manual() {
+    for (name, sql) in [
+        ("A", INVENTORY_RETURN_TAKES),
+        ("B", INVENTORY_CASE_VARIANT_WORK),
+        ("C", INVENTORY_QUARANTINED_RTS),
+        ("接管后跟踪", INVENTORY_TAKE_FOLLOW_UP),
+    ] {
+        assert!(OPS_MANUAL.contains(&format!("{sql};")), "运维手册的清点 {name} 与本用例不一致");
+    }
+}
+
 /// 退件接管的 Take：领取与当前领取重读带出的主题摘要都是所引观察行的持久值；载荷仍含遗留键。
 #[tokio::test]
 async fn postgres_rt1_return_take_claim_carries_observation_subject_digest() {
@@ -223,6 +275,11 @@ async fn postgres_rt1_return_take_claim_carries_observation_subject_digest() {
         inventory_rows(pool, INVENTORY_CASE_VARIANT_WORK).await,
         ordinary_before,
         "清点 B 不含接管 Take"
+    );
+    assert_eq!(
+        take_follow_up(pool).await,
+        [("prepared".to_owned(), None, false, false, "in_transit".to_owned(), false)],
+        "接管后跟踪：未起写、未消费，position 仍在途，main 没有季窗"
     );
 
     let claim = claim_return_take(&store).await.expect("退件 Take 可领取");
@@ -573,9 +630,13 @@ async fn postgres_rt1_disposition_claim_carries_observation_subject_digest() {
     // 隔离解除：隔离内有两条观察，解除引用最新一条；领取带出的是那一条的摘要，不是首次观察的。
     let rts = Rts { n: 5 };
     let latest_digest = [0x5c; 32];
-    succeeds(pool, &with_subject_digest(&quarantined_rts_sql(rts, REFUND_ROUND), latest_digest))
-        .await;
-    assert_eq!(quarantined_rts_count(pool).await, 1, "清点 C 按隔离计数，不按观察行");
+    // 系统退件不能解除为退回（只能解除为接管），这里隔离的是一封非系统退件的来信：解除引用的
+    // 最新观察改为非系统退件，清点 C 不数它（系统退件隔离的计数与解除后归零见 release.rs）。
+    let quarantined = with_subject_digest(&quarantined_rts_sql(rts, REFUND_ROUND), latest_digest);
+    let not_system = quarantined.replace("'system_rts', true", "'system_rts', false");
+    assert_ne!(not_system, quarantined, "夹具形状变了");
+    succeeds(pool, &not_system).await;
+    assert_eq!(quarantined_rts_count(pool).await, 0, "非系统退件的隔离不在清点 C 内");
     let released = repository
         .release_quarantine(ReleaseQuarantineCommand {
             command_id: CommandId::from_uuid(Uuid::new_v4()),
@@ -595,7 +656,6 @@ async fn postgres_rt1_disposition_claim_carries_observation_subject_digest() {
     let (release_work, action, release_observation, _digest) =
         work_of_decision(pool, released.decision_id).await;
     assert_eq!((action.as_str(), release_observation), ("return", rts.observation()));
-    assert_eq!(quarantined_rts_count(pool).await, 0, "已解除的隔离不计入清点 C");
     assert_eq!(inventory_rows(pool, INVENTORY_CASE_VARIANT_WORK).await, 2);
     close_other_work(pool, release_work).await;
     let now = Timestamp::now();
@@ -788,6 +848,11 @@ async fn postgres_rt1_stored_work_prepares_against_parsed_page() {
 
     let claim = claim_return_take(&store).await.expect("退件 Take 可领取");
     assert_eq!(claim.intake_id, intake_id);
+    assert_eq!(
+        take_follow_up(pool).await,
+        [("claimed".to_owned(), None, false, false, "in_transit".to_owned(), false)],
+        "接管后跟踪：已领取、未起写"
+    );
     assert_eq!(Some(claim.work.work_id), released.take_work_id);
     assert!(claim.validate());
     assert_eq!(claim.work.manifest.subject_digest, sha256(&subject));

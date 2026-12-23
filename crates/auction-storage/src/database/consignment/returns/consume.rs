@@ -1,4 +1,5 @@
-//! 退件消费：同事务写精确 Take 证明、消费行与实际效果（实物回位或现金回补并解除 UID 阻断）。
+//! 退件消费：同事务写精确 Take 证明、消费行与实际效果（实物回位或现金回补并解除 UID 阻断），
+//! 并把这份 Take 投递收口为 `succeeded`。
 //!
 //! 保护不变量 2、3、4、6、8：消费只一次（唯一 K、唯一 intake、唯一原轮资产腿）；只有精确 Take
 //! 证明、起写事实、命令引用与接管互相指认才消费，证据不足（含验证器未签收）保留核对、不写任何行、
@@ -32,6 +33,9 @@ use crate::database::consignment::commands::{LockKeys, with_deposit_transaction}
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::claim_proof::signed;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
+use crate::database::delivery::scheduler::disposition_work::{
+    ConsumedReturnTake, complete_consumed_return_take,
+};
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::mail::originals::proofs::{ProofWrite, load_start, upsert_proof};
@@ -380,6 +384,20 @@ async fn write_consumption(
             .map_err(funding_error)?;
         }
     }
+    // 不变量 3：Take 投递与消费事实同事务收口；只在首次消费这一支执行，账本重放与“已消费”
+    // 重放都不到这里，不重复写投递与审计（不变量 1）。投递行在事务开头已 FOR UPDATE，
+    // 锁序不变；实物回位或资金回补失败时连同本次收口整笔回滚。
+    complete_consumed_return_take(
+        tx.tracked(),
+        &ConsumedReturnTake {
+            delivery_id: intake.take_delivery_id,
+            work_id: intake.take_work_id,
+            fence: started.fence,
+            observation_id: command.observation_id,
+            proof_digest: command.proof_digest,
+        },
+    )
+    .await?;
     Ok((
         ConsumeReceipt {
             command_id: CommandId::from_uuid(command.command_id.as_uuid()),

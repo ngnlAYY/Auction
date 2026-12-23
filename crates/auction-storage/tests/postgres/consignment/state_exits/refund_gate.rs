@@ -32,6 +32,9 @@ use super::super::order_admin::{
 use super::super::recovery::sale_recovery::refund_call::{allocation, closures, funded_sale};
 use super::super::recovery::{PROOF, command_ids, proof_sql};
 use super::super::returns::fixture::{MANIFEST, Rts, UNSIGNED_VALIDATOR};
+use super::super::returns::rt2::order_exits::{
+    claim_and_start_take, consume_take, quarantine_returned_round, release_as_acquire,
+};
 use super::carrier_unpaid::{deposits, pass_season_end_and_close};
 use super::season_residual::{
     WORLD, close, close_residual, frozen_season, listing_head, listing_id, position_head,
@@ -389,4 +392,78 @@ async fn postgres_consignment_refund_season_refunds_an_original_returned_after_t
         listing_head(order.pool()).await,
         ("closed".to_owned(), Some("season_closed".to_owned()), version + 1)
     );
+}
+
+/// 现状钉住（是否在接管处拦截留给维护者决定）：isekai 原件交割已寄出、position 已被季末任务终结
+/// 之后，退件仍可被 Admin 解除为接管（来源读取与接管判定都不看 position 状态），Take 照常被领取并
+/// 起写；消费只接受 `in_transit` 的 position，整笔回滚——不留消费事实与证明，Take 投递仍停在
+/// `claimed`（已起写，不会再被领取）。接管记录此时的用途是满足季末退款对原件的核对：
+/// `refund_season` 随后放行并恰好退一次。
+#[tokio::test]
+async fn postgres_consignment_season_ended_handoff_return_is_acquired_started_but_not_consumed() {
+    let order = isekai_original_sent_then_season_closed().await;
+    let pool = order.pool();
+    let handoff = order.obligation("winner_equipment_handoff").await;
+    let unproven = refund_season(&order, 1).await.expect_err("尚无退件接管记录");
+    assert_eq!(rejection(&unproven), Some(DepositBusinessRejection::EvidenceUnproven));
+
+    // 接管成立：position 已 season_ended，解除仍建立接管行与唯一的 Take 工作。
+    let returned = quarantine_returned_round(&order, handoff, 1).await;
+    let receipt = release_as_acquire(&order, &returned, 1).await;
+    let intake = receipt.return_intake_id.expect("接管");
+    let take = receipt.take_delivery_id.expect("Take 投递");
+    assert_eq!(order.position_state().await, "season_ended");
+    assert_eq!(order.count("consignment_return_intakes").await, 1);
+
+    // Take 可领取并起写（起写即授予唯一一次 POST 许可）。
+    let attempt = claim_and_start_take(&order, &returned, &receipt).await;
+    let starts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.mail_disposition_write_starts WHERE delivery_id = $1",
+    )
+    .bind(take)
+    .one(pool, "Take 起写数")
+    .await;
+    assert_eq!(starts, 1);
+
+    // 消费被拒：position 前态非法，整笔回滚，零消费事实、零证明，投递仍为 claimed、租约仍在。
+    let refused = consume_take(&order, &returned, &receipt, attempt)
+        .await
+        .expect_err("position 已季末终结，消费不成立");
+    assert_eq!(refused, ConsignmentError::Unavailable, "按存储不变量失败关闭，不占命令 ID");
+    assert_eq!(order.count("consignment_return_consumptions").await, 0);
+    let proofs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.mail_disposition_proofs WHERE delivery_id = $1",
+    )
+    .bind(take)
+    .one(pool, "Take 证明数")
+    .await;
+    assert_eq!(proofs, 0, "证明随消费回滚");
+    let (status, leased, audits): (String, bool, i64) = sqlx::query_as(
+        "SELECT d.status, d.lease_token IS NOT NULL,
+                (SELECT count(*) FROM public.audit_records AS a
+                 WHERE a.entity_type = 'delivery' AND a.entity_id = d.id::text
+                   AND a.action = 'delivery.succeed')
+         FROM public.deliveries AS d WHERE d.id = $1",
+    )
+    .bind(take)
+    .one(pool, "Take 投递")
+    .await;
+    assert_eq!((status.as_str(), leased, audits), ("claimed", true, 0), "投递不随失败的消费收口");
+    assert_eq!(order.position_state().await, "season_ended", "position 不动");
+
+    // 接管行满足季末退款的原件核对：恰好退一次。
+    refund_season(&order, 2).await.expect("原件有退件接管记录，季末退款放行");
+    assert!(order.allocation("refund").await.is_some(), "退款分配");
+    assert_eq!(order.count("consignment_sale_closures").await, 1);
+    let transfers = order.entries("transfer").await;
+    let second = refund_season(&order, 3).await.expect_err("已退款");
+    assert_eq!(rejection(&second), Some(DepositBusinessRejection::DispositionConflict));
+    assert_eq!(order.entries("transfer").await, transfers, "不退第二次");
+    let consumed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM public.consignment_return_consumptions WHERE intake_id = $1)",
+    )
+    .bind(intake)
+    .one(pool, "消费")
+    .await;
+    assert!(!consumed, "退款不产生消费事实");
 }

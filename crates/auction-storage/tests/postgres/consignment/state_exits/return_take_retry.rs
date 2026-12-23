@@ -197,8 +197,8 @@ async fn postgres_consignment_return_take_retries_a_transient_consume_failure_in
         .await;
     assert_eq!(attempts, 2, "第一次失败、第二次提交");
     assert_eq!(returned.posts.load(Ordering::SeqCst), 1, "Take 只执行一次");
-    // 消费不改 Take 投递的状态：领取查询按“已消费”排除该接管，下面的再跑一轮即验证这一点。
-    assert_eq!(returned.state().await, (0, 1, "claimed".to_owned(), 1), "阻断解除、消费一条");
+    // 消费同事务把 Take 投递收口为 succeeded（不再计入投递积压与寄售邮件存量）。
+    assert_eq!(returned.state().await, (0, 1, "succeeded".to_owned(), 1), "阻断解除、消费一条");
 
     // 幂等：已消费的接管不再被领取，也不会有第二次 Take。
     let again = returned.executor(true).await.run_once().await.expect("消费后一轮");

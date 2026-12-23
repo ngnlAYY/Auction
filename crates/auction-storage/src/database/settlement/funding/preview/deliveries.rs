@@ -4,6 +4,9 @@
 //! `admin_failed_recovery_closed`、`manual_reconcile_recovery_closed`，判据见
 //! `settlement/fulfillment/recovery_closure.rs`），外部结果已由被消费的退件给出、装备与 COD 的去向
 //! 由恢复处置说明，不再按结果未知或资产不明阻断。两列都进 `facts.deliveries`，由预览摘要覆盖。
+//!
+//! 寄售退件接管的 Take 在写前重读原信页面、得到否定结论而转 `manual_reconcile` 时没有任何外写
+//! （查询投影的 `return_take_unwritten_reconciled`），不按结果未知阻断，只进提示。
 
 use std::collections::HashSet;
 
@@ -18,7 +21,18 @@ use crate::database::settlement::funding::storage;
 
 /// 投递连同本 UID 对其结算义务的用途分配覆盖，以及以它为 Take 投递的结算退件领回事实；每个义务
 /// 至多一行分配（`settlement_funding_obligation_once`），`take_delivery_id` 唯一，连接不放大行数。
-/// 两个 `*_recovery_closed` 是相关子查询的布尔投影，同样不放大行数。
+/// 两个 `*_recovery_closed` 与 `return_take_unwritten_reconciled` 是相关子查询的布尔投影，同样不
+/// 放大行数。
+///
+/// `return_take_unwritten_reconciled` 的每一项都对照生产写入的行形态（不变量 4、6）：
+/// - 来源与操作：处置投递由 `create_work_in_tx` 以 `consignment_disposition`、`operation = take`、
+///   顶层 `credits = 0`、`cod = 0` 写入，冻结清单的金额在 `expected_manifest` 里，这里两处都要求为 0；
+/// - 属于退件接管：接管行以 `take_work_id`、`take_delivery_id`、`decision_id` 三项指认它唯一的
+///   Take 工作，与退件 Take 领取用同一组连接条件；
+/// - 没有起写事实：POST 许可只由起写事务首次提交铸造（`mail_disposition_write_starts`，只追加），
+///   起写先于任何写请求持久化，进程在两者之间崩溃留下的是“有起写、无证明”；起写要求投递仍是
+///   当前领取的 `claimed`，所以已转 `manual_reconcile` 的投递之后也不可能再起写。没有起写行即
+///   确知这份工作从未发出过写请求。
 pub(super) async fn query(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
@@ -54,7 +68,33 @@ pub(super) async fn query(
         r#" admin_failed_recovery_closed,
                       "#,
         crate::database::settlement::fulfillment::unknown_outcome_payment_closure_sql!("d"),
-        r#" manual_reconcile_recovery_closed
+        r#" manual_reconcile_recovery_closed,
+                      (d.origin_kind='consignment_disposition'
+                       AND d.status='manual_reconcile'
+                       AND d.sending_at IS NULL
+                       AND d.external_reference IS NULL
+                       AND d.payload->'operation'='"take"'::jsonb
+                       AND d.payload->'credits'='0'::jsonb
+                       AND d.payload->'cod'='0'::jsonb
+                       AND d.payload#>'{expected_manifest,credits}'='0'::jsonb
+                       AND d.payload#>'{expected_manifest,cod}'='0'::jsonb
+                       AND EXISTS(
+                           SELECT 1
+                           FROM public.consignment_return_intakes intake
+                           JOIN public.mail_disposition_work w
+                             ON w.id=intake.take_work_id
+                            AND w.delivery_id=intake.take_delivery_id
+                            AND w.decision_id=intake.decision_id
+                           WHERE intake.take_delivery_id=d.id AND w.action='take')
+                       AND NOT EXISTS(
+                           SELECT 1 FROM public.mail_disposition_write_starts s
+                           WHERE s.delivery_id=d.id)
+                       AND NOT EXISTS(
+                           SELECT 1
+                           FROM public.mail_disposition_write_starts s
+                           JOIN public.mail_disposition_work w ON w.id=s.work_id
+                           WHERE w.delivery_id=d.id)
+                      ) return_take_unwritten_reconciled
                FROM public.deliveries d
                LEFT JOIN public.settlement_funding_allocations a ON a.delivery_id=d.id
                LEFT JOIN public.settlement_obligations o
@@ -76,13 +116,14 @@ pub(super) async fn query(
 }
 
 /// 扫描全部投递，返回尚未寄出的旧附件隔离额。`account_protected` 表示本 UID 已有 `ready` 或
-/// `frozen` 账户。
+/// `frozen` 账户。不阻断、只需列出的事项追加到 `notices`。
 pub(super) fn scan(
     rows: &[Value],
     excluded: &HashSet<String>,
     actions: &ActionIndex<'_>,
     account_protected: bool,
     blockers: &mut Blockers,
+    notices: &mut Vec<String>,
 ) -> Result<i64, FundingError> {
     let mut liabilities = 0i64;
     for delivery in rows {
@@ -103,9 +144,22 @@ pub(super) fn scan(
             state == "failed" && delivery["admin_failed_recovery_closed"] == true;
         let unknown_closed =
             state == "manual_reconcile" && delivery["manual_reconcile_recovery_closed"] == true;
+        // 退件接管的 Take 在写前重读原信页面、得到否定结论而转人工：没有起写事实、零外写，
+        // 冻结清单不带 Credits 与 COD。系统确知没有写请求发出，不是结果未知；这一行没有任何
+        // 命令能再改，照旧阻断会让所有 UID 的开户与追加额度永久被一封退件挡住。判据绑定来源、
+        // 状态与金额，任一项不符（含已起写）即照常阻断（不变量 4、6）。
+        let unwritten_return_take = state == "manual_reconcile"
+            && delivery["origin_kind"] == "consignment_disposition"
+            && delivery["credits"].as_i64() == Some(0)
+            && delivery["cod"].as_i64() == Some(0)
+            && delivery["return_take_unwritten_reconciled"] == true;
+        if unwritten_return_take {
+            notices.push(format!("delivery:{}:return_take_reconciled_unwritten", delivery["id"]));
+        }
         if !released
             && !admin_failed_closed
             && !unknown_closed
+            && !unwritten_return_take
             && (matches!(state, "sending" | "manual_reconcile")
                 || (state == "failed" && !delivery["sending_at"].is_null()))
         {
@@ -222,6 +276,7 @@ mod tests {
             "carrier_credit": null, "obligation_business": null, "covered_amount": null,
             "return_take_credits": null, "return_take_cod": null,
             "admin_failed_recovery_closed": false, "manual_reconcile_recovery_closed": false,
+            "return_take_unwritten_reconciled": false,
         });
         for (key, value) in fields.as_object().into_iter().flatten() {
             row[key] = value.clone();
@@ -238,12 +293,66 @@ mod tests {
         actions: &[Value],
         account_protected: bool,
     ) -> (i64, Vec<String>) {
+        let (liabilities, blockers, _) = scanned_with_notices(rows, actions, account_protected);
+        (liabilities, blockers)
+    }
+
+    fn scanned_with_notices(
+        rows: &[Value],
+        actions: &[Value],
+        account_protected: bool,
+    ) -> (i64, Vec<String>, Vec<String>) {
         let none = HashSet::new();
         let actions = ActionIndex::new(actions, &none, &none);
         let mut blockers = Blockers::default();
+        let mut notices = Vec::new();
         let liabilities =
-            scan(rows, &none, &actions, account_protected, &mut blockers).expect("扫描投递");
-        (liabilities, blockers.finish().0)
+            scan(rows, &none, &actions, account_protected, &mut blockers, &mut notices)
+                .expect("扫描投递");
+        (liabilities, blockers.finish().0, notices)
+    }
+
+    /// 写前转人工的退件接管 Take：投影为真且来源、状态、金额都相符时只给提示；投影为假（已起写、
+    /// 不是退件 Take）、金额非 0、其他来源或其他状态一律照常阻断。
+    #[test]
+    fn unwritten_reconciled_return_take_is_a_notice_only_in_its_exact_shape() {
+        let take = |id: &str, fields: Value| {
+            let mut take = row(
+                id,
+                json!({
+                    "origin_kind": "consignment_disposition", "operation": "take",
+                    "status": "manual_reconcile", "return_take_unwritten_reconciled": true,
+                }),
+            );
+            for (key, value) in fields.as_object().into_iter().flatten() {
+                take[key] = value.clone();
+            }
+            take
+        };
+        let rows = [
+            take("a_unwritten", json!({})),
+            take("b_started_or_plain_work", json!({"return_take_unwritten_reconciled": false})),
+            take("c_credits", json!({"credits": 1})),
+            take("d_cod", json!({"cod": 1})),
+            take("e_other_origin", json!({"origin_kind": "settlement"})),
+            take("f_sending", json!({"status": "sending"})),
+            take("g_null_flag", json!({"return_take_unwritten_reconciled": null})),
+        ];
+        let (liabilities, blockers, notices) = scanned_with_notices(&rows, &[], true);
+        assert_eq!(liabilities, 0);
+        assert_eq!(notices, ["delivery:\"a_unwritten\":return_take_reconciled_unwritten"]);
+        let expected: Vec<String> = [
+            "b_started_or_plain_work",
+            "c_credits",
+            "d_cod",
+            "e_other_origin",
+            "f_sending",
+            "g_null_flag",
+        ]
+        .iter()
+        .map(|id| format!("delivery:\"{id}\":outcome_unknown"))
+        .collect();
+        assert_eq!(blockers, expected);
     }
 
     /// 带载体现金的恢复投递（isekai 的违约召回与取消领回）：动作以它为投递、已 `satisfied`、

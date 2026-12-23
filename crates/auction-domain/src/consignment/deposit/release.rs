@@ -130,6 +130,9 @@ pub struct LockedReleaseFacts {
     pub return_safe: bool,
     /// 被选观察带有收件人；缺收件人时无法建立 Take/Return 工作。
     pub observation_has_recipient: bool,
+    /// 被选观察是系统退件（发件人是系统账号、信是被退回的 Bot 寄出信）。只取自解除事务锁内
+    /// 重读的观察行，不取自请求。
+    pub system_rts: bool,
     /// 普通接受所需的逐件映射。
     pub matched_items: Vec<MatchedDepositItem>,
     /// 首次读取的正文预约码与逐件匹配的预约恰好一一对应；只有普通接受要求。
@@ -226,7 +229,10 @@ fn classify_accept(facts: &LockedReleaseFacts) -> Result<ReleasePlan, DepositErr
     if facts.observation_contradicts_manifest {
         return Err(DepositError::EvidenceConflict);
     }
-    if !facts.subject_is_consign
+    // 不变量 4、6：系统退件是 Bot 自己寄出后被退回的信，不是卖家投稿；接受会占用终局槽，之后
+    // 退件接管与依赖接管记录的退款出口都被关闭。
+    if facts.system_rts
+        || !facts.subject_is_consign
         || !facts.sender_verified
         || !facts.allowlisted
         || !facts.assets_clear
@@ -266,6 +272,12 @@ fn classify_return(facts: &LockedReleaseFacts) -> Result<ReleasePlan, DepositErr
     }
     if facts.observation_contradicts_manifest {
         return Err(DepositError::EvidenceConflict);
+    }
+    // 不变量 4、6：系统退件没有可退回的对象（发件人是系统账号，远端对它的 Return 恒不可用）。
+    // 解除为退回只会占用终局槽、让隔离转 released，之后既不能再接管，退款各出口也因没有接管
+    // 记录被拒；在此失败关闭，隔离保持，仍可解除为接管。
+    if facts.system_rts {
+        return Err(DepositError::EvidenceUnproven);
     }
     // 不变量 6：被选观察缺收件人时无法建立退回工作，只有重检追加的新观察才可能补上；
     // 退回在此失败关闭为确定的业务拒绝，而不是到建工作时才以存储错误回滚。
@@ -396,6 +408,7 @@ mod tests {
             archive_empty_proven: false,
             return_safe: true,
             observation_has_recipient: true,
+            system_rts: false,
             matched_items: vec![matched()],
             reservation_codes_matched: true,
             observed_credits: Some(0),
@@ -642,6 +655,36 @@ mod tests {
         assert_eq!(
             classify_release(&closed, ReleaseKind::Accept),
             Err(DepositError::EvidenceUnproven)
+        );
+    }
+
+    /// 系统退件不得解除为退回或接受（终局槽被占后接管与退款出口全部关闭）；接管、空信归档与
+    /// 非系统退件的原有判定不变。
+    #[test]
+    fn system_rts_cannot_be_released_as_return_or_accept() {
+        let mut returned = base(ReleaseSource::Consignment);
+        returned.return_manifest = Some(ReturnManifest { items: Vec::new() });
+        assert!(classify_release(&returned, ReleaseKind::Return).is_ok(), "非系统退件照常退回");
+        assert!(classify_release(&returned, ReleaseKind::Accept).is_ok(), "非系统退件照常接受");
+        returned.system_rts = true;
+        assert_eq!(
+            classify_release(&returned, ReleaseKind::Return),
+            Err(DepositError::EvidenceUnproven)
+        );
+        assert_eq!(
+            classify_release(&returned, ReleaseKind::Accept),
+            Err(DepositError::EvidenceUnproven)
+        );
+        assert_eq!(
+            classify_release(&returned, ReleaseKind::AcquireReturn).map(|plan| plan.kind),
+            Ok(ReleaseKind::AcquireReturn)
+        );
+        let mut empty = base(ReleaseSource::Consignment);
+        empty.system_rts = true;
+        empty.archive_empty_proven = true;
+        assert_eq!(
+            classify_release(&empty, ReleaseKind::ArchiveEmpty).map(|plan| plan.kind),
+            Ok(ReleaseKind::ArchiveEmpty)
         );
     }
 
