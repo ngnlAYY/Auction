@@ -8,13 +8,14 @@ mod types;
 
 pub(crate) use delivery::manifest_matches;
 pub use delivery::{
-    CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION, CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION,
-    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, ConsignmentCollection, ConsignmentCollectionTarget,
-    ConsignmentDispatchMail, ConsignmentDispatchOutcome, ConsignmentDispatchRecheck,
-    ConsignmentDispatchRecheckTarget, ConsignmentDispatchSent, DispositionAction,
-    DispositionOutcome, DispositionProof, DispositionRequest, DispositionTarget, NotSentReason,
-    PlainNoticeMail, PlainNoticeOutcome, PreparedConsignmentDispatch, SentUnprovenReason,
-    SignedProof, execute_prepared_consignment_disposition,
+    CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION,
+    CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION, CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+    ConsignmentCollection, ConsignmentCollectionTarget, ConsignmentDispatchMail,
+    ConsignmentDispatchOutcome, ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
+    ConsignmentDispatchSent, DispositionAction, DispositionOutcome, DispositionProof,
+    DispositionRequest, DispositionTarget, NotSentReason, PlainNoticeMail, PlainNoticeOutcome,
+    PreparedConsignmentDispatch, SentUnprovenReason, SignedProof,
+    execute_prepared_consignment_disposition,
 };
 pub(crate) use outcomes::*;
 pub(crate) use payload::*;

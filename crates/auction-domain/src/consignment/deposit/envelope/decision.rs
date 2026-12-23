@@ -119,8 +119,62 @@ fn quarantine(reason: QuarantineReason) -> EnvelopeRoute {
 }
 
 fn duplicate_canonical_eid(items: &[EnvelopeItemObservation]) -> bool {
+    repeated_canonical_eid(items.iter().map(|item| item.canonical_eid.as_deref()))
+}
+
+/// 逐件规范 EID 中是否有重复；读不出 EID 的条目不参与比较。
+pub(crate) fn repeated_canonical_eid<'a>(eids: impl Iterator<Item = Option<&'a str>>) -> bool {
     let mut seen = std::collections::HashSet::new();
-    items.iter().filter_map(|item| item.canonical_eid.as_deref()).any(|eid| !seen.insert(eid))
+    eids.flatten().any(|eid| !seen.insert(eid))
+}
+
+/// 整封接受在资产侧的事实；首判与隔离解除接受取自同一条观察与同一份世界能力。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AcceptAssetFacts {
+    /// 观察确定的资产数；读不出时为空。
+    pub(crate) asset_count: Option<u32>,
+    /// 观察清单件数。
+    pub(crate) item_count: usize,
+    /// 清单里有重复的规范 EID。
+    pub(crate) duplicate_canonical_eid: bool,
+    pub(crate) credits: Option<i64>,
+    pub(crate) cod: Option<i64>,
+    /// 观察是否明确允许整封 Take。
+    pub(crate) takeable: Option<bool>,
+    /// 该世界已签收的取得验证器就绪。
+    pub(crate) take_ready: bool,
+}
+
+/// 整封接受的资产边界结论；只有 [`AcceptAssetBoundary::Clear`] 才允许消费预约并排入 Take。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AcceptAssetBoundary {
+    Clear,
+    /// 资产数未知、与清单件数不符或有重复规范 EID。
+    ManifestUnproven,
+    /// Credits 或 COD 未知或非零：整封接受不取现金、不付 COD。
+    AmountsNotZero,
+    /// 观察未明确允许 Take，或取得能力未就绪。
+    TakeUnproven,
+}
+
+/// 判定整封接受的资产边界；首判（[`decide_envelope`]）与隔离解除接受共用。
+///
+/// 不变量 2、4、6：任一事实未知即不放行——接受会消费预约并排入真实 Take，金额非零的原信
+/// 一旦 Take 就把现金或 COD 债务带进 Bot 账户，取得能力未就绪时 Take 的结果无法被签收证明。
+/// 判定顺序固定为清单 → 金额 → 取得，调用方可据此保持各自既有的结果码。
+pub(crate) fn accept_asset_boundary(facts: &AcceptAssetFacts) -> AcceptAssetBoundary {
+    if facts.asset_count.and_then(|count| usize::try_from(count).ok()) != Some(facts.item_count)
+        || facts.duplicate_canonical_eid
+    {
+        return AcceptAssetBoundary::ManifestUnproven;
+    }
+    if facts.credits != Some(0) || facts.cod != Some(0) {
+        return AcceptAssetBoundary::AmountsNotZero;
+    }
+    if facts.takeable != Some(true) || !facts.take_ready {
+        return AcceptAssetBoundary::TakeUnproven;
+    }
+    AcceptAssetBoundary::Clear
 }
 
 /// 整封匹配结果；只有全部逐件条件与取得就绪门都通过才接受。
@@ -141,9 +195,20 @@ fn matched_items(facts: &LockedEnvelopeFacts) -> EnvelopeMatch {
     let Some(seller) = facts.envelope_seller_user_id else {
         return EnvelopeMatch::NotAcceptable;
     };
-    if observation.credits != Some(0)
-        || observation.cod != Some(0)
-        || !matches!(observation.sender_identity, SenderIdentity::Verified)
+    let boundary = accept_asset_boundary(&AcceptAssetFacts {
+        asset_count: observation.asset_count,
+        item_count: observation.items.len(),
+        duplicate_canonical_eid: duplicate_canonical_eid(&observation.items),
+        credits: observation.credits,
+        cod: observation.cod,
+        takeable: observation.takeable,
+        take_ready: facts.capabilities.take_ready,
+    });
+    // 清单未证明的形状已由 `decide_envelope` 先行隔离，到不了这里；与金额非零同样不可接受。
+    if matches!(
+        boundary,
+        AcceptAssetBoundary::ManifestUnproven | AcceptAssetBoundary::AmountsNotZero
+    ) || !matches!(observation.sender_identity, SenderIdentity::Verified)
         || observation.items.len() != facts.reservations.len()
     {
         return EnvelopeMatch::NotAcceptable;
@@ -196,7 +261,7 @@ fn matched_items(facts: &LockedEnvelopeFacts) -> EnvelopeMatch {
     }
     // 不变量 2、4：观察未明确允许 Take，或该世界尚无已签收的取得验证器时，
     // 不得消费预约或产生 Take 工作；整封留隔离，等补证后再定。
-    if observation.takeable != Some(true) || !facts.capabilities.take_ready {
+    if boundary != AcceptAssetBoundary::Clear {
         return EnvelopeMatch::TakeUnproven;
     }
     matched.sort_by_key(|item| item.ordinal);

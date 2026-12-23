@@ -7,7 +7,10 @@
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use crate::consignment::deposit::envelope::{MatchedDepositItem, ReturnManifest};
+use crate::consignment::deposit::envelope::{
+    AcceptAssetBoundary, AcceptAssetFacts, MatchedDepositItem, ReturnManifest,
+    accept_asset_boundary, repeated_canonical_eid,
+};
 use crate::consignment::deposit::errors::DepositError;
 
 crate::closed_enum! {
@@ -131,6 +134,18 @@ pub struct LockedReleaseFacts {
     pub matched_items: Vec<MatchedDepositItem>,
     /// 首次读取的正文预约码与逐件匹配的预约恰好一一对应；只有普通接受要求。
     pub reservation_codes_matched: bool,
+    /// 被选观察的 Credits；读不出时为空。只有普通接受要求已知且为零。
+    pub observed_credits: Option<i64>,
+    /// 被选观察的 COD；读不出时为空。只有普通接受要求已知且为零。
+    pub observed_cod: Option<i64>,
+    /// 被选观察是否明确允许整封 Take；读不出或无法证明时为空。
+    pub observed_takeable: Option<bool>,
+    /// 该世界已签收的取得验证器在锁内仍就绪。
+    pub take_ready: bool,
+    /// 被选观察确定的资产数；读不出时为空。
+    pub observed_asset_count: Option<u32>,
+    /// 被选观察清单逐件的规范 EID（保留原序）；读不出的条目为空。
+    pub observed_item_eids: Vec<Option<String>>,
     pub return_manifest: Option<ReturnManifest>,
     /// 普通接受的最晚预约截止。
     pub accept_deadline: Option<Timestamp>,
@@ -218,6 +233,22 @@ fn classify_accept(facts: &LockedReleaseFacts) -> Result<ReleasePlan, DepositErr
         || facts.matched_items.is_empty()
         || !facts.reservation_codes_matched
     {
+        return Err(DepositError::EvidenceUnproven);
+    }
+    // 不变量 2、4、6：解除接受与首判共用同一资产边界——清单件数确定且无重复、Credits 与 COD
+    // 已知为零、观察明确允许 Take 且取得能力就绪。任一未知都不消费预约、不排 Take。
+    let boundary = accept_asset_boundary(&AcceptAssetFacts {
+        asset_count: facts.observed_asset_count,
+        item_count: facts.observed_item_eids.len(),
+        duplicate_canonical_eid: repeated_canonical_eid(
+            facts.observed_item_eids.iter().map(Option::as_deref),
+        ),
+        credits: facts.observed_credits,
+        cod: facts.observed_cod,
+        takeable: facts.observed_takeable,
+        take_ready: facts.take_ready,
+    });
+    if boundary != AcceptAssetBoundary::Clear {
         return Err(DepositError::EvidenceUnproven);
     }
     if !facts.season_open_for_acceptance {
@@ -367,6 +398,12 @@ mod tests {
             observation_has_recipient: true,
             matched_items: vec![matched()],
             reservation_codes_matched: true,
+            observed_credits: Some(0),
+            observed_cod: Some(0),
+            observed_takeable: Some(true),
+            take_ready: true,
+            observed_asset_count: Some(1),
+            observed_item_eids: vec![Some("42".to_owned())],
             return_manifest: None,
             accept_deadline: Some(NOW + Duration::hours(1)),
             opposite_action_exists: false,
@@ -560,6 +597,52 @@ mod tests {
         let plan = classify_release(&returned, ReleaseKind::Return).expect("完整退回");
         assert_eq!(plan.kind, ReleaseKind::Return);
         assert_eq!(plan.return_manifest.as_ref().map(|manifest| manifest.items.len()), Some(1));
+    }
+
+    #[test]
+    fn accept_requires_the_same_asset_boundary_as_the_first_decision() {
+        let clear = base(ReleaseSource::Consignment);
+        assert!(classify_release(&clear, ReleaseKind::Accept).is_ok());
+        type Mutate = fn(&mut LockedReleaseFacts);
+        let cases: [(&str, Mutate); 10] = [
+            ("Credits 非零", |facts| facts.observed_credits = Some(1)),
+            ("Credits 未知", |facts| facts.observed_credits = None),
+            ("COD 非零", |facts| facts.observed_cod = Some(1)),
+            ("COD 未知", |facts| facts.observed_cod = None),
+            ("Take 未知", |facts| facts.observed_takeable = None),
+            ("观察不允许 Take", |facts| facts.observed_takeable = Some(false)),
+            ("取得能力未就绪", |facts| facts.take_ready = false),
+            ("资产数未知", |facts| facts.observed_asset_count = None),
+            ("资产数与清单不符", |facts| facts.observed_asset_count = Some(2)),
+            ("重复规范 EID", |facts| {
+                facts.observed_asset_count = Some(2);
+                facts.observed_item_eids = vec![Some("42".to_owned()), Some("42".to_owned())];
+            }),
+        ];
+        for (name, change) in cases {
+            let mut facts = base(ReleaseSource::Consignment);
+            change(&mut facts);
+            assert_eq!(
+                classify_release(&facts, ReleaseKind::Accept),
+                Err(DepositError::EvidenceUnproven),
+                "{name}"
+            );
+        }
+        // 资产边界只约束接受：退回与归档沿用各自既有前置条件。
+        let mut returned = base(ReleaseSource::Consignment);
+        returned.return_manifest = Some(ReturnManifest { items: Vec::new() });
+        returned.observed_credits = Some(5);
+        returned.observed_takeable = None;
+        returned.take_ready = false;
+        assert!(classify_release(&returned, ReleaseKind::Return).is_ok());
+        // 资产边界先于季窗：未证明的现金信不会被报告成“季已关闭”。
+        let mut closed = base(ReleaseSource::Consignment);
+        closed.season_open_for_acceptance = false;
+        closed.observed_cod = Some(1);
+        assert_eq!(
+            classify_release(&closed, ReleaseKind::Accept),
+            Err(DepositError::EvidenceUnproven)
+        );
     }
 
     #[test]

@@ -13,11 +13,19 @@ use auction_application::mail::{
     EquipmentRejectionReason, MailDeliveryOrigin, MailLoginKey, MailLoginKeyReader,
     MailNotificationField, MailNotificationTemplate,
 };
+use auction_domain::consignment::{ProofValidatorStatus, RemovedMarker};
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::cash_take::CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION;
+use super::disposition::{
+    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, DispositionAction, proof_digest, take_validator,
+};
+use crate::clients::mooglemail::parser::{
+    FrozenMailAttachment, FrozenMailManifest, TakeReceiptObservation,
+};
 use crate::clients::mooglemail::test_support::{NoInvalidation, NoLoginKeys, loopback_client};
 use crate::clients::mooglemail::transport::{decode_payload, equipment_rejection_copy};
 use crate::clients::mooglemail::{
@@ -773,4 +781,166 @@ async fn settlement_return_take_requires_a_frozen_credential_identity() {
     assert!(!unowned.frozen_take_identity_available("main"), "没有运行 owner 时不能冻结身份");
     owner.revoke_internal_use();
     assert!(!shared.frozen_take_identity_available("main"), "owner 撤销后不再声明");
+}
+
+fn frozen_manifest(
+    attachments: Vec<FrozenMailAttachment>,
+    credits: u64,
+    cod: u64,
+) -> FrozenMailManifest {
+    FrozenMailManifest {
+        world: MoogleMailWorld::Main,
+        external_mail_id: "3125305".to_owned(),
+        sender: "MoogleMail".to_owned(),
+        recipient: "FixtureBot".to_owned(),
+        subject: "[RTS] fixture".to_owned(),
+        body_digest: [0x33; 32],
+        credits,
+        cod,
+        received_minute_raw: "2026-01-01 00:00".to_owned(),
+        received_at: Timestamp::UNIX_EPOCH,
+        attachments,
+        manifest_digest: [0x11; 32],
+    }
+}
+
+fn removed(name: &str, eid: Option<&str>) -> RemovedMarker {
+    RemovedMarker { name: name.to_owned(), canonical_eid: eid.map(str::to_owned) }
+}
+
+/// Take 之后页面与回执都成立的观察；各用例只改动被测的一项。
+fn clean_receipt(markers: Vec<RemovedMarker>) -> TakeReceiptObservation {
+    TakeReceiptObservation {
+        identity_body_matches: true,
+        assets_empty: true,
+        assets_unavailable: true,
+        credits: 0,
+        cod: 0,
+        receipt_direction_matches: true,
+        after_page_digest: [0x22; 32],
+        markers,
+    }
+}
+
+fn hex(bytes: [u8; 32]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// 已持久化证明的摘要编码不得随“按版本取参”改动：向量由独立实现按同一字节序列算出。
+#[test]
+fn disposition_v1_proof_digest_matches_the_fixed_vector() {
+    let frozen = frozen_manifest(Vec::new(), 0, 0);
+    let markers = [removed("Fake Sword", Some("42")), removed("Fake Shield", None)];
+    let digest = proof_digest(
+        DispositionAction::Take,
+        CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+        &frozen,
+        &markers,
+        Some([0x22; 32]),
+    );
+    assert_eq!(hex(digest), "be52a35ff3bf1c539e8b3abe9365725b3e04808e20bdb7de5731fa2d6cc345f9");
+    assert_eq!(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, "mooglemail-consignment-disposition-v1");
+}
+
+/// 验证器版本参与摘要：同一冻结清单与回执，现金分支的摘要与 v1 不同，且自身有固定向量。
+#[test]
+fn cash_take_proof_digest_is_bound_to_its_own_validator_version() {
+    let frozen = frozen_manifest(Vec::new(), 49_000, 0);
+    let markers = [removed("49,000 Credits", None)];
+    let cash = proof_digest(
+        DispositionAction::Take,
+        CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION,
+        &frozen,
+        &markers,
+        Some([0x22; 32]),
+    );
+    assert_eq!(hex(cash), "e27220e28dd06dbfa285da1ec3038db8a24409c9218f437861f6c02b2bedce72");
+    let v1 = proof_digest(
+        DispositionAction::Take,
+        CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+        &frozen,
+        &markers,
+        Some([0x22; 32]),
+    );
+    assert_ne!(cash, v1);
+}
+
+#[test]
+fn cash_take_with_an_exact_single_amount_receipt_is_proven_but_unsigned() {
+    let frozen = frozen_manifest(Vec::new(), 49_000, 0);
+    let receipt = clean_receipt(vec![removed("49,000 Credits", None)]);
+    assert_eq!(
+        take_validator(&frozen, &receipt),
+        Some((CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, ProofValidatorStatus::Unsigned)),
+        "现金证明只能是未签收状态"
+    );
+    assert_eq!(CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, "mooglemail-consignment-cash-take-v1");
+    assert_ne!(CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION);
+}
+
+#[test]
+fn cash_take_without_an_exact_receipt_produces_no_proof() {
+    let frozen = frozen_manifest(Vec::new(), 49_000, 0);
+    let exact = || removed("49,000 Credits", None);
+    let cases: Vec<(&str, FrozenMailManifest, TakeReceiptObservation)> = vec![
+        ("金额不等", frozen.clone(), clean_receipt(vec![removed("48,999 Credits", None)])),
+        ("金额多于冻结值", frozen.clone(), clean_receipt(vec![removed("490,000 Credits", None)])),
+        ("标记重复", frozen.clone(), clean_receipt(vec![exact(), exact()])),
+        ("没有标记", frozen.clone(), clean_receipt(Vec::new())),
+        (
+            "金额拆成两条",
+            frozen.clone(),
+            clean_receipt(vec![removed("40,000 Credits", None), removed("9,000 Credits", None)]),
+        ),
+        ("非金额标记", frozen.clone(), clean_receipt(vec![removed("Fake Sword", None)])),
+        ("带 EID 前缀", frozen.clone(), clean_receipt(vec![removed("49,000 Credits", Some("7"))])),
+        ("千分位不规范", frozen.clone(), clean_receipt(vec![removed("49,00 Credits", None)])),
+        ("附件与 Credits 皆空", frozen_manifest(Vec::new(), 0, 0), clean_receipt(Vec::new())),
+        (
+            "附件与 Credits 皆空但有零金额标记",
+            frozen_manifest(Vec::new(), 0, 0),
+            clean_receipt(vec![removed("0 Credits", None)]),
+        ),
+        ("带 COD 的现金信", frozen_manifest(Vec::new(), 49_000, 10), clean_receipt(vec![exact()])),
+    ];
+    for (name, frozen, receipt) in cases {
+        assert_eq!(take_validator(&frozen, &receipt), None, "{name}");
+    }
+    // 页面侧任一证明位不成立同样没有证明。
+    type Mutate = fn(&mut TakeReceiptObservation);
+    let page_cases: [(&str, Mutate); 6] = [
+        ("身份或正文变化", |receipt| receipt.identity_body_matches = false),
+        ("资产未空", |receipt| receipt.assets_empty = false),
+        ("仍可领取", |receipt| receipt.assets_unavailable = false),
+        ("Credits 未归零", |receipt| receipt.credits = 49_000),
+        ("COD 未归零", |receipt| receipt.cod = 1),
+        ("出现 COD 付款回执", |receipt| receipt.receipt_direction_matches = false),
+    ];
+    for (name, change) in page_cases {
+        let mut receipt = clean_receipt(vec![exact()]);
+        change(&mut receipt);
+        assert_eq!(take_validator(&frozen, &receipt), None, "{name}");
+    }
+}
+
+/// 装备分支不受现金分支影响：逐项配对成立才是已签收的 v1，混入金额回执不成立。
+#[test]
+fn equipment_take_keeps_the_signed_validator_and_rejects_cash_markers() {
+    let attachment = FrozenMailAttachment {
+        ordinal: 1,
+        name: "Fake Sword".to_owned(),
+        canonical_eid: Some("42".to_owned()),
+    };
+    let frozen = frozen_manifest(vec![attachment], 0, 0);
+    assert_eq!(
+        take_validator(&frozen, &clean_receipt(vec![removed("Fake Sword", Some("42"))])),
+        Some((CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, ProofValidatorStatus::SignedOff))
+    );
+    for markers in [
+        vec![removed("49,000 Credits", None)],
+        vec![removed("Fake Sword", Some("42")), removed("49,000 Credits", None)],
+        Vec::new(),
+    ] {
+        assert_eq!(take_validator(&frozen, &clean_receipt(markers)), None);
+    }
 }

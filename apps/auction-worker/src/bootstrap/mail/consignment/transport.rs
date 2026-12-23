@@ -84,6 +84,9 @@ impl MoogleMailConsignmentTransport {
     /// 与 [`ConsignmentDispositionTransport::execute`] 共用同一执行入口；区别只在投影——未签收的证明
     /// 也带出验证器版本与摘要，交消费事务在锁内判定并保留核对（不变量 4、6）。句柄不符、动作不是
     /// Take、写前失败、写后待证一律未知，绝不再 Take。
+    ///
+    /// 版本与摘要逐字取自适配器出具的证明，本投影不改写、不补签：纯现金分支的未签收版本
+    /// （`CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION`）原样到达消费事务，由它按签收列表拒收。
     pub(super) async fn execute_take(
         &self,
         prepared: Box<dyn PreparedDisposition>,

@@ -21,6 +21,7 @@ use crate::clients::mooglemail::{
 
 mod actions;
 mod authorization;
+mod cash_take;
 mod consignment_dispatch;
 mod credentials;
 mod disposition;
@@ -33,6 +34,7 @@ mod tests;
 
 use actions::PreparedMoogleMailTake;
 
+pub use cash_take::CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION;
 pub use consignment_dispatch::{
     CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION, CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION,
     ConsignmentCollection, ConsignmentCollectionTarget, ConsignmentDispatchMail,

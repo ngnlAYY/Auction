@@ -44,9 +44,10 @@ pub fn observe_take_receipt(
         assets_empty && after.actions_proven && !after.claimable && after.mail_state == Some(2);
     let receipts_present = receipts.is_some();
     let receipts = receipts.unwrap_or_default();
-    // 整封接受禁止含 Credits / COD 的寄件，Take 不会遇到现金。当前仍核对 COD 回执的方向与金额，
-    // 并拒绝普通现金回执。
-    // 未观察到回执时所有证明位保持 false，不能把“空后缀”当作方向相符。
+    // 整封接受禁止含 Credits / COD 的寄件，但退件接管的现金腿（卖款、退款、异世界载体本金）会
+    // Take 到纯 Credits 的原信：金额回执 `Removed attachment: N Credits` 与装备回执一样进入
+    // `markers`，是否精确由处置执行器的现金证明分支判定，这里不解释金额。COD 回执仍只核对方向
+    // 与金额。未观察到回执时所有证明位保持 false，不能把“空后缀”当作方向相符。
     let receipt_direction_matches = receipts_present
         && if before.cod.unwrap_or(0) > 0 {
             i64::try_from(before.cod.unwrap_or(0))

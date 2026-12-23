@@ -11,9 +11,13 @@ use auction_domain::consignment::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use super::cash_take::{
+    CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, cash_only_manifest, cash_take_proven,
+};
 use crate::clients::mooglemail::gateway::PreparedConsignmentDisposition;
 use crate::clients::mooglemail::parser::{
-    ConsignmentDetailObservation, FrozenMailAttachment, FrozenMailManifest, observe_take_receipt,
+    ConsignmentDetailObservation, FrozenMailAttachment, FrozenMailManifest, TakeReceiptObservation,
+    observe_take_receipt,
 };
 use crate::clients::mooglemail::{MoogleMailErrorCategory, MoogleMailForm};
 
@@ -299,20 +303,16 @@ pub async fn execute_prepared_consignment_disposition(
         DispositionAction::Take => {
             let receipt =
                 observe_take_receipt(revalidated.observation(), &response, target.frozen.world);
-            let paired = pair_markers(&target.frozen.attachments, &receipt.markers);
-            if !(receipt.identity_body_matches
-                && receipt.assets_empty
-                && receipt.assets_unavailable
-                && receipt.credits == 0
-                && receipt.cod == 0
-                && receipt.receipt_direction_matches
-                && paired)
-            {
+            // 证明分支只由写前冻结清单的形状决定；分支给出的版本与签收状态原样进入证明，
+            // 下游不得把未签收升格（不变量 6）。
+            let Some((validator_version, validator_status)) =
+                take_validator(&target.frozen, &receipt)
+            else {
                 return DispositionOutcome::SentUnproven {
                     reason: SentUnprovenReason::ProofUnproven,
                     error_category: None,
                 };
-            }
+            };
             let Ok(mail_key) = OriginalMailKey::new(
                 &revalidated.binding().authenticated_uid,
                 revalidated.binding().world,
@@ -324,7 +324,7 @@ pub async fn execute_prepared_consignment_disposition(
                 };
             };
             let proof = ValidatedMailProof {
-                validator_status: ProofValidatorStatus::SignedOff,
+                validator_status,
                 mail_key,
                 decision_id: target.final_decision_id,
                 work_id: target.work_id,
@@ -349,16 +349,16 @@ pub async fn execute_prepared_consignment_disposition(
             };
             let proof_digest = proof_digest(
                 DispositionAction::Take,
+                validator_version,
                 &target.frozen,
                 &receipt.markers,
                 Some(receipt.after_page_digest),
             );
-            let signature = prepared
-                .sign_disposition_proof(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, proof_digest);
+            let signature = prepared.sign_disposition_proof(validator_version, proof_digest);
             DispositionOutcome::Proven(Box::new(DispositionProof {
                 action: DispositionAction::Take,
-                validator_status: ProofValidatorStatus::SignedOff,
-                validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+                validator_status,
+                validator_version,
                 proof_digest,
                 signature,
                 after_page_digest: Some(receipt.after_page_digest),
@@ -421,6 +421,28 @@ fn expected_attachments(attachments: &[FrozenMailAttachment]) -> Vec<ExpectedAtt
         .collect()
 }
 
+/// 按冻结清单形状选择 Take 证明分支，并返回该分支的验证器版本与签收状态；证据不足返回 `None`。
+///
+/// 有附件的清单走已签收的逐项配对；没有附件的清单只可能是纯现金，走未签收的金额回执分支。
+/// 两个分支互斥：附件与 Credits 同时为空时哪个分支都不成立（失败关闭）。
+pub(super) fn take_validator(
+    frozen: &FrozenMailManifest,
+    receipt: &TakeReceiptObservation,
+) -> Option<(&'static str, ProofValidatorStatus)> {
+    if cash_only_manifest(frozen) {
+        return cash_take_proven(frozen, receipt)
+            .then_some((CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, ProofValidatorStatus::Unsigned));
+    }
+    (receipt.identity_body_matches
+        && receipt.assets_empty
+        && receipt.assets_unavailable
+        && receipt.credits == 0
+        && receipt.cod == 0
+        && receipt.receipt_direction_matches
+        && pair_markers(&frozen.attachments, &receipt.markers))
+    .then_some((CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, ProofValidatorStatus::SignedOff))
+}
+
 fn pair_markers(expected: &[FrozenMailAttachment], markers: &[RemovedMarker]) -> bool {
     if expected.is_empty() || markers.len() != expected.len() {
         return false;
@@ -447,8 +469,12 @@ fn pair_markers(expected: &[FrozenMailAttachment], markers: &[RemovedMarker]) ->
     used.iter().all(|used| *used)
 }
 
-fn proof_digest(
+/// 处置证明摘要；验证器版本参与摘要，不同分支的证明互不相等。
+///
+/// `mooglemail-consignment-disposition-v1` 的字节编码已随证明持久化，不得改动（固定向量测试锁定）。
+pub(super) fn proof_digest(
     action: DispositionAction,
+    validator_version: &str,
     frozen: &FrozenMailManifest,
     markers: &[RemovedMarker],
     after_page_digest: Option<[u8; 32]>,
@@ -456,7 +482,7 @@ fn proof_digest(
     let mut digest = Sha256::new();
     digest.update(b"auction/consignment/disposition-proof/v1\0");
     digest.update(action.as_str().as_bytes());
-    digest.update(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION.as_bytes());
+    digest.update(validator_version.as_bytes());
     digest.update(frozen.manifest_digest);
     if let Some(after_page_digest) = after_page_digest {
         digest.update(b"after-page\0");
