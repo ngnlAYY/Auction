@@ -274,15 +274,39 @@ pub(super) async fn append_disposition_audit(
     failure_code: Option<&str>,
     observation_id: Option<Uuid>,
 ) -> Result<(), WriteError> {
-    let mut metadata = worker_state_metadata(
-        status,
-        i64::try_from(claim.fence)?,
-        claim.attempt_count,
-        failure_code,
-    );
+    let subject = AuditedWork {
+        delivery_id: claim.delivery_id,
+        work_id: claim.work_id,
+        action: claim.action,
+        fence: i64::try_from(claim.fence)?,
+        attempt_count: claim.attempt_count,
+    };
+    append_work_audit(tx, &subject, occurred_at, status, action, failure_code, observation_id).await
+}
+
+/// 一条处置投递审计所指的工作与当时的领取读数。
+struct AuditedWork {
+    delivery_id: Uuid,
+    work_id: Uuid,
+    action: DispositionAction,
+    fence: i64,
+    attempt_count: u32,
+}
+
+async fn append_work_audit(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    subject: &AuditedWork,
+    occurred_at: Timestamp,
+    status: &str,
+    action: &'static str,
+    failure_code: Option<&str>,
+    observation_id: Option<Uuid>,
+) -> Result<(), WriteError> {
+    let mut metadata =
+        worker_state_metadata(status, subject.fence, subject.attempt_count, failure_code);
     if let Some(object) = metadata.as_object_mut() {
-        object.insert("work_id".to_owned(), claim.work_id.to_string().into());
-        object.insert("action".to_owned(), claim.action.as_str().into());
+        object.insert("work_id".to_owned(), subject.work_id.to_string().into());
+        object.insert("action".to_owned(), subject.action.as_str().into());
         if let Some(observation_id) = observation_id {
             object.insert("observation_id".to_owned(), observation_id.to_string().into());
         }
@@ -294,7 +318,7 @@ pub(super) async fn append_disposition_audit(
             actor_type: "worker",
             actor_id: "delivery-worker",
             action,
-            delivery_id: claim.delivery_id,
+            delivery_id: subject.delivery_id,
             request_id: None,
             source: "worker",
             metadata,
@@ -302,6 +326,70 @@ pub(super) async fn append_disposition_audit(
     )
     .await?;
     Ok(())
+}
+
+/// 退件接管 Take 的消费所依据的那次起写：投递、工作、起写 fence 与被采信的证明。
+pub(crate) struct ConsumedReturnTake {
+    pub(crate) delivery_id: Uuid,
+    pub(crate) work_id: Uuid,
+    /// 起写事实记录的 fence，也是证明与消费行绑定的 fence。
+    pub(crate) fence: u64,
+    pub(crate) observation_id: Uuid,
+    pub(crate) proof_digest: [u8; 32],
+}
+
+/// 在消费事务内把退件接管的 Take 投递收口为 `succeeded`，并追加一条投递审计。
+///
+/// 列值与 [`complete`] 相同（`completed_at`、`external_reference` 为证明摘要、清空租约）。调用方
+/// 已在本事务开头锁住这条投递行，这里不再取新锁。
+///
+/// 不变量 3、5、6：投递状态与消费事实同事务提交，不再留下“已消费而投递仍 `claimed`”的行（它会
+/// 一直计入投递积压与寄售邮件存量）。条件写只认“仍停在起写那一 fence 的 `claimed`”：已有起写
+/// 事实的工作不再被领取（领取查询排除），fence 不会再前进，所以这就是消费所依据的那次领取；
+/// 不校验租约，与消费事务一致（消费重试可以跨过租约截止）。更新不到恰好一行即整笔消费失败关闭，
+/// 不静默跳过。
+///
+/// 不做存量回填：已发布版本的退件接管门恒拒，线上不存在“已消费而投递仍 `claimed`”的历史行。
+pub(crate) async fn complete_consumed_return_take(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    take: &ConsumedReturnTake,
+) -> Result<(), WriteError> {
+    let fence = i64::try_from(take.fence)?;
+    let closed = sqlx::query_as::<_, (Timestamp, i32)>(
+        "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+         UPDATE public.deliveries
+         SET status = 'succeeded', lease_token = NULL, lease_expires_at = NULL,
+             external_reference = $3, completed_at = (SELECT at FROM sql_clock),
+             updated_at = (SELECT at FROM sql_clock)
+         WHERE id = $1 AND status = 'claimed' AND fencing_version = $2
+           AND origin_kind = 'consignment_disposition'
+         RETURNING completed_at, attempt_count",
+    )
+    .bind(take.delivery_id)
+    .bind(fence)
+    .bind(lower_hex(take.proof_digest.as_slice()))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((completed_at, attempt_count)) = closed else {
+        return Err(WriteError::invariant("consignment_consume_take_delivery_state"));
+    };
+    let subject = AuditedWork {
+        delivery_id: take.delivery_id,
+        work_id: take.work_id,
+        action: DispositionAction::Take,
+        fence,
+        attempt_count: u32::try_from(attempt_count)?,
+    };
+    append_work_audit(
+        tx,
+        &subject,
+        completed_at,
+        "succeeded",
+        SUCCEED,
+        None,
+        Some(take.observation_id),
+    )
+    .await
 }
 
 /// 把当前领取转人工核对并写投递审计；寄售处置与退件接管 Take 共用同一条语句。

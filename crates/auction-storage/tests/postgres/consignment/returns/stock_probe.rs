@@ -12,14 +12,17 @@ use super::super::contracts::fixture::CONTRACT;
 use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::{original_dispatch_sql, seed_purchased};
 use super::super::ledger136::purchase::buyer_claimed_original_sql;
-use super::fixture::{Rts, seed_consumed};
+use super::fixture::{Rts, seed_consumed, take_delivery};
 use crate::support::TestDatabase;
+use crate::support::query_ext::FetchExt;
 
-/// 让寄售处置投递全部以失败收口（处置工作这一项不再是存量）。
+/// 让寄售处置投递以失败收口（处置工作这一项不再是存量）。退件接管的 Take 投递不在其列：它由
+/// 消费事务自己收口为 `succeeded`，夹具不替它收。
 const CLOSE_DISPOSITION_DELIVERIES: &str = "UPDATE public.deliveries
      SET status = 'failed', completed_at = clock_timestamp(), failure_code = 'fake_closed_work',
          lease_token = NULL, lease_expires_at = NULL
      WHERE id IN (SELECT delivery_id FROM public.mail_disposition_work)
+       AND id NOT IN (SELECT take_delivery_id FROM public.consignment_return_intakes)
        AND status NOT IN ('succeeded', 'failed', 'manual_reconcile');";
 
 /// 已消费的现金退款腿尚未处置，挂单、position 与处置投递都已终结、提醒已作决定：探针为真。
@@ -30,7 +33,15 @@ async fn postgres_consignment_lookup_probe_counts_unresolved_return_consumption(
     let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
-    seed_consumed(pool, &store, Rts { n: 1 }).await;
+    let (receipt, _) = seed_consumed(pool, &store, Rts { n: 1 }).await;
+    // 已消费的退件 Take 投递已由消费收口，不再是需要邮件能力的存量（下面的邮件存量探测为假
+    // 即依赖这一点：夹具不替它收口）。
+    let take_status: String =
+        sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
+            .bind(take_delivery(pool, &receipt).await)
+            .one(pool, "Take 投递状态")
+            .await;
+    assert_eq!(take_status, "succeeded");
     succeeds(pool, &(original_dispatch_sql() + &buyer_claimed_original_sql())).await;
     assert!(store.has_consignment_mail_work().await.expect("探针"), "未收口的处置投递需要邮件");
     succeeds(pool, CLOSE_DISPOSITION_DELIVERIES).await;

@@ -202,12 +202,14 @@ pub(super) async fn snapshot(
         },
         &mut blockers,
     )?;
+    let mut delivery_notices = Vec::new();
     let delivery_liabilities = deliveries::scan(
         delivery_rows,
         &excluded,
         &action_index,
         matches!(account.status.as_str(), "ready" | "frozen"),
         &mut blockers,
+        &mut delivery_notices,
     )?;
     action_index.scan(action_rows, &lot_totals.collection_recoveries, &mut blockers);
     let mut worlds = HashSet::new();
@@ -246,6 +248,7 @@ pub(super) async fn snapshot(
     lot_totals.reserve_items.extend(consignment.reserve_items);
     let mut notices = lot_totals.notices;
     notices.extend(consignment.notices);
+    notices.extend(delivery_notices);
     notices.sort();
     notices.dedup();
     let (blockers, blocks) = blockers.finish();

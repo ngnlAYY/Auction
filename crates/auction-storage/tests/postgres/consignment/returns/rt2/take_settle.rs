@@ -1,5 +1,8 @@
 //! RT2：退件 Take 写前准备失败的两条持久化出口（放回重试、转人工核对）。
 //!
+//! 另核对资金预览：写前转人工的退件 Take（没有起写事实）不按结果未知阻断开户与追加额度，只进
+//! 提示；已起写、冻结金额非 0、或不是退件 Take 的处置投递照常阻断。
+//!
 //! 保护不变量 4、5：重领时刻持久在投递上，内存定时器不决定何时重试；已有起写事实的工作不得
 //! 回到可执行状态，只能转人工核对；转人工核对之后不再被领取。
 
@@ -7,13 +10,18 @@ use std::sync::Arc;
 
 use auction_application::consignment::{ConsignmentError, StartTakeInput, WriteStart};
 use auction_application::mail::{
-    DispositionReconcileReason, ReturnTakeClaim, ReturnTakeLease, ReturnTakeWorkStore,
+    DispositionReconcileReason, DispositionWorkStore, ReturnTakeClaim, ReturnTakeLease,
+    ReturnTakeWorkStore,
 };
+use auction_application::settlement::{FundingPreview, FundingReconciliationReader};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::super::super::deposit::envelopes::repository;
+use super::super::super::deposit::support::{DELIVERY, seed_accepted, succeeds};
+use super::super::super::funding::fixture::UID;
 use super::super::fixture::{
     MANIFEST, Rts, original_facts, production_service, seed_main_readiness, seed_original_rts,
     session_binding,
@@ -157,4 +165,155 @@ async fn postgres_rt2_take_with_a_write_start_cannot_go_back_to_retry() {
         .expect("已起写的工作转人工核对");
     assert_eq!(delivery(&pool, delivery_id).await.0, "manual_reconcile");
     assert!(claim(&store).await.is_none(), "不再被领取");
+}
+
+async fn preview(store: &DatabaseStore) -> FundingPreview {
+    store.preview_funding(UID.to_owned()).await.expect("资金预览")
+}
+
+fn unknown(delivery_id: Uuid) -> String {
+    format!("delivery:\"{delivery_id}\":outcome_unknown")
+}
+
+fn notice(delivery_id: Uuid) -> String {
+    format!("delivery:\"{delivery_id}\":return_take_reconciled_unwritten")
+}
+
+/// 该投递是否以结果未知挡住（首次开户, 追加额度），以及是否只进提示。
+fn blocked(preview: &FundingPreview, delivery_id: Uuid) -> (bool, bool, bool) {
+    let code = unknown(delivery_id);
+    (
+        preview.blockers.contains(&code),
+        preview.blocks.add_funds.contains(&code),
+        preview.notices.contains(&notice(delivery_id)),
+    )
+}
+
+/// 正例：退件 Take 经生产端口写前转人工（没有起写事实）之后，资金预览不再以结果未知挡首次开户与
+/// 追加额度，只列一条提示。反例两条：冻结清单的 Credits 或 COD 不为 0 的同一投递照常阻断（生产
+/// 写不出这种形状——接管门要求 COD 为 0、装备腿不带 Credits——夹具停用触发器改写载荷来构造）。
+#[tokio::test]
+async fn postgres_rt2_unwritten_reconciled_take_does_not_block_the_funding_preview() {
+    let (_database, pool, store, claimed) = acquired_and_claimed().await;
+    let delivery_id = claimed.work.delivery_id;
+    let before = preview(&store).await;
+    assert_eq!(blocked(&before, delivery_id), (false, false, false), "领取中的 Take 不涉及预览");
+
+    store
+        .reconcile_return_take(lease(&claimed), DispositionReconcileReason::ManifestChanged)
+        .await
+        .expect("转人工核对");
+    assert_eq!(delivery(&pool, delivery_id).await.0, "manual_reconcile");
+    let starts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.mail_disposition_write_starts WHERE delivery_id = $1",
+    )
+    .bind(delivery_id)
+    .one(&pool, "起写事实数")
+    .await;
+    assert_eq!(starts, 0);
+
+    let after = preview(&store).await;
+    assert_eq!(blocked(&after, delivery_id), (false, false, true), "只进提示，不挡开户与追加");
+    assert_ne!(after.digest, before.digest, "投递事实变化进入预览摘要");
+
+    for (case, path) in [("Credits 非 0", "credits"), ("COD 非 0", "cod")] {
+        let set = |value: i64| {
+            format!(
+                "ALTER TABLE public.deliveries DISABLE TRIGGER USER;
+                 UPDATE public.deliveries
+                 SET payload = jsonb_set(payload, '{{expected_manifest,{path}}}', '{value}')
+                 WHERE id = '{delivery_id}';
+                 ALTER TABLE public.deliveries ENABLE TRIGGER USER;"
+            )
+        };
+        succeeds(&pool, &set(7)).await;
+        let tampered = preview(&store).await;
+        assert_eq!(blocked(&tampered, delivery_id), (true, true, false), "{case}：照常阻断");
+        succeeds(&pool, &set(0)).await;
+    }
+    assert_eq!(
+        blocked(&preview(&store).await, delivery_id),
+        (false, false, true),
+        "还原后回到提示"
+    );
+}
+
+/// 反例：同一条退件 Take 已有起写事实（POST 许可已发出）时转人工，外写结果未知，照常阻断。
+#[tokio::test]
+async fn postgres_rt2_started_reconciled_take_still_blocks_the_funding_preview() {
+    let (_database, pool, store, claimed) = acquired_and_claimed().await;
+    let delivery_id = claimed.work.delivery_id;
+    let started = production_service(&store)
+        .start_take(StartTakeInput {
+            intake_id: claimed.intake_id,
+            work_id: claimed.work.work_id,
+            delivery_id,
+            attempt_id: claimed.work.attempt_id,
+            fence: claimed.work.fence,
+            claim_token: claimed.work.claim_token,
+            session_binding_digest: session_binding(&pool).await,
+            expected_manifest_digest: MANIFEST,
+        })
+        .await
+        .expect("起写");
+    assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
+    store
+        .reconcile_return_take(lease(&claimed), DispositionReconcileReason::WriteUnknown)
+        .await
+        .expect("已起写的工作转人工核对");
+
+    assert_eq!(blocked(&preview(&store).await, delivery_id), (true, true, false));
+}
+
+/// 反例：不是退件 Take 的寄售处置（卖家寄件的取得工作，没有接管行指认它）经生产端口转人工，即使
+/// 同样没有起写事实、冻结金额为 0，也照常阻断——普通寄售处置在 manual_reconcile 的既有阻断不在
+/// 这条例外之内。
+#[tokio::test]
+async fn postgres_rt2_plain_disposition_in_manual_reconcile_still_blocks_the_funding_preview() {
+    let (database, owner, store) = TestDatabase::owner_runtime().await;
+    let pool = owner.postgres_pool().clone();
+    seed_accepted(&pool).await;
+    seed_main_readiness(&pool).await;
+    // 夹具的处置载荷只有身份键；补上生产写入的金额键与冻结清单（与 create_work_in_tx 同形）。
+    succeeds(
+        &pool,
+        &format!(
+            "UPDATE public.deliveries
+             SET payload = payload || jsonb_build_object('credits', 0, 'cod', 0,
+                 'expected_manifest', '{manifest}'::jsonb)
+             WHERE id = '{DELIVERY}';",
+            manifest = serde_json::json!({
+                "world": "main", "external_mail_id": "555", "sender": "FakeSellerOne",
+                "recipient": "FakeBot", "subject": "consign", "body_digest": vec![0x67_u8; 32],
+                "credits": 0, "cod": 0, "received_minute_raw": "2026-01-01T03:00",
+                "received_at": "2026-01-01T03:00:00Z",
+                "attachments": [{"ordinal": 1, "name": "Fake Gear", "canonical_eid": "42"}],
+                "manifest_digest": vec![0x68_u8; 32],
+            }),
+        ),
+    )
+    .await;
+    let plain = Uuid::parse_str(DELIVERY).expect("处置投递");
+    let deposits = repository(&database).await;
+    let now = Timestamp::now();
+    let claim = deposits
+        .claim_due("rt2-plain-worker".to_owned(), now, now + Duration::minutes(5))
+        .await
+        .expect("领取普通处置")
+        .expect("有可领取的普通处置");
+    assert_eq!(claim.delivery_id, plain);
+    deposits
+        .reconcile(&claim, DispositionReconcileReason::ManifestChanged, None)
+        .await
+        .expect("普通处置转人工核对");
+    assert_eq!(delivery(&pool, plain).await.0, "manual_reconcile");
+    let (intakes, starts): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM public.consignment_return_intakes),
+                (SELECT count(*) FROM public.mail_disposition_write_starts)",
+    )
+    .one(&pool, "接管与起写")
+    .await;
+    assert_eq!((intakes, starts), (0, 0), "不是退件 Take，也没有起写");
+
+    assert_eq!(blocked(&preview(&store).await, plain), (true, true, false));
 }

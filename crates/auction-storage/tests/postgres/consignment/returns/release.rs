@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use auction_application::consignment::{
-    AcquireReceipt, ConsignmentError, ConsignmentFuture, DecideEnvelopeCommand, DepositActor,
-    DepositBusinessRejection, DepositCommandService, EnvelopeStore, ReceiptDisposition,
-    RecheckQuarantineCommand, ReleaseQuarantineCommand, ReleaseReceipt,
+    AcquireReceipt, AdminDepositQuery, ConsignmentError, ConsignmentFuture, DecideEnvelopeCommand,
+    DepositActor, DepositBusinessRejection, DepositCommandService, DepositRead, EnvelopeStore,
+    QuarantineState, ReceiptDisposition, RecheckQuarantineCommand, ReleaseQuarantineCommand,
+    ReleaseReceipt,
 };
 use auction_application::core::RequestHash;
 use auction_application::mail::{
@@ -28,8 +29,10 @@ use super::super::deposit::support::{SESSION, succeeds};
 use super::super::funding::fixture::seed_refund_spent_as;
 use super::super::ledger136::fixture::{PAY_DELIVERY, PAY_ROUND, PRICE, REFUND_ROUND};
 use super::fixture::{
-    MANIFEST, Rts, original_facts, quarantine_of, quarantined_rts_sql, seed_original_sent, service,
+    MANIFEST, Rts, original_facts, quarantine_of, quarantined_rts_sql, seed_main_readiness,
+    seed_original_sent, service,
 };
+use super::rt1_subject_digest::quarantined_rts_count;
 use crate::support::TestDatabase;
 use crate::support::fixtures::count;
 use crate::support::query_ext::FetchExt;
@@ -93,6 +96,40 @@ async fn postgres_consignment_returns_quarantine_release_acquires_through_the_sa
         count(pool, "SELECT count(*) FROM public.mail_quarantines WHERE state = 'released'").await,
         1
     );
+
+    // 解除为接管之后隔离详情仍可读（Admin 详情页是唯一入口）：最终决定带回与解除回执相同的接管四项，
+    // 原观察照常列出，不带旧拍卖归属与案件、恢复引用。
+    let detail = repository
+        .quarantine(AdminDepositQuery {
+            quarantine_id: quarantine_of(good),
+            cursor: None,
+            limit: 10,
+        })
+        .await
+        .expect("读取已解除为接管的隔离详情")
+        .expect("隔离存在");
+    assert_eq!(detail.state, QuarantineState::Released);
+    assert!(detail.allowed_actions.is_empty());
+    assert!(detail.observations.iter().any(|seen| seen.observation_id == good.observation()));
+    let decision = detail.final_decision.expect("最终决定");
+    assert_eq!(
+        (decision.kind, decision.release_id, decision.decision_id),
+        (ReleaseKind::AcquireReturn, receipt.release_id, receipt.decision_id)
+    );
+    assert_eq!(
+        (
+            decision.return_intake_id,
+            decision.original_round,
+            decision.take_work_id,
+            decision.take_delivery_id
+        ),
+        (Some(intake), receipt.original_round, Some(work), receipt.take_delivery_id)
+    );
+    assert!(receipt.take_delivery_id.is_some());
+    assert_eq!(
+        (decision.owner, decision.obligation_id, decision.return_mail_id, decision.recovery_id),
+        (None, None, None, None)
+    );
 }
 
 /// 现金腿的退件解除不了隔离：来源、同 MID 与逐项证明都成立，清单期望要求装备非空，仍只隔离。
@@ -135,7 +172,9 @@ async fn postgres_consignment_returns_quarantine_release_refuses_each_missing_pr
     let other_round = Uuid::from_u128(0x0f3c_2a9e_1f0d_4c6b_9a7e_3d2f_1e0c_9b8a).to_string();
     let cod_is_price = format!("true, true, 0, {PRICE},");
     // (名称, 派发引用, 观察行里被替换的片段, 替换成)
-    let broken: [(&str, &str, &str, &str); 9] = [
+    let broken: [(&str, &str, &str, &str); 10] = [
+        // 存储写端的 trusted_rts：观察不是系统退件时不接管（其余来源证明与清单期望全部成立）。
+        ("观察不是系统退件", PAY_ROUND, "'system_rts', true", "'system_rts', false"),
         ("派发引用指向别的轮", other_round.as_str(), "", ""),
         (
             "退回方不是冻结收件人",
@@ -177,6 +216,83 @@ async fn postgres_consignment_returns_quarantine_release_refuses_each_missing_pr
         );
         assert_eq!(still_quarantined(pool).await, (1, 0, 0), "{case}：隔离保持、零接管");
     }
+}
+
+/// 观察带旧拍卖 owner 而没有可核对的旧入站证据（义务、主题与既有入站行都缺）时，解除在分类之前就
+/// 失败关闭（能力不可用），到不了来源分类与存储写端的 trusted_rts——后者的旧 owner 半边由
+/// rt2 生产形态的直接接管表守住。隔离保持、零接管行、零解除行，也没有 Take 工作。
+#[tokio::test]
+async fn postgres_consignment_returns_quarantine_release_refuses_a_legacy_auction_owner_rts() {
+    let (database, owner, _store) = TestDatabase::owner_runtime().await;
+    let pool = owner.postgres_pool();
+    let rts = Rts { n: 5 };
+    seed_original_sent(pool, rts).await;
+    let plain = quarantined_rts_sql(rts, PAY_ROUND);
+    let legacy =
+        plain.replace("'legacy_auction_owner', NULL", "'legacy_auction_owner', 'buyer_refund'");
+    assert_ne!(legacy, plain, "夹具形状变了");
+    succeeds(pool, &legacy).await;
+    let repository = repository(&database).await;
+
+    let error =
+        repository.release_quarantine(release(rts, 37)).await.expect_err("旧拍卖来源不接管");
+    assert_eq!(error, ConsignmentError::Unavailable);
+    assert_eq!(still_quarantined(pool).await, (1, 0, 0));
+    assert_eq!(terminal_counts(pool, rts).await, (0, 0, 0), "零终局、零接管、零 Take 工作");
+}
+
+/// 系统退件不得解除为“退回”（不变量 4、6）：即使观察可退回、所在世界退回能力就绪，也按证据未证明
+/// 拒绝——隔离保持 active，没有解除行、终局处置与 Return 工作；随后同一封仍可解除为接管。
+/// 放行会让终局槽被 return 占用：远端对系统退件的 Return 恒不可用，之后既不能接管，退款各出口也
+/// 因没有接管记录被拒。
+#[tokio::test]
+async fn postgres_consignment_returns_system_rts_cannot_be_released_as_return() {
+    let (database, owner, _store) = TestDatabase::owner_runtime().await;
+    let pool = owner.postgres_pool();
+    let rts = Rts { n: 5 };
+    seed_original_sent(pool, rts).await;
+    // 夹具观察 returnable = true；世界就绪行的 return_ready 为真（退回能力不是拒绝的原因）。
+    succeeds(pool, &quarantined_rts_sql(rts, PAY_ROUND)).await;
+    seed_main_readiness(pool).await;
+    let (returnable, return_ready): (Option<bool>, bool) = sqlx::query_as(
+        "SELECT o.returnable, r.return_ready AND r.valid_until > clock_timestamp()
+         FROM public.mail_envelope_observations AS o
+         JOIN public.consignment_mail_readiness AS r ON r.world_id = o.world_id
+         WHERE o.id = $1",
+    )
+    .bind(rts.observation())
+    .one(pool, "退回前提")
+    .await;
+    assert_eq!((returnable, return_ready), (Some(true), true));
+    let repository = repository(&database).await;
+    assert_eq!(quarantined_rts_count(pool).await, 1, "清点 C 按隔离计数，不按观察行");
+
+    let mut as_return = release(rts, 38);
+    as_return.proposed_kind = ReleaseKind::Return;
+    let error = repository.release_quarantine(as_return).await.expect_err("系统退件不得退回");
+    assert_eq!(error, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven));
+    assert_eq!(still_quarantined(pool).await, (1, 0, 0));
+    assert_eq!(terminal_counts(pool, rts).await, (0, 0, 0), "零终局、零接管、零处置工作");
+
+    let mut as_accept = release(rts, 39);
+    as_accept.proposed_kind = ReleaseKind::Accept;
+    // 接受另有更早的拒绝（卖家映射、历史与预约都对不上），这里只钉住“被业务拒绝、零写入”。
+    let error = repository.release_quarantine(as_accept).await.expect_err("系统退件不得接受");
+    assert!(matches!(error, ConsignmentError::Deposit(_)), "{error:?}");
+    assert_eq!(still_quarantined(pool).await, (1, 0, 0));
+    assert_eq!(terminal_counts(pool, rts).await, (0, 0, 0));
+
+    // 隔离没有被误占：同一封随后照常解除为接管。
+    let receipt = repository.release_quarantine(release(rts, 40)).await.expect("解除并接管");
+    assert_eq!(receipt.decision_kind, ReleaseKind::AcquireReturn);
+    assert_eq!(terminal_counts(pool, rts).await, (1, 1, 1));
+    assert_eq!(quarantined_rts_count(pool).await, 0, "已解除的隔离不计入清点 C");
+    let action: String =
+        sqlx::query_scalar("SELECT action FROM public.mail_disposition_work WHERE id = $1")
+            .bind(receipt.take_work_id.expect("Take 工作"))
+            .one(pool, "工作动作")
+            .await;
+    assert_eq!(action, "take", "唯一的处置工作是接管的 Take");
 }
 
 /// 同一轮投递在该世界不是恰一条 Sent 绑定时指认不出“被退回的是哪一封”：多一条绑定（另一个 fence、

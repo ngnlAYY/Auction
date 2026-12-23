@@ -7,17 +7,25 @@
 
 use std::sync::Arc;
 
-use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
+use auction_application::consignment::{
+    ConsignmentError, DepositActor, DepositBusinessRejection, EnvelopeStore,
+    ReleaseQuarantineCommand,
+};
+use auction_application::core::RequestHash;
+use auction_domain::CommandId;
+use auction_domain::consignment::deposit::ReleaseKind;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use super::super::super::contracts::fixture::{OBLIGATION_2, OBLIGATION_3};
+use super::super::super::deposit::envelopes::repository;
 use super::super::super::deposit::support::{SESSION, fails, succeeds};
 use super::super::super::ledger136::fixture::{
     Intake, PAY_ROUND, PRICE, REFUND_MID, refund_dispatch_sql, seed_purchased,
 };
 use super::super::fixture::{
-    Rts, original_facts, payout_facts, production_service, quarantined_rts_sql, seed_original_rts,
-    seed_original_sent, seed_payout_rts, seed_refund_rts,
+    Rts, original_facts, payout_facts, production_service, quarantine_of, quarantined_rts_sql,
+    seed_original_rts, seed_original_sent, seed_payout_rts, seed_refund_rts,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
@@ -141,7 +149,16 @@ async fn postgres_rt2_concurrent_acquires_of_one_mail_key_leave_one_intake() {
 async fn postgres_rt2_each_missing_proof_or_manifest_mismatch_only_quarantines() {
     let session_name =
         format!("(SELECT player_name FROM public.mail_evidence_sessions WHERE id = '{SESSION}')");
-    let broken: [(&str, &str, &str, i64, i64); 9] = [
+    let broken: [(&str, &str, &str, i64, i64); 11] = [
+        // 存储写端的 trusted_rts 两项：发件人不是系统账号、观察被识别为旧拍卖 owner 的退件。
+        ("观察不是系统退件", "'system_rts', true", "'system_rts', false", 0, 0),
+        (
+            "观察属于旧拍卖 owner",
+            "'legacy_auction_owner', NULL",
+            "'legacy_auction_owner', 'buyer_refund'",
+            0,
+            0,
+        ),
         (
             "派发引用指向别的轮",
             "'dispatch_reference', src.reference",
@@ -280,7 +297,18 @@ SELECT q.id AS quarantine_id, q.world_id, q.external_mid, q.version, q.created_a
        a.leg,
        (SELECT count(*) FROM public.delivery_sent_bindings AS b2
          WHERE b2.delivery_id = r.delivery_id AND b2.world_id = q.world_id) AS sent_bindings,
-       i.id AS existing_intake
+       i.id AS existing_intake,
+       sale.buyer_user_id, sale.cod_return_limit,
+       (SELECT count(*) FROM public.consignment_refusals AS f
+          JOIN public.consignment_refusal_cycles AS y ON y.id = f.cycle_id
+         WHERE f.contract_id = r.contract_id AND f.kind = 'main_cod_return'
+           AND y.state = 'open'
+           AND NOT EXISTS (SELECT 1 FROM public.consignment_sanction_members AS m
+                            WHERE m.return_fact_id = f.return_fact_id)) AS counted_refusals,
+       EXISTS (SELECT 1 FROM public.consignment_sanctions AS x
+                 JOIN public.consignment_refusal_cycles AS y ON y.id = x.cycle_id
+                WHERE x.buyer_user_id = sale.buyer_user_id
+                  AND y.state = 'open')              AS cycle_sanctioned
 FROM public.mail_quarantines AS q
 JOIN latest AS l USING (bot_uid, world_id, external_mid)
 LEFT JOIN public.delivery_sent_bindings AS b
@@ -291,18 +319,33 @@ LEFT JOIN public.consignment_dispatch_attempts AS a
 LEFT JOIN public.consignment_return_intakes AS i
        ON i.contract_id = r.contract_id AND i.obligation_id = r.obligation_id
       AND i.original_round = r.round
+LEFT JOIN public.consignment_sales AS sale ON sale.contract_id = r.contract_id
 WHERE q.state = 'active' AND q.responsibility_code = 'suspected_system_rts'
 ORDER BY q.created_at";
 
 /// (MID, COD, 装备数, MID 是已绑定的 Sent MID, 引用相符, 腿, Sent 绑定数)
 type InventoryRow = (String, Option<i64>, Option<i32>, bool, Option<bool>, Option<String>, i64);
 
+/// (MID, 冻结的拒收上限, 本周期已计的合格拒收数, 本周期已有处罚, 已有接管)
+type RefusalOutlook = (String, Option<i16>, i64, bool, bool);
+
+async fn refusal_outlook(pool: &PgPool) -> Vec<RefusalOutlook> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT external_mid, cod_return_limit, counted_refusals, cycle_sanctioned,
+                existing_intake IS NOT NULL
+         FROM ({INVENTORY_RELEASE_CANDIDATES}) AS inventory ORDER BY external_mid"
+    )))
+    .fetch_all(pool)
+    .await
+    .expect("执行清点")
+}
+
 /// 清点语句与手册逐字一致并能在当前表结构上执行：同 MID 的装备腿隔离被标为候选，来源不明的不是。
 #[tokio::test]
 async fn postgres_rt2_ops_inventory_marks_the_release_candidates() {
     let manual = include_str!("../../../../../../../ops/README.md");
     assert!(manual.contains(INVENTORY_RELEASE_CANDIDATES), "运维手册的清点语句与本用例不一致");
-    let (_database, owner) = TestDatabase::owner().await;
+    let (database, owner, _store) = TestDatabase::owner_runtime().await;
     let pool = owner.postgres_pool();
     let (candidate, unknown) = (Rts { n: 5 }, Rts { n: 6 });
     seed_original_sent(pool, candidate).await;
@@ -324,6 +367,43 @@ async fn postgres_rt2_ops_inventory_marks_the_release_candidates() {
             (unknown.mid(), Some(0), Some(0), false, None, None, 0),
         ]
     );
+
+    // 拒收预判列：候选行带出成交冻结的上限，接管之前该合同本周期没有已计的合格拒收与处罚。
+    assert_eq!(
+        refusal_outlook(pool).await,
+        [(candidate.mid(), Some(3), 0, false, false), (unknown.mid(), None, 0, false, false)]
+    );
+    // 解除为接管在同一事务登记一次合格拒收：它正落在预判列所数的表与条件里（同合同、
+    // main_cod_return、open 周期、未被处罚占用），下一封同合同退件的预判因此会数到它。
+    repository(&database)
+        .await
+        .release_quarantine(ReleaseQuarantineCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v4()),
+            actor: DepositActor::Admin("fake-admin".to_owned()),
+            quarantine_id: quarantine_of(candidate),
+            expected_version: 2,
+            observation_id: candidate.observation(),
+            proposed_kind: ReleaseKind::AcquireReturn,
+            request_hash: RequestHash::new([0x71; 32]),
+            request_id: None,
+            auto_binding: None,
+            recheck: None,
+        })
+        .await
+        .expect("解除并接管");
+    let counted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.consignment_refusals AS f
+         JOIN public.consignment_refusal_cycles AS y ON y.id = f.cycle_id
+         JOIN public.consignment_return_intakes AS i ON i.contract_id = f.contract_id
+         WHERE f.kind = 'main_cod_return' AND y.state = 'open' AND i.external_mid = $1
+           AND NOT EXISTS (SELECT 1 FROM public.consignment_sanction_members AS m
+                            WHERE m.return_fact_id = f.return_fact_id)",
+    )
+    .bind(candidate.mid())
+    .one(pool, "接管后的合格拒收数")
+    .await;
+    assert_eq!(counted, 1);
+    assert_eq!(refusal_outlook(pool).await.len(), 1, "已解除的隔离不再列为候选");
 }
 
 /// 库层兜底：000177 之后 `c6_intake_mail_same_ck` 以 NOT VALID 存在、旧约束已摘除，MID 与 Sent MID
