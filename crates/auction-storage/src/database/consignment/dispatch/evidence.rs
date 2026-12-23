@@ -218,7 +218,8 @@ pub(super) async fn record_evidence_in_tx(
 ///
 /// 保护不变量 4、6、8：作废（系统证明零写）与迟到证据互相矛盾时停在人工，不覆盖任何一方事实，也
 /// 不让该投递再被自动重发。锁序同作废：投递行 → 履约行。投递已重新起写（`sending`）或已终结时只
-/// 拒绝，新尝试的结论由它自己的证据决定。
+/// 拒绝，新尝试的结论由它自己的证据决定。投递已被重新领取（`claimed`）时不收回它的租约：该投递上
+/// 尚未提交的首次起写由起写事务复核履约状态后拒绝（`ActionNotAllowed`）。
 async fn reject_after_void(
     tx: &mut DepositTransaction<'_, '_>,
     command: &RecordEvidence,

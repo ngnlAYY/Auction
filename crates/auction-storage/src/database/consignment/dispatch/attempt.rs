@@ -3,7 +3,8 @@
 //! 保护不变量 2、4、5：每个投递至多一条未作废的起写；作废只来自 `consignment_dispatch_voids`，其写端
 //! 只接受系统证明，不接受超时、余额或人工推断。起写事务在投递行锁下复验当前 claim、fence 与锁后时钟，
 //! 旧 fence 与过租只得到确定拒绝；存在未作废起写的投递无论新 fence、新命令 ID 还是重放都只得到
-//! “已提交”，不再产生 POST 许可。
+//! “已提交”，不再产生 POST 许可。履约行已转 `manual_reconcile`（领取之后被迟到证据等转人工）时首次起写
+//! 按 `ActionNotAllowed` 拒绝，零起写事实、零资金占用；重放与“已提交”的回答不受影响。
 //! 锁序见 `docs/contracts/database.md` 的“派发锁序”；写序与既有拍卖的 `persist_sending` 同构：
 //! `claimed→sending` → 追加冻结尝试 → 审计。寄售另在同事务登记 `consignment_dispatch_attempts`，
 //! 原件腿并把 position 推进到 `in_transit`。
@@ -24,7 +25,9 @@ use uuid::Uuid;
 
 use super::cash_funding::{self, CashSend, WriteStartInput};
 use super::downstream_round::downstream_ready;
-use super::eligibility::{advance_position_in_transit, obligation_dispatch_active};
+use super::eligibility::{
+    advance_position_in_transit, fulfillment_in_manual_reconcile, obligation_dispatch_active,
+};
 use super::ledger::{
     Arbitration, LedgerCommand, Rejection, Step, TargetKind, arbitrate, insert_rejection,
     insert_success,
@@ -345,6 +348,18 @@ pub(super) async fn mark_write_started_in_tx(
             Ok(Step::Done(WriteStartOutcome::AlreadyCommitted(receipt)))
         }
         WriteStartDecision::First => {
+            // 履约已转人工核对时不再发许可（不变量 4、6）：领取之后、起写之前，已作废尝试的迟到证据会把
+            // 履约转 `manual_reconcile` 而不动投递租约；履约行锁已由上面的授权取得，与转人工的事务在该行
+            // 串行（后到的起写以 40001 重试后读到新状态）。放在资金占用之前，拒绝时零起写事实、零占用。
+            if fulfillment_in_manual_reconcile(
+                tx.connection(),
+                SettlementObligationId::from_uuid(round.key.obligation_id),
+            )
+            .await?
+            {
+                return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed)
+                    .await;
+            }
             if let Some(leg) = cash_leg {
                 // 现金腿（载体本金 1、卖款 S、退款 P）在起写同事务 reserve → in_flight：占用提交在先、POST
                 // 在后；余额不足或占用状态不符整笔回滚，零起写事实、零许可（不变量 2、4、6）。

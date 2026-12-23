@@ -317,6 +317,9 @@ async fn activate_delivery(
 
 /// 投递转 `claimed`：新租约 token、fence 加一；租约到期与履约 claim 同时刻，过租后旧持有者的
 /// 起写因 fence 不符被拒。
+///
+/// 领取不携带旧发送时间（不变量 6）：`pending` / `claimed` 行上的 `sending_at` 只可能是已作废起写的
+/// 残留，`claimed` 的行形态契约不允许带它，这里与通用领取同口径清空；起写时刻另存于只追加的尝试表。
 async fn claim_delivery(
     connection: &mut PgConnection,
     delivery_id: Uuid,
@@ -329,6 +332,7 @@ async fn claim_delivery(
              fencing_version = delivery.fencing_version + 1,
              attempt_count = delivery.attempt_count + 1,
              claimed_at = COALESCE(delivery.claimed_at, statement_timestamp()),
+             sending_at = NULL,
              updated_at = statement_timestamp()
          FROM public.settlement_obligation_fulfillments AS fulfillment
          WHERE delivery.id = $1 AND fulfillment.delivery_id = delivery.id
