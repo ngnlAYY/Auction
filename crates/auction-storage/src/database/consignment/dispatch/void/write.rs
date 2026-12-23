@@ -22,7 +22,7 @@ use crate::database::delivery::audit::{
 use crate::database::settlement::fulfillment::manual_reconcile_locked_in_transaction;
 
 /// 累计作废到上限时写在履约行上的失败码。
-const VOID_LIMIT_CODE: &str = "consignment_dispatch_void_limit";
+pub(crate) const VOID_LIMIT_CODE: &str = "consignment_dispatch_void_limit";
 
 /// 一次作废事务的输入；`compose_discard` 只由草稿丢弃的同事务入口给出。
 pub(super) struct VoidInput<'a> {

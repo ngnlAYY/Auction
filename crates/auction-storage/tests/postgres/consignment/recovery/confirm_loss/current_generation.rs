@@ -166,7 +166,8 @@ async fn postgres_consignment_loss_confirm_keeps_occupancy_and_raises_a_signal_w
 }
 
 /// 反例：Sale 已封闭，但原件腿的派发轮其投递仍未起写也未终结（相反可派工作）。不终局，按
-/// `evidence_conflict` 拒绝并写核对信号，位置、挂单、占用原样；终止该投递属于投递 owner，本命令不代办。
+/// `evidence_conflict` 拒绝并写核对信号，位置、挂单、占用原样；本命令不改投递。只有按 `refund_lost` 退款
+/// 封闭且投递未被领取的形态不计入（见 `state_exits/unsent_handoff_exits.rs`），`cancelled_unpaid` 封闭下判据不变。
 #[tokio::test]
 async fn postgres_consignment_loss_confirm_refuses_while_original_work_is_still_dispatchable() {
     let world = World::sold(Closure::CancelledUnpaid).await;

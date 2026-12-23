@@ -103,8 +103,15 @@ pub(super) async fn proof_complete(
 /// 已封闭的 Sale 下是否仍有可派工作：原件腿的派发轮其投递尚未起写也未终结。
 ///
 /// 不变量 4、6：这是“相反可派工作”——损失确认后它若仍会被发出，就会把已判灭失的原件寄给买家。
-/// 终止它属于投递 owner，本命令不跨 owner 改投递；因此只要它还在，就按无法查清处理，
-/// 保留占用，待其 owner 终止或已证结果后以新命令重试。未封闭的 Sale 本就改走原 Sale resolve，不在此判断。
+/// 本命令不改投递，也没有别的写端会终止未起写的寄售投递；因此只要它还在，就按无法查清处理、保留
+/// 占用。未封闭的 Sale 本就改走原 Sale resolve，不在此判断。
+///
+/// 唯一不计入的形态：Sale 已按 `refund_lost` 退款封闭（`refund_closed` 封闭、有 `refund_lost` 处置、
+/// funded 为 `refund_converted`），而投递停在 `prepared` / `pending`、没有起写。这样的行确定没写过、
+/// 也确定不会再写：领取谓词因 `refund_converted` 与封闭排除它，衔接、登记尝试与起写的活跃度复核
+/// 因封闭事实（只追加）拒绝它，库内尝试守卫再拒一次。封闭种类限定 `refund_lost`，因为只有它之后
+/// 才有灭失确认这条关闭边；`cancelled_unpaid` 等其他封闭下判据不变。
+/// `claimed`（可能有执行器持租约）与 `sending` 仍按无法查清；isekai 等季末残留收口关闭挂单。
 async fn live_original_work_after_closure(
     connection: &mut PgConnection,
     position_id: Uuid,
@@ -126,6 +133,17 @@ async fn live_original_work_after_closure(
                AND NOT EXISTS (
                    SELECT 1 FROM public.delivery_send_attempts AS send_attempt
                    WHERE send_attempt.delivery_id = delivery.id)
+               AND NOT (
+                   delivery.status IN ('prepared', 'pending')
+                   AND closure.closure_kind = 'refund_closed'
+                   AND EXISTS (
+                       SELECT 1 FROM public.consignment_order_resolutions AS resolution
+                       WHERE resolution.contract_id = contract.contract_id
+                         AND resolution.action = 'refund_lost')
+                   AND EXISTS (
+                       SELECT 1 FROM public.consignment_funded_sales AS funded
+                       WHERE funded.contract_id = contract.contract_id
+                         AND funded.disposition = 'refund_converted'))
          )",
     )
     .bind(position_id)

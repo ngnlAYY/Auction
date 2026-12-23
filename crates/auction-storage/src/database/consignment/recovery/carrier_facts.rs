@@ -1,4 +1,5 @@
-//! isekai 未付载体退件的锁内事实，以及原件腿“结果未知的寄出”判据。
+//! isekai 未付载体退件的锁内事实，以及原件腿“结果未知的寄出”判据与它在季末之后的唯一例外
+//! （`original_never_sent_past_season`，只供 Admin 季末退款使用）。
 //!
 //! 保护不变量 2、4、6：载体退件的违约裁决恒为待判（接管时没有可读的交付结论），处置不能再从裁决推出
 //! 可交付性，否则只会留案且永远没有出口。这里只读持久事实：
@@ -7,12 +8,19 @@
 //!
 //! 任一项读不出时取失败关闭的值（可交付性不明、原件不在代管），由矩阵决定不落库或只封载体腿。
 
+use auction_application::consignment::{DepositActor, DispatchOperation, VoidBasis};
 use auction_domain::consignment::recovery::DeliveryClosure;
 use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::dispatch::VOID_LIMIT_CODE;
+
+/// 派发证据命令在寄售命令账本里的身份：执行者种类与目标种类（与 `dispatch::ledger` 写入的值、
+/// 000136 的 `target_kind` 闭集逐字一致）。
+const DISPATCH_LEDGER_ACTOR_KIND: &str = "worker";
+const DISPATCH_ATTEMPT_TARGET_KIND: &str = "dispatch_attempt";
 
 /// 本合同的“原件轮次”：原件 COD 或原件交接义务下的派发轮（`$1` 为合同）。
 macro_rules! original_rounds_sql {
@@ -116,6 +124,138 @@ pub(super) async fn original_send_unknown(
     .bind(contract_id)
     .fetch_one(connection)
     .await?)
+}
+
+/// 季末之后，本合同的原件腿是否已由系统证明“从未寄出、也不会再寄出”。
+///
+/// 只在 `original_send_unknown` 为真时由 Admin 季末退款（`refund_season`）求值，是该判据的唯一例外；
+/// `refund_lost`、`refund_returned`、“原件在库”、未知派发、重列、撤回与灭失路由都不得改用它。
+///
+/// 保护不变量 4、6：不把任何“未知”改判为“已知”，下列条件全部成立才为真，任一项读不出即为假：
+/// - position 已 `season_ended` 且仍在合同所在代。这是“不会再寄出”的来源：`season_ended` 是终态，
+///   其后原件腿起写在 `advance_position_in_transit` 失败关闭，领取谓词也排除它；季末未到时仍可能
+///   重发，继续按未知处理。调用方已持 position 行锁，读到的是锁后状态。
+/// - 每个原件轮的投递都停在 `prepared` / `pending` / `claimed`（允许名单；`sending` 是未收口的起写，
+///   `manual_reconcile` 是既有的未知，`failed` / `succeeded` 不属于“已作废、等待重发”的形态）。
+/// - 没有任何 Sent 绑定；每条起写都有同围栏的作废行，且依据是执行器零写或草稿确认丢弃
+///   （允许名单：预留的 `admin_attested` 以后启用时不会悄悄成为退款依据）。
+/// - 履约行未终结，或只因作废累计到上限转人工；迟到证据（`consignment_dispatch_sent_after_void`）
+///   与其他转人工原因都表示事实有疑点，不放行。
+/// - 原件腿的尝试上没有任何类别的证据行，也没有退件接管记录（从未寄出就不会有）。
+/// - 命令账本里没有任何证据命令指向这些尝试，不论结果码：履约已转人工或投递正以更高围栏
+///   `sending` 时，迟到证据只留下账本里的一条拒绝行，不改履约行。
+///
+/// 残余（已登记）：证据命令只取命令锁，与退款并发时可能按“退款先、证据后”提交；退款提交之后才
+/// 到达的迟到证据不能撤销退款，它照旧被拒为 `evidence_conflict` 并记 error 日志。
+pub(super) async fn original_never_sent_past_season(
+    connection: &mut PgConnection,
+    contract_id: Uuid,
+) -> Result<bool, WriteError> {
+    let settled: bool = sqlx::query_scalar(concat!(
+        "SELECT EXISTS (
+             SELECT 1 FROM public.consignment_contracts AS contract
+             JOIN public.consignment_custody_positions AS position_row
+               ON position_row.id = contract.position_id
+             WHERE contract.contract_id = $1 AND contract.kind = 'sale'
+               AND position_row.state = 'season_ended'
+               AND position_row.current_generation = contract.generation)
+         AND NOT EXISTS (SELECT 1 ",
+        original_rounds_sql!(),
+        " AND (delivery.status NOT IN ('prepared', 'pending', 'claimed')
+               OR EXISTS (
+                   SELECT 1 FROM public.delivery_sent_bindings AS sent
+                   WHERE sent.delivery_id = delivery.id)
+               OR EXISTS (
+                   SELECT 1 FROM public.delivery_send_attempts AS send_attempt
+                   WHERE send_attempt.delivery_id = delivery.id
+                     AND NOT EXISTS (
+                         SELECT 1 FROM public.consignment_dispatch_voids AS void
+                         WHERE void.delivery_id = send_attempt.delivery_id
+                           AND void.fence = send_attempt.fencing_version
+                           AND void.basis IN ($2, $3)))
+               OR NOT EXISTS (
+                   SELECT 1 FROM public.settlement_obligation_fulfillments AS fulfillment
+                   WHERE fulfillment.obligation_id = round_row.obligation_id
+                     AND (fulfillment.execution_state IN ('pending', 'prepared', 'enqueued')
+                          OR (fulfillment.execution_state = 'manual_reconcile'
+                              AND fulfillment.last_error_code = $4)))
+               OR EXISTS (
+                   SELECT 1 FROM public.consignment_dispatch_evidence AS evidence
+                   JOIN public.consignment_dispatch_attempts AS attempt
+                     ON attempt.attempt_id = evidence.attempt_id
+                   WHERE attempt.delivery_id = delivery.id)
+               OR EXISTS (
+                   SELECT 1 FROM public.consignment_return_intakes AS intake
+                   WHERE intake.contract_id = round_row.contract_id
+                     AND intake.obligation_id = round_row.obligation_id)))",
+    ))
+    .bind(contract_id)
+    .bind(VoidBasis::ExecutorNoWrite.as_str())
+    .bind(VoidBasis::ComposeDiscarded.as_str())
+    .bind(VOID_LIMIT_CODE)
+    .fetch_one(&mut *connection)
+    .await?;
+    if !settled {
+        return Ok(false);
+    }
+    // 账本扫描只在其余条件成立后执行。账本没有按目标的索引，借执行者索引
+    // （actor_kind, actor_ref, created_at）收窄：派发族账本行的执行者是固定的寄售服务身份；
+    // 账本时刻取证据事务的开始时刻，可能略早于它指向的起写，所以下界取原件轮与其投递的最早建立
+    // 时刻再留一天余量（尝试 ID 由投递与围栏派生，投递建立之前没有人能指向它）。
+    let since: Option<Timestamp> = sqlx::query_scalar(concat!(
+        "SELECT min(LEAST(round_row.created_at, delivery.created_at)) - interval '1 day' ",
+        original_rounds_sql!(),
+    ))
+    .bind(contract_id)
+    .fetch_one(&mut *connection)
+    .await?;
+    let Some(since) = since else {
+        // 没有原件轮就没有“已作废的起写”可言；调用前提不成立，失败关闭。
+        return Ok(false);
+    };
+    let evidence_commanded: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM public.consignment_commands AS ledger
+             WHERE ledger.actor_kind = $2 AND ledger.actor_ref = $3
+               AND ledger.created_at >= $4
+               AND ledger.operation = $5 AND ledger.target_kind = $6
+               AND ledger.target_id IN (
+                   SELECT attempt.attempt_id
+                   FROM public.consignment_dispatch_attempts AS attempt
+                   JOIN public.settlement_obligations AS obligation
+                     ON obligation.id = attempt.obligation_id
+                   WHERE attempt.contract_id = $1
+                     AND obligation.obligation_kind IN (
+                         'winner_equipment_cod', 'winner_equipment_handoff')))",
+    )
+    .bind(contract_id)
+    .bind(DISPATCH_LEDGER_ACTOR_KIND)
+    .bind(DepositActor::DEPOSIT_SERVICE_REF)
+    .bind(since)
+    .bind(DispatchOperation::RecordEvidence.as_str())
+    .bind(DISPATCH_ATTEMPT_TARGET_KIND)
+    .fetch_one(connection)
+    .await?;
+    Ok(!evidence_commanded)
+}
+
+#[cfg(feature = "test-db")]
+impl crate::database::DatabaseStore {
+    /// 季末例外判据的测试视图：单独求值 `original_never_sent_past_season`，不经退款的其余判定
+    /// （季末退款的证据判据同样要求季末事件，经退款写口看不出本判据自身的季末条件是否生效）。
+    pub async fn test_original_never_sent_past_season(
+        &self,
+        contract_id: Uuid,
+    ) -> Result<bool, auction_application::consignment::ConsignmentError> {
+        let mut connection = self
+            .postgres_pool()
+            .acquire()
+            .await
+            .map_err(|error| WriteError::from(error).into_application())?;
+        original_never_sent_past_season(&mut connection, contract_id)
+            .await
+            .map_err(WriteError::into_application)
+    }
 }
 
 #[cfg(test)]
