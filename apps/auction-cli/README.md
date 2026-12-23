@@ -644,9 +644,9 @@ auction-cli --config-dir /etc/auction settlement release-unsent <DELIVERY_UUID> 
   --confirm 'RELEASE UNSENT FUNDS <DELIVERY_UUID> <FENCE> SYSTEM NOT STARTED REDISPATCH'
 ```
 
-- 适用于带资金占用的卖方货款、买方退款投递，且系统已持久记录这次发送没有开始外写：投递 `failed`，结果元数据的 `write_started` 与 `outcome_unknown` 都是明确的 `false`。命令不接受操作者声明“确未寄出”；结果未知、已有 Sent 观察或退信编号、已被退件案件绑定、由退件案件授权的补寄、异世界付款载体与寄售合同义务都被拒绝。
+- 适用于带资金占用的卖方货款、买方退款投递，且系统已持久记录这次发送没有开始外写：投递 `failed`，结果元数据的 `write_started` 与 `outcome_unknown` 都是明确的 `false`。命令不接受操作者声明“确未寄出”；结果未知、已有 Sent 观察或退信编号、已被退件案件绑定、异世界付款载体与寄售合同义务都被拒绝。由退件案件授权的补寄可以释放，案件随释放链在最终寄出的派发得证后结束。
 - 默认输出 `outcome=preview`：`preview.eligible`、阻断码数组 `preview.blockers`、当前 fencing 版本 `expected_fencing_version`、证明档位 `proof_tier`（只有 `system_not_started`）、义务、分配、金额与释放后授权的派发编号 `next_dispatch_no`。`eligible=true` 时 `execution` 给出确认短语与独立参数数组模板，否则为 `null`；不要把 JSON 交给 shell `eval`。
-- 阻断码闭集：`delivery_not_found`、`unsupported_delivery_scope`、`requires_system_unsent_proof`、`stale_fencing_version`、`remote_reference_present`、`sent_evidence_present`、`return_or_loss_bound`、`return_resend_dispatch`、`requires_exact_unknown_reservation`、`fulfillment_not_current_dispatch`、`requires_funding_account`。预览只是只读投影，资格与版本以执行事务为准。
+- 阻断码闭集：`delivery_not_found`、`unsupported_delivery_scope`、`requires_system_unsent_proof`、`stale_fencing_version`、`remote_reference_present`、`sent_evidence_present`、`return_or_loss_bound`、`requires_exact_unknown_reservation`、`fulfillment_not_current_dispatch`、`requires_funding_account`。预览只是只读投影，资格与版本以执行事务为准。
 - 执行必须同时提供示例中的全部参数；缺参数、零 UUID、非正版本、操作者格式错误或确认短语不匹配在连接数据库前拒绝。
 - 成功输出 `outcome=committed`，`result` 含义务、分配、金额、旧投递退役后的 fencing 版本 `retired_fencing_version` 与授权的派发编号 `released_dispatch_no`；同一 ID 同参数重放输出 `outcome=replayed`，不重复记账。连接或响应错误不能证明未提交：原样重放同一命令 ID 与全部参数；同 ID 换参数被拒绝。
 - 执行后原资金占用恢复为可用，旧投递永久退役为 `failed/funding_released_unsent`，不能再从 Admin 重试、对账或用 `confirm-sent` 确认。义务以下一派发编号由履约 Worker 换新投递重寄给原冻结收件人并重新过资金门；命令成功不代表款项已寄出，这次补寄计入该义务的补寄次数。规则见[docs/guide/settlement.md#未寄出货款与退款的资金占用释放](../../docs/guide/settlement.md#未寄出货款与退款的资金占用释放)。

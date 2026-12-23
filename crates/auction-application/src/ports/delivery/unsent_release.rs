@@ -41,8 +41,6 @@ auction_domain::closed_enum! {
         SentEvidencePresent => "sent_evidence_present",
         /// 投递已被退件案件、资金返还或装备损失绑定。
         ReturnOrLossBound => "return_or_loss_bound",
-        /// 该投递是退件案件授权的补寄：案件只凭这一派发的寄出证明收口，退役它会让案件永久停在待补寄。
-        ReturnResendDispatch => "return_resend_dispatch",
         /// 指向该投递的分配不是恰好一条等额的 unknown 货款或退款占用，或缺少历史绑定。
         RequiresExactUnknownReservation => "requires_exact_unknown_reservation",
         /// 该投递不是义务履约的当前派发，或履约、义务、恢复记录不允许重派。
@@ -144,8 +142,6 @@ pub struct UnsentReleaseSnapshot {
     pub sent_evidence: bool,
     /// 存在绑定该投递的退件案件、资金返还或装备损失。
     pub return_or_loss_bound: bool,
-    /// 该投递的派发由退件案件授权，或有待补寄的退件案件指向履约的当前派发编号。
-    pub return_resend_dispatch: bool,
     /// 恢复记录仍允许该义务执行。
     pub recovery_allows_execution: bool,
     /// 派发历史中履约当前编号登记的投递。
@@ -232,13 +228,7 @@ impl UnsentReleaseSnapshot {
         );
         check(&mut blockers, !self.sent_evidence, UnsentReleaseBlocker::SentEvidencePresent);
         check(&mut blockers, !self.return_or_loss_bound, UnsentReleaseBlocker::ReturnOrLossBound);
-        // 退件案件离开 resend_pending 只认它授权的那一条派发的可信 Sent 证明；释放会把这条派发永久
-        // 退役并换号，案件就没有出口了。这类投递失败关闭，不在本命令范围内（不变量 6）。
-        check(
-            &mut blockers,
-            !self.return_resend_dispatch,
-            UnsentReleaseBlocker::ReturnResendDispatch,
-        );
+        // 退件案件授权的补寄不单独阻断：被释放后案件沿释放链以链尾派发的 Sent 证明收口。
         let allocation = self.exact_unknown_reservation(purpose, credits);
         check(
             &mut blockers,
@@ -453,7 +443,6 @@ mod tests {
             account_status: Some("ready".to_owned()),
             sent_evidence: false,
             return_or_loss_bound: false,
-            return_resend_dispatch: false,
             recovery_allows_execution: true,
             dispatch_delivery_id: Some(DELIVERY),
         }
@@ -525,7 +514,6 @@ mod tests {
             ),
             (B::SentEvidencePresent, Box::new(|s| s.sent_evidence = true)),
             (B::ReturnOrLossBound, Box::new(|s| s.return_or_loss_bound = true)),
-            (B::ReturnResendDispatch, Box::new(|s| s.return_resend_dispatch = true)),
             (
                 B::RequiresExactUnknownReservation,
                 Box::new(|s| s.allocations[0].state = "spent".into()),

@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    FailedPayout, allocation_state, delivery_state, fail_current_dispatch, failed_payout,
-    not_started, release_command, release_entries, seed_mail_session, seed_strict_account,
+    FailedPayout, allocation_state, delivery_state, failed_payout, not_started, release_command,
+    release_entries, seed_mail_session, seed_strict_account,
 };
 use crate::consignment::contracts::fixture::OBLIGATION_2;
 use crate::consignment::ledger136::fixture::seed_purchased;
@@ -171,94 +171,6 @@ async fn postgres_unsent_release_rejects_payment_carrier_delivery() {
         "unknown",
     )
     .await;
-}
-
-/// 退件案件授权的补寄不在范围内：案件只凭它授权的那条派发的 Sent 证明收口，释放会让案件永久停在
-/// resend_pending。首寄按生产端口走到确定失败后，由维护账号补上“首寄被退回、领回、案件授权派发 2”
-/// 的持久事实（退件证据、resend_pending 案件、占用返还、履约换号）；派发 2 的历史行、现金门与未外写
-/// 失败全部走生产端口。
-#[tokio::test]
-async fn postgres_unsent_release_rejects_return_authorized_resend() {
-    let (_database, owner, store) = TestDatabase::owner_runtime().await;
-    let pool = store.postgres_pool();
-    let session = seed_mail_session(pool).await;
-    seed_strict_account(pool).await;
-    let first = failed_payout(&store, &session, 1, not_started(), false).await;
-    let return_mail_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.inbound_mail
-            (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest,
-             received_at, status, decision_code, processed_at, created_at)
-         VALUES ($1, 'main:bot', '781006', 'main', 'delivery', decode(repeat('55', 32), 'hex'),
-                 now(), 'accepted', 'settlement_recovery_returned', now(), now())",
-    )
-    .bind(return_mail_id)
-    .run(owner.postgres_pool(), "写入退件邮件")
-    .await;
-    sqlx::query(
-        "INSERT INTO public.settlement_return_evidence
-            (return_mail_id, match_state, reason_code, obligation_id, delivery_id,
-             previous_execution_state, recorded_at)
-         VALUES ($1, 'fulfillment_terminal', 'returned_assets_match', $2, $3, 'failed', now())",
-    )
-    .bind(return_mail_id)
-    .bind(first.payout.obligation)
-    .bind(first.delivery)
-    .run(owner.postgres_pool(), "写入退件证据")
-    .await;
-    sqlx::query(
-        "INSERT INTO public.settlement_return_cases
-            (return_mail_id, world_id, obligation_id, delivery_id, dispatch_no, status,
-             reason_code, plan, resend_limit, resend_dispatch_no, created_at, updated_at)
-         VALUES ($1, 'main', $2, $3, 1, 'resend_pending', 'returned_assets_match', 'resend',
-                 3, 2, now(), now())",
-    )
-    .bind(return_mail_id)
-    .bind(first.payout.obligation)
-    .bind(first.delivery)
-    .run(owner.postgres_pool(), "写入授权补寄的退件案件")
-    .await;
-    sqlx::query(
-        "UPDATE public.settlement_funding_allocations
-         SET state = 'available', delivery_id = NULL, state_version = state_version + 1
-         WHERE id = $1",
-    )
-    .bind(first.payout.allocation)
-    .run(owner.postgres_pool(), "占用随退件返还")
-    .await;
-    sqlx::query(
-        "UPDATE public.settlement_obligation_fulfillments
-         SET execution_state = 'pending', dispatch_no = 2, delivery_id = NULL,
-             prepare_command_id = NULL, prepare_request_digest = NULL,
-             activate_command_id = NULL, activate_request_digest = NULL,
-             last_error_code = NULL, completed_at = NULL, claim_token = NULL,
-             claimed_at = NULL, claim_expires_at = NULL, next_attempt_at = NULL,
-             retry_count = 0, state_version = state_version + 1
-         WHERE obligation_id = $1",
-    )
-    .bind(first.payout.obligation)
-    .run(owner.postgres_pool(), "履约换到案件授权的派发 2")
-    .await;
-
-    let obligation = first.payout.obligation;
-    let second = fail_current_dispatch(&store, &session, first.payout, not_started(), false).await;
-    let authorized_by: Option<Uuid> = sqlx::query_scalar(
-        "SELECT authorized_by FROM public.settlement_fulfillment_dispatches
-         WHERE obligation_id = $1 AND dispatch_no = 2 AND delivery_id = $2",
-    )
-    .bind(obligation)
-    .bind(second.delivery)
-    .one(pool, "读取补寄派发")
-    .await;
-    assert_eq!(authorized_by, Some(return_mail_id), "派发 2 由退件案件授权");
-    assert_blocked(&store, &second, &["return_resend_dispatch"], "unknown").await;
-    let case_status: String = sqlx::query_scalar(
-        "SELECT status FROM public.settlement_return_cases WHERE return_mail_id = $1",
-    )
-    .bind(return_mail_id)
-    .one(pool, "读取案件")
-    .await;
-    assert_eq!(case_status, "resend_pending", "案件仍指向未被退役的派发 2");
 }
 
 /// 寄售合同义务不在本命令范围内（寄售派发轮有自己的状态机）。用寄售夹具按真实写序造出已购的 main

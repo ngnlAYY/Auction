@@ -32,6 +32,7 @@ use crate::support::query_ext::{FetchExt, RunExt};
 mod admission;
 mod migration;
 mod release;
+mod return_chain;
 
 /// `insert_sale` 写入的卖方货款金额。
 const AMOUNT: i64 = 90;
