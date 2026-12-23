@@ -10,6 +10,7 @@ mod evidence;
 mod handoff;
 #[cfg(test)]
 mod tests;
+mod void;
 
 use std::sync::Arc;
 
@@ -30,3 +31,4 @@ impl DispatchService {
 pub use certify::certify_cod_command;
 pub use evidence::RecordEvidenceInput;
 pub use handoff::ProveHandoffInput;
+pub use void::void_attempt_command;

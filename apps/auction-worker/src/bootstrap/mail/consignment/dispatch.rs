@@ -7,8 +7,9 @@
 //! - 现金轮（载体 1 Credit + COD P+1、卖款 S、退款 P）与原件轮走同一 executor：在同一独占会话里取
 //!   新鲜资金证据并核对认证 UID 等于成交冻结的资金 UID；缺冻结资金 UID 或记账方式时不发。证据随
 //!   准备交给起写事务，由资金 owner 核对余额，不满足整笔回滚、零许可。
-//! - `execute` 只有“已证明”与“未知”两种结论，句柄不符、许可不符、写入失败一律未知，绝不重发；
-//!   本适配器从不返回错误，许可在本次调用里被消费。
+//! - `execute` 的结论是“已证明”“未写信”（传输证明没有任何写信页请求越过发出边界，原样转交 executor
+//!   作废这次起写）或“未知”；句柄不符与其余失败一律未知，绝不重发；本适配器从不返回错误，许可在
+//!   本次调用里被消费。
 //!
 //! 收件人、正文与装备编号只进入本次请求，日志只记固定分类码。
 
@@ -89,6 +90,9 @@ impl DispatchTransport for MoogleMailDispatchTransport {
                         validator_version: sent.validator_version.to_owned(),
                         evidence_digest: sent.evidence_digest,
                     })
+                }
+                ConsignmentDispatchOutcome::NotWritten(code) => {
+                    DispatchExecution::NotWritten { code }
                 }
                 ConsignmentDispatchOutcome::Unknown => DispatchExecution::Unknown,
             })

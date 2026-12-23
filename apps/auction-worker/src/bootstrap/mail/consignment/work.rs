@@ -64,6 +64,21 @@ impl DispatchWorkSource for StoreDispatchWork {
             })
         })
     }
+
+    fn defer<'a>(
+        &'a self,
+        work: &'a DispatchWork,
+        code: &'static str,
+        penalize: bool,
+    ) -> ConsignmentFuture<'a, bool> {
+        Box::pin(self.store.defer_dispatch_obligation(
+            work.obligation_id,
+            work.claim_token,
+            work.claim_fencing,
+            code,
+            penalize,
+        ))
+    }
 }
 
 /// 补寄待办来源：已排队、尚未建轮的补寄处置，连同新轮已备好的投递与冻结身份。

@@ -2,7 +2,7 @@
 
 use super::commands::{
     AttemptReceipt, AuthorizeDispatch, EvidenceReceipt, HandoffReceipt, MarkWriteStarted,
-    ProveHandoff, RecordEvidence, RoundReceipt, StartAttempt,
+    ProveHandoff, RecordEvidence, RoundReceipt, StartAttempt, VoidAttempt, VoidReceipt,
 };
 use crate::ports::consignment::deposit::WriteStartOutcome;
 use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
@@ -45,6 +45,14 @@ pub trait DispatchStore: Send + Sync {
     ///
     /// 缺省实现失败关闭：不支持确领证明的写端不得放行卖款。
     fn prove_handoff(&self, _command: ProveHandoff) -> ConsignmentFuture<'_, HandoffReceipt> {
+        Box::pin(async { Err(ConsignmentError::Unavailable) })
+    }
+
+    /// 作废一次“已起写但系统证明未写信”的尝试：同事务追加作废事实、把投递退回待领取并给履约行写
+    /// 退避（累计到上限转人工）。只接受原件腿与系统证明；同命令同摘要返回原事实，异摘要冲突。
+    ///
+    /// 缺省实现失败关闭：不支持作废的写端一律“不可用”，调用方有界重试后按结果未知收口、绝不重发。
+    fn void_attempt(&self, _command: VoidAttempt) -> ConsignmentFuture<'_, VoidReceipt> {
         Box::pin(async { Err(ConsignmentError::Unavailable) })
     }
 }

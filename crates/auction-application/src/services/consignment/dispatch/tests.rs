@@ -155,3 +155,37 @@ fn write_start_digest_binds_the_credential_but_keeps_the_command_identity() {
     assert_ne!(none_hash, some_hash);
     assert_ne!(some_hash, other_hash);
 }
+
+#[test]
+fn void_command_identity_is_stable_per_attempt_and_basis_and_the_digest_tracks_the_code() {
+    use crate::ports::consignment::VoidBasis;
+
+    let attempt = AttemptKey { delivery_id: id(50), fence: 1 };
+    let first = encoding::void_attempt(&attempt, VoidBasis::ExecutorNoWrite, "account_busy");
+    // 同一尝试同一依据同一原因码：每次重试都是同一命令、同一请求（提交结果未知后原样重放）。
+    assert_eq!(first, encoding::void_attempt(&attempt, VoidBasis::ExecutorNoWrite, "account_busy"));
+    // 反例：换原因码保持命令 ID、改变摘要（存储判冲突）；换依据或换 fence 是另一条命令。
+    let other_code = encoding::void_attempt(&attempt, VoidBasis::ExecutorNoWrite, "not_observed");
+    assert_eq!(other_code.0, first.0);
+    assert_ne!(other_code.1, first.1);
+    let other_basis = encoding::void_attempt(&attempt, VoidBasis::ComposeDiscarded, "account_busy");
+    assert_ne!(other_basis.0, first.0);
+    let next_fence = AttemptKey { delivery_id: id(50), fence: 2 };
+    let next = encoding::void_attempt(&next_fence, VoidBasis::ExecutorNoWrite, "account_busy");
+    assert_ne!(next.0, first.0);
+    // 与起写命令不同名：作废不会撞上同一尝试的 `mark_write_started`。
+    assert_ne!(first.0, encoding::mark_write_started(&attempt, id(60), None).0);
+}
+
+#[test]
+fn a_store_without_void_support_fails_closed() {
+    use crate::ports::consignment::VoidBasis;
+
+    let attempt = AttemptKey { delivery_id: id(50), fence: 1 };
+    let service = service(Vec::new());
+    assert_eq!(
+        block_on(service.void_attempt(attempt, VoidBasis::ExecutorNoWrite, "account_busy", None))
+            .expect_err("缺省实现不作废"),
+        ConsignmentError::Unavailable
+    );
+}

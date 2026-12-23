@@ -2,8 +2,11 @@
 //! 会话里做 compose 干净预检、取得写前 Sent 基线并给出凭据绑定；持久起写拿到一次性许可后，只用这份
 //! 会话与基线写一次，并以发后 Sent 差异证明结果。
 //!
-//! 不变量 4、6、7：本入口不重试、不重发；写入一旦开始而结果无法证明、远端明确拒绝、许可与准备不符，
-//! 一律返回 [`ConsignmentDispatchOutcome::Unknown`]（持久起写已提交，结论交人工核对，绝不再写）。
+//! 不变量 4、6、7：本入口不重试、不重发；写入一旦开始而结果无法证明、远端明确拒绝，一律返回
+//! [`ConsignmentDispatchOutcome::Unknown`]（持久起写已提交，结论交人工核对，绝不再写）。只有客户端自身
+//! 能证明本次许可没有让任何写信页请求越过发出边界时才返回 [`ConsignmentDispatchOutcome::NotWritten`]：
+//! 执行前的提前返回、初始写信页预检不成立、没有任何 POST 发出的失败，以及只可能出自装备准备阶段
+//! （Armory 定位、取出仓库、解锁，写信页零写）的失败。超时（Future 被放弃）不采信任何分类。
 //! 冻结 Credits 大于零的现金轮（载体 1、卖款 S、退款 P）另在同一独占会话里取新鲜资金证据（见 `cash`）：
 //! 认证 UID 必须等于成交冻结的资金 UID，取不到、不新鲜或 UID 不符都在准备阶段失败关闭、零 POST；证据随
 //! 准备交给起写事务，由资金 owner 按通用现金门核对余额。Credits 与 COD、附件一样进入请求摘要，并由发后
@@ -24,7 +27,8 @@ use crate::clients::mooglemail::parser::canonical_mail_body_digest;
 use crate::clients::mooglemail::protocol::{valid_decimal_id, valid_line};
 use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
 use crate::clients::mooglemail::{
-    MoogleMailMessageFields, MoogleMailSendOutcome, MoogleMailSendRequest, MoogleMailWorld,
+    MoogleMailError, MoogleMailMessageFields, MoogleMailOperation, MoogleMailSendOutcome,
+    MoogleMailSendRequest, MoogleMailWorld,
 };
 
 mod cash;
@@ -127,8 +131,33 @@ pub struct ConsignmentDispatchSent {
 pub enum ConsignmentDispatchOutcome {
     /// 新增 Sent 邮件已按实际请求核实。
     Proven(ConsignmentDispatchSent),
-    /// 结果无法证明（含写前失败、远端拒绝与许可不符）：调用方不得重发。
+    /// 本次许可没有让任何写信页请求越过发出边界（客户端自身的证明）；携带固定原因码。调用方可据此
+    /// 作废这次起写，仍不得凭本结论直接重发。
+    NotWritten(&'static str),
+    /// 结果无法证明（含写入开始后的失败、远端拒绝与超时）：调用方不得重发。
     Unknown,
+}
+
+/// 发送失败是否证明写信页零写；是则给出原因码。
+///
+/// 不变量 4、6：只认客户端错误自身携带的事实。
+/// - `!write_started()`：没有任何 POST 越过发出边界（排队阶段的入口预检、账号忙、请求门、构建请求失败，
+///   或纯读取失败）；任一先前 POST 成功后的失败都已被发送编排改写为已起写。
+/// - 操作属于库存读取、取出仓库或解锁：发送路径上这三种操作只出现在写信页任何暂存 POST 之前的装备准备
+///   阶段，装备仍在 Bot 库存（至多已被取出仓库或解锁，这两步幂等），没有草稿、没有邮件。
+///
+/// 其余（刷新写信页、暂存、发送、发后证明）一律不是零写证明。
+fn not_written_code(error: &MoogleMailError) -> Option<&'static str> {
+    if !error.write_started() {
+        return Some(error.category.as_str());
+    }
+    matches!(
+        error.operation,
+        MoogleMailOperation::Inventory
+            | MoogleMailOperation::EquipmentUnstore
+            | MoogleMailOperation::EquipmentUnlock
+    )
+    .then_some("armory_phase_failed")
 }
 
 impl MoogleMailDeliveryTransport {
@@ -216,7 +245,7 @@ impl MoogleMailDeliveryTransport {
         })
     }
 
-    /// 以一次性许可写一次并读发后 Sent 证明；许可以值移入，结论只有“已证明”与“未知”。
+    /// 以一次性许可写一次并读发后 Sent 证明；许可以值移入，结论是“已证明”“未写信”或“未知”。
     pub async fn execute_consignment_dispatch(
         &self,
         prepared: PreparedConsignmentDispatch,
@@ -232,24 +261,24 @@ impl MoogleMailDeliveryTransport {
             cash_evidence,
         } = prepared;
         let world = request.world;
-        // 现金轮的证据必须已交给起写事务核对；执行阶段仍持有它说明调用方绕过了
-        // `take_cash_evidence`，不写、按未知交人工核对。
+        // 以下四个提前返回都在发信之前：本次许可零请求，按“未写信”交调用方作废这次起写。
+        // 现金轮的证据必须已交给起写事务核对；执行阶段仍持有它说明调用方绕过了 `take_cash_evidence`。
         if request.credits > 0 && cash_evidence.is_some() {
             tracing::warn!(
                 world = world.as_str(),
                 code = "cash_evidence_not_consumed",
                 "寄售派发现金证据未交起写核对，不写入"
             );
-            return ConsignmentDispatchOutcome::Unknown;
+            return ConsignmentDispatchOutcome::NotWritten("cash_evidence_not_consumed");
         }
-        // 许可只对准备时的同一投递与 fence 有效；不符时不写，但持久起写已提交，只能交人工核对。
+        // 许可只对准备时的同一投递与 fence 有效；不符时不写。
         if permit.delivery_id() != delivery_id || permit.fence() != fence {
             tracing::warn!(
                 world = world.as_str(),
                 code = "permit_mismatch",
                 "寄售派发许可与准备不符，不写入"
             );
-            return ConsignmentDispatchOutcome::Unknown;
+            return ConsignmentDispatchOutcome::NotWritten("permit_mismatch");
         }
         if prepared_credential.as_ref() != permit.credential() {
             tracing::warn!(
@@ -257,15 +286,15 @@ impl MoogleMailDeliveryTransport {
                 code = "permit_credential_mismatch",
                 "寄售派发许可凭据与准备会话不符，不写入"
             );
-            return ConsignmentDispatchOutcome::Unknown;
+            return ConsignmentDispatchOutcome::NotWritten("permit_credential_mismatch");
         }
         if Instant::now() >= deadline {
             tracing::warn!(
                 world = world.as_str(),
                 code = "send_deadline_expired",
-                "寄售派发达到租约截止，停止写入并转人工核对"
+                "寄售派发达到租约截止，停止写入"
             );
-            return ConsignmentDispatchOutcome::Unknown;
+            return ConsignmentDispatchOutcome::NotWritten("send_deadline_expired");
         }
         let digest = request_digest(&request);
         match tokio::time::timeout_at(
@@ -284,6 +313,15 @@ impl MoogleMailDeliveryTransport {
                     evidence_digest,
                 })
             }
+            // 初始写信页不干净或不可解析：发生在装备准备与任何 POST 之前，零写。
+            Ok(Ok(MoogleMailSendOutcome::PreflightUnproven { .. })) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "compose_preflight_unproven",
+                    "寄售派发写信页预检未通过，未写入"
+                );
+                ConsignmentDispatchOutcome::NotWritten("compose_preflight_unproven")
+            }
             Ok(Ok(_)) => {
                 tracing::warn!(
                     world = world.as_str(),
@@ -293,13 +331,18 @@ impl MoogleMailDeliveryTransport {
                 ConsignmentDispatchOutcome::Unknown
             }
             Ok(Err(error)) => {
+                let not_written = not_written_code(&error);
                 tracing::warn!(
                     world = world.as_str(),
                     code = error.category.as_str(),
                     write_started = error.write_started(),
+                    not_written = not_written.is_some(),
                     "寄售派发写入失败或结果无法证明"
                 );
-                ConsignmentDispatchOutcome::Unknown
+                not_written.map_or(
+                    ConsignmentDispatchOutcome::Unknown,
+                    ConsignmentDispatchOutcome::NotWritten,
+                )
             }
             Err(elapsed) => {
                 tracing::warn!(

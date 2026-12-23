@@ -1,8 +1,9 @@
 //! 尝试登记与首次起写：冻结 Send 身份，持久提交 `write_started` 之后才可 POST。
 //!
-//! 保护不变量 2、4、5：每个投递至多一条成功起写（`delivery_send_attempts` 的存在即起写事实），
-//! 起写事务在投递行锁下复验当前 claim、fence 与锁后时钟，旧 fence 与过租只得到确定拒绝，
-//! 已起写的投递无论新 fence、新命令 ID 还是重放都只得到“已提交”，永远不再产生 POST 许可。
+//! 保护不变量 2、4、5：每个投递至多一条未作废的起写；作废只来自 `consignment_dispatch_voids`，其写端
+//! 只接受系统证明，不接受超时、余额或人工推断。起写事务在投递行锁下复验当前 claim、fence 与锁后时钟，
+//! 旧 fence 与过租只得到确定拒绝；存在未作废起写的投递无论新 fence、新命令 ID 还是重放都只得到
+//! “已提交”，不再产生 POST 许可。
 //! 锁序见 `docs/contracts/database.md` 的“派发锁序”；写序与既有拍卖的 `persist_sending` 同构：
 //! `claimed→sending` → 追加冻结尝试 → 审计。寄售另在同事务登记 `consignment_dispatch_attempts`，
 //! 原件腿并把 position 推进到 `in_transit`。
@@ -30,6 +31,7 @@ use super::ledger::{
 };
 use super::lock_order::{lock_listing_and_position, read_by_delivery};
 use super::round::{StoredRound, load_by_delivery, load_by_round_id};
+use super::void::live_start;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
@@ -306,21 +308,10 @@ pub(super) async fn mark_write_started_in_tx(
     let Some(delivery) = load_delivery(tx.connection(), delivery_id, true).await? else {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     };
-    let started: Option<(Uuid, i64)> = sqlx::query_as(
-        "SELECT attempt_id, fence FROM public.consignment_dispatch_attempts
-         WHERE delivery_id = $1 ORDER BY fence LIMIT 1",
-    )
-    .bind(delivery_id)
-    .fetch_optional(tx.connection())
-    .await?;
-    let send_attempted: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM public.delivery_send_attempts WHERE delivery_id = $1)",
-    )
-    .bind(delivery_id)
-    .fetch_one(tx.connection())
-    .await?;
+    // 已作废的起写不再占用一次性许可；不经寄售端口的起写在 `live_start` 内失败关闭。
+    let started = live_start(tx.connection(), delivery_id).await?;
     let decision = decide_write_start(&WriteStartFacts {
-        already_started: send_attempted,
+        already_started: started.is_some(),
         claim: delivery.claim_facts()?,
         request_fence: command.attempt.fence,
         request_claim_token: command.claim_token,
@@ -334,7 +325,7 @@ pub(super) async fn mark_write_started_in_tx(
             insert_rejection(tx.connection(), &ledger, rejection).await
         }
         WriteStartDecision::Already => {
-            // 已有起写但没有寄售尝试行（不经本端口的起写）：无法给出原 attempt，保守地不发许可。
+            // 判定与事实不一致时保守地不发许可。
             let Some((existing_attempt, existing_fence)) = started else {
                 return Err(WriteError::invariant("consignment_dispatch_attempt_missing"));
             };

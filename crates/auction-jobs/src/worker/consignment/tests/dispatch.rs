@@ -3,18 +3,23 @@
 //!
 //! 替身把“数据库”放在共享的 `Ledger` 里，不同 runtime 实例看到同一份持久事实，模拟重启。
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use auction_application::consignment::{
     AttemptReceipt, AuthorizeDispatch, ConsignmentError, ConsignmentFuture, DispatchService,
     DispatchStore, EvidenceReceipt, MarkWriteStarted, PostPermit, RecordEvidence, RoundReceipt,
-    ScanCursor, ScanPage, StartAttempt, StartReceipt, WriteStartOutcome,
+    ScanCursor, ScanPage, StartAttempt, StartReceipt, VoidAttempt, VoidBasis, VoidReceipt,
+    WriteStartOutcome,
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
-use auction_application::operations::ExternalWriteLifecycle;
+use auction_application::operations::{
+    CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
+    ExternalWriteActivityPort, ExternalWriteLifecycle,
+};
 use auction_domain::World;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
@@ -46,6 +51,22 @@ struct Ledger {
     /// 衔接看到的是旧视图：投递已在 sending 仍按原尝试键与 token 给出租约。
     stale_lease: AtomicBool,
     rounds: Mutex<HashSet<Uuid>>,
+    /// 每次释放与退避的 `(原因码, 是否计退避)`。
+    defers: Mutex<Vec<(&'static str, bool)>>,
+    /// 释放自身的结果；缺省为成功。
+    defer_result: Mutex<Option<Result<bool, ConsignmentError>>>,
+    /// 给定时衔接直接返回它。
+    lease: Mutex<Option<Result<DispatchLease, ConsignmentError>>>,
+    /// 传输暂不可发（准备返回空）。
+    not_ready: AtomicBool,
+    start_attempt_error: Mutex<Option<ConsignmentError>>,
+    write_start_error: Mutex<Option<ConsignmentError>>,
+    /// 收到的作废命令，按调用顺序。
+    voids: Mutex<Vec<VoidAttempt>>,
+    /// 作废调用依次得到的结果；用完后一律成功。
+    void_script: Mutex<VecDeque<Result<VoidReceipt, ConsignmentError>>>,
+    /// 关键外写守卫被报告“已完成”的次数。
+    completed: AtomicUsize,
 }
 
 impl Ledger {
@@ -79,7 +100,11 @@ impl DispatchStore for Store {
     }
 
     fn start_attempt(&self, command: StartAttempt) -> ConsignmentFuture<'_, AttemptReceipt> {
+        let refused = *self.0.start_attempt_error.lock().unwrap();
         Box::pin(async move {
+            if let Some(error) = refused {
+                return Err(error);
+            }
             Ok(AttemptReceipt {
                 command_id: command.command_id,
                 attempt_id: Uuid::nil(),
@@ -92,6 +117,9 @@ impl DispatchStore for Store {
         &self,
         command: MarkWriteStarted,
     ) -> ConsignmentFuture<'_, WriteStartOutcome> {
+        if let Some(error) = *self.0.write_start_error.lock().unwrap() {
+            return Box::pin(async move { Err(error) });
+        }
         let receipt = StartReceipt::started(
             command.command_id,
             Uuid::nil(),
@@ -119,6 +147,22 @@ impl DispatchStore for Store {
             async move { Ok(EvidenceReceipt { command_id: command.command_id, replayed: false }) },
         )
     }
+
+    fn void_attempt(&self, command: VoidAttempt) -> ConsignmentFuture<'_, VoidReceipt> {
+        self.0.voids.lock().unwrap().push(command);
+        let result =
+            self.0.void_script.lock().unwrap().pop_front().unwrap_or(Ok(VoidReceipt::Voided {
+                attempt_id: Uuid::nil(),
+                escalated: false,
+                replayed: false,
+            }));
+        if result.is_ok() {
+            // 作废提交：投递回到待领取，可用新 fence 重新起写。
+            self.0.sending.store(false, Ordering::SeqCst);
+            self.0.record("void");
+        }
+        Box::pin(async move { result })
+    }
 }
 
 /// 最坏情况的来源：同一义务一直可领取；只有投递状态决定能否衔接。
@@ -129,7 +173,21 @@ impl DispatchWorkSource for Source {
         Box::pin(async { Ok(Some(work())) })
     }
 
+    fn defer<'a>(
+        &'a self,
+        _work: &'a DispatchWork,
+        code: &'static str,
+        penalize: bool,
+    ) -> ConsignmentFuture<'a, bool> {
+        self.0.defers.lock().unwrap().push((code, penalize));
+        let result = self.0.defer_result.lock().unwrap().unwrap_or(Ok(true));
+        Box::pin(async move { result })
+    }
+
     fn lease_round<'a>(&'a self, _work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
+        if let Some(scripted) = *self.0.lease.lock().unwrap() {
+            return Box::pin(async move { scripted });
+        }
         let sending = self.0.sending.load(Ordering::SeqCst);
         let lease = if sending && self.0.stale_lease.load(Ordering::SeqCst) {
             let fence = self.0.fence.load(Ordering::SeqCst);
@@ -154,6 +212,8 @@ impl DispatchWorkSource for Source {
 enum Remote {
     Proven,
     Unknown,
+    /// 传输证明没有任何写信页请求发出。
+    NotWritten,
     /// POST 已发出，进程在读 Sent 之前崩溃。
     Crash,
 }
@@ -170,6 +230,9 @@ impl DispatchTransport for Transport {
         _attempt: AttemptKey,
         _claim_token: Uuid,
     ) -> ConsignmentFuture<'a, Option<PreparedDispatch>> {
+        if self.ledger.not_ready.load(Ordering::SeqCst) {
+            return Box::pin(async { Ok(None) });
+        }
         Box::pin(async {
             Ok(Some(PreparedDispatch {
                 credential: DeliverySendCredentialBinding {
@@ -200,6 +263,9 @@ impl DispatchTransport for Transport {
                     evidence_digest: [7; 32],
                 })),
                 Remote::Unknown => Ok(DispatchExecution::Unknown),
+                Remote::NotWritten => {
+                    Ok(DispatchExecution::NotWritten { code: "compose_preflight_unproven" })
+                }
                 Remote::Crash => std::future::pending().await,
             }
         })
@@ -329,6 +395,182 @@ async fn restart_after_a_crash_mid_post_never_posts_again() {
     drain.send_replace(true);
     restarted.await.unwrap();
     assert_eq!(ledger.events(), ["write_started", "post"], "重启后不得重复外写");
+}
+
+/// 只计“已完成”次数的关键外写守卫：登记总是放行。
+struct Completions(Arc<Ledger>);
+
+impl ExternalWriteActivityPort for Completions {
+    fn enter_critical(&self) -> bool {
+        true
+    }
+
+    fn complete(&self) {
+        self.0.completed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn poll_cancelled(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Pending
+    }
+
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+impl ExternalWriteActivityFactory for Completions {
+    fn activity(&self, _: CriticalWriteKind) -> ExternalWriteActivity {
+        ExternalWriteActivity::new(Arc::new(Completions(self.0.clone())))
+    }
+}
+
+/// 以计数守卫跑一轮。
+async fn guarded_round(
+    ledger: &Arc<Ledger>,
+    remote: Remote,
+) -> Result<DispatchRound, ConsignmentError> {
+    let lifecycle = ExternalWriteLifecycle::new(Arc::new(Completions(ledger.clone())));
+    executor(ledger, remote).run_once_with_lifecycle(&lifecycle).await
+}
+
+fn defers(ledger: &Ledger) -> Vec<(&'static str, bool)> {
+    ledger.defers.lock().unwrap().clone()
+}
+
+/// 不变量 4、5（R18）：领取之后、起写提交之前的每个失败出口都释放履约 claim 并计退避，零起写、零 POST；
+/// 反例：别人持有、已终结、起写提交结果未知与起写之后的结果都不释放。
+#[tokio::test]
+async fn failures_before_write_start_release_the_claim_with_backoff_and_later_ones_never_do() {
+    let scripted = |lease: Result<DispatchLease, ConsignmentError>| {
+        let ledger = Arc::new(Ledger::default());
+        *ledger.lease.lock().unwrap() = Some(lease);
+        ledger
+    };
+    // 衔接被拒：失败关闭并退避。
+    let ledger = scripted(Ok(DispatchLease::Rejected));
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(DispatchRound::Closed));
+    assert_eq!(defers(&ledger), [("dispatch_lease_rejected", true)]);
+    // 衔接时存储不可用：先释放再原样上抛，循环照旧全局退避。
+    let ledger = scripted(Err(ConsignmentError::Unavailable));
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Err(ConsignmentError::Unavailable));
+    assert_eq!(defers(&ledger), [("consignment_unavailable", true)]);
+    // 反例：别人持有或已终结不算这项义务的失败。
+    for (lease, round) in [
+        (DispatchLease::Busy, DispatchRound::Deferred),
+        (DispatchLease::Settled, DispatchRound::Closed),
+    ] {
+        let ledger = scripted(Ok(lease));
+        assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(round));
+        assert!(defers(&ledger).is_empty());
+    }
+
+    // 传输暂不可发。
+    let ledger = Arc::new(Ledger::default());
+    ledger.not_ready.store(true, Ordering::SeqCst);
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(DispatchRound::Deferred));
+    assert_eq!(defers(&ledger), [("dispatch_not_ready", true)]);
+    // 登记尝试被确定拒绝：只延后这一项；释放自身失败或 claim 已不归本次领取都不改变结论。
+    for defer_result in [Ok(true), Ok(false), Err(ConsignmentError::Unavailable)] {
+        let ledger = Arc::new(Ledger::default());
+        *ledger.start_attempt_error.lock().unwrap() = Some(ConsignmentError::LeaseLost);
+        *ledger.defer_result.lock().unwrap() = Some(defer_result);
+        assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(DispatchRound::Deferred));
+        assert_eq!(defers(&ledger), [("lease_lost", true)]);
+        assert!(ledger.events().is_empty());
+    }
+    // 起写被确定拒绝。
+    let ledger = Arc::new(Ledger::default());
+    *ledger.write_start_error.lock().unwrap() = Some(ConsignmentError::ConditionNotMet);
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(DispatchRound::Deferred));
+    assert_eq!(defers(&ledger), [("condition_not_met", true)]);
+    assert!(ledger.events().is_empty());
+
+    // 反例：起写提交结果未知可能已进入 sending，绝不释放。
+    let ledger = Arc::new(Ledger::default());
+    *ledger.write_start_error.lock().unwrap() = Some(ConsignmentError::OutcomeUnknown);
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Err(ConsignmentError::OutcomeUnknown));
+    assert!(defers(&ledger).is_empty());
+    // 反例：起写之后的已证、未知都不释放。
+    for remote in [Remote::Proven, Remote::Unknown] {
+        let ledger = Arc::new(Ledger::default());
+        guarded_round(&ledger, remote).await.unwrap();
+        assert!(defers(&ledger).is_empty());
+        assert_eq!(ledger.completed.load(Ordering::SeqCst), 1);
+    }
+}
+
+/// 不变量 1、4（G16）：传输证明零写时以执行器零写依据作废本次起写，带上持有的投递租约 token；作废
+/// 提交后同一封信以新 fence 重新起写，恰好再发一次。
+#[tokio::test]
+async fn a_proven_zero_write_voids_the_attempt_and_the_retry_posts_with_a_new_fence() {
+    let ledger = Arc::new(Ledger::default());
+    assert_eq!(guarded_round(&ledger, Remote::NotWritten).await, Ok(DispatchRound::Voided));
+    assert_eq!(ledger.events(), ["write_started", "post", "void"]);
+    let voids = ledger.voids.lock().unwrap().clone();
+    assert_eq!(voids.len(), 1);
+    assert_eq!(voids[0].attempt, AttemptKey { delivery_id: DELIVERY, fence: 1 });
+    assert_eq!(voids[0].basis, VoidBasis::ExecutorNoWrite);
+    assert_eq!(voids[0].basis_code, "compose_preflight_unproven");
+    assert_eq!(voids[0].holder_claim_token, Some(Uuid::from_u128(1)));
+    assert_eq!(ledger.completed.load(Ordering::SeqCst), 1);
+    assert!(defers(&ledger).is_empty(), "退避由作废事务写入，执行器不再另行释放");
+
+    assert_eq!(guarded_round(&ledger, Remote::Proven).await, Ok(DispatchRound::Sent));
+    assert_eq!(
+        ledger.events(),
+        ["write_started", "post", "void", "write_started", "post", "evidence"]
+    );
+    assert_eq!(ledger.fence.load(Ordering::SeqCst), 2);
+}
+
+/// 不变量 1、4（G16）：作废提交失败只用同一命令 ID、同一请求有界重试；有结论之后才报告关键外写完成。
+#[tokio::test(start_paused = true)]
+async fn void_commit_retries_with_the_same_command_and_never_falls_back_to_a_resend() {
+    let voided =
+        || Ok(VoidReceipt::Voided { attempt_id: Uuid::nil(), escalated: false, replayed: true });
+    let script = |results: Vec<Result<VoidReceipt, ConsignmentError>>| {
+        let ledger = Arc::new(Ledger::default());
+        *ledger.void_script.lock().unwrap() = results.into();
+        ledger
+    };
+    // 第一次回包丢失、第二次重放得到原结果。
+    let ledger = script(vec![Err(ConsignmentError::Unavailable), voided()]);
+    assert_eq!(guarded_round(&ledger, Remote::NotWritten).await, Ok(DispatchRound::Voided));
+    let voids = ledger.voids.lock().unwrap().clone();
+    assert_eq!(voids.len(), 2);
+    assert_eq!(voids[0], voids[1], "重试必须是同一命令 ID、同一请求摘要");
+    assert_eq!(ledger.completed.load(Ordering::SeqCst), 1);
+
+    // 反例：有界重试内始终没有结论 → 结果未知，不报告完成，也不释放、不重发。
+    let ledger = script(vec![
+        Err(ConsignmentError::Unavailable),
+        Err(ConsignmentError::OutcomeUnknown),
+        Err(ConsignmentError::Unavailable),
+        Err(ConsignmentError::Unavailable),
+        Err(ConsignmentError::Unavailable),
+    ]);
+    assert_eq!(guarded_round(&ledger, Remote::NotWritten).await, Ok(DispatchRound::Unknown));
+    let voids = ledger.voids.lock().unwrap().clone();
+    assert_eq!(voids.len(), 5);
+    assert!(voids.iter().all(|void| *void == voids[0]));
+    assert_eq!(ledger.completed.load(Ordering::SeqCst), 0);
+    assert!(defers(&ledger).is_empty());
+    assert_eq!(ledger.events(), ["write_started", "post"]);
+
+    // 反例：确定拒绝（现金腿、租约 token 不符）只调用一次，按未知收口。
+    let ledger = script(vec![Err(ConsignmentError::LeaseLost)]);
+    assert_eq!(guarded_round(&ledger, Remote::NotWritten).await, Ok(DispatchRound::Unknown));
+    assert_eq!(ledger.voids.lock().unwrap().len(), 1);
+    assert_eq!(ledger.completed.load(Ordering::SeqCst), 1);
+    assert_eq!(ledger.events(), ["write_started", "post"]);
+
+    // 反例：结果未知与达到租约截止（Future 被放弃）都不调用作废。
+    for remote in [Remote::Unknown, Remote::Crash] {
+        let ledger = Arc::new(Ledger::default());
+        assert_eq!(guarded_round(&ledger, remote).await, Ok(DispatchRound::Unknown));
+        assert!(ledger.voids.lock().unwrap().is_empty());
+        assert_eq!(ledger.events(), ["write_started", "post"]);
+    }
 }
 
 /// 只返回给定补寄待办的来源。

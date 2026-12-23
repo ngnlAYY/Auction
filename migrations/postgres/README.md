@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000171`（`consignment_sale_pending_exits`，`breaking`：寄售 `sale_pending` 的退款退回、季末与灭失出边，以及季末关闭待寄挂单时取消预约），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000172`（`consignment_dispatch_voids`，`compatible`：只新增寄售派发作废事实表与它自身的守卫），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

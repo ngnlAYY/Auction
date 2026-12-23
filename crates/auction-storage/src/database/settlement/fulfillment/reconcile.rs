@@ -229,6 +229,57 @@ pub(crate) async fn manual_reconcile_in_transaction(
     .map_err(map_storage_error)
 }
 
+/// 调用方已持履约行锁、但不持有（也不要求）存活 claim 时转人工复核。
+///
+/// 保护不变量 2、6、8：以 `state_version` 比较代替 claim 核对，行在锁后已被别人推进时零更新并失败，
+/// 调用方整笔回滚；只接受尚未终结的执行状态，终态不被覆盖。审计与状态变更同事务追加。
+pub(crate) async fn manual_reconcile_locked_in_transaction(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    obligation_id: SettlementObligationId,
+    expected_state_version: u64,
+    failure_code: &str,
+) -> Result<(), auction_application::core::RepositoryError> {
+    let Ok(state_version) = i64::try_from(expected_state_version) else {
+        return Err(repository_error("结算履约状态版本超出数据库范围"));
+    };
+    let audit_id = Uuid::new_v4();
+    let updated = sqlx::query(
+        r#"UPDATE public.settlement_obligation_fulfillments
+               SET execution_state = 'manual_reconcile',
+                   claim_token = NULL,
+                   claimed_at = NULL,
+                   claim_expires_at = NULL,
+                   completed_at = statement_timestamp(),
+                   state_version = state_version + 1,
+                   next_attempt_at = NULL,
+                   last_error_code = $1,
+                   updated_at = statement_timestamp()
+               WHERE obligation_id = $2
+                 AND execution_state IN ('pending', 'prepared', 'enqueued')
+                 AND state_version = $3
+               RETURNING updated_at, claim_fencing"#,
+    )
+    .bind(failure_code)
+    .bind(obligation_id.as_uuid())
+    .bind(state_version)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(map_storage_error)?;
+    let row = updated.ok_or_else(|| repository_error("结算履约转人工时状态版本已变化"))?;
+    let updated_at: Timestamp = row.try_get("updated_at").map_err(map_storage_error)?;
+    let claim_fencing: i64 = row.try_get("claim_fencing").map_err(map_storage_error)?;
+    append_manual_reconcile_audit(
+        transaction,
+        audit_id,
+        obligation_id,
+        claim_fencing,
+        failure_code,
+        updated_at,
+    )
+    .await
+    .map_err(map_storage_error)
+}
+
 async fn finalize_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &SettlementFulfillmentClaim,

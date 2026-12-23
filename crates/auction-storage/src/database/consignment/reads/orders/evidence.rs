@@ -79,6 +79,8 @@ async fn rounds(
         .collect()
 }
 
+/// 派发尝试条目。已作废的尝试不列出：阶段与起写标志取自投递当前事实，只属于该投递唯一的未作废
+/// 尝试；已作废尝试没有合法的（起写, 阶段）组合，列出即给出假证据（不变量 6、8）。
 async fn attempts(
     conn: &mut PgConnection,
     contract_id: Uuid,
@@ -91,6 +93,9 @@ async fn attempts(
           AND r.round = attempt.round AND r.delivery_id = attempt.delivery_id
          {ROUND_JOINS}
          WHERE attempt.contract_id = $1
+           AND NOT EXISTS (SELECT 1 FROM public.consignment_dispatch_voids AS void
+                           WHERE void.delivery_id = attempt.delivery_id
+                             AND void.fence = attempt.fence)
          ORDER BY attempt.started_at, attempt.attempt_id LIMIT {CATEGORY_LIMIT}"
     )))
     .bind(contract_id)

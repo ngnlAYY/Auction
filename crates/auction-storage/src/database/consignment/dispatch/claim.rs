@@ -1,13 +1,16 @@
 //! 寄售派发 executor 的义务领取：只领寄售（`contract_id IS NOT NULL`）且最新轮尚待起写的义务，
 //! 返回履约 claim、轮键与轮上冻结的身份。
 //!
-//! 保护不变量 2、5、6：
+//! 保护不变量 2、4、5、6：
 //! - 与通用拍卖领取同机制、同锁序（先义务后履约行，`FOR UPDATE SKIP LOCKED`，锁后同一谓词复核，
 //!   条件更新写 claim 与 fence，短事务先提交释放）；通用领取以 `contract_id IS NULL` 排除寄售行，
 //!   本领取以 `contract_id IS NOT NULL` 排除拍卖行，两条路径互不越界。
 //! - 只领“有事可做”的义务：最新轮的投递仍在 `prepared` / `pending`，或 `claimed` 但租约已过；
 //!   履约行要么仍是初始 `pending` 且不指向投递，要么已指向这一轮的投递（衔接只会推进，绝不改指）。
 //!   已起写、已终结或结果未知的投递不会再被领取，executor 不会对它们空转。
+//! - 先到先服务加持久退避：候选与领取都按义务创建顺序；起写提交前失败的义务由持有者凭 token 与 fence
+//!   释放 claim 并写 `next_attempt_at`（见 `defer_dispatch_obligation`），失败项让出有界候选窗口，
+//!   持续失败的现金腿不会饿死后面的装备交割。退避只延后同一封信的下一次领取，不产生任何外写。
 //! - 轮上冻结身份与投递载荷的身份摘要不一致说明来源被改坏：转人工对账、不派发、不自动重试；转人工即
 //!   订单阶段变为未知，经统一入口同事务追加订单阶段事件并刷新权利（不变量 3）。
 //! - 只锁义务与履约行；合同、轮与投递只读。转人工的腿所属合同先收集、去重，循环结束、提交之前才按
@@ -96,6 +99,15 @@ macro_rules! dispatchable {
     };
 }
 
+/// 失败退避秒数的 SQL 片段：按写入前的 `retry_count` 取 15、30、60、120、240、480 秒，之后封顶 900 秒。
+/// 起写前失败的释放与作废后的释放共用，别名取被更新的履约行自身。
+macro_rules! defer_backoff_seconds_sql {
+    () => {
+        "LEAST(15 * power(2, LEAST(retry_count, 6)), 900)"
+    };
+}
+pub(super) use defer_backoff_seconds_sql;
+
 /// 义务、履约行、前置与最新轮投递的连接；最新轮取该义务轮号最大的一轮。
 macro_rules! dispatch_sources {
     () => {
@@ -144,7 +156,8 @@ impl DatabaseStore {
         .fetch_all(&mut *transaction)
         .await?;
 
-        // 再锁履约行（先义务后履约，与拍卖领取同锁序）；锁后用同一谓词复核。
+        // 再锁履约行（先义务后履约，与拍卖领取同锁序）；锁后用同一谓词复核。按创建顺序迭代：义务行已在
+        // 上一步按 UUID 锁定，这里的排序只决定先领哪一个，锁序不变。
         let rows = sqlx::query(concat!(
             "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
              SELECT f.obligation_id, f.execution_state, f.claim_fencing, f.state_version,
@@ -155,7 +168,7 @@ impl DatabaseStore {
              WHERE o.id = ANY($1) AND ",
             dispatchable!(),
             "
-             ORDER BY f.obligation_id
+             ORDER BY o.created_at, f.obligation_id
              FOR UPDATE OF f SKIP LOCKED"
         ))
         .bind(&obligation_ids)
@@ -243,5 +256,64 @@ impl DatabaseStore {
         }
         transaction.commit().await?;
         Ok(claimed)
+    }
+
+    /// 起写提交前失败的释放：清空履约 claim、记原因码；`penalize` 为真时累加 `retry_count` 并按退避序列
+    /// 写 `next_attempt_at`，为假（停机让出）只释放、立即可领。返回是否改到了行。
+    ///
+    /// 保护不变量 4、5：只认调用方持有的 token 与 fence，被他人接管或已转终态的行影响零行；只动履约行的
+    /// claim 与退避，不动投递——投递若已 `claimed`，在自身租约到期前本就不可领；若起写其实已提交，
+    /// `sending` 的投递也不满足领取谓词，释放不会带来第二次外写。
+    pub async fn defer_dispatch_obligation(
+        &self,
+        obligation_id: Uuid,
+        claim_token: Uuid,
+        claim_fencing: i64,
+        code: &str,
+        penalize: bool,
+    ) -> Result<bool, ConsignmentError> {
+        let updated = sqlx::query(concat!(
+            "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+             UPDATE public.settlement_obligation_fulfillments
+             SET claim_token = NULL, claimed_at = NULL, claim_expires_at = NULL,
+                 retry_count = retry_count + CASE WHEN $5 THEN 1 ELSE 0 END,
+                 next_attempt_at = (SELECT at FROM sql_clock) + CASE WHEN $5
+                     THEN ",
+            defer_backoff_seconds_sql!(),
+            " * interval '1 second'
+                     ELSE interval '0' END,
+                 last_error_code = $4, state_version = state_version + 1,
+                 updated_at = (SELECT at FROM sql_clock)
+             WHERE obligation_id = $1 AND claim_token = $2 AND claim_fencing = $3
+               AND execution_state IN ('pending', 'prepared', 'enqueued')"
+        ))
+        .bind(obligation_id)
+        .bind(claim_token)
+        .bind(claim_fencing)
+        .bind(code)
+        .bind(penalize)
+        .execute(self.pool())
+        .await
+        .map_err(|error| WriteError::from(error).into_application())?;
+        Ok(updated.rows_affected() == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::database::consignment::dispatch::eligibility::{
+        cod_original_open_sql, generation_open_sql, sale_open_sql,
+    };
+
+    /// R18 守卫（不变量 5）：退避未到期与仍被持有的 claim 必须在候选窗口与锁后复核共用的谓词里排除。
+    /// 条件若只留在锁后一步，持续失败的较早义务会重新占满 16 条候选窗口，后面的义务连候选都进不去；
+    /// 窗口溢出本身在 PG 夹具上搭不出（一个库只有一份合同、每份合同每种义务至多一条），由本用例钉住。
+    #[test]
+    fn candidate_predicate_excludes_deferred_and_claimed_fulfillments() {
+        let predicate = dispatchable!();
+        assert!(predicate.contains(
+            "(f.claim_token IS NULL AND (f.next_attempt_at IS NULL OR f.next_attempt_at <= (SELECT at FROM sql_clock)))"
+        ));
+        assert!(predicate.contains("OR f.claim_expires_at <= (SELECT at FROM sql_clock)"));
     }
 }

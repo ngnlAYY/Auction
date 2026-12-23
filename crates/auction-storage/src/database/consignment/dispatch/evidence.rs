@@ -3,9 +3,14 @@
 //! 保护不变量 3、4、6、8：证据一经写入不改不删；观察不会自动成为有效结论，只有 Sent 绑定类证据
 //! 在同事务里写入跨来源唯一的 Sent MID 绑定，绑定失败不留证据行；绑定成功时同事务把起写所在的
 //! 轮投递从 `sending` 推进到 `succeeded`（照拍卖投递成功的写法与守卫），重放不重复推进。
+//! 已作废尝试的迟到证据一律判冲突、不绑定不落证；该投递尚未重新起写时同事务把履约转人工，
+//! 两方事实都不覆盖。
 
-use auction_application::consignment::{DispatchOperation, EvidenceReceipt, RecordEvidence};
+use auction_application::consignment::{
+    ConsignmentError, DispatchOperation, EvidenceReceipt, RecordEvidence,
+};
 use auction_application::settlement::CashLeg;
+use auction_domain::SettlementObligationId;
 use auction_domain::consignment::dispatch::{EvidenceCategory, dispatch_attempt_id};
 use serde_json::json;
 use sqlx::Row;
@@ -18,6 +23,7 @@ use super::ledger::{
     insert_success,
 };
 use super::sent_binding::bind_dispatch_sent;
+use super::void::attempt_voided;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
@@ -25,6 +31,10 @@ use crate::database::consignment::reads::orders::record_order_stage_change_in_tx
 use crate::database::delivery::audit::{
     DeliveryAudit, SUCCEED, append as append_delivery_audit, worker_state_metadata,
 };
+use crate::database::settlement::fulfillment::manual_reconcile_locked_in_transaction;
+
+/// 已作废尝试收到迟到证据时写在履约行上的失败码。
+const SENT_AFTER_VOID_CODE: &str = "consignment_dispatch_sent_after_void";
 
 /// 追加一条证据。
 pub(super) async fn record_evidence_in_tx(
@@ -67,6 +77,9 @@ pub(super) async fn record_evidence_in_tx(
         // 没有起写的尝试不能挂证据。
         return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed).await;
     };
+    if attempt_voided(tx.connection(), command.attempt.delivery_id, fence).await? {
+        return reject_after_void(tx, command, &ledger, contract_id, obligation_id).await;
+    }
     let existing = sqlx::query(
         "SELECT id, digest FROM public.consignment_dispatch_evidence
          WHERE attempt_id = $1 AND category = $2 AND remote_observation_id = $3",
@@ -199,6 +212,58 @@ pub(super) async fn record_evidence_in_tx(
     )
     .await?;
     Ok(Step::Done(EvidenceReceipt { command_id: command.command_id, replayed: false }))
+}
+
+/// 已作废尝试的迟到证据：判冲突，不绑定、不落证；投递尚未重新起写时把履约转人工。
+///
+/// 保护不变量 4、6、8：作废（系统证明零写）与迟到证据互相矛盾时停在人工，不覆盖任何一方事实，也
+/// 不让该投递再被自动重发。锁序同作废：投递行 → 履约行。投递已重新起写（`sending`）或已终结时只
+/// 拒绝，新尝试的结论由它自己的证据决定。
+async fn reject_after_void(
+    tx: &mut DepositTransaction<'_, '_>,
+    command: &RecordEvidence,
+    ledger: &LedgerCommand,
+    contract_id: Uuid,
+    obligation_id: Uuid,
+) -> Result<Step<EvidenceReceipt>, WriteError> {
+    tracing::error!(
+        code = "dispatch_sent_after_void",
+        category = command.category.as_str(),
+        "已作废的寄售派发尝试收到迟到证据，拒绝并转人工核对"
+    );
+    let idle: bool = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT status IN ('prepared', 'pending', 'claimed')
+                          FROM public.deliveries WHERE id = $1 FOR UPDATE), false)",
+    )
+    .bind(command.attempt.delivery_id)
+    .fetch_one(tx.connection())
+    .await?;
+    let open: Option<i64> = sqlx::query_scalar(
+        "SELECT state_version FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = $1 AND delivery_id = $2
+           AND execution_state IN ('pending', 'prepared', 'enqueued')
+         FOR UPDATE",
+    )
+    .bind(obligation_id)
+    .bind(command.attempt.delivery_id)
+    .fetch_optional(tx.connection())
+    .await?;
+    if let Some(state_version) = open.filter(|_| idle) {
+        manual_reconcile_locked_in_transaction(
+            tx.tracked(),
+            SettlementObligationId::from_uuid(obligation_id),
+            u64::try_from(state_version)?,
+            SENT_AFTER_VOID_CODE,
+        )
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "迟到证据转人工失败");
+            WriteError::from(ConsignmentError::Unavailable)
+        })?;
+        let now = database_now(tx.connection()).await?;
+        record_order_stage_change_in_tx(tx.connection(), contract_id, now).await?;
+    }
+    insert_rejection(tx.connection(), ledger, Rejection::EvidenceConflict).await
 }
 
 /// 已绑定 Sent MID 的起写事实。
