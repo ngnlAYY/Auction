@@ -35,6 +35,49 @@ macro_rules! original_rounds_sql {
 }
 pub(super) use original_rounds_sql;
 
+/// 命令账本里是否有派发证据命令（`record_evidence`，不论结果码）指向给定范围的尝试。
+///
+/// `$1` 是范围键，`$attempts` 是只引用 `$1`、产出尝试 ID 的子查询；`$2`–`$6` 由
+/// [`evidence_commanded`] 绑定。账本没有按目标的索引，借执行者索引（`actor_kind`, `actor_ref`,
+/// `created_at`）收窄：派发族账本行的执行者是固定的寄售服务身份。
+macro_rules! evidence_command_sql {
+    ($attempts:literal) => {
+        concat!(
+            "SELECT EXISTS (
+                 SELECT 1 FROM public.consignment_commands AS ledger
+                 WHERE ledger.actor_kind = $2 AND ledger.actor_ref = $3
+                   AND ledger.created_at >= $4
+                   AND ledger.operation = $5 AND ledger.target_kind = $6
+                   AND ledger.target_id IN (",
+            $attempts,
+            "))"
+        )
+    };
+}
+pub(crate) use evidence_command_sql;
+
+/// 执行 [`evidence_command_sql`] 生成的语句：`scope_id` 是语句的范围键，`since` 是账本时刻下界
+/// （调用方取尝试所属投递的建立时刻再留余量；账本时刻取证据事务的开始时刻，可能略早于它指向的起写）。
+///
+/// 季末退款的“从未寄出”判据与 Admin 投递守卫的迟到证据判据共用这一份口径（不变量 4、6：迟到证据
+/// 可能只留下账本里的一条拒绝行）。
+pub(crate) async fn evidence_commanded(
+    connection: &mut PgConnection,
+    statement: &'static str,
+    scope_id: Uuid,
+    since: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(statement)
+        .bind(scope_id)
+        .bind(DISPATCH_LEDGER_ACTOR_KIND)
+        .bind(DepositActor::DEPOSIT_SERVICE_REF)
+        .bind(since)
+        .bind(DispatchOperation::RecordEvidence.as_str())
+        .bind(DISPATCH_ATTEMPT_TARGET_KIND)
+        .fetch_one(connection)
+        .await
+}
+
 /// 未付载体退件处置所需的两项事实。
 pub(super) struct CarrierFacts {
     pub(super) closure: DeliveryClosure,
@@ -198,10 +241,9 @@ pub(super) async fn original_never_sent_past_season(
     if !settled {
         return Ok(false);
     }
-    // 账本扫描只在其余条件成立后执行。账本没有按目标的索引，借执行者索引
-    // （actor_kind, actor_ref, created_at）收窄：派发族账本行的执行者是固定的寄售服务身份；
-    // 账本时刻取证据事务的开始时刻，可能略早于它指向的起写，所以下界取原件轮与其投递的最早建立
-    // 时刻再留一天余量（尝试 ID 由投递与围栏派生，投递建立之前没有人能指向它）。
+    // 账本扫描只在其余条件成立后执行（口径见 `evidence_command_sql`）。账本时刻可能略早于它指向的
+    // 起写，所以下界取原件轮与其投递的最早建立时刻再留一天余量（尝试 ID 由投递与围栏派生，投递
+    // 建立之前没有人能指向它）。
     let since: Option<Timestamp> = sqlx::query_scalar(concat!(
         "SELECT min(LEAST(round_row.created_at, delivery.created_at)) - interval '1 day' ",
         original_rounds_sql!(),
@@ -213,30 +255,22 @@ pub(super) async fn original_never_sent_past_season(
         // 没有原件轮就没有“已作废的起写”可言；调用前提不成立，失败关闭。
         return Ok(false);
     };
-    let evidence_commanded: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1 FROM public.consignment_commands AS ledger
-             WHERE ledger.actor_kind = $2 AND ledger.actor_ref = $3
-               AND ledger.created_at >= $4
-               AND ledger.operation = $5 AND ledger.target_kind = $6
-               AND ledger.target_id IN (
-                   SELECT attempt.attempt_id
-                   FROM public.consignment_dispatch_attempts AS attempt
-                   JOIN public.settlement_obligations AS obligation
-                     ON obligation.id = attempt.obligation_id
-                   WHERE attempt.contract_id = $1
-                     AND obligation.obligation_kind IN (
-                         'winner_equipment_cod', 'winner_equipment_handoff')))",
+    let commanded = evidence_commanded(
+        connection,
+        evidence_command_sql!(
+            "SELECT attempt.attempt_id
+             FROM public.consignment_dispatch_attempts AS attempt
+             JOIN public.settlement_obligations AS obligation
+               ON obligation.id = attempt.obligation_id
+             WHERE attempt.contract_id = $1
+               AND obligation.obligation_kind IN (
+                   'winner_equipment_cod', 'winner_equipment_handoff')"
+        ),
+        contract_id,
+        since,
     )
-    .bind(contract_id)
-    .bind(DISPATCH_LEDGER_ACTOR_KIND)
-    .bind(DepositActor::DEPOSIT_SERVICE_REF)
-    .bind(since)
-    .bind(DispatchOperation::RecordEvidence.as_str())
-    .bind(DISPATCH_ATTEMPT_TARGET_KIND)
-    .fetch_one(connection)
     .await?;
-    Ok(!evidence_commanded)
+    Ok(!commanded)
 }
 
 #[cfg(feature = "test-db")]

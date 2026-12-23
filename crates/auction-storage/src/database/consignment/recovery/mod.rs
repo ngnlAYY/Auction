@@ -20,6 +20,7 @@ mod sanction;
 pub(crate) mod withdrawal;
 mod work;
 
+pub(crate) use carrier_facts::{evidence_command_sql, evidence_commanded};
 pub(crate) use cycle_reset::{ResetCycle, reset_cycle_in_conn};
 pub(crate) use notice_receipt::record_notice_receipt;
 pub(crate) use open_sanction::record_open_sanction;
