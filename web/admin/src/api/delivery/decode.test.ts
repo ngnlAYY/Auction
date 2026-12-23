@@ -317,6 +317,7 @@ test("delivery_decodes_new_blockers_serialized_by_http", () => {
   actions.retry_failed = requireElement(blockers, 0, "处置阻断原因");
   actions.reconcile_failed = requireElement(blockers, 1, "处置阻断原因");
   actions.release = requireElement(blockers, 2, "处置阻断原因");
+  actions.reconcile_succeeded = requireElement(blockers, 3, "处置阻断原因");
   const payload = requireDecoded(decode(DETAIL_WITH_ACTIONS_ENVELOPE, fixture), "处置准入信封");
   const decoded = requireDecoded(
     decodeDetailWithActions(payload, DELIVERY_ID, false),
@@ -330,6 +331,9 @@ test("delivery_decodes_new_blockers_serialized_by_http", () => {
   );
   expect(adminDeliveryActionAvailabilityBlocker(decoded.actions.release)).toBe(
     "delivery_command_snapshot_unreadable",
+  );
+  expect(adminDeliveryActionAvailabilityBlocker(decoded.actions.reconcile_succeeded)).toBe(
+    "reconcile_succeeded_requires_proof",
   );
   expect(adminDeliveryActionAvailabilityBlocker(decoded.actions.acknowledge)).toBeNull();
 });
@@ -466,7 +470,7 @@ test("delivery_release_reconcile_and_sent_proof_contract_fixtures", () => {
       "00000000-0000-4000-8000-000000000032",
       "reconcile_succeeded",
       "succeeded",
-      "mooglemail:main:take:4244",
+      "mooglemail:main:return:4244",
       null,
     ],
     [

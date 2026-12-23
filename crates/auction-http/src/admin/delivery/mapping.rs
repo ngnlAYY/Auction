@@ -42,6 +42,9 @@ fn map_availability(blocker: Option<DeliveryAdminGuardBlocker>) -> AdminDelivery
         Some(Blocker::ReconcileSucceededForSend) => {
             AdminDeliveryActionBlocker::ReconcileSucceededForSend
         }
+        Some(Blocker::ReconcileSucceededRequiresProof) => {
+            AdminDeliveryActionBlocker::ReconcileSucceededRequiresProof
+        }
         Some(Blocker::DeliveryNotEligible) => AdminDeliveryActionBlocker::DeliveryNotEligible,
         Some(Blocker::StatusMismatch) => AdminDeliveryActionBlocker::StatusMismatch,
         Some(Blocker::QuarantinedMailActionNotAllowed) => {
@@ -555,6 +558,8 @@ mod tests {
             mail_handed_over: false,
             recipient_renamed: true,
             recovery_retry_eligible: true,
+            external_quarantined: false,
+            recovery_owns_return: false,
         };
         let attempt = &mut input.attempts[0];
         attempt.subject = Some("Fixture".to_owned());
@@ -644,6 +649,8 @@ mod tests {
             mail_handed_over: false,
             recipient_renamed: false,
             recovery_retry_eligible: false,
+            external_quarantined: false,
+            recovery_owns_return: false,
         };
         FixtureDeliveryDetail {
             detail: input,
@@ -978,6 +985,7 @@ mod tests {
             map_availability(Some(DeliveryAdminGuardBlocker::SettlementFulfillmentState)),
             map_availability(Some(DeliveryAdminGuardBlocker::MissingSendingFence)),
             map_availability(Some(DeliveryAdminGuardBlocker::CommandSnapshotUnreadable)),
+            map_availability(Some(DeliveryAdminGuardBlocker::ReconcileSucceededRequiresProof)),
         ];
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../web/admin/src/api/delivery/disposition_action_blockers.json"
@@ -1087,7 +1095,7 @@ mod tests {
             DeliveryAdminSnapshot {
                 id: delivery_id,
                 origin_kind: "mail_intake".to_owned(),
-                origin_id: if claimed { "main:4243:send" } else { "main:4244:take" }.to_owned(),
+                origin_id: if claimed { "main:4243:send" } else { "main:4244:return" }.to_owned(),
                 recipient: "Sample".to_owned(),
                 cod: claimed.then_some(0),
                 status: if claimed {
@@ -1114,7 +1122,7 @@ mod tests {
                 created_at: at,
                 updated_at: if claimed { at } else { later },
             },
-            if claimed { "send" } else { "take" },
+            if claimed { "send" } else { "return" },
         )
     }
 
@@ -1213,6 +1221,8 @@ mod tests {
                     mail_handed_over: false,
                     recipient_renamed: true,
                     recovery_retry_eligible: true,
+                    external_quarantined: false,
+                    recovery_owns_return: false,
                 };
                 Ok((detail, guard, None))
             })
@@ -1247,6 +1257,8 @@ mod tests {
                     mail_handed_over: false,
                     recipient_renamed: false,
                     recovery_retry_eligible: true,
+                    external_quarantined: false,
+                    recovery_owns_return: false,
                 };
                 // 只有同一持久 fence 且通过生产准入的动作才能推进一次。
                 let decision = guard.evaluate();
@@ -1331,7 +1343,7 @@ mod tests {
                 "delivery-reconcile-succeeded-command",
                 RECONCILE_DELIVERY_ID,
                 "reconcile",
-                json!({"action": "succeeded", "external_reference": "mooglemail:main:take:4244"}),
+                json!({"action": "succeeded", "external_reference": "mooglemail:main:return:4244"}),
             ),
             (
                 "delivery-reconcile-failed-command",

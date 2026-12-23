@@ -174,6 +174,7 @@ pub enum AdminDeliveryActionBlocker {
     StaleFencingVersion,
     SentSighted,
     ReconcileSucceededForSend,
+    ReconcileSucceededRequiresProof,
     DeliveryNotEligible,
     StatusMismatch,
     QuarantinedMailActionNotAllowed,

@@ -2,7 +2,8 @@
 //!
 //! 接受投稿后入站决定的 `delivery_ids` 是 [take, 投稿回执]。闭合查询不能用 jsonb 相等比较，否则数组含
 //! 回执时不命中，已完成的 take 被当成未闭合出站动作，装备损失预览以 `conflicting_asset_operation` 阻断。
-//! 回执未发送与已成功时放行；`delivery_ids` 不含 take、只含回执、take 证明不成立时仍失败关闭。
+//! 回执未发送与已成功时放行；`delivery_ids` 不含 take、只含回执、take 证明不成立、take 只有 Admin 人工判成功
+//! 结论（守卫上线前的存量形态）时仍失败关闭。
 
 use auction_application::core::RequestHash;
 use auction_application::mail::{
@@ -180,6 +181,19 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
     .run(admin_pool, "破坏 take 证明")
     .await;
     assert_eq!(blockers(&service, lot_id).await, conflict, "take 证明不成立仍判冲突");
+
+    // 存量形态：守卫上线前 Admin 判成功的入站 take（其余列与系统成功行相同，引用也精确，
+    // 只有人工结论、没有系统证明）。冲突门不承认人工结论，不得为它放宽（不变量 6：失败关闭）。
+    mark_succeeded(admin_pool, take.delivery_id, "take", proof("take")).await;
+    assert!(blockers(&service, lot_id).await.is_empty(), "系统证明还原后重新闭合");
+    mark_succeeded(
+        admin_pool,
+        take.delivery_id,
+        "take",
+        json!({"resolution": "admin_reconciled_succeeded"}),
+    )
+    .await;
+    assert_eq!(blockers(&service, lot_id).await, conflict, "人工判成功的 take 仍判冲突");
 
     service.postgres_pool().close().await;
     admin.postgres_pool().close().await;

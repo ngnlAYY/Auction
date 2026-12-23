@@ -11,6 +11,12 @@
 //! - 已被装备损失或历史自寄核对永久退役的投递不接受任何新动作；
 //! - 同一邮件已由结算退件 Take 接手（另一 owner 的意图被确定为从未执行后交接）时，原领取或退回
 //!   意图不能被普通重试或释放复活，否则两个 owner 会对同一封邮件各执行一次；
+//! - 领取类投递与恢复来源投递的成功只认系统证明：人工判成功写不出下游要求的领取证明，恢复动作
+//!   与资产冲突门会从此停在没有出口的状态；
+//! - 外部恢复核对已在 Sent 找到匹配邮件而隔离的投递，重试会重复寄出、判失败会把已寄出误记为
+//!   未发，两者都失败关闭；
+//! - 恢复流程已接管结算义务被退回的邮件之后，原投递的结论只归恢复 owner，人工判失败会让随后的
+//!   重寄与返还卖家都接不上；
 //! - 每个动作只有一组允许的起止状态，账本回放复用同一映射。
 
 use auction_domain::{DeliveryStatus, FulfillmentExecutionState};
@@ -78,6 +84,10 @@ pub struct DeliveryAdminGuardSnapshot {
     pub recipient_renamed: bool,
     /// 恢复 owner 是否允许重排关联动作。无关联时为真。
     pub recovery_retry_eligible: bool,
+    /// 外部恢复核对已凭 Sent 中的匹配邮件把本投递隔离为人工核对（失败码为两个隔离码之一）。
+    pub external_quarantined: bool,
+    /// 恢复流程已接管本结算投递的义务被退回的邮件；非结算来源恒为假。
+    pub recovery_owns_return: bool,
 }
 
 /// 阻断项闭集；顺序即判定优先级，调用方取第一项。
@@ -88,7 +98,7 @@ pub enum DeliveryAdminGuardBlocker {
     /// 交接给结算退件 Take 后，原领取或退回意图也不能被重新激活。
     SettlementReturnActionOwned,
     /// 结算义务已不可执行（成交已撤销）、投递已不是当前派发，或恢复流程已接管该义务被退回的
-    /// 邮件，禁止重新激活。
+    /// 邮件，禁止重新激活；恢复接管之后同样禁止人工判失败。
     SettlementIneligible,
     /// 已绑定资金责任，禁止人工释放/重试/对账改写。
     FundedDelivery,
@@ -98,10 +108,12 @@ pub enum DeliveryAdminGuardBlocker {
     RetiredDelivery,
     /// 预期 fencing version 已过期。
     StaleFencingVersion,
-    /// Sent 已目击同一义务，须走人工 Sent 证明。
+    /// Sent 已目击同一义务，须走人工 Sent 证明；外部恢复核对凭 Sent 匹配隔离的投递同样归入此项。
     SentSighted,
     /// `send` 载荷不允许被 Admin 直接对账为成功。
     ReconcileSucceededForSend,
+    /// 领取类（`take`）与恢复来源投递的成功只接受系统证明，不允许 Admin 直接对账为成功。
+    ReconcileSucceededRequiresProof,
     /// lot 已不再满足发送资格（提醒/成交被取消或重命名）。
     DeliveryNotEligible,
     /// 当前状态不属于该动作的允许起始状态。
@@ -135,6 +147,7 @@ impl DeliveryAdminGuardBlocker {
             | Self::FundedDelivery
             | Self::RetiredDelivery
             | Self::ReconcileSucceededForSend
+            | Self::ReconcileSucceededRequiresProof
             | Self::QuarantinedMailActionNotAllowed
             | Self::MissingReconcileReference
             | Self::AlreadyDisposed
@@ -200,7 +213,11 @@ impl DeliveryAdminGuardSnapshot {
         let transition = self.action.transition();
         let mut blockers = Vec::new();
         // 提交先锁资金与结算资格，再在投递锁内判断其余事实，预览按同一优先级给原因。
-        if checks_lot_eligibility(self.action) && self.settlement_eligible == Some(false) {
+        // 恢复流程接管退件后，原投递的重寄与返还只归恢复 owner：人工判失败会把付款履约写成
+        // failed，恢复的重寄与返还卖家都接不上（不变量 2、4）。提交在恢复记录行锁内读取该事实。
+        if (checks_lot_eligibility(self.action) && self.settlement_eligible == Some(false))
+            || (self.action == DeliveryAdminAction::ReconcileFailed && self.recovery_owns_return)
+        {
             blockers.push(DeliveryAdminGuardBlocker::SettlementIneligible);
         }
         if self.funded_delivery {
@@ -214,10 +231,9 @@ impl DeliveryAdminGuardSnapshot {
         // 起写许可只发一次）。已提交命令的重放由调用方先查账本，不受此阻断影响；详情读取也不经
         // 本判定。这里复用既有映射为 `Invalid` 的“另一 owner 持有动作”阻断，避免新增 HTTP
         // 原因码；Admin 对寄售处置的核对出口在寄售自己的页面。
-        if self.origin_kind == "settlement_return_action"
-            || self.origin_kind == "consignment_disposition"
-            || (checks_lot_eligibility(self.action) && self.mail_handed_over)
-        {
+        let owner_exclusive = self.origin_kind == "settlement_return_action"
+            || self.origin_kind == "consignment_disposition";
+        if owner_exclusive || (checks_lot_eligibility(self.action) && self.mail_handed_over) {
             blockers.push(DeliveryAdminGuardBlocker::SettlementReturnActionOwned);
         }
         if self.retired {
@@ -226,18 +242,35 @@ impl DeliveryAdminGuardSnapshot {
         if self.fencing_version <= 0 || self.fencing_version != self.expected_fencing_version {
             blockers.push(DeliveryAdminGuardBlocker::StaleFencingVersion);
         }
-        if checks_sent_sighting(self.action, self.status)
+        let sent_sighted = checks_sent_sighting(self.action, self.status)
             && self.origin_kind == "settlement"
             && self.payload_operation.as_deref() == Some("send")
-            && self.sent_reference_sighted
-        {
+            && self.sent_reference_sighted;
+        // 隔离的理由正是 Sent 里已有一封匹配的邮件：重试会重复寄出现金或装备，判失败会把已寄出
+        // 误记为未发（不变量 4：结果未知只转人工核对，绝不重发）。不限来源与当前状态。
+        let quarantined = self.external_quarantined
+            && matches!(
+                self.action,
+                DeliveryAdminAction::RetryFailed
+                    | DeliveryAdminAction::ReconcileRetry
+                    | DeliveryAdminAction::ReconcileFailed
+            );
+        if sent_sighted || quarantined {
             blockers.push(DeliveryAdminGuardBlocker::SentSighted);
         }
-        if self.action == DeliveryAdminAction::ReconcileSucceeded
-            && self.payload_operation.as_deref() == Some("send")
-        {
-            // 裸 external_reference 不是 Sent 内容证明；人工对账不能绕过主动寄送的成功门。
-            blockers.push(DeliveryAdminGuardBlocker::ReconcileSucceededForSend);
+        if self.action == DeliveryAdminAction::ReconcileSucceeded {
+            if self.payload_operation.as_deref() == Some("send") {
+                // 裸 external_reference 不是 Sent 内容证明；人工对账不能绕过主动寄送的成功门。
+                blockers.push(DeliveryAdminGuardBlocker::ReconcileSucceededForSend);
+            } else if !owner_exclusive
+                && (self.payload_operation.as_deref() == Some("take")
+                    || self.origin_kind == "settlement_recovery_action")
+            {
+                // 另一 owner 独占的来源已在上方整体拒绝，不再重复给出原因。
+                // 人工结论不带领取回执：恢复动作的观察与资产冲突门都只认系统写入的领取证明，
+                // 判成功之后投递离开人工核对、再没有动作能改它，下游永久停住（不变量 4、6）。
+                blockers.push(DeliveryAdminGuardBlocker::ReconcileSucceededRequiresProof);
+            }
         }
         if checks_lot_eligibility(self.action) && self.lot_eligible == Some(false) {
             blockers.push(DeliveryAdminGuardBlocker::DeliveryNotEligible);
@@ -338,6 +371,8 @@ mod tests {
             mail_handed_over: false,
             recipient_renamed: false,
             recovery_retry_eligible: true,
+            external_quarantined: false,
+            recovery_owns_return: false,
         }
     }
 

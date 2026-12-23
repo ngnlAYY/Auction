@@ -5,7 +5,7 @@
 //! - 撤销前已提交的同一重试命令在撤销后仍重放原结果；履约指针已换代的旧派发同样拒绝；
 //!   `equipment_recovered` 之后的买方退款投递照常重试；
 //! - 并发：重试与确认在恢复行锁上排队，两种提交顺序下重试都被拒绝、确认照常提交；
-//! - 锁序：确认与 Admin 判失败都先锁原付款投递、再锁履约，两者不形成锁环。
+//! - 锁序：恢复接管后 Admin 判失败在恢复记录行锁内被拒；确认先锁原付款投递、再锁履约，两者不形成锁环。
 
 use std::assert_matches;
 
@@ -558,10 +558,10 @@ async fn postgres_admin_retry_rejects_deliveries_whose_return_recovery_owns() {
     store.postgres_pool().close().await;
 }
 
-/// 确认与 Admin 判失败的锁序。原付款投递与履约都在人工核对、没有资金绑定时，判失败先锁投递再改写
-/// 履约；确认若先锁履约再锁投递，两者会各持一把并互等。第三条连接先锁住原付款投递，让判失败与
-/// 确认依次排队：此时确认不能已持有付款履约行（独立连接 `NOWAIT` 能立即锁到它），放行后判失败
-/// 先提交，确认按 Serializable 冲突重试后照常收口，不出现死锁。
+/// 确认与 Admin 判失败的锁序。恢复流程已接管退件（本夹具已消费退件并持有收回证明）时，判失败在恢复
+/// 记录行锁内读到接管事实即被拒绝，不排到原付款投递上，也不把付款履约写成 failed；确认仍按“先锁
+/// 投递、再锁履约”排队：第三条连接先锁住原付款投递，此时确认不能已持有付款履约行（独立连接
+/// `NOWAIT` 能立即锁到它），放行后确认照常收口。两者都先锁恢复记录，不形成锁环。
 #[tokio::test]
 async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -598,14 +598,14 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
         .await;
     let blocker_pid: i32 =
         sqlx::query_scalar("SELECT pg_backend_pid()").one(&mut *blocker, "读取阻塞事务会话").await;
-    let failed_store = store.clone();
-    let failed_task = tokio::spawn(async move { failed_store.execute(failed).await });
-    assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
+    // 判失败不等投递行锁：恢复已接管退件，在恢复记录行锁内即被拒绝。
+    let rejected = store.execute(failed).await.expect_err("恢复接管后判失败被拒");
+    assert!(ineligible(&rejected), "{rejected:?}");
     let confirm_store = store.clone();
     let confirm_task = tokio::spawn(async move { confirm_store.confirm_recovery(confirm).await });
-    assert!(blocked_by_observed(pool, blocker_pid, 2).await, "没有等到被目标事务阻塞的会话");
+    assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
 
-    // 两个事务都排在原付款投递上；确认此时不得已经持有付款履约行。
+    // 确认排在原付款投递上；此时不得已经持有付款履约行。
     let mut probe = pool.begin().await.expect("开启探测事务");
     sqlx::query(
         "SELECT obligation_id FROM public.settlement_obligation_fulfillments
@@ -616,15 +616,12 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
     .await;
     probe.rollback().await.expect("释放探测锁");
 
-    blocker.commit().await.expect("放行排队的两个事务");
-    let failed = failed_task.await.expect("判失败任务结束").expect("先排队的判失败提交");
-    assert_eq!(failed.snapshot.status, DeliveryStatus::Failed);
-    confirm_task.await.expect("确认任务结束").expect("确认冲突重试后照常提交");
+    blocker.commit().await.expect("放行排队的确认");
+    confirm_task.await.expect("确认任务结束").expect("确认照常提交");
     assert_eq!(recovery_resolution(pool, sale.recovery_id).await.as_deref(), Some("reclaimed"));
-    assert_eq!(
-        fulfillment(pool, sale.payment).await,
-        ("failed".to_owned(), Some("verified_not_sent".to_owned()))
-    );
+    let (payment_state, payment_error) = fulfillment(pool, sale.payment).await;
+    assert_eq!(payment_state, "failed");
+    assert_ne!(payment_error.as_deref(), Some("verified_not_sent"), "判失败没有写入履约");
     assert_eq!(
         fulfillment(pool, sale.seller).await,
         ("failed".to_owned(), Some("recovery_sale_voided".to_owned()))
@@ -635,7 +632,7 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
     .bind(sale.payment_delivery)
     .all(pool, "读取处置事实")
     .await;
-    assert_eq!(kinds, vec!["admin_failed".to_owned(), "cod_returned".to_owned()]);
+    assert_eq!(kinds, vec!["cod_returned".to_owned()]);
 
     store.postgres_pool().close().await;
 }
