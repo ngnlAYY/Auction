@@ -332,6 +332,35 @@ WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_receipts x
 
 有行时，这些在途 COD 在旧程序上被实收的寄出边界拒绝入账（`funding_receipt_send_before_boundary`，失败关闭，不会重复计入），卖方货款或异世界交付随之停住；升回新程序后照常入账。能等则先等它们入账或收口再回退，不能等则把清单交给维护者跟进，不要手工改写来源或预留行。
 
+迁移 `000175`（breaking）不在可换回的区间内：上面的区间判定对它一律拒绝，回到不认识资金占用释放的旧程序只能恢复升级前备份（[恢复流程](#恢复流程)）。释放事实表 `settlement_unsent_releases` 由该迁移新建，升级前的备份里没有它的任何行（释放的规则见[docs/guide/settlement.md#未寄出货款与退款的资金占用释放](../../docs/guide/settlement.md#未寄出货款与退款的资金占用释放)）。恢复之后，每条释放事实连同它写下的 `release` 分录、它授权的补寄派发与新投递一并消失，被释放的旧投递、原资金分配与履约都回到备份时的状态（备份时已经失败的投递仍是 `failed`、占用未知、履约停在原派发编号）；而释放之后已经寄出的补寄邮件仍在游戏内。恢复备份之前，先在只读事务里清点全部释放事实与各自补寄的进度，并把结果保存到数据库之外：
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT u.command_id, u.created_at, u.delivery_id AS released_delivery, u.obligation_id,
+       o.obligation_kind, u.uid, u.amount, u.released_dispatch_no,
+       f.dispatch_no AS current_dispatch_no, f.execution_state,
+       n.delivery_id AS resend_delivery, d.status AS resend_status,
+       d.sending_at IS NOT NULL AS resend_send_started, d.external_reference AS resend_reference,
+       old.created_at AS released_delivery_created_at,
+       old.activated_at AS released_delivery_activated_at
+FROM public.settlement_unsent_releases AS u
+JOIN public.deliveries AS old ON old.id = u.delivery_id
+JOIN public.settlement_obligations AS o ON o.id = u.obligation_id
+JOIN public.settlement_obligation_fulfillments AS f ON f.obligation_id = u.obligation_id
+LEFT JOIN public.settlement_fulfillment_dispatches AS n ON n.authorized_by_release = u.command_id
+LEFT JOIN public.deliveries AS d ON d.id = n.delivery_id
+ORDER BY u.created_at;
+ROLLBACK;
+```
+
+没有行时，这项迁移不给恢复增加额外事项。有行时能修复后继续向前就不要恢复备份；必须恢复时按补寄的进度分开处理：
+
+- `resend_delivery` 为空，或 `resend_send_started` 为假且 `resend_status` 是 `prepared` / `pending` / `claimed`：补寄尚未进入发送，游戏内没有对应邮件。备份时已经失败的旧投递恢复后仍是“系统已记录未开始外写”的失败投递，旧程序上没有释放入口，占用保持未知；重新升级后再按 `settlement release-unsent` 的预览处理。
+- `resend_send_started` 为真，或 `resend_status` 是 `succeeded` / `manual_reconcile`，或 `resend_reference` 非空：补寄已经寄出或可能已经寄出，这笔货款或退款（`amount`）已离开 Bot，恢复后的数据库却仍把义务记为未寄出。备份时已经失败的旧投递恢复后是 `failed`，不在 `recovery external-reconcile` 的扫描范围内（它只核对 `pending` / `claimed` 的投递），工具不会发现这封补寄；备份时处于 `pending` / `claimed` 的由该工具核对。两种情况都按保存的清单在[外部历史核对](#6-外部历史核对与启动)步骤 4 逐笔对照游戏内 Sent（收件人、金额与 `created_at` 之后的寄出时间）。核实已寄出的，不要在“投递队列”对旧投递做任何重试，重新升级后也**不要再对它执行 `release-unsent`**（否则同一笔款会寄出第二次），登记给维护者决定收口办法，不要直接改数据库。
+- 上一类中，`released_delivery_created_at` 晚于备份时刻（备份里还没有这条旧投递，义务是尚无投递的待履约状态），或 `released_delivery_activated_at` 为空或晚于备份时刻（备份里旧投递仍是 `prepared`）的行：恢复后的库里没有可供核对的已排队投递，`recovery external-reconcile` 看不到它，而义务仍待履约，解除暂停后履约 Worker 会照常新建或激活投递，把已由补寄付出的款再寄一次。恢复后先按保存的 `released_delivery` 在恢复库里确认旧投递不存在或仍是 `prepared`；核实补寄已寄出的，**保持外部访问暂停**并登记给维护者，处理之后再解除，不要只靠不重试旧投递来避免重复寄款。
+- `current_dispatch_no` 大于 `released_dispatch_no` 的行说明该义务之后又被释放或补寄过，同一 `obligation_id` 的各行一并核对，以编号最大的派发为准。
+
 平时保持迁移 shadow。日志 target `auction::storage::migration_readiness` 只输出 class、E/D 与两个判定布尔值；`auction_readiness_migration_shadow_mismatch_total{class}` 只允许 `compatible_ahead` 预期差异，分支覆盖见 `auction_readiness_migration_checks_total{branch}`。无样本不能证明超前分支已验证；切换由用户审阅，不自动开启 compatible。兼容放宽不授权旧 CLI 迁移、备份、恢复或盘点未来 schema；需要恢复数据库时继续走完整恢复流程。
 
 ### 寄售开启时的回退
