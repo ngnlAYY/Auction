@@ -41,6 +41,7 @@ mod collection_reserve;
 mod compensation_short;
 mod frozen_cod;
 mod modes;
+mod reminder_receipt;
 
 const UID: &str = "7324";
 const BOT: &str = "Returns Bot";

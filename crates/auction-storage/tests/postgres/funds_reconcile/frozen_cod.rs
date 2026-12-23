@@ -284,12 +284,13 @@ async fn postgres_funds_reconcile_top_up_after_default_with_unavailable_recall_b
     assert_eq!(preview(&store).await.blockers, Vec::<String>::new());
 }
 
-/// 已知缺口（追加不等于入账）：零资产付款提醒终态失败留下 `recovery_delivery_failed`，预览把它归为
-/// 在途收款派生项，追加照常提交并登记预留；但实收的依赖校验只放行确定未外写的违约召回，这笔付款
-/// 仍以 Conflict 回滚、账本没有入账写入。固定为已知行为，缺口修复时再反转；操作文档要求追加后确认
-/// 实收已入账。
+/// 零资产付款提醒终态失败留下 `recovery_delivery_failed`，且该 lot 的补偿额度尚未注资：预览把它归为
+/// 在途收款派生项，追加照常提交并登记预留；实收的依赖校验对本记录的零资产提醒留下的阻断同样放行，
+/// 追加之前实收只因补偿不足回滚（资金门照旧），追加之后同一实收命令入账，恢复推进按付款成立收口
+/// 提醒并清空阻断码。提醒投递与动作的终态用 SQL 写出（生产形状，来源是 `recovery:<恢复记录 ID>`）；
+/// 经生产端口写出提醒的用例见 `reminder_receipt`。
 #[tokio::test]
-async fn postgres_funds_reconcile_top_up_does_not_unblock_a_failed_reminder_recovery() {
+async fn postgres_funds_reconcile_top_up_books_a_failed_reminder_recovery() {
     let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let env = seed_env(pool).await;
@@ -329,7 +330,7 @@ async fn postgres_funds_reconcile_top_up_does_not_unblock_a_failed_reminder_reco
     )
     .bind(reminder_delivery)
     .bind(uuid::Uuid::new_v4())
-    .bind(format!("recovery:{reminder}"))
+    .bind(format!("recovery:{}", sale.recovery))
     .bind(json!({
         "schema_version": 1,
         "operation": "send",
@@ -365,6 +366,11 @@ async fn postgres_funds_reconcile_top_up_does_not_unblock_a_failed_reminder_reco
     .run(pool, "写入提醒失败阻断")
     .await;
 
+    let collecting = collect_command(&store, &sale).await;
+    let stuck = collect(&store, &env, Payment::Equipment, &sale, &collecting, CASH).await;
+    assert_eq!(stuck, "rolled_back(Unavailable)", "恢复图已放行，补偿额度不足，实收回滚");
+    assert_eq!(booking(pool, &sale).await, ("enqueued".to_owned(), 0, 0));
+
     let (blocked, command) = reconcile_command(&store, 0, COMPENSATION).await;
     assert!(blocked.blockers.contains(&unclosed(&sale)), "{:?}", blocked.blockers);
     assert!(blocked.blockers.contains(&format!("lot:\"{}\":recovery_blocked", sale.lot)));
@@ -374,13 +380,40 @@ async fn postgres_funds_reconcile_top_up_does_not_unblock_a_failed_reminder_reco
     assert_eq!(rows.len(), 1, "追加照常登记预留");
     assert_eq!((Some(rows[0].0), rows[0].1), (funded.source_id, sale.payment));
 
-    let before = ledger(pool).await;
-    let collecting = collect_command(&store, &sale).await;
-    let refused = collect(&store, &env, Payment::Equipment, &sale, &collecting, CASH).await;
-    assert_eq!(refused, "rolled_back(Conflict)", "提醒失败留下的恢复阻断仍挡实收");
-    assert_eq!(booking(pool, &sale).await, ("enqueued".to_owned(), 0, 0));
-    assert_eq!(ledger(pool).await, before, "账本没有入账写入");
-    assert_eq!(pool_allocation(pool, "compensation").await, COMPENSATION);
+    let booked = collect(&store, &env, Payment::Equipment, &sale, &collecting, CASH).await;
+    assert_eq!(booked, "committed", "追加后同一实收命令入账");
+    assert_eq!(booking(pool, &sale).await, ("satisfied".to_owned(), 1, SELLER_AMOUNT));
+    assert_eq!(pool_allocation(pool, "compensation").await, 0);
+    let advanced = store
+        .advance_due_case(Timestamp::now())
+        .await
+        .expect("付款成立后的推进")
+        .expect("应推进已付款的恢复记录");
+    assert!(advanced.completed);
+    let closed: (String, Option<String>, Option<uuid::Uuid>, String, Option<String>) =
+        sqlx::query_as(
+            "SELECT r.stage, r.blocking_code, r.manual_reconcile_delivery_id,
+                    a.execution_state, a.proof_kind
+             FROM public.settlement_recoveries r
+             JOIN public.settlement_recovery_actions a
+               ON a.recovery_id = r.id AND a.kind = 'payment_reminder'
+             WHERE r.id = $1",
+        )
+        .bind(sale.recovery)
+        .one(pool, "读取提醒收口状态")
+        .await;
+    assert_eq!(
+        closed,
+        (
+            "completed".to_owned(),
+            None,
+            None,
+            "satisfied".to_owned(),
+            Some("recovery_reminder_payment_observed".to_owned())
+        ),
+        "提醒按付款已成立收口，阻断码清空"
+    );
+    assert_eq!(preview(&store).await.blockers, Vec::<String>::new());
 }
 
 /// 反例：实收的依赖校验只放行“确定未外写的违约召回”留下的阻断。账户一直 `ready`，买家已付款；
