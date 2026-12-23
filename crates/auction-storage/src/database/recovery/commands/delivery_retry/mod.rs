@@ -5,9 +5,16 @@ use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
+use crate::database::recovery::scheduler::blocking::action_blocks_recovery;
 
 mod locks;
 pub(crate) use locks::{lock_recovery_delivery_retry_actions, lock_recovery_delivery_retry_scope};
+mod take_proof;
+// 调用方（邮箱巡检的恢复 Take 证明出口）在同一修复系列的后续批次接入；接入后删除本例外。
+#[allow(unused_imports)]
+pub(crate) use take_proof::resume_after_take_proof;
+#[cfg(feature = "test-db")]
+pub use take_proof::test_resume_after_take_proof;
 
 /// 恢复动作重排的只读判定。只有提交事务在按既定顺序取锁后应用恢复投影。
 pub(crate) enum RecoveryDeliveryRetry {
@@ -44,7 +51,9 @@ pub(crate) async fn reset_after_delivery_retry(
           EXISTS (
               SELECT 1 FROM public.settlement_recovery_actions AS other
               WHERE other.recovery_id = action.recovery_id AND other.id <> action.id
-                AND other.execution_state IN ('failed', 'manual_reconcile')
+                AND ",
+        action_blocks_recovery!("other", "recovery"),
+        "
           ) AS other_blocker
          FROM public.settlement_recovery_actions AS action
          INNER JOIN public.settlement_recoveries AS recovery ON recovery.id = action.recovery_id
@@ -179,13 +188,16 @@ pub(crate) async fn resume_after_delivery_proof(
     .await?;
     let Some((action_id, recovery_id)) = resumed else { return Ok(None) };
     // 父 recovery 已锁定；其它动作的完成/失败也先锁此行，因此当前阻断投影不会穿插变化。
-    sqlx::query(
+    sqlx::query(concat!(
         "WITH other_blocker AS (
-             SELECT COALESCE(last_error_code,'recovery_delivery_conflict') AS code,
-                    CASE WHEN execution_state='manual_reconcile' THEN delivery_id ELSE NULL END AS delivery_id
-             FROM public.settlement_recovery_actions
-             WHERE recovery_id=$1 AND id<>$2 AND execution_state IN ('failed','manual_reconcile')
-             ORDER BY id LIMIT 1
+             SELECT COALESCE(other.last_error_code,'recovery_delivery_conflict') AS code,
+                    CASE WHEN other.execution_state='manual_reconcile' THEN other.delivery_id ELSE NULL END AS delivery_id
+             FROM public.settlement_recovery_actions AS other
+             INNER JOIN public.settlement_recoveries AS parent ON parent.id=other.recovery_id
+             WHERE other.recovery_id=$1 AND other.id<>$2 AND ",
+        action_blocks_recovery!("other", "parent"),
+        "
+             ORDER BY other.id LIMIT 1
          )
          UPDATE public.settlement_recoveries
          SET blocking_code=(SELECT code FROM other_blocker),
@@ -193,7 +205,7 @@ pub(crate) async fn resume_after_delivery_proof(
              state_version=state_version+1,updated_at=clock_timestamp()
          WHERE id=$1 AND stage<>'completed' AND resolution IS NULL
            AND blocking_code='recovery_outcome_unknown' AND manual_reconcile_delivery_id=$3",
-    )
+    ))
     .bind(recovery_id)
     .bind(action_id)
     .bind(delivery_id)
