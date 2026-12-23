@@ -5,6 +5,7 @@ mod carrier_unpaid;
 mod cash_proof;
 mod disposition_recovery;
 mod late_take;
+mod quarantine_identity_flip;
 mod quarantine_release;
 mod refund_exits;
 pub(in crate::consignment) mod refund_gate;

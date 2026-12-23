@@ -166,6 +166,8 @@ mod tests {
 
     #[test]
     fn signed_consignment_validator_versions_are_consistent_across_crates() {
+        // 变更该常量前须先处理隔离追加观察命令的请求摘要（含解析器版本、命令 ID 不含）：否则
+        // 已重读过的隔离此后的重检全部以 command_id_conflict 取消，初始版本的隔离不可解除。
         assert_eq!(CONSIGNMENT_PARSER_VERSION, "mooglemail-consignment-parser-v1");
         assert_eq!(
             CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,

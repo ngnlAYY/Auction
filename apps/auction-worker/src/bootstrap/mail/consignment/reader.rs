@@ -68,8 +68,9 @@ impl QuarantineRecheckReader for WorkerConsignmentRecheckReader {
                 None,
             );
             // 身份门只有存储层 `LegacyAuctionOwnerResolver::resolve` 一份：它要求 Verified、
-            // 系统 RTS 与规范主题同时成立。读取器不重复实现，未认证时 resolve 返回 None，
-            // 观察仍可追加但不会自动交接（不变量 6）。
+            // 系统 RTS 与规范主题同时成立。读取器不重复实现，未认证（或同名换 UID）时 resolve
+            // 返回 None；这类重读保留本次会话摘要，存储按“与最新观察同会话摘要”拒绝追加，
+            // 隔离保持 active（不变量 6）。
             let owner = match self.owners.resolve(&claim.mail_key, &draft).await {
                 Ok(owner) => owner,
                 Err(error) => {

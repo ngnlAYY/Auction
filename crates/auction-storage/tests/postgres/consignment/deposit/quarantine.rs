@@ -99,6 +99,8 @@ async fn append_release_observation_with(
     .await
 }
 
+// 以独立源观察行模拟内容变化即追加，不是生产读取器形状（生产重读器绑定最新观察，内容变化在
+// 追加前被拒）。
 pub(super) async fn append_release_observation_for(
     repository: &auction_storage::DepositRepository,
     pool: &sqlx::PgPool,
@@ -218,6 +220,7 @@ pub(super) async fn append_release_observation_for(
     receipt.observation_id
 }
 
+// 供上面的替身形状使用的独立源观察行；生产只有收件路径写这种不属于隔离的观察。
 async fn insert_source_observation(
     pool: &sqlx::PgPool,
     observation_id: Uuid,

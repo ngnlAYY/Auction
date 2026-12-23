@@ -61,6 +61,7 @@ const CLEAN: Assets = Assets { credits: 0, cod: 0, takeable: Some(true), duplica
 /// 重读器替身：内容不变（复用隔离内最新观察）、内容变化（指向另一条源观察）或证据不可采信。
 enum Reread {
     Same,
+    // 以独立源观察行模拟内容变化即追加，不是生产读取器形状（生产重读器绑定最新观察，内容变化在追加前被拒）。
     Changed { observation_id: Uuid, manifest_digest: [u8; 32] },
     Invalid,
 }
