@@ -14,6 +14,7 @@ mod receipt;
 
 pub use parse::parse_consignment_detail;
 pub use parse::parse_consignment_list_row;
+pub(crate) use parse::parse_frozen_consignment_detail;
 pub use receipt::observe_take_receipt;
 
 /// 寄售原观察解析器版本。
@@ -157,7 +158,8 @@ pub struct FrozenMailManifest {
     pub external_mail_id: String,
     pub sender: String,
     pub recipient: String,
-    pub subject: String,
+    /// 详情页完整主题的 SHA-256，与观察的 `subject_digest` 同口径；写前重读按它精确比对。
+    pub subject_digest: [u8; 32],
     pub body_digest: [u8; 32],
     pub credits: u64,
     pub cod: u64,
@@ -173,7 +175,7 @@ auction_domain::redacted_debug!(FrozenMailManifest |v| {
     external_mail_id,
     "sender" => "[REDACTED]",
     "recipient" => "[REDACTED]",
-    "subject" => "[REDACTED]",
+    subject_digest,
     body_digest,
     credits,
     cod,

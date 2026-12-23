@@ -270,7 +270,6 @@ async fn release_normal(
                 action,
                 mail_key: &quarantine.mail_key,
                 observation,
-                subject: "consign",
                 return_manifest,
                 now,
             },

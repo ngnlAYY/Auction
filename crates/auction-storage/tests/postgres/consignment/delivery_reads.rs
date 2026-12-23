@@ -113,7 +113,7 @@ async fn insert_prepared_via_release(
             external_mail_id: "555".to_owned(),
             sender: "FakeSender".to_owned(),
             recipient: "FakeBot".to_owned(),
-            subject: "consign".to_owned(),
+            subject_digest: [3; 32],
             body_digest: [1; 32],
             credits: 0,
             cod: 0,

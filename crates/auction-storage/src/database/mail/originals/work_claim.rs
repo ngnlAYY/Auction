@@ -63,16 +63,37 @@ pub(crate) use disposition_world_ready;
 
 /// 领取语句选出的列：两条领取必须原样选出这些列名，[`claim_selected_in_tx`] 按名读取。
 ///
-/// `$1` 是租约时长（微秒，见 [`claim_lease_micros`]）。
+/// `$1` 是租约时长（微秒，见 [`claim_lease_micros`]）。调用方须以别名 `o` 经
+/// [`disposition_observation_join`] 连出工作所引的观察行，冻结主题摘要取自该行。
 macro_rules! disposition_claim_columns {
     () => {
         "w.id, w.decision_id, w.delivery_id, w.action, w.expected_observation_id,
-         w.manifest_digest, d.payload, d.fencing_version, d.attempt_count,
+         w.manifest_digest, o.subject_digest, d.payload, d.fencing_version, d.attempt_count,
          (SELECT at FROM sql_clock) AS claimed_at,
          (SELECT at FROM sql_clock) + ($1 * interval '1 microsecond') AS lease_until"
     };
 }
 pub(crate) use disposition_claim_columns;
+
+/// 工作所引观察行的内连接：按原信键与 `expected_observation_id` 定位（复合外键
+/// `c4_work_observation_fk` 保证存在）。观察只追加、只读不锁；连不出时该工作不入选（失败关闭）。
+///
+/// 只用于以 `w` 为处置工作别名的语句，连出的观察别名为 `o`。
+macro_rules! disposition_observation_join {
+    () => {
+        "JOIN public.mail_envelope_observations AS o
+           ON o.bot_uid = w.bot_uid AND o.world_id = w.world_id
+          AND o.external_mid = w.external_mid AND o.id = w.expected_observation_id"
+    };
+}
+pub(crate) use disposition_observation_join;
+
+/// 读出领取行里的观察主题摘要；长度不是 32 字节按不变量错误处理。
+pub(crate) fn claimed_subject_digest(row: &PgRow) -> Result<[u8; 32], WriteError> {
+    let subject_digest: &[u8] = row.try_get("subject_digest")?;
+    <[u8; 32]>::try_from(subject_digest)
+        .map_err(invariant_decoding("consignment_work_subject_digest"))
+}
 
 /// 校验领取入参并换算租约时长（微秒）；时长非正或 Worker 名为空都是调用方错误。
 pub(crate) fn claim_lease_micros(
@@ -107,7 +128,7 @@ pub(crate) async fn claim_selected_in_tx(
     let manifest_digest = <[u8; 32]>::try_from(manifest_digest)
         .map_err(invariant_decoding("consignment_work_manifest_digest"))?;
     let payload: serde_json::Value = row.try_get("payload")?;
-    let manifest = manifest_from_payload(&payload, manifest_digest)?;
+    let manifest = manifest_from_payload(&payload, manifest_digest, claimed_subject_digest(row)?)?;
     let claim_token = Uuid::new_v4();
     let fencing: i64 = row.try_get("fencing_version")?;
     let attempt_count: i32 = row.try_get("attempt_count")?;

@@ -22,8 +22,8 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::mail::originals::disposition::manifest_from_payload;
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::mail::originals::work_claim::{
-    claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
-    disposition_world_ready,
+    claim_lease_micros, claim_selected_in_tx, claimed_subject_digest, disposition_claim_columns,
+    disposition_claimable, disposition_observation_join, disposition_world_ready,
 };
 
 impl ReturnTakeWorkStore for DatabaseStore {
@@ -68,6 +68,9 @@ async fn claim_due_return_take(
            ON w.id = intake.take_work_id AND w.delivery_id = intake.take_delivery_id
           AND w.decision_id = intake.decision_id
          JOIN public.deliveries AS d ON d.id = w.delivery_id
+         ",
+        disposition_observation_join!(),
+        "
          WHERE w.action = 'take'
            AND NOT EXISTS (SELECT 1 FROM public.mail_disposition_write_starts AS started
                            WHERE started.work_id = w.id)
@@ -101,14 +104,17 @@ async fn load_current_return_take(
     store: &DatabaseStore,
     lease: ReturnTakeLease,
 ) -> Result<Option<ReturnTakeClaim>, WriteError> {
-    let row = sqlx::query(
+    let row = sqlx::query(concat!(
         "SELECT w.id, w.decision_id, w.delivery_id, w.expected_observation_id, w.manifest_digest,
-                d.payload, d.attempt_count, d.lease_expires_at
+                o.subject_digest, d.payload, d.attempt_count, d.lease_expires_at
          FROM public.consignment_return_intakes AS intake
          JOIN public.mail_disposition_work AS w
            ON w.id = intake.take_work_id AND w.delivery_id = intake.take_delivery_id
           AND w.decision_id = intake.decision_id
          JOIN public.deliveries AS d ON d.id = w.delivery_id
+         ",
+        disposition_observation_join!(),
+        "
          JOIN public.mail_disposition_attempts AS attempt
            ON attempt.delivery_id = d.id AND attempt.work_id = w.id
           AND attempt.fence = d.fencing_version
@@ -116,7 +122,7 @@ async fn load_current_return_take(
            AND d.lease_token = $4 AND d.status = 'claimed'
            AND d.lease_expires_at > clock_timestamp()
            AND w.action = 'take'",
-    )
+    ))
     .bind(lease.intake_id)
     .bind(lease.attempt_id)
     .bind(i64::try_from(lease.fence)?)
@@ -139,7 +145,7 @@ async fn load_current_return_take(
         attempt_count: u32::try_from(row.try_get::<i32, _>("attempt_count")?)
             .map_err(invariant_decoding("consignment_work_attempt"))?,
         lease_until: row.try_get("lease_expires_at")?,
-        manifest: manifest_from_payload(&payload, manifest_digest)?,
+        manifest: manifest_from_payload(&payload, manifest_digest, claimed_subject_digest(&row)?)?,
         expected_observation_id: row.try_get("expected_observation_id")?,
     };
     Ok(Some(ReturnTakeClaim { intake_id: lease.intake_id, work }))

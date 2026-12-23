@@ -621,7 +621,7 @@ mod tests {
             external_mail_id: "100".to_owned(),
             sender: "Sender".to_owned(),
             recipient: "Bot".to_owned(),
-            subject: "consign".to_owned(),
+            subject_digest: [5; 32],
             body_digest: [3; 32],
             credits: 0,
             cod: 0,

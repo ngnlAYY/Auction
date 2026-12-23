@@ -19,7 +19,7 @@ use crate::database::delivery::audit::{
 };
 use crate::database::mail::originals::work_claim::{
     claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
-    disposition_world_ready,
+    disposition_observation_join, disposition_world_ready,
 };
 
 impl DispositionWorkStore for DepositRepository {
@@ -127,6 +127,9 @@ async fn claim_due(
         "
          FROM public.mail_disposition_work AS w
          JOIN public.deliveries AS d ON d.id = w.delivery_id
+         ",
+        disposition_observation_join!(),
+        "
          WHERE w.action IN ('take', 'return')
            AND NOT EXISTS (SELECT 1 FROM public.consignment_return_intakes AS intake
                            WHERE intake.take_work_id = w.id)

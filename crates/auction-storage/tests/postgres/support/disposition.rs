@@ -104,7 +104,7 @@ pub fn make_claim(
             external_mail_id: "555".to_owned(),
             sender: "FakeSellerOne".to_owned(),
             recipient: "FakeBot".to_owned(),
-            subject: "consign".to_owned(),
+            subject_digest: [0x69; 32],
             body_digest: [0x67; 32],
             credits: 0,
             cod: 0,

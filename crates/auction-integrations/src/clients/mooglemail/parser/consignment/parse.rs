@@ -13,6 +13,7 @@ use super::CONSIGNMENT_PARSER_VERSION;
 use super::ConsignmentAttachmentObservation;
 use super::ConsignmentDetailObservation;
 use super::ConsignmentListRow;
+use super::FrozenMailManifest;
 use crate::clients::mooglemail::parser::{
     MAX_ATTACHMENT_ENTRIES, RawAttachmentKind, canonical_mail_body_digest, canonical_positive_eid,
     equipment_keys_partial, extract_mid, normalize_text, parse_detail_actions_lenient,
@@ -87,11 +88,73 @@ pub fn parse_consignment_list_row(
     Ok(row)
 }
 
+/// 详情主题与期望的比对方式。
+enum DetailSubjectExpectation<'a> {
+    /// 收件：列表行主题（可能按 35 字节截断）是详情主题的可证明前缀。
+    ListProjection(&'a str),
+    /// 写前重读：详情完整主题的 SHA-256 等于冻结摘要。
+    ExactDigest(&'a [u8; 32]),
+}
+
+impl DetailSubjectExpectation<'_> {
+    fn matches(&self, detail_subject: &str) -> bool {
+        match self {
+            Self::ListProjection(row_subject) => {
+                subject_is_list_projection(row_subject, detail_subject)
+            }
+            // 不变量 6：精确到字节，不做大小写或空白归一；摘要口径与观察的 `subject_digest` 相同。
+            Self::ExactDigest(expected) => {
+                Sha256::digest(detail_subject.as_bytes()).as_slice() == expected.as_slice()
+            }
+        }
+    }
+}
+
 /// 解析详情页为受控观察；任何清单不明都留在观察标记里，不提前丢弃原信。
 pub fn parse_consignment_detail(
     document: &[u8],
     world: MoogleMailWorld,
     row: &ConsignmentListRow,
+) -> ConsignmentDetailObservation {
+    parse_detail_expecting(
+        document,
+        world,
+        row,
+        &DetailSubjectExpectation::ListProjection(&row.subject),
+    )
+}
+
+/// 处置写前重读：按冻结清单的身份解析详情页，主题按观察持久的摘要精确比对。
+///
+/// 写前没有真实列表行，行由冻结清单合成；主题文本没有持久来源，所以行主题留空、只比摘要。
+/// 字段读不出的降级页主题为空串且 `list_detail_consistent` 为假，观察不可冻结（不变量 6）。
+pub(crate) fn parse_frozen_consignment_detail(
+    document: &[u8],
+    world: MoogleMailWorld,
+    frozen: &FrozenMailManifest,
+) -> ConsignmentDetailObservation {
+    let row = ConsignmentListRow {
+        external_mail_id: frozen.external_mail_id.clone(),
+        world: frozen.world,
+        world_marker: Some(frozen.world),
+        sender: frozen.sender.clone(),
+        subject: String::new(),
+        received_minute_raw: frozen.received_minute_raw.clone(),
+        received_at: frozen.received_at,
+    };
+    parse_detail_expecting(
+        document,
+        world,
+        &row,
+        &DetailSubjectExpectation::ExactDigest(&frozen.subject_digest),
+    )
+}
+
+fn parse_detail_expecting(
+    document: &[u8],
+    world: MoogleMailWorld,
+    row: &ConsignmentListRow,
+    subject_expectation: &DetailSubjectExpectation<'_>,
 ) -> ConsignmentDetailObservation {
     if row.world != world || row.external_mail_id.is_empty() {
         return unavailable_observation(world, row);
@@ -261,7 +324,7 @@ pub fn parse_consignment_detail(
         && actions_proven
         && world_marker == Some(world)
         && row.world_marker == Some(world)
-        && subject_is_list_projection(&row.subject, &subject)
+        && subject_expectation.matches(&subject)
         && subject_is_list_projection(&row.sender, &sender);
     let body_digest = canonical_mail_body_digest(&body);
     let subject_digest: [u8; 32] = Sha256::digest(subject.as_bytes()).into();
@@ -342,4 +405,155 @@ pub(super) fn unavailable_observation(
 
 fn protocol(world: MoogleMailWorld) -> MoogleMailError {
     MoogleMailError::protocol_drift(MoogleMailOperation::ReadMail, world)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_test_support::mooglemail::consign_fixture;
+    use auction_time::Timestamp;
+    use sha2::{Digest, Sha256};
+
+    use super::super::ConsignmentListRow;
+    use super::super::observe_take_receipt;
+    use super::{
+        DetailSubjectExpectation, parse_consignment_detail, parse_frozen_consignment_detail,
+    };
+    use crate::clients::mooglemail::MoogleMailWorld;
+
+    const DETAIL_SINGLE: &str =
+        include_str!("../../../../../tests/fixtures/mooglemail/consign-detail-main-single.html");
+    const DETAIL_MISSING: &str =
+        include_str!("../../../../../tests/fixtures/mooglemail/inboxdetail-missing.html");
+
+    fn row(mid: &str, subject: &str) -> ConsignmentListRow {
+        ConsignmentListRow {
+            external_mail_id: mid.to_owned(),
+            world: MoogleMailWorld::Main,
+            world_marker: Some(MoogleMailWorld::Main),
+            sender: "FixtureSeller".to_owned(),
+            subject: subject.to_owned(),
+            received_minute_raw: "2026-11-02 03:45".to_owned(),
+            received_at: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    fn sha256(text: &str) -> [u8; 32] {
+        Sha256::digest(text.as_bytes()).into()
+    }
+
+    #[test]
+    fn exact_digest_accepts_only_the_identical_subject_bytes() {
+        let digest = sha256("consign");
+        let expectation = DetailSubjectExpectation::ExactDigest(&digest);
+        assert!(expectation.matches("consign"));
+        assert!(!expectation.matches("Consign"), "仅大小写不同");
+        assert!(!expectation.matches("consign "), "仅尾随空格不同");
+        assert!(!expectation.matches("consig"), "前缀不算一致");
+        assert!(!expectation.matches(""));
+    }
+
+    #[test]
+    fn frozen_detail_matches_by_subject_digest_and_refuses_case_variants() {
+        let received = parse_consignment_detail(
+            DETAIL_SINGLE.as_bytes(),
+            MoogleMailWorld::Main,
+            &row("900001", "consign"),
+        );
+        assert_eq!(received.subject_digest, sha256("consign"));
+        let frozen = received.frozen_manifest().expect("收件观察可冻结");
+        assert_eq!(frozen.subject_digest, received.subject_digest);
+
+        let reread = parse_frozen_consignment_detail(
+            DETAIL_SINGLE.as_bytes(),
+            MoogleMailWorld::Main,
+            &frozen,
+        );
+        assert!(reread.list_detail_consistent);
+        assert_eq!(reread.frozen_manifest().as_ref(), Some(&frozen));
+
+        let changed = DETAIL_SINGLE.replace(r#"value="consign""#, r#"value="Consign""#);
+        let reread =
+            parse_frozen_consignment_detail(changed.as_bytes(), MoogleMailWorld::Main, &frozen);
+        assert_eq!(reread.subject, "Consign");
+        assert!(!reread.list_detail_consistent, "仅大小写不同也不一致");
+        assert!(reread.frozen_manifest().is_none());
+    }
+
+    #[test]
+    fn frozen_detail_on_degraded_page_is_inconsistent_and_not_freezable() {
+        let frozen = parse_consignment_detail(
+            DETAIL_SINGLE.as_bytes(),
+            MoogleMailWorld::Main,
+            &row("900001", "consign"),
+        )
+        .frozen_manifest()
+        .expect("收件观察可冻结");
+        for page in [DETAIL_MISSING, "", "<html><body>drift</body></html>"] {
+            let reread =
+                parse_frozen_consignment_detail(page.as_bytes(), MoogleMailWorld::Main, &frozen);
+            assert!(!reread.list_detail_consistent);
+            assert!(reread.frozen_manifest().is_none());
+            // 降级页没有可证明的主题：合成行主题为空，不会把冻结摘要当成已读到的主题。
+            assert_eq!(reread.subject, "");
+            assert_ne!(reread.subject_digest, frozen.subject_digest);
+        }
+    }
+
+    #[test]
+    fn list_projection_keeps_truncated_prefix_and_ellipsis_rules() {
+        let full = "[RTS] Consignment equipment handoff [0f3c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a]";
+        let truncated = &full[..35];
+        assert!(DetailSubjectExpectation::ListProjection(full).matches(full));
+        assert!(DetailSubjectExpectation::ListProjection(truncated).matches(full));
+        let with_ellipsis = format!("{truncated}...");
+        assert!(DetailSubjectExpectation::ListProjection(&with_ellipsis).matches(full));
+        let with_marker = format!("{truncated}\u{2026}");
+        assert!(DetailSubjectExpectation::ListProjection(&with_marker).matches(full));
+        assert!(!DetailSubjectExpectation::ListProjection("[rts] Consignment").matches(full));
+        assert!(!DetailSubjectExpectation::ListProjection("").matches(full));
+        assert!(!DetailSubjectExpectation::ListProjection("other").matches(full));
+
+        // 收件入口沿用列表投影：截断的列表行主题仍与详情一致。
+        let page = DETAIL_SINGLE.replace(r#"value="consign""#, &format!(r#"value="{full}""#));
+        let observation = parse_consignment_detail(
+            page.as_bytes(),
+            MoogleMailWorld::Main,
+            &row("900001", truncated),
+        );
+        assert!(observation.list_detail_consistent);
+        assert_eq!(observation.subject_digest, sha256(full));
+    }
+
+    /// 带 COD 的寄售 Take 在处置准备阶段即被拒（见网关 `preflight_action`），端到端走不到回执；
+    /// “CoD Paid 金额必须等于领取前 COD”的回执判定在这里直接覆盖。
+    #[test]
+    fn take_receipt_cod_paid_amount_must_equal_the_pre_take_cod() {
+        let before = parse_consignment_detail(
+            consign_fixture("consign-detail-main-cod").as_bytes(),
+            MoogleMailWorld::Main,
+            &row("900009", "consign"),
+        );
+        assert_eq!(before.cod, Some(1_234));
+        let removed = "Removed attachment: Fixture Blade";
+        let after = |receipt: &str| {
+            consign_fixture("consign-take-after-main-single")
+                .replace(removed, &format!("{removed}{receipt}"))
+        };
+        let observe =
+            |page: String| observe_take_receipt(&before, page.as_bytes(), MoogleMailWorld::Main);
+        assert!(observe(after("\nCoD Paid: 1,234 Credits")).receipt_direction_matches);
+        assert!(!observe(after("\nCoD Paid: 999 Credits")).receipt_direction_matches, "金额不符");
+        assert!(!observe(after("")).receipt_direction_matches, "缺少 COD 回执");
+
+        // 对照：领取前 COD 为 0 时，出现任何 CoD Paid 回执都判方向不符。
+        let free = parse_consignment_detail(
+            DETAIL_SINGLE.as_bytes(),
+            MoogleMailWorld::Main,
+            &row("900001", "consign"),
+        );
+        let observe_free =
+            |page: String| observe_take_receipt(&free, page.as_bytes(), MoogleMailWorld::Main);
+        assert!(observe_free(after("")).receipt_direction_matches);
+        assert!(!observe_free(after("\nCoD Paid: 10 Credits")).receipt_direction_matches);
+    }
 }

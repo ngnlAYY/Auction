@@ -203,7 +203,6 @@ pub(crate) async fn decide_envelope_in_tx(
                         action,
                         mail_key: key,
                         observation: &stored,
-                        subject: "consign",
                         return_manifest: match decision {
                             EnvelopeDecision::Return(manifest) => Some(manifest),
                             _ => None,
