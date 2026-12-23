@@ -4,6 +4,7 @@ mod fixture;
 mod history;
 mod lookup;
 mod management;
+mod occupant_offers;
 mod register;
 mod sanction_blacklist;
 mod termination;

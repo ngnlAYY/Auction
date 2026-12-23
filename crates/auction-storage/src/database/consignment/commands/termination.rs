@@ -153,6 +153,16 @@ pub(super) async fn retire_occupants(
         }
         writer.stage_system_closure(current, listing, change, now).await?;
         cancel_lookup(writer.connection(), current.listing_id).await?;
+        // 不变量 3：挂单转非活跃与其待决砍价的取消（listing_inactive）同事务提交；补扫只看仍活动的
+        // 挂单，这里不取消就再没有路径收口。挂单行已锁，再更新砍价行，与 `close_resources` 同序；
+        // 不直接改用它，是因为它会在循环内退休凭证，打乱下面“先处理全部相关工作”的顺序。
+        cancel_pending_offers_in_tx(
+            writer.connection(),
+            current.listing_id,
+            OfferCancelReason::ListingInactive,
+            now,
+        )
+        .await?;
         crate::database::consignment::eligibility::claims::cancel_active_reservations(
             writer.connection(),
             ConsignmentListingId::from_uuid(current.listing_id),

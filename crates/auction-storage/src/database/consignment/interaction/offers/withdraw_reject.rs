@@ -61,6 +61,8 @@ pub(super) async fn withdraw_offer(
     Ok(outcome)
 }
 
+/// 撤回不通知卖家，也没有对应的通知结果码（docs/business-rules.md“寄售 MoogleMail 互动通知”）：
+/// 卖家在站内看到状态变化。返回的通知标记因此恒为 `false`。
 async fn withdraw_in_tx(
     command: &WithdrawOfferCommand,
     pre: Option<&OfferPreRead>,

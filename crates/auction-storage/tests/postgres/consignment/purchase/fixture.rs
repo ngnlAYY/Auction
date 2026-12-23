@@ -176,7 +176,7 @@ pub(in crate::consignment) struct Fixture {
 }
 
 /// 第二件可购挂单的 ID：夹具挂单 ID 把末组首位换成 `b`，与已购存量的挂单互不相干。
-const SECOND_LISTING: &str = "20000000-0000-0000-0000-b00000000001";
+pub(in crate::consignment) const SECOND_LISTING: &str = "20000000-0000-0000-0000-b00000000001";
 
 impl Fixture {
     /// 代管中的 main 件已上架，寄售闸门打开，资金预检 Ready。
@@ -274,7 +274,7 @@ pub(super) const BUYER: &str = USER_2;
 
 /// 第二件代管中、已上架（available 版本 5）的挂单：把夹具各步 SQL 里的标识整体换成另一组，
 /// 用户、回放密钥与邮件会话沿用。
-fn second_listing_sql() -> [String; 3] {
+pub(in crate::consignment) fn second_listing_sql() -> [String; 3] {
     let envelope = [
         listing_awaiting_deposit(),
         reservation_issued(),

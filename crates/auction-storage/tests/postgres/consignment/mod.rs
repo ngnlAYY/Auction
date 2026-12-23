@@ -18,6 +18,7 @@ mod key_rotation;
 mod ledger136;
 mod lookup;
 mod migration;
+mod offer_closure;
 mod order_admin;
 mod order_stage;
 mod payout;
