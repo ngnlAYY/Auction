@@ -9,7 +9,9 @@ use auction_application::consignment::{
     ListingPageWindow, OrderEvidence, RecordEvidenceInput, VOID_ESCALATION_COUNT, VoidBasis,
     VoidReceipt, WriteStart,
 };
-use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
+use auction_application::delivery::{
+    DeliveryAdminPort, DeliveryClaimExclusions, DeliveryWorkStore,
+};
 use auction_application::mail::MoogleMailboxEvidenceStore;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, EvidenceCategory, FrozenDispatchIdentity, dispatch_attempt_id,
@@ -37,13 +39,13 @@ const SELLER_AMOUNT: i64 = 96;
 
 /// 一次经生产端口取得的投递租约：尝试键与投递租约 token。
 #[derive(Clone, Copy)]
-struct Leg {
-    attempt: AttemptKey,
-    token: Uuid,
+pub(super) struct Leg {
+    pub(super) attempt: AttemptKey,
+    pub(super) token: Uuid,
 }
 
 /// 领取付款义务、衔接到首轮投递并登记尝试；没有可领取的义务时为空。
-async fn lease(seeded: &Seeded) -> Option<Leg> {
+pub(super) async fn lease(seeded: &Seeded) -> Option<Leg> {
     let now = Timestamp::now();
     let work = work_store(&seeded.runtime, CONTENT)
         .claim_dispatch_work(now, now + Duration::minutes(5))
@@ -69,7 +71,7 @@ async fn lease(seeded: &Seeded) -> Option<Leg> {
     Some(Leg { attempt, token })
 }
 
-async fn start(seeded: &Seeded, leg: Leg) -> WriteStart {
+pub(super) async fn start(seeded: &Seeded, leg: Leg) -> WriteStart {
     seeded
         .service()
         .mark_write_started(leg.attempt, leg.token, Some(binding()))
@@ -78,14 +80,14 @@ async fn start(seeded: &Seeded, leg: Leg) -> WriteStart {
 }
 
 /// 领取并首次起写；必须拿到唯一许可。
-async fn started(seeded: &Seeded) -> Leg {
+pub(super) async fn started(seeded: &Seeded) -> Leg {
     let leg = lease(seeded).await.expect("有待派发的首轮");
     let first = start(seeded, leg).await;
     assert!(matches!(first, WriteStart::FirstCommitted { .. }), "{first:?}");
     leg
 }
 
-async fn void(seeded: &Seeded, leg: Leg) -> Result<VoidReceipt, ConsignmentError> {
+pub(super) async fn void(seeded: &Seeded, leg: Leg) -> Result<VoidReceipt, ConsignmentError> {
     seeded
         .service()
         .void_attempt(leg.attempt, VoidBasis::ExecutorNoWrite, CODE, Some(leg.token))
@@ -93,7 +95,7 @@ async fn void(seeded: &Seeded, leg: Leg) -> Result<VoidReceipt, ConsignmentError
 }
 
 /// 把履约行的退避拨到已到期（只动持久时刻，不改任何状态）。
-async fn make_due(pool: &PgPool) {
+pub(super) async fn make_due(pool: &PgPool) {
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET next_attempt_at = clock_timestamp() - interval '1 second'
@@ -104,7 +106,7 @@ async fn make_due(pool: &PgPool) {
     .await;
 }
 
-fn sent(attempt: AttemptKey, mid: &str) -> RecordEvidenceInput {
+pub(super) fn sent(attempt: AttemptKey, mid: &str) -> RecordEvidenceInput {
     RecordEvidenceInput {
         attempt,
         category: EvidenceCategory::SentBinding,
@@ -127,7 +129,7 @@ async fn delivery(pool: &PgPool, delivery_id: Uuid) -> (String, bool, i64) {
 }
 
 /// 付款义务履约行的（执行状态, 是否持 claim, 距下次可领的整秒数, 失败码, 重试次数）。
-async fn fulfillment(pool: &PgPool) -> (String, bool, Option<i64>, Option<String>, i32) {
+pub(super) async fn fulfillment(pool: &PgPool) -> (String, bool, Option<i64>, Option<String>, i32) {
     sqlx::query_as(
         "SELECT execution_state, claim_token IS NOT NULL,
                 ceil(extract(epoch FROM next_attempt_at - clock_timestamp()))::bigint,
@@ -458,6 +460,15 @@ async fn assert_cash_leg_is_never_voided(seeded: &Carrier, attempt: AttemptKey) 
     )
     .await;
     assert_eq!(status, "sending");
+    // 被拒的作废不清时间列：现金腿仍是完整的 sending 形态。
+    let times: (bool, bool) = sqlx::query_as(
+        "SELECT claimed_at IS NOT NULL, sending_at IS NOT NULL
+         FROM public.deliveries WHERE id = $1",
+    )
+    .bind(attempt.delivery_id)
+    .one(pool, "投递时间列")
+    .await;
+    assert_eq!(times, (true, true));
     assert_eq!(ledger(pool).await, before, "占用与分录不动");
     let voids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_dispatch_voids")
         .one(pool, "作废行")
@@ -606,6 +617,16 @@ async fn postgres_consignment_dispatch_compose_discard_voids_only_overdue_fenced
     .await;
     assert_eq!(audited, 1);
     assert_eq!(delivery(pool, delivery_id).await.0, "pending");
+    // 草稿丢弃与零写作废共用同一写端：退回的 pending 不带 claimed_at、sending_at，Admin 详情可读。
+    let times: (bool, bool) = sqlx::query_as(
+        "SELECT claimed_at IS NULL, sending_at IS NULL FROM public.deliveries WHERE id = $1",
+    )
+    .bind(delivery_id)
+    .one(pool, "投递时间列")
+    .await;
+    assert_eq!(times, (true, true));
+    let detail = DeliveryAdminPort::detail(&seeded.runtime, delivery_id).await.expect("投递详情");
+    assert_eq!(detail.delivery.status, auction_domain::DeliveryStatus::Pending);
     // 执行器随后以零写依据作废同一尝试：已有作废事实，返回同一事实，不新增。
     let after = void(&seeded, leg).await.expect("同一尝试已作废");
     assert!(matches!(after, VoidReceipt::Voided { replayed: true, .. }));

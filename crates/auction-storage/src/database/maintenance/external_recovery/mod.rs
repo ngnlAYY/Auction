@@ -1,8 +1,8 @@
 //! 恢复后外部核对的本地读取与隔离写入。
 //!
 //! 读取只返回冻结的发送预期、已知入站邮件标识与论坛游标；没有当前 fence 冻结尝试的
-//! pending/claimed Send 投递改用恢复库 payload 重建世界/收件人/资产身份。两种情况都不展开
-//! 正文、Cookie 或凭据。
+//! pending/claimed Send 投递改用恢复库 payload 重建世界/收件人/资产身份（最新起写已作废的寄售轮
+//! 投递例外，仍取该已作废尝试的冻结预期）。两种情况都不展开正文、Cookie 或凭据。
 //! 隔离在单事务内重新锁定投递、核对 fence 与当前发送身份，然后把 pending/claimed 改为
 //! `manual_reconcile` 并追加隔离事实与审计；无法唯一归属 Sent 的未决投递只做本地阻塞。寄售轮投递被
 //! 隔离或阻塞时，提交前经订单阶段入口同事务追加订单阶段事件（不是资金/结算事实）。
@@ -303,6 +303,13 @@ pub(super) async fn load_expectation(
 /// pending/claimed，旧 Worker 在快照之后才进入 sending），用恢复库自己的 payload 重建世界、
 /// 收件人、金额与装备身份。payload 重建身份没有渲染标题与正文摘要，不是精确证明。
 ///
+/// 已作废的寄售尝试（不变量 4、6）：寄售派发作废把轮投递退回 `pending` 并清空 `sending_at`，
+/// `delivery_current_send_attempt` 因此没有结果；但该投递的冻结身份是已知的，旧 Worker 在快照之后
+/// 重发的正是同一封信。此时取最新一次起写（已有作废行、其后没有更新的寄售尝试）的冻结预期，命令、
+/// 摘要、世界与收件人的一致条件与该函数相同，证据等级保持冻结身份：已领取的匹配邮件仍走隔离而不是
+/// 未决阻塞，Admin 对账重试继续被拒。只限寄售轮投递的已作废尝试；Admin 重排后清空 `sending_at` 的
+/// 通用投递不在此列，旧尝试不得关联到新的发送窗口（迁移 `000061` 的约定）。
+///
 /// 装备身份按载荷形状取：寄售轮读冻结的 `equipment_ids`，拍卖结算经 `equipment_secret_refs`
 /// 解析，其余来源读 `attachment_ids`；无法完整重建时是 JSON null（未知），不是空数组。
 fn expectation_sql(tail: &str) -> String {
@@ -311,7 +318,7 @@ fn expectation_sql(tail: &str) -> String {
                   delivery.fencing_version,
                   delivery.recipient,
                   COALESCE(delivery.payload_world, 'main') AS world_id,
-                  attempt.expectation AS frozen_expectation,
+                  COALESCE(attempt.expectation, voided.expectation) AS frozen_expectation,
                   CASE
                       WHEN (delivery.payload ->> 'credits') ~ '^-?[0-9]{{1,19}}$'
                       THEN CASE
@@ -364,6 +371,29 @@ fn expectation_sql(tail: &str) -> String {
                   END AS payload_equipment_ids
            FROM public.deliveries AS delivery
            LEFT JOIN LATERAL public.delivery_current_send_attempt(delivery.id) AS attempt ON true
+           LEFT JOIN LATERAL (
+               SELECT frozen.expectation
+               FROM public.delivery_send_attempts AS frozen
+               WHERE frozen.delivery_id = delivery.id
+                 AND attempt.sending_fencing_version IS NULL
+                 AND delivery.sending_at IS NULL
+                 AND frozen.command_id = delivery.command_id
+                 AND frozen.request_digest = delivery.request_digest
+                 AND frozen.world_id = COALESCE(delivery.payload ->> 'world', 'main')
+                 AND frozen.expectation ->> 'recipient' = delivery.recipient
+                 AND frozen.fencing_version <= delivery.fencing_version
+                 AND EXISTS (
+                     SELECT 1 FROM public.consignment_dispatch_rounds AS round
+                     WHERE round.delivery_id = delivery.id)
+                 AND EXISTS (
+                     SELECT 1 FROM public.consignment_dispatch_voids AS void
+                     WHERE void.delivery_id = frozen.delivery_id
+                       AND void.fence = frozen.fencing_version)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_dispatch_attempts AS newer
+                     WHERE newer.delivery_id = frozen.delivery_id
+                       AND newer.fence > frozen.fencing_version)
+           ) AS voided ON true
            WHERE delivery.status IN ('pending', 'claimed')
              AND delivery.payload_operation = 'send'
            {tail}"#
@@ -478,6 +508,22 @@ mod tests {
         // 备份点之后才进入 sending 的投递在恢复库没有 attempt 行；内连接会整体漏检。
         assert!(!sql.contains("JOIN public.delivery_send_attempts"));
         assert!(sql.contains("payload_equipment_ids"));
+    }
+
+    /// 已作废寄售尝试的冻结预期只在没有当前尝试、行上没有发送时间时兜底，且必须有轮行与作废行。
+    #[test]
+    fn expectation_sql_falls_back_to_voided_consignment_attempt_only() {
+        let sql = expectation_sql("AND delivery.id = $1");
+        assert!(sql.contains("COALESCE(attempt.expectation, voided.expectation)"));
+        for guard in [
+            "attempt.sending_fencing_version IS NULL",
+            "delivery.sending_at IS NULL",
+            "public.consignment_dispatch_rounds AS round",
+            "public.consignment_dispatch_voids AS void",
+            "newer.fence > frozen.fencing_version",
+        ] {
+            assert!(sql.contains(guard), "{guard}");
+        }
     }
 
     /// 寄售轮载荷的装备键是 `equipment_ids`；这一支必须排在按 `equipment_secret_refs` 重建的

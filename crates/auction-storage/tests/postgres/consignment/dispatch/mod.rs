@@ -22,6 +22,8 @@ mod redispatch_source;
 mod round_lease;
 mod sent_close;
 mod void;
+mod void_admin_shape;
+mod voided_external_recovery;
 mod withdrawal_dispatch;
 mod work_claim;
 pub(in crate::consignment) mod worker_chain;

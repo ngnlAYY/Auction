@@ -292,10 +292,16 @@ pub(super) async fn write_void(
     .bind(command.request_hash.as_bytes().as_slice())
     .execute(tx.connection())
     .await?;
-    // `sending_at` 保留，下次起写覆盖；fence 不变，旧 fence 的任何迟到写都落不到新状态上。
+    // 退回 `pending` 时连同 `claimed_at`、`sending_at` 一并清空（不变量 6、8）：`pending` 的行形态契约是
+    // “不带执行中状态的字段”，Admin 读模型与浏览器解码都按它失败关闭，残留任何一列都会让含该行的列表、
+    // 详情与玩家支持汇总读取失败；清空后“行上有发送时间”重新等价于“当前 fence 有未作废的起写”。各次起写
+    // 的时刻仍在只追加的 `delivery_send_attempts` 与 `consignment_dispatch_attempts`，不随行列丢失。
+    // fence 不变，旧 fence 的任何迟到写都落不到新状态上；`WHERE` 只认当前 fence 的 `sending`，已重新起写、
+    // 已成功或已转人工的行零更新并整笔回滚，作废重放在 `existing_void` 提前返回、走不到这里。
     let released = sqlx::query(
         "UPDATE public.deliveries
          SET status = 'pending', lease_token = NULL, lease_expires_at = NULL,
+             claimed_at = NULL, sending_at = NULL,
              updated_at = clock_timestamp()
          WHERE id = $1 AND status = 'sending' AND fencing_version = $2",
     )

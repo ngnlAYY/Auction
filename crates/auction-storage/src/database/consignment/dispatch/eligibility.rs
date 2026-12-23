@@ -179,6 +179,25 @@ pub(super) async fn obligation_dispatch_active(
     }
 }
 
+/// 寄售义务的履约行是否已转人工核对（`manual_reconcile`）；没有履约行时为假。
+///
+/// 保护不变量 4、6：`manual_reconcile` 是系统已写下“不再自动重发”的状态，首次起写在发出许可之前
+/// 复核它。调用方须已持有该履约行的行锁（起写经 `authorize_round_recipient` 取得）。
+pub(super) async fn fulfillment_in_manual_reconcile(
+    connection: &mut PgConnection,
+    obligation_id: SettlementObligationId,
+) -> Result<bool, WriteError> {
+    let escalated: bool = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT execution_state = 'manual_reconcile'
+                          FROM public.settlement_obligation_fulfillments
+                          WHERE obligation_id = $1), false)",
+    )
+    .bind(obligation_id.as_uuid())
+    .fetch_one(connection)
+    .await?;
+    Ok(escalated)
+}
+
 /// 原件腿首次起写：Sale 的 position `committed → in_transit`，撤回件的 `in_custody → in_transit`，
 /// 并追加同版本代管事件。
 ///
