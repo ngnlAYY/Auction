@@ -204,7 +204,359 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`），口径见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
 
+迁移 `000170`–`000176` 随同一版本发布，按上面的流程在全部角色停止后执行，七个迁移都不需要额外的停机顺序；等级以各迁移文件末尾的登记为准。其中四个是 `breaking`：升级之后回退区间必然含 breaking，`rollback` 与手工换回都被拒绝，回到旧程序只能恢复升级前的停机备份（判定与步骤见[程序回退](deploy/RECOVERY.md#程序回退)）。
+
+| 迁移 | 等级 | 执行时的锁与对旧程序的影响 | 升级前后的清点 |
+| --- | --- | --- | --- |
+| `000170` 周轮次唯一性 | breaking | 对 `scheduled_rounds` 取 `SHARE ROW EXCLUSIVE` 表锁，重建两个唯一索引并新增一列；执行前须已停止全部旧 Worker 与 Admin | 行为变化见上文“周排期”一段 |
+| `000171` 寄售 `sale_pending` 出边 | breaking | 重建 `consignment_events` 的事件边 CHECK（只放宽；重建时持有该表的排他锁并校验既有事件行）并替换三个守卫函数，不建表、不改数据；旧程序从不写入新增的状态迁移，它在新库上的读写结果不变 | 升级后执行一次[寄售滞留清单](#寄售滞留清单) |
+| `000172` 寄售派发作废 | compatible | 只新增表 `consignment_dispatch_voids` 及其守卫，旧程序不读不写 | 升级后执行一次[寄售派发结果未知的收口](#寄售派发结果未知的收口)里的存量清单 |
+| `000173` 买方退款放行时刻 | compatible | `settlement_recoveries` 新增一个可空列，不回填；旧程序不读不写 | 升级前按[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)“重挂被阻断时买方退款照常付出”一条的只读清单确认受影响的退款；同一装备再次成交的放行见[结算恢复存量的升级前清点](#结算恢复存量的升级前清点)的清点 E |
+| `000174` 租约过期的人工 Sent 证明 | breaking | 只替换判定函数 `delivery_has_operator_sent_proof`，不取表锁、不改写任何行；新程序面对尚未迁移的库时，租约过期的 `confirm-sent` 被拒且不写入 | 无 |
+| `000175` 资金占用释放 | breaking | 对 `settlement_funding_entries`、`settlement_fulfillment_dispatches` 取 `SHARE ROW EXCLUSIVE` 表锁，重建两处 CHECK（既有行都满足）、派发历史新增一列，并新增表 `settlement_unsent_releases` | 恢复升级前备份之前按[程序回退](deploy/RECOVERY.md#程序回退)清点释放事实 |
+| `000176` 收款预留 | compatible | 只新增表 `settlement_funding_collection_reserves` 及其守卫，旧程序不读不写 | 升级后重新 `funds preview`（见[Bot 资金账户解冻前清点](#bot-资金账户解冻前清点)）；换回旧程序前按[程序回退](deploy/RECOVERY.md#程序回退)清点已预留未入账的付款 |
+
+同一版本另有不随迁移、升级后由 Worker 自动执行的存量处理（付款提醒的收口、带阻断记录的付款实收、已完成恢复记录的自愈、同一装备再次成交时资产冲突检查的放行、结果未知的恢复收回 Take 的系统证明、COD 退回队列不再被队头堵住、收回 Take 完成后不再被失败过的付款提醒重新阻断、未开户库的内部留存、主题不是全小写 `consign` 的寄售处置（其中 Return 会把资产寄还发件人）），升级前按三个小节清点：[结算恢复存量的升级前清点](#结算恢复存量的升级前清点)、[未开户库内部留存的升级前清点](#未开户库内部留存的升级前清点)、[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点（有寄售存量时）。
+
+投递领取另有一处变化，没有对应的清点 SQL：一条 Send 在起写前被暂缓（资金门暂缓、准备阶段确定失败等）时，升级前 Worker 本轮不再领取同世界的任何 Send，排在队头的投递每轮被暂缓就会一直压住同世界的全部发送；升级后只跳过这一条，它带 Credits 时再跳过同世界其他带 Credits 的 Send，同一轮同世界第二条不同的投递再被暂缓才停掉整个世界。账户冻结或现金不足期间积压的不带 Credits 的投递（装备 COD、交付、通知）升级后会陆续寄出，升级前在 Admin“投递队列”看一遍已到期的 `pending` 投递。
+
 **回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序（CLI 不变、不执行迁移；跨迁移时三角色须先显式设 `migration_compatibility_mode = "compatible"`），门禁、中途失败的处置与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。**已开启一口价挂单（任一角色的有效配置 `[consignment] enabled = true`）时 `rollback` 在停机前拒绝**，`--dry-run` 与 `--receipt-id` 指向反向记录的重新前进同样被拒，不停止任何服务、不替换任何文件：页面栈回执只能登记一套程序，保留的 CLI 与换上的角色无法同时与它相符，换上的角色会拒绝启动。部署失败、服务已停止时同样适用。出路只有三条：修复后继续向前（`service start`，或用发布包重新 `deploy`）；先按[寄售市场的停用与恢复](#寄售市场的停用与恢复)停用寄售再回退（当前在售挂单立即失效；执行 `rollback` 前还须把页面入口指针切回回滚目标版本，否则旧角色继续提供新版本页面，步骤见[寄售开启时的回退](deploy/RECOVERY.md#寄售开启时的回退)）；按[恢复流程](deploy/RECOVERY.md#恢复流程)恢复停机备份。开启寄售的主机目前没有就地回退。
+
+### 结算恢复存量的升级前清点
+
+含迁移 `000170`–`000176` 的版本有四处变化会改变存量的结果（规则都在[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)）：付款提醒的收口口径改变，带阻断的逾期记录在两种形态下照常实收付款，离开逾期阶段的提醒不再阻断恢复记录（“付款提醒”一条，清点 A–D、H）；发送前的资产冲突检查不再把同一件装备已了结的前场算作冲突（“发送前的资产冲突检查”一条，清点 E，与付款提醒无关）；结果未知的恢复收回 Take 有了系统证明出口（[docs/guide/mail-flows.md#邮箱维护](../docs/guide/mail-flows.md#邮箱维护)，清点 F）；COD 退回阶段不再被队头的报错记录堵住（“原 COD 被 Admin 判失败之后才收到退件”一条，清点 G）。存量恢复记录与待履约义务上有八种形态的结果与升级前不同，其中七种（A、C、D、E、F、G、H）会引出真实外发。升级前在只读事务里做八项清点并保存结果：
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+
+-- A. 带着领取令牌、尚未派发的付款提醒。升级后其中已付款、已离开付款逾期阶段的行会在租约到期后
+--    被按付款成立收口，之后该恢复记录的买方退款可能真实寄出。
+SELECT r.id AS recovery_id, r.lot_id, r.world_id, r.stage, r.resolution,
+       a.id AS action_id, a.claim_expires_at,
+       pf.execution_state = 'satisfied' AS paid,
+       EXISTS (SELECT 1 FROM public.deliveries AS d
+               WHERE (d.id = a.delivery_id
+                      OR (d.origin_kind = 'settlement_recovery_action'
+                          AND d.origin_id = 'recovery:' || r.id::text
+                          AND d.payload_template = 'recovery_payment_reminder'))
+                 AND d.status NOT IN ('succeeded', 'failed', 'manual_reconcile')) AS reminder_delivery_open,
+       b.business_state AS refund_state, bf.execution_state AS refund_execution,
+       b.amount AS refund_amount
+FROM public.settlement_recovery_actions AS a
+JOIN public.settlement_recoveries AS r ON r.id = a.recovery_id
+JOIN public.settlement_obligation_fulfillments AS pf ON pf.obligation_id = r.payment_obligation_id
+JOIN public.settlement_obligations AS b ON b.id = r.buyer_refund_obligation_id
+JOIN public.settlement_obligation_fulfillments AS bf ON bf.obligation_id = b.id
+WHERE a.kind = 'payment_reminder'
+  AND a.execution_state = 'pending'
+  AND a.claim_token IS NOT NULL
+  AND r.stage <> 'completed'
+ORDER BY a.claim_expires_at;
+
+-- B. 买家已付款、恢复记录未完成且已离开付款阶段，付款提醒仍未收口。升级时不会立即处理这些行。
+SELECT r.id AS recovery_id, r.lot_id, r.world_id, r.stage, r.resolution, r.blocking_code,
+       r.manual_reconcile_delivery_id,
+       a.id AS action_id, a.execution_state AS reminder_state, a.last_error_code,
+       a.delivery_id AS reminder_delivery, d.status AS reminder_delivery_status,
+       b.business_state AS refund_state, bf.execution_state AS refund_execution,
+       b.amount AS refund_amount
+FROM public.settlement_recovery_actions AS a
+JOIN public.settlement_recoveries AS r ON r.id = a.recovery_id
+JOIN public.settlement_obligation_fulfillments AS pf
+  ON pf.obligation_id = r.payment_obligation_id AND pf.execution_state = 'satisfied'
+JOIN public.settlement_obligations AS b ON b.id = r.buyer_refund_obligation_id
+JOIN public.settlement_obligation_fulfillments AS bf ON bf.obligation_id = b.id
+LEFT JOIN public.deliveries AS d ON d.id = a.delivery_id
+WHERE a.kind = 'payment_reminder'
+  AND (a.execution_state IN ('failed', 'manual_reconcile')
+       OR (a.execution_state = 'pending' AND a.claim_token IS NULL))
+  AND r.stage NOT IN ('awaiting_payment', 'payment_overdue', 'completed')
+ORDER BY r.updated_at;
+
+-- C. 停在付款逾期、阻断只来自零资产付款提醒或确定未外写的违约召回、原付款邮件已寄出而尚未入账的
+--    成交。清单是上界：买家是否已付款要到游戏内 Sent 核对；已付款的行升级后自动入账并寄出卖方货款。
+SELECT r.id AS recovery_id, r.lot_id, r.world_id, r.blocking_code,
+       r.manual_reconcile_delivery_id IS NOT NULL AS manual_pointer, r.payment_default_at,
+       a.execution_state AS reminder_state, a.last_error_code, a.delivery_id AS reminder_delivery,
+       k.execution_state AS recall_state, k.proof_kind AS recall_proof,
+       kd.status AS recall_delivery_status, kd.failure_code AS recall_failure,
+       kd.sending_at IS NOT NULL AS recall_send_started,
+       pd.id AS payment_delivery, pd.recipient, pd.external_reference AS payment_reference,
+       pd.payload -> 'cod' AS cod, l.seller_amount,
+       (SELECT count(*) FROM public.settlement_recovery_actions AS x
+        WHERE x.recovery_id = r.id AND x.kind NOT IN ('payment_reminder', 'payment_recall')
+          AND x.execution_state <> 'satisfied') AS other_open_actions,
+       (r.return_mail_id IS NOT NULL OR r.custody_proof_kind IS NOT NULL
+        OR EXISTS (SELECT 1 FROM public.inbound_mail AS m
+                   WHERE m.mail_kind = 'delivery' AND m.status = 'accepted'
+                     AND m.decision_code = 'settlement_recovery_returned'
+                     AND m.decision_metadata ->> 'obligation_id' = r.payment_obligation_id::text
+                     AND NOT EXISTS (SELECT 1
+                                     FROM public.settlement_recovery_return_consumptions AS c
+                                     WHERE c.return_mail_id = m.id))) AS return_pending
+FROM public.settlement_recoveries AS r
+LEFT JOIN public.settlement_recovery_actions AS a
+  ON a.recovery_id = r.id AND a.kind = 'payment_reminder'
+ AND a.execution_state IN ('failed', 'manual_reconcile')
+LEFT JOIN public.deliveries AS d
+  ON d.id = a.delivery_id AND d.origin_kind = 'settlement_recovery_action'
+ AND d.origin_id = 'recovery:' || r.id::text
+ AND d.payload_operation = 'send' AND d.payload_template = 'recovery_payment_reminder'
+ AND d.payload -> 'credits' = '0'::jsonb AND d.payload -> 'cod' = '0'::jsonb
+ AND d.payload -> 'attachment_ids' = '[]'::jsonb
+LEFT JOIN public.settlement_recovery_actions AS k
+  ON k.recovery_id = r.id AND k.kind = 'payment_recall'
+LEFT JOIN public.deliveries AS kd ON kd.id = k.delivery_id
+JOIN public.settlement_obligation_fulfillments AS pf
+  ON pf.obligation_id = r.payment_obligation_id AND pf.execution_state = 'enqueued'
+JOIN public.deliveries AS pd ON pd.id = pf.delivery_id AND pd.status = 'succeeded'
+JOIN public.lot_settlements AS l ON l.lot_id = r.lot_id
+WHERE r.stage = 'payment_overdue'
+  AND r.resolution IS NULL
+  AND r.blocking_code NOT IN ('send_unattributed', 'evidence_mismatch', 'relist_season_closed',
+                              'relist_equipment_held', 'cod_delivery_admin_failed')
+  AND (d.id IS NOT NULL
+       OR (a.id IS NULL
+           AND r.blocking_code = 'recovery_delivery_failed'
+           AND r.manual_reconcile_delivery_id IS NULL
+           AND k.execution_state = 'failed'
+           AND kd.status = 'failed' AND kd.failure_code = 'recall_unavailable'
+           AND kd.external_reference IS NULL))
+ORDER BY r.payment_deadline_at;
+
+-- D. 已完成的恢复记录上留有未收口的付款提醒或阻断码，拦着同一件装备另一笔成交的买方退款。升级后
+--    已完成记录被自动收口，退款可能真实寄出。
+SELECT r.id AS recovery_id, r.lot_id, r.world_id, r.stage, r.blocking_code AS refund_block,
+       b.id AS refund_obligation, b.business_state AS refund_state,
+       bf.execution_state AS refund_execution, b.amount AS refund_amount,
+       prior.id AS completed_recovery, prior.lot_id AS completed_lot,
+       prior.blocking_code AS completed_block,
+       prior.manual_reconcile_delivery_id IS NOT NULL AS completed_manual_pointer,
+       a.execution_state AS reminder_state, a.delivery_id AS reminder_delivery,
+       d.status AS reminder_delivery_status,
+       (SELECT count(*) FROM public.settlement_recovery_actions AS x
+        WHERE x.recovery_id = prior.id AND x.kind <> 'payment_reminder'
+          AND x.execution_state <> 'satisfied') AS completed_other_open_actions
+FROM public.settlement_recoveries AS r
+JOIN public.settlement_obligations AS b ON b.id = r.buyer_refund_obligation_id
+JOIN public.settlement_obligation_fulfillments AS bf
+  ON bf.obligation_id = b.id AND bf.execution_state <> 'satisfied'
+JOIN public.equipment AS e ON e.id = b.equipment_id
+JOIN public.equipment AS pe
+  ON pe.external_equipment_id = e.external_equipment_id AND pe.world_id = e.world_id
+JOIN public.settlement_obligations AS pp ON pp.equipment_id = pe.id
+JOIN public.settlement_recoveries AS prior
+  ON prior.payment_obligation_id = pp.id AND prior.stage = 'completed' AND prior.id <> r.id
+LEFT JOIN public.settlement_recovery_actions AS a
+  ON a.recovery_id = prior.id AND a.kind = 'payment_reminder' AND a.execution_state <> 'satisfied'
+LEFT JOIN public.deliveries AS d ON d.id = a.delivery_id
+WHERE r.resolution = 'equipment_recovered'
+  AND r.stage <> 'completed'
+  AND (a.id IS NOT NULL OR prior.blocking_code IS NOT NULL)
+ORDER BY r.updated_at;
+
+-- E. 同一件装备另有其它成交或上架记录，本笔的买方退款或 Bot 自己的购买 / 交接尚未执行。升级后资产
+--    冲突检查不再把已了结的前场算作冲突，这些履约可能自动放行。清单是上界。
+SELECT o.lot_id, o.id AS obligation_id, o.obligation_kind, o.recipient_game_identity AS recipient,
+       o.amount,
+       EXISTS (SELECT 1 FROM public.credential_keys AS c
+               WHERE c.credential_kind = 'mail_cookie' AND c.status = 'active'
+                 AND c.player_name = o.recipient_game_identity) AS recipient_is_mail_account,
+       s.recipient_game_identity AS seller, s.amount AS seller_amount
+FROM public.settlement_obligations AS o
+JOIN public.settlement_obligation_fulfillments AS f
+  ON f.obligation_id = o.id AND f.execution_state = 'pending' AND f.delivery_id IS NULL
+JOIN public.equipment AS e ON e.id = o.equipment_id
+LEFT JOIN public.settlement_obligations AS s
+  ON s.lot_id = o.lot_id AND s.obligation_kind = 'seller_payout' AND s.business_state = 'blocked'
+WHERE o.business_state = 'ready' AND o.contract_id IS NULL
+  AND o.obligation_kind IN ('buyer_refund', 'winner_equipment_cod', 'winner_payment_carrier_cod',
+                            'winner_equipment_handoff')
+  AND EXISTS (SELECT 1 FROM public.settlement_obligations AS po
+              JOIN public.equipment AS pe ON pe.id = po.equipment_id
+              WHERE pe.external_equipment_id = e.external_equipment_id AND pe.world_id = e.world_id
+                AND po.lot_id <> o.lot_id)
+ORDER BY recipient_is_mail_account DESC, o.obligation_kind, o.lot_id;
+
+-- F. 结果未知、停在人工核对的恢复收回 Take。升级后邮箱维护按原凭据重读原退件，领取回执成立即
+--    收口，恢复流程随之继续；main 的记录接着进入清点 G 的形态。
+SELECT r.id AS recovery_id, r.lot_id, r.world_id, r.stage, r.blocking_code,
+       r.manual_reconcile_delivery_id = d.id AS block_is_this_take,
+       r.cod_return_count, r.cod_return_limit, r.payment_default_at IS NOT NULL AS defaulted,
+       a.id AS action_id, a.kind, d.id AS take_delivery,
+       COALESCE(d.payload_world, 'main') AS take_world,
+       d.payload ->> 'external_mail_id' AS return_mail_id, d.completed_at AS unknown_since,
+       t.expectation -> 'credential' ->> 'credential_id' AS take_credential,
+       EXISTS (SELECT 1 FROM public.credential_keys AS c
+               WHERE c.id::text = t.expectation -> 'credential' ->> 'credential_id'
+                 AND c.credential_kind = 'mail_cookie' AND c.status = 'active'
+                 AND c.state_version::text = t.expectation -> 'credential' ->> 'credential_version')
+         AS take_credential_current
+FROM public.settlement_recovery_actions AS a
+JOIN public.settlement_recoveries AS r ON r.id = a.recovery_id
+JOIN public.deliveries AS d ON d.id = a.delivery_id
+LEFT JOIN LATERAL public.delivery_current_take_attempt(d.id) AS t ON true
+WHERE a.kind IN ('reclaim_equipment_take', 'cancel_carrier_take', 'recover_equipment_take')
+  AND a.execution_state = 'manual_reconcile'
+  AND a.last_error_code = 'recovery_outcome_unknown'
+  AND a.proof_kind IS NULL
+  AND r.stage <> 'completed'
+  AND r.resolution IS NULL
+  AND d.origin_kind = 'settlement_recovery_action'
+  AND d.status = 'manual_reconcile' AND d.payload_operation = 'take'
+  AND d.external_reference IS NULL
+  AND d.sending_at IS NOT NULL AND d.completed_at IS NOT NULL
+ORDER BY d.completed_at;
+
+-- G. main 上装备已收回、等待重寄原 COD 或退回卖家的恢复记录。正常情况下一轮内处理完；升级前长期
+--    留在清单里的行多半被排在前面、每轮报错的记录堵住，升级后会被依次处理并真实外发。
+SELECT r.id AS recovery_id, r.lot_id, r.blocking_code, r.next_attempt_at, r.updated_at,
+       r.cod_return_count, r.cod_return_limit, r.payment_default_at IS NOT NULL AS defaulted,
+       EXISTS (SELECT 1 FROM public.settlement_recovery_actions AS k
+               WHERE k.recovery_id = r.id AND k.kind = 'buyer_blacklist'
+                 AND k.execution_state = 'satisfied') AS blacklist_done,
+       pf.execution_state AS payment_execution, pf.last_error_code AS payment_error,
+       p.recipient_game_identity AS buyer, p.amount AS cod_amount
+FROM public.settlement_recoveries AS r
+JOIN public.settlement_obligations AS p ON p.id = r.payment_obligation_id
+JOIN public.settlement_obligation_fulfillments AS pf ON pf.obligation_id = p.id
+WHERE r.stage = 'reclaiming'
+  AND r.world_id = 'main'
+  AND (r.blocking_code IS NULL OR r.blocking_code = 'send_unattributed')
+  AND r.custody_proof_kind IS NOT NULL
+  AND r.cod_return_count BETWEEN 1 AND r.cod_return_limit
+  AND EXISTS (SELECT 1 FROM public.settlement_recovery_actions AS k
+              WHERE k.recovery_id = r.id AND k.kind = 'reclaim_equipment_take'
+                AND k.execution_state = 'satisfied')
+ORDER BY r.updated_at, r.id;
+
+-- H. main 上退件已消费、收回 Take 尚未完成，且留有寄送失败或结果未知的付款提醒。升级前的程序在
+--    Take 完成时会因这条提醒重新阻断记录，升级后不再阻断，随后自动重寄原 COD 或退回卖家。
+SELECT r.id AS recovery_id, r.lot_id, r.blocking_code, r.updated_at,
+       r.cod_return_count, r.cod_return_limit, r.payment_default_at IS NOT NULL AS defaulted,
+       a.execution_state AS reminder_state, a.last_error_code,
+       k.execution_state AS take_state, k.delivery_id AS take_delivery, d.status AS take_status,
+       p.recipient_game_identity AS buyer, p.amount AS cod_amount
+FROM public.settlement_recoveries AS r
+JOIN public.settlement_recovery_actions AS a
+  ON a.recovery_id = r.id AND a.kind = 'payment_reminder'
+ AND a.execution_state IN ('failed', 'manual_reconcile')
+JOIN public.settlement_recovery_actions AS k
+  ON k.recovery_id = r.id AND k.kind = 'reclaim_equipment_take'
+ AND k.execution_state NOT IN ('satisfied', 'failed', 'manual_reconcile')
+JOIN public.settlement_obligations AS p ON p.id = r.payment_obligation_id
+LEFT JOIN public.deliveries AS d ON d.id = k.delivery_id
+WHERE r.stage = 'reclaiming' AND r.world_id = 'main'
+  AND r.resolution IS NULL AND r.blocking_code IS NULL
+ORDER BY r.updated_at, r.id;
+
+ROLLBACK;
+```
+
+清点 A 列出带领取令牌的未派发提醒。Worker 正常运行时这类行随领取出现、随释放或下一次领取消失，通常为空；停机排空可能留下新的令牌，升级后在 `claim_expires_at` 之前按同一查询再查一次。各列读法与动作：
+
+- `paid` 为真、`stage` 不是 `payment_overdue`、`reminder_delivery_open` 为假的行：升级后在 `claim_expires_at` 之后，由恢复循环的空闲轮次按付款成立收口（审计 `recovery.payment_reminder_closed`，不寄提醒、不改投递）。收口后这条提醒不再被当成同一装备的未完成恢复动作；`refund_state` 为 `ready` 而 `refund_execution` 不是 `satisfied` 时，买方退款（`refund_amount`）随后可能真实寄出。
+- `reminder_delivery_open` 为真的行：提醒已有未落定的投递，记录未完成时沿原投递走完（激活、寄出、观察），提醒仍可能寄出，与 `paid` 和阶段无关。
+- 以下各行 `reminder_delivery_open` 为假。`paid` 为真、`stage` 为 `payment_overdue`：恢复推进先让记录离开逾期阶段（main 直接完成，isekai 进入装备交付），提醒在租约到期后按付款成立或记录完成收口，不寄提醒。
+- `paid` 为假、`stage` 为 `payment_overdue`：租约到期后照常重新领取并寄出，升级不改变它。
+- `paid` 为假、`stage` 为其他阶段（退件收回、重寄后重新等待付款等）：升级后不再派发，提醒停在原状态，重寄后再次逾期时由同一动作寄出；升级前的程序会在租约到期后领取并寄出。
+- 有待放行退款的行逐笔确认该退款应当付出（装备已收回、买家已付款）。想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+
+清点 B 列出买家已付款、恢复记录未完成且已离开付款阶段，而付款提醒仍未收口的存量。升级时不会立即处理这些行。`stage` 为 `delivering_equipment` 的行（含 `reminder_state` 为 `pending` 的）在买家领取装备、记录完成时由恢复推进按付款成立收口提醒并解除它留下的阻断，不寄提醒；装备交付邮件不等这条阻断。其余的行在记录完成之前不会自动收口：提醒继续被当成同一装备的未完成恢复动作，装备收回后的买方退款一直被拦，升级前写下的 `blocking_code` 也保持原样。按行处理：
+
+- `stage` 为 `delivering_equipment`、`resolution` 为空：先不操作，等买家领取装备。只有装备交付邮件已被退回、或确知买家不会领取时，才在 Admin 确认装备收回（`resolution` 落定为 `equipment_recovered`）**之前**按下一条重试或选择 Sent 证据；落定之后投递台不再有出口。
+- `reminder_state` 为 `failed` 或 `manual_reconcile`、`resolution` 为空且 `blocking_code` 与 `last_error_code` 相同：在 Admin“投递队列”对 `reminder_delivery` 重试（`failed`）或对账重试（`manual_reconcile`）。重试清空阻断并让提醒重新排队，**提醒会真实寄给已付款的买家**；寄出后动作按寄出证明完成，再次失败或结果未知时动作在同一事务按付款成立收口。`manual_reconcile` 的行若游戏内 Sent 确有这封提醒，改为在投递详情选择已记录的 Sent 证据，不重寄。重试被拒绝（恢复记录另有阻断等）时不要改库，登记给维护者。
+- `resolution` 非空，或阻断码与 `last_error_code` 不同：投递台的重试与 Sent 证明都不会改动这条恢复动作，目前没有系统内出口，登记给维护者。
+- `reminder_state` 为 `pending`：已释放领取、从未派发的提醒，没有可重试的投递。`stage` 为 `delivering_equipment` 的等记录完成时自动收口；其余阶段（以及装备交付已被退回的 `delivering_equipment`）系统不再派发也不会收口，登记给维护者。
+- 只把提醒投递判为失败不改恢复动作与阻断，不能代替上述处理。
+
+清点 C 列出停在 `payment_overdue`、原付款邮件已寄出而尚未入账、阻断属于以下两种形态之一的成交：阻断来自零资产付款提醒的寄送失败或结果未知（`reminder_state` 非空）；或者没有失败的提醒，阻断只来自确定未外写的违约召回（`reminder_state` 为空、`recall_state` 为 `failed`、`recall_failure` 为 `recall_unavailable`：原邮件已没有召回入口，买家多半在召回前已付款，优先核对）。升级前这两种阻断都挡住付款实收；升级后只要买家其实已付款，Worker 下一轮即自动入账，随后寄出卖方货款（`seller_amount`），isekai 另寄装备交付邮件，提醒与召回由恢复推进收口。系统内看不到买家是否已付款（实收时才读 Sent），所以清单是上界：按 `payment_reference`（`mooglemail:<世界>:send:<邮件 ID>`）与 `recipient` 在游戏内 Sent 逐笔核对原付款邮件是否已被领取，`cod` 是买家应付的面额。各列读法与动作：
+
+- `reminder_state` 非空、`recall_state` 为空、`other_open_actions` 为 0 且 `return_pending` 为假：符合放行形态，买家已付款即入账。
+- `reminder_state` 为空的行（召回形态）：`other_open_actions` 为 0 时符合放行形态，买家已付款即入账；这种形态不看 `return_pending`。
+- `reminder_state` 与 `recall_state` 都非空（提醒阻断与违约召回并存，`payment_default_at` 非空）：召回投递以 `recall_unavailable` 失败（`recall_delivery_status` 为 `failed`、`recall_failure` 为 `recall_unavailable`，不论 `recall_state` 是 `failed` 还是仍未落终态），或召回尚未落终态而没有投递、投递还没有进入发送（`recall_send_started` 为假且 `recall_delivery_status` 是 `prepared` / `pending` / `claimed`）时放行；召回在途、结果未知（`manual_reconcile`）或其他原因失败的仍挡实收，先按恢复流程收口。`recall_state` 为 `satisfied` 而 `recall_proof` 不是 `recovery_recall_payment_observed` 的不放行：付款邮件已被召回。
+- `other_open_actions` 大于 0：另有未完成的恢复动作，其中失败或结果未知的仍挡实收，提醒形态下投递已进入发送的也挡，先按恢复流程收口。
+- `return_pending` 为真（提醒形态）：付款邮件已被退回，不会入账。`manual_pointer` 为假时退件随即被消费；为真时要等这封提醒在投递台重试或对账之后才被消费。消费之后，收回 Take 完成时记录不再被这条提醒阻断：main 的行按清点 H 自动重寄原 COD 或把装备退回卖家；isekai 的行只收回载体，不自动重寄，等 Admin 确认 `cancelled`。
+- 核对为已付款的行：确认升级后寄出这些货款符合预期，且 Bot 现金足够（`strict_cash` 账户现金不足时账户冻结，账户已冻结时实收等解冻后才入账，见[Bot 资金账户解冻前清点](#bot-资金账户解冻前清点)）。系统没有暂缓单笔入账的入口，想逐笔确认时升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+- 未付款的行升级前后都不变，买家之后付款时同样自动入账。
+
+放行形态的完整判据见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)的“冻结期间已判违约的成交”。
+
+清点 D 列出买方退款尚未付出（装备已确认收回、恢复记录未完成），而同一件装备（同一外部装备 ID 与世界）另有一条已完成的恢复记录仍留着未收口的付款提醒或阻断码的成交。已完成记录上的这些残留会被资产冲突检查当成同一装备的未完成恢复事实，拦住这笔退款。升级后 Worker 在恢复循环的空闲轮次自愈已完成的记录：收口遗留的提醒（审计 `recovery.payment_reminder_closed`），并在没有任何未完成动作时清掉残留的阻断码与人工核对指针（审计 `recovery.completed_block_cleared`），纯记账、不寄提醒；残留清空后被拦的退款（`refund_amount`）随即可能真实寄出。各列读法与动作：
+
+- `reminder_state` 为 `failed` / `manual_reconcile`，或提醒尚未落终态而 `reminder_delivery_status` 为空、`prepared`、`succeeded`、`failed`、`manual_reconcile`：升级后被收口。投递仍在途（`pending` / `claimed` / `sending`）的等它落定后再收口。
+- `completed_block` 属于保留码（`send_unattributed`、`evidence_mismatch`、`relist_season_closed`、`relist_equipment_held`、`cod_delivery_admin_failed`），或 `completed_other_open_actions` 大于 0：自愈不清这些残留（阻断码与 `completed_manual_pointer` 保持原样），退款继续被拦，按各自的恢复流程处理。
+- 退款是否随即付出还取决于它自己的恢复记录：`refund_state` 为 `ready`，且 `stage` 为 `refunding`、`refund_block` 为空，或重挂被阻断而退款已放行（见[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)）。
+- 非空时逐笔确认 `refund_amount` 应当付出（装备已收回、买家已付款）。想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+- 同一自愈还会放行同一件装备上 Bot 自己的内部履约（按[docs/guide/settlement.md#bot-内部履约与资金账户](../docs/guide/settlement.md#bot-内部履约与资金账户)记账），不在本清单内。Bot 作为卖方的货款留存不外发；Bot 作为买方的购买（isekai 另有交接）本身不外发，但完成后会解锁该成交的卖方货款，卖方不是 Bot 时**随后真实寄出**。这类成交见清点 E。
+
+清点 E 列出待执行的买方退款，以及 Bot 可能作为买方的购买与交接，条件是同一件装备（同一外部装备 ID 与世界）在别的 lot 上还有结算义务。升级前，每笔正常完成的成交留下的未触发买方退款（或有义务）一直被资产冲突检查算作冲突，所以同一件装备再次成交后，后一场的买方退款与 Bot 自己的购买过不了检查；升级后前场已了结（场次已结算或已整场取消、义务都已满足或从未激活、恢复记录已完成）即不算冲突，Worker 自动放行。清单不判断前场是否已了结，是上界。各列读法与动作：
+
+- `obligation_kind` 为 `buyer_refund`：前场都已了结时，退款（`amount`）升级后可能真实寄出，逐笔确认应当付出。本标的装备来自邮件投稿、恢复记录停在 `refunding` 的退款另见[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)“重挂被阻断时买方退款照常付出”一条的只读清单。
+- 其余种类只看收件人是 Bot 的行（`recipient_is_mail_account` 为真；邮件凭据没有登记角色名、或只配置了敏感 TOML 的邮件 Cookie 时该列恒为假，按 `recipient` 人工判断）：购买或交接在 Bot 内部完成后，卖方货款（`seller_amount`）解锁，`seller` 不是 Bot 时随后真实寄出（isekai 的购买先解锁交接，交接完成后才解锁货款）。Bot 的购买还要求资金账户就绪，否则保持等待。收件人不是 Bot 的行是普通的待寄付款或交付，不受影响。
+- 前场仍有未了结的义务或恢复记录时照旧阻断，判据见[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)的“发送前的资产冲突检查”一条；前场只剩已完成恢复记录上的残留时见清点 D。
+- 想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+
+清点 F 列出结果未知、停在人工核对的恢复收回 Take（`reclaim_equipment_take`、`cancel_carrier_take`、`recover_equipment_take`）。升级前系统不会自动收口它；升级后邮箱维护在原 Take 的凭据下重读那封退件，领取回执证明资产已进入 Bot 账号时把投递收口为成功、动作改回排队（审计 `auction.recovery.delivery_proven`），恢复 Worker 随后按常规观察完成动作，证明强度与条件见[docs/guide/mail-flows.md#邮箱维护](../docs/guide/mail-flows.md#邮箱维护)。各列读法与动作：
+
+- `take_credential` 为空（Take 由配置 Cookie 执行，没有冻结凭据）或 `take_credential_current` 为假（凭据已停用、删除或换了版本）：不读远端，保持人工核对，升级前后不变。退件证据缺原收件人或原正文摘要的旧行同样不读远端，清单不区分这一种。
+- 其余行按 `return_mail_id` 在游戏内 `take_world` 的收件箱核对：邮件里的资产已被领走的，升级后会被自动证明；原信仍完整留在收件箱的不自动处理，仍由 Admin 在投递台“对账重试”。
+- 自动证明之后：`kind` 为 `reclaim_equipment_take`（main）的记录在 `blocking_code` 清空后进入清点 G 的形态，**随后自动重寄原 COD 或把装备退回卖家**；`cancel_carrier_take`、`recover_equipment_take`（isekai）的记录等 Admin 确认 `cancelled` / `equipment_recovered`，不自动外发。
+- `block_is_this_take` 不为真（阻断码或人工核对指针来自别的动作）：证明后阻断保持原样，记录仍按原阻断处理。
+- 想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+
+清点 G 列出 main 上装备已收回、等待 COD 退回阶段处理的恢复记录。这一阶段每轮从排在最前的一条开始依次处理，遇到报错即结束本轮；升级前报错的记录不让位，一条持久事实不符的记录（例如原 COD 在退件到达前被 Admin 判失败）每轮报错就会一直堵住它后面的全部记录。升级后报错的记录被轮到队尾（审计 `recovery.cod_return_skipped`）或写上阻断码退出候选，其余记录按 `updated_at` 先后处理，规则见[docs/guide/settlement.md#4-恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)的“原 COD 被 Admin 判失败之后才收到退件”一条。Worker 正常运行时清单为空或只有刚到的行；隔几分钟再查仍在、`updated_at` 不变的行是被堵住的存量。各列读法与动作：
+
+- `cod_return_count` 小于 `cod_return_limit` 且 `defaulted` 为假：升级后**原 COD 重新寄给买家**（`buyer`，装备加 `cod_amount` 面额，付款期限重新起算）。
+- 已达上限或 `defaulted` 为真、`blacklist_done` 为真：升级后**装备退回卖家**、成交撤销、补偿池冲正；`blacklist_done` 为假的等拉黑完成。
+- `payment_execution` 为 `failed` 且 `payment_error` 不是 `cod_returned_three_times` / `equipment_returned_to_seller`：原 COD 已被 Admin 判失败，不重寄也不退回卖家；未达上限且未违约的升级后被写上 `cod_delivery_admin_failed`，其余等 Admin 确认 `reclaimed`。
+- `blocking_code` 为 `send_unattributed`：到 `next_attempt_at` 后按发送归属复核，归属成立才继续上面的处理。
+- 逐笔确认重寄或退回符合预期（买家是否仍应收到这件装备、卖家是否仍应收回）。想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+
+清点 H 列出 main 上退件已消费、收回 Take 尚未完成（`take_state` 为 `pending` / `prepared` / `enqueued`），而记录上留有寄送失败或结果未知的付款提醒的成交。升级前 Take 完成时记录会被这条提醒重新阻断、停下等人工；升级后离开逾期阶段的提醒不再阻断，Take 完成后记录直接进入清点 G 的形态。Worker 正常运行时 Take 在一两轮内完成，清单通常为空；非空多半是停机时 Take 正在途，或因邮件凭据、暂停外部访问而滞留。各列读法与动作：
+
+- `cod_return_count` 小于 `cod_return_limit` 且 `defaulted` 为假：Take 完成后**原 COD 重新寄给买家**（`buyer`，装备加 `cod_amount` 面额，付款期限重新起算）。
+- 已达上限或 `defaulted` 为真：Take 完成、拉黑完成后**装备退回卖家**、成交撤销、补偿池冲正。
+- 留下的提醒（`reminder_state`、`last_error_code`）保持原状态，重寄后再次逾期时按它当时的状态重新阻断记录，届时在 Admin“投递队列”重试或对账。
+- Take 已完成、`blocking_code` 已被升级前的程序写成提醒失败码的记录不在清单内：升级前后都保持阻断，不会自动外发。
+- 逐笔确认重寄或退回符合预期。想先确认再放行时，升级前发布[主动暂停外部访问](#主动暂停外部访问)，升级并核对后解除。
+
+### 未开户库内部留存的升级前清点
+
+全库还没有 `ready` 或 `frozen` 的资金账户时，Bot 自己是卖家、原付款已有 Sent 领取证明的成交，其卖方货款在升级后由 Worker 自动记为内部留存：不外发、不写资金事实，只写命令账本与审计 `auction.fulfillment.internally_satisfied`，规则见[docs/guide/settlement.md#开户前提旧成交的货款与退款](../docs/guide/settlement.md#开户前提旧成交的货款与退款)。已有账户的库不发生这项处理，下面的查询恒为空。升级前在只读事务里列出会被处理的义务与金额：
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+
+SELECT l.lot_id, s.id AS seller_obligation, s.recipient_game_identity AS seller, s.amount,
+       l.tax_amount, pf.proof_reference AS payment_mail_id,
+       EXISTS (SELECT 1 FROM public.credential_keys AS c
+               WHERE c.credential_kind = 'mail_cookie' AND c.status = 'active'
+                 AND c.player_name = s.recipient_game_identity) AS seller_is_mail_account
+FROM public.lot_settlements AS l
+JOIN public.settlement_obligations AS p
+  ON p.lot_id = l.lot_id
+ AND p.obligation_kind IN ('winner_equipment_cod', 'winner_payment_carrier_cod')
+JOIN public.settlement_obligation_fulfillments AS pf
+  ON pf.obligation_id = p.id AND pf.execution_state = 'satisfied'
+ AND pf.proof_kind = 'mooglemail_sent_collected'
+JOIN public.settlement_obligations AS s
+  ON s.lot_id = l.lot_id AND s.obligation_kind = 'seller_payout' AND s.business_state = 'ready'
+JOIN public.settlement_obligation_fulfillments AS sf
+  ON sf.obligation_id = s.id AND sf.execution_state = 'pending' AND sf.delivery_id IS NULL
+WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_accounts
+                  WHERE status IN ('ready', 'frozen'))
+ORDER BY seller_is_mail_account DESC, l.lot_id;
+
+ROLLBACK;
+```
+
+- `seller_is_mail_account` 为真的行（卖方收件人名与 active 邮件凭据登记的角色名逐字相同）升级后会被留存：`amount` 是留存的货款，`payment_mail_id` 是原付款邮件的 ID，之后开户时这些 lot 只隔离 `tax_amount`。
+- 为假的行是等待寄出的普通卖方货款，不受影响。邮件凭据没有登记角色名、或只配置了敏感 TOML 的邮件 Cookie 时该列恒为假，改按 `seller` 是否就是 Bot 的角色名人工判断。
+- 清单是上界：留存还要求运行期认证身份与收件人一致、Bot 的 UID 没有任何账户行、成交未被恢复流程撤销并通过资产冲突检查，不满足的保持等待。
+- 非空时把清单与金额合计交维护者确认。留存是纯记账，不动 Bot 现金，没有需要先做的操作；之后开户前等它做完（预览里该 lot 的 `legacy_seller_unsettled` 消失）即可。
 
 ## 反向代理
 
@@ -680,7 +1032,7 @@ ORDER BY void.fence;
 
 退款类处置与挂单出口的对应（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“退款后的挂单去向”与“退款前的原件核对”）：`refund_returned` 成功即把挂单转为 `held_off_market / paid_returned`，不需要后续操作；`refund_season` 之后挂单由季末残留收口关闭；`refund_lost` 之后还须在该 position 上执行灭失确认，挂单才关闭为 `closed / loss_confirmed`，在此之前它列在 `refund_closed_sale_pending`。灭失确认只在原件确实收不回时通过：原件从未寄出（没有建过原件交割轮，或交割轮已建而投递仍停在 `prepared` / `pending`、没有起写——`refund_lost` 之后这条投递不会再被领取），或原件腿退件接管的 Take 未起写且投递已终止（`failed` / `manual_reconcile`）。原件交割投递在退款之前已被执行器领取（`claimed`）而尚未起写的，灭失确认仍被拒为 `evidence_conflict` 并留一条核对记录：不要重试，isekai 等季末残留收口关闭挂单（`season_closed`，不建立灭失事实）。该 Take 仍可被 Worker 领取、执行中，或已起写而未消费时，灭失确认被拒为 `evidence_conflict` 并留一条核对记录，等 Take 有结论后以新命令重试；因此原件已被退回并接管的订单，先等退件 Take 有结论再决定按 `refund_returned` 还是 `refund_lost` 退款。原件腿已有退件消费且 position 为 `committed`（原件已领回在库）时一律用 `refund_returned`：此时 `refund_lost` 被拒为 `action_not_allowed`，资金不动；装备之后若在库内灭失，再对已下架的挂单执行灭失确认。若 `refund_lost` 之后原件仍被取回（position 回到 `committed`），灭失确认一律被拒，装备在 Bot 代管而挂单停在 `sale_pending`：这类订单目前没有自动出口，留在 `refund_closed_sale_pending`，由维护者逐案决定。Take 已起写而没有消费证明的订单同样如此：`refund_lost` 之后灭失确认一直被拒，没有自动出口，列在 `refund_closed_sale_pending`。退款被拒为 `evidence_conflict` 或 `evidence_unproven` 而退款证据本身无误时，先看订单证据里原件腿的寄出：已有领取观察、寄出结果未知或已寄出而没有退件接管记录的订单不退款，逐案核对原件去向。寄出结果未知只有一种例外，且只对 `refund_season`：position 已季末终结，原件交割的每次起写都已被系统证明未写信并作废（依据 `executor_no_write` 或 `compose_discarded`；含累计 5 次作废、履约因 `consignment_dispatch_void_limit` 转人工的），没有任何 Sent 绑定、证据行、退件接管记录与指向这些尝试的证据命令时，视为从未寄出，可以退款。季末未到、仍有未作废的起写、作废后收到过迟到证据（履约为 `consignment_dispatch_sent_after_void`，或只在命令账本里留下被拒的证据命令）、投递或履约因其他原因转人工的照旧被拒为 `evidence_unproven`，`refund_lost` 与 `refund_returned` 不适用这一例外；这些订单目前没有系统出口，逐案登记给维护者。此前被拒的命令 ID 重放仍返回原拒绝，条件满足后须提交新命令。已建原件交割轮而未寄出就退款的订单（含上述例外），退款成功后原件交割的履约行不会被收口（投递停在 `prepared` / `pending` / `claimed`，履约为未终结或 `manual_reconcile`），订单态因此长期显示为 `reconcile`，买家领取退款后也不会变为 `cancelled`：是否办结以退款腿的阶段为准。修复之前已按 `refund_returned` 退款而挂单仍是 `sale_pending` 的存量不会被自动改走，同样列在 `refund_closed_sale_pending`，由人工核对。isekai 未付载体的退件在不能定论时不落处置：Worker 每轮（空闲时约 30 秒一轮）重判，日志为 `kind=resolve_return`、`code=evidence_unproven`：同一退件、同一拒绝码首次被拒时记一条 warn（“恢复处置被确定拒绝，等待事实补齐”），之后每 30 分钟至多一条 warn，其间的重判只记 debug（Worker 重启后重新从 warn 开始），不触发运维告警信号；到季末后按“只了结载体腿”处置，挂单随残留收口关闭。
 
-寄件处置（Take / RTS）工作项被领取后先按持久事实裁决，再决定是否外写：尚未起写的照常准备、起写、执行；起写事务确定没有提交的暂时性失败（存储不可用、结果未知、收件窗口暂闭）把工作放回待执行并按持久化的退避时刻重试，不转人工，起写行仍保证外写至多一次；已有结论性证明而收口前中断的，租约过期后重新领取时直接收口为成功，不再准备、不再外写；已起写而没有证明的转 `manual_reconcile`（失败码 `already_committed`），按原 attempt 人工核对，绝不重发。证明应用遇到暂时性失败时在本轮内以同一份证明有界重试（最多 3 次，间隔 1 秒、2 秒，不越过本轮截止），仍失败则保留租约、等过期后按上述规则重新裁决。退件接管的 Take 同理：Take 已证明而消费遇到暂时性失败时，Worker 以同一份证明有界重试（日志码 `take_consume_retry`），重试耗尽记 `take_consume_unconfirmed`（带接管、工作、投递、attempt 与 fence，不含凭据），该笔按原 attempt 人工核对；Take 只执行一次，现金腿阻断只随消费提交解除，Take 结果未知时保持打开。
+寄件处置（Take / RTS）工作项被领取后先按持久事实裁决，再决定是否外写：尚未起写的照常准备、起写、执行；起写没有确认提交时（存储暂不可用、提交结果未知，或 isekai 的 Take 季窗已结束）把工作放回待执行并按持久化的退避时刻重试，不转人工，起写行仍保证外写至多一次；季窗已结束的 Take 不会再起写，由季末残留收口终结这份未起写的工作；已有结论性证明而收口前中断的，租约过期后重新领取时直接收口为成功，不再准备、不再外写；已起写而没有证明的转 `manual_reconcile`（失败码 `already_committed`），按原 attempt 人工核对，绝不重发。证明应用遇到暂时性失败时在本轮内以同一份证明有界重试（最多 3 次，间隔 1 秒、2 秒，不越过本轮截止），仍失败则保留租约、等过期后按上述规则重新裁决。退件接管的 Take 同理：Take 已证明而消费遇到暂时性失败时，Worker 以同一份证明有界重试（日志码 `take_consume_retry`），重试耗尽记 `take_consume_unconfirmed`（带接管、工作、投递、attempt 与 fence，不含凭据），该笔按原 attempt 人工核对；Take 只执行一次，现金腿阻断只随消费提交解除，Take 结果未知时保持打开。
 
 ### 装备数据密钥轮换
 
