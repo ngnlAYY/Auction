@@ -8,7 +8,7 @@
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts, PendingReason, SenderIdentity,
-    TrustedConsignmentRts, decide_envelope_with_origin,
+    SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope_with_origin,
 };
 use auction_domain::consignment::{
     EnvelopeCapabilities, LegacyAuctionOwner, OriginalMailKey, ReservationBinding,
@@ -83,12 +83,23 @@ impl ConsignmentMailService {
     /// 带寄售来源的纯分类：`origin` 是 poll 预读按 RTS 线索定位的原轮
     /// （[`EnvelopePreflight::consignment_rts`](crate::ports::consignment::EnvelopePreflight::consignment_rts)）。
     ///
-    /// 来源只用于定位：只有领域判为“疑似系统 RTS”隔离时才改交退件接管，接管写端在锁内按持久派发事实
-    /// 复判，复判不成立仍整封隔离（不变量 6）。旧拍卖直达不产生寄售命令；已有决定只恢复，不另定处置。
+    /// 来源只用于定位：只有领域判为“疑似系统 RTS”隔离、且系统退件首判策略允许时才改交退件接管，
+    /// 接管写端在锁内按持久派发事实复判，复判不成立仍整封隔离（不变量 6）。当前策略
+    /// （[`SystemRtsFirstDecision::CURRENT`]）下首判一律隔离，接管只经 Admin 隔离解除。
+    /// 旧拍卖直达不产生寄售命令；已有决定只恢复，不另定处置。
     pub async fn plan_with_origin(
         &self,
         input: ConsignmentMailInput<'_>,
         origin: Option<TrustedConsignmentRts>,
+    ) -> Result<ConsignmentMailPlan, ConsignmentError> {
+        // 与存储锁内复判传同一个领域常量；两处不一致会让拟定与复判不符。
+        Self::plan_under(input, origin, SystemRtsFirstDecision::CURRENT)
+    }
+
+    fn plan_under(
+        input: ConsignmentMailInput<'_>,
+        origin: Option<TrustedConsignmentRts>,
+        policy: SystemRtsFirstDecision,
     ) -> Result<ConsignmentMailPlan, ConsignmentError> {
         let ConsignmentMailInput {
             message,
@@ -156,7 +167,7 @@ impl ConsignmentMailService {
             already_decided: false,
             now,
         };
-        match decide_envelope_with_origin(&facts, origin) {
+        match decide_envelope_with_origin(&facts, origin, policy) {
             EnvelopeRoute::LegacyAuction(owner) => Ok(ConsignmentMailPlan::NotApplicable(
                 ConsignmentNotApplicable::LegacyAuctionOwner(owner),
             )),
@@ -177,7 +188,7 @@ mod tests {
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
         EnvelopeObservation, PendingReason, QuarantineReason, ReservationBinding, ReservationState,
-        TrustedConsignmentRts,
+        SystemRtsFirstDecision, TrustedConsignmentRts,
     };
     use auction_domain::consignment::{
         LegacyAuctionOwner, ListingEquipmentIdentity, ListingVersion, OriginalMailKey,
@@ -427,12 +438,24 @@ mod tests {
         let mail = message(world, "[RTS] unknown system subject", "MoogleMail");
         let origin = TrustedConsignmentRts { obligation_id: Uuid::from_u128(2), original_round: 1 };
         let observed = EnvelopeObservation { subject_is_consign: false, ..observation() };
-        let located = block_on(
+        // 策略允许首判接管时，定位到来源的系统退件改交退件接管。
+        let located = ConsignmentMailService::plan_under(
+            input(&mail, Some(key(world, "107")), observed.clone()),
+            Some(origin),
+            SystemRtsFirstDecision::Acquire,
+        )
+        .expect("规划");
+        assert_eq!(first(located).decision, EnvelopeDecision::AcquireReturn(origin));
+        // 当前生效的策略（人工触发）：定位到来源也仍隔离为疑似系统 RTS，接管只经 Admin 隔离解除。
+        let manual = block_on(
             ConsignmentMailService::planner()
                 .plan_with_origin(input(&mail, Some(key(world, "107")), observed), Some(origin)),
         )
         .expect("规划");
-        assert_eq!(first(located).decision, EnvelopeDecision::AcquireReturn(origin));
+        assert_eq!(
+            first(manual).decision,
+            EnvelopeDecision::Quarantine(QuarantineReason::SuspectedSystemRts)
+        );
     }
 
     #[test]

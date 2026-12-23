@@ -9,8 +9,8 @@ use super::super::super::contracts::fixture::{
 use super::super::super::deposit::support::succeeds;
 use super::super::super::funding::fixture::{UID, id};
 use super::super::super::ledger136::fixture::{
-    PAY_DELIVERY, PAY_MID, PRICE, PURCHASE_COMMAND, available_sql, original_dispatch_sql,
-    purchase_command, purchase_listing, purchase_position, sale_graph,
+    PAY_DELIVERY, PRICE, PURCHASE_COMMAND, available_sql, original_dispatch_sql, purchase_command,
+    purchase_listing, purchase_position, sale_graph,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
@@ -31,20 +31,25 @@ const FEE_AMOUNT: i64 = 5;
 /// 一份 funded 的 main 成交：P=101、F=5、S=96，全部为新发行；含 funded 投影与同事务的 earned。
 fn funded_sql() -> String {
     let seller = PRICE - FEE_AMOUNT;
+    // 收款凭证指向原件首派实际绑定的 Sent MID：退件夹具会让它等于 RTS 的 MID，不能写死。
+    let pay_sent_mid = format!(
+        "(SELECT external_mail_id FROM public.delivery_sent_bindings
+          WHERE delivery_id = '{PAY_DELIVERY}')"
+    );
     format!(
         "INSERT INTO public.settlement_funding_sources (id, uid, kind, source_key, amount, proof_digest)
          VALUES ('{PAYMENT_SOURCE}', '{UID}', 'collected_payment', '{PAYMENT_SOURCE}', {PRICE},
                  decode(repeat('02', 32), 'hex'));
          INSERT INTO public.settlement_funding_receipts
             (source_id, uid, payment_obligation_id, delivery_id, external_mail_id, evidence)
-         VALUES ('{PAYMENT_SOURCE}', '{UID}', '{OBLIGATION_1}', '{PAY_DELIVERY}', '{PAY_MID}',
+         VALUES ('{PAYMENT_SOURCE}', '{UID}', '{OBLIGATION_1}', '{PAY_DELIVERY}', {pay_sent_mid},
                  '{{}}'::jsonb);
          INSERT INTO public.consignment_cod_receipts
             (source_id, uid, contract_id, payment_obligation_id, delivery_id, world_id, sent_mid,
              sent_fence, cod_leg, remote_payment_ref, receipt_key_id, gross, opening_included,
              new_issue)
          VALUES ('{PAYMENT_SOURCE}', '{UID}', '{CONTRACT}', '{OBLIGATION_1}', '{PAY_DELIVERY}',
-                 'main', '{PAY_MID}', 1, 'original', NULL, '{RECEIPT_KEY}', {PRICE}, 0, {PRICE});
+                 'main', {pay_sent_mid}, 1, 'original', NULL, '{RECEIPT_KEY}', {PRICE}, 0, {PRICE});
          INSERT INTO public.settlement_funding_allocations
             (id, uid, purpose, obligation_id, consignment_contract_id, amount)
          VALUES ('{TRANSIT}', '{UID}', 'consignment_transit', NULL, '{CONTRACT}', 0),

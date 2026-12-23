@@ -11,6 +11,7 @@ use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
 use super::decision_progress::{complete_recovered, decision_progress};
+use crate::database::TrackedPool;
 use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::repository::DepositRepository;
@@ -61,7 +62,7 @@ impl DispositionWorkStore for DepositRepository {
     ) -> ConsignmentFuture<'_, ()> {
         let claim = claim.clone();
         Box::pin(async move {
-            release_for_retry(self, &claim, reason, retry_at)
+            release_for_retry(self.store().pool(), &claim, reason, retry_at)
                 .await
                 .map_err(WriteError::into_application)
         })
@@ -86,7 +87,9 @@ impl DispositionWorkStore for DepositRepository {
     ) -> ConsignmentFuture<'_, ()> {
         let claim = claim.clone();
         Box::pin(async move {
-            reconcile(self, &claim, reason, evidence).await.map_err(WriteError::into_application)
+            reconcile(self.store().pool(), &claim, reason, evidence)
+                .await
+                .map_err(WriteError::into_application)
         })
     }
 
@@ -178,8 +181,9 @@ async fn check_current(
     Ok(())
 }
 
-async fn release_for_retry(
-    repository: &DepositRepository,
+/// 把当前领取放回 `prepared` 并持久化重领时刻；寄售处置与退件接管 Take 共用同一条语句。
+pub(crate) async fn release_for_retry(
+    pool: &TrackedPool<Postgres>,
     claim: &DispositionWorkClaim,
     _reason: DispositionRetryReason,
     retry_at: Timestamp,
@@ -187,7 +191,7 @@ async fn release_for_retry(
     // 不变量 4：已有起写事实的工作不得回到可执行状态。起写事务在提交前一直持有投递行锁，
     // 这里先锁同一行再执行释放语句：提交结果未知的起写要么已经结束（释放语句的快照看得到
     // 起写行），要么让本事务等到它结束，不会出现“守卫没看到刚提交的起写”的窗口。
-    let mut tx = repository.store().pool().begin().await?;
+    let mut tx = pool.begin().await?;
     lock_and_check_current(&mut tx, claim).await?;
     // 与通用释放一致，退回 prepared 时清掉领取事实；下一次领取会重新写入，
     // 否则该来源的 prepared 行会因残留 claimed_at 被 Admin 读模型判为损坏（不变量 4、6）。
@@ -300,13 +304,14 @@ pub(super) async fn append_disposition_audit(
     Ok(())
 }
 
-async fn reconcile(
-    repository: &DepositRepository,
+/// 把当前领取转人工核对并写投递审计；寄售处置与退件接管 Take 共用同一条语句。
+pub(crate) async fn reconcile(
+    pool: &TrackedPool<Postgres>,
     claim: &DispositionWorkClaim,
     reason: DispositionReconcileReason,
     evidence: Option<DispositionObservationEvidence>,
 ) -> Result<(), WriteError> {
-    let mut tx = repository.store().pool().begin().await?;
+    let mut tx = pool.begin().await?;
     lock_and_check_current(&mut tx, claim).await?;
     if let Some(evidence) = evidence {
         let exists: bool = sqlx::query_scalar(

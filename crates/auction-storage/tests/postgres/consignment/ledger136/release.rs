@@ -9,7 +9,7 @@ use super::super::deposit::support::{
     ACCEPTED, QUARANTINE_OBSERVATION, RELEASE, RELEASE_DECISION, fails, quarantine_release_fixture,
     succeeds,
 };
-use super::fixture::{REFUND_DELIVERY, REFUND_MID, refund_dispatch_sql, seed_purchased};
+use super::fixture::{REFUND_DELIVERY, refund_dispatch_sql, seed_purchased};
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
 
@@ -47,13 +47,25 @@ fn take_work_and_intake() -> String {
          VALUES ('{TAKE_WORK}', '12346', 'main', '556', '{RELEASE_DECISION}', NULL, 'take',
                  '{TAKE_DELIVERY}', '{QUARANTINE_OBSERVATION}', decode(repeat('ab', 32), 'hex'),
                  '{ACCEPTED}');
+         -- 系统退件沿用原信 MID：接管行的 MID 必须是所指 Send 绑定的 MID，这里在同一投递上
+         -- 造一次 fence 2 的 Send 并绑定到 556。
+         INSERT INTO public.delivery_send_attempts
+            (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
+             expectation)
+         SELECT delivery_id, 2, command_id, request_digest, world_id, sending_at, expectation
+         FROM public.delivery_send_attempts
+         WHERE delivery_id = '{REFUND_DELIVERY}' AND fencing_version = 1;
+         INSERT INTO public.delivery_sent_bindings
+            (world_id, external_mail_id, delivery_id, fencing_version,
+             expectation_fencing_version)
+         VALUES ('main', '556', '{REFUND_DELIVERY}', 2, 2);
          INSERT INTO public.consignment_return_intakes
             (id, bot_uid, world_id, external_mid, decision_id, decision_kind, contract_id,
              obligation_id, original_round, original_delivery_id, original_fence, sent_mid,
              leg, rts_observation_id, rts_returned_at, manifest_digest, session_id,
              take_work_id, take_delivery_id)
          VALUES ('{INTAKE}', '12346', 'main', '556', '{RELEASE_DECISION}', 'acquire_return',
-                 '{CONTRACT}', '{OBLIGATION_3}', 1, '{REFUND_DELIVERY}', 1, '{REFUND_MID}',
+                 '{CONTRACT}', '{OBLIGATION_3}', 1, '{REFUND_DELIVERY}', 2, '556',
                  'cash_refund', '{QUARANTINE_OBSERVATION}', '{ACCEPTED}',
                  decode(repeat('e1', 32), 'hex'), '81000000-0000-0000-0000-000000000002',
                  '{TAKE_WORK}', '{TAKE_DELIVERY}');"

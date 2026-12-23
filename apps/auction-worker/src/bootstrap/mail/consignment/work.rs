@@ -1,7 +1,8 @@
 //! 派发、补寄、下游首轮与退件 Take 的持久工作来源适配：把 jobs 窄接口一一委托给存储端口。
 //!
 //! 不变量 5：领取、租约、fence 与补寄待办全部来自数据库，本文件不在内存保存任何工作状态；
-//! 类型转换之外不做业务判断。补寄的新轮投递尚未备好时，按处置记下的轮 ID 交存储备好（D0 由存储
+//! 类型转换之外不做业务判断。退件 Take 写前失败的落库同样只委托存储：去向由应用层给出，重领时刻
+//! 按应用层的退避曲线用本文件的时钟算出后交存储持久化，不在内存里记等待。补寄的新轮投递尚未备好时，按处置记下的轮 ID 交存储备好（D0 由存储
 //! 在备好事务里按裁定计算），备好失败关闭的项本轮跳过。
 
 use std::sync::Arc;
@@ -11,7 +12,10 @@ use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, DispatchWorkStore, QueuedRedispatch, ScanCursor, ScanPage,
 };
 use auction_application::core::Clock;
-use auction_application::mail::{ReturnTakeClaim, ReturnTakeWorkStore};
+use auction_application::mail::{
+    ReturnTakeClaim, ReturnTakeFailureRoute, ReturnTakeLease, ReturnTakeWorkStore,
+    return_take_retry_at,
+};
 use auction_domain::consignment::dispatch::{AttemptKey, dispatch_round_id};
 use auction_jobs::consignment::{
     ClaimedTake, DispatchLease, DispatchWork, DispatchWorkSource, DownstreamRoundSource,
@@ -203,6 +207,38 @@ impl ReturnTakeWorkSource for StoreReturnTakeWork {
             Ok(claim.and_then(claimed_take))
         })
     }
+
+    fn settle_unprepared<'a>(
+        &'a self,
+        take: &'a ClaimedTake,
+        route: ReturnTakeFailureRoute,
+    ) -> ConsignmentFuture<'a, u32> {
+        Box::pin(async move {
+            let lease = ReturnTakeLease {
+                intake_id: take.intake_id,
+                attempt_id: take.attempt_id,
+                fence: take.fence,
+                claim_token: take.claim_token,
+            };
+            // 尝试次数取自持久的当前领取；取不到说明租约已失，不落库。
+            let attempt_count = self
+                .store
+                .load_current_return_take(lease)
+                .await?
+                .ok_or(ConsignmentError::LeaseLost)?
+                .work
+                .attempt_count;
+            match (route, return_take_retry_at(self.clock.now(), attempt_count, route)) {
+                (ReturnTakeFailureRoute::Reconcile(reason), _) => {
+                    self.store.reconcile_return_take(lease, reason).await?;
+                }
+                (_, Some(retry_at)) => self.store.release_return_take(lease, retry_at).await?,
+                // 放回必有重领时刻；算不出时失败关闭，不落库、等租约到期重领。
+                (_, None) => return Err(ConsignmentError::LeaseLost),
+            }
+            Ok(attempt_count)
+        })
+    }
 }
 
 /// 存储返回的领取形状不合法时不交给 executor（失败关闭）；租约到期后由存储收回。
@@ -235,18 +271,26 @@ fn lease_window(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use auction_application::consignment::{
         ConsignmentError, ConsignmentFuture, DispatchSendRequest, DispatchWorkClaim,
-        DispatchWorkStore, QueuedRedispatch, RedispatchPrepared, ScanCursor, ScanPage,
+        DispatchWorkStore, DispositionAction, QueuedRedispatch, RedispatchPrepared, ScanCursor,
+        ScanPage,
     };
+    use auction_application::core::Clock;
+    use auction_application::mail::{
+        DispositionManifest, DispositionManifestAttachment, DispositionReconcileReason,
+        DispositionWorkClaim, ReturnTakeClaim, ReturnTakeFailureRoute, ReturnTakeLease,
+        ReturnTakeWorkStore,
+    };
+    use auction_domain::World;
     use auction_domain::consignment::dispatch::DispatchRoundKey;
-    use auction_jobs::consignment::RedispatchWorkSource;
+    use auction_jobs::consignment::{ClaimedTake, RedispatchWorkSource, ReturnTakeWorkSource};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::StoreRedispatchWork;
+    use super::{StoreRedispatchWork, StoreReturnTakeWork};
 
     /// 两个未备好的补寄；备好一律返回固定错误。其余端口被调用即接线错误。
     struct FailingPrepare {
@@ -321,5 +365,142 @@ mod tests {
         let source = source(ConsignmentError::Unavailable);
         let error = source.pending_redispatches(None, 10).await.expect_err("整页失败");
         assert_eq!(error, ConsignmentError::Unavailable);
+    }
+    /// 记录落库调用的退件 Take 存储替身；当前领取的尝试次数固定为 2，`current` 为假表示租约已失。
+    struct RecordingTakeStore {
+        current: bool,
+        released: Mutex<Vec<Timestamp>>,
+        reconciled: Mutex<Vec<DispositionReconcileReason>>,
+    }
+
+    impl ReturnTakeWorkStore for RecordingTakeStore {
+        fn claim_due_return_take(
+            &self,
+            _worker_id: String,
+            _now: Timestamp,
+            _lease_until: Timestamp,
+        ) -> ConsignmentFuture<'_, Option<ReturnTakeClaim>> {
+            panic!("落库不领取")
+        }
+
+        fn load_current_return_take(
+            &self,
+            lease: ReturnTakeLease,
+        ) -> ConsignmentFuture<'_, Option<ReturnTakeClaim>> {
+            let claim = self.current.then(|| ReturnTakeClaim {
+                intake_id: lease.intake_id,
+                work: DispositionWorkClaim {
+                    action: DispositionAction::Take,
+                    final_decision_id: Uuid::from_u128(0x10),
+                    work_id: Uuid::from_u128(0x20),
+                    delivery_id: Uuid::from_u128(0x30),
+                    attempt_id: lease.attempt_id,
+                    fence: lease.fence,
+                    claim_token: lease.claim_token,
+                    attempt_count: 2,
+                    lease_until: Timestamp::MAX_UTC,
+                    expected_observation_id: Uuid::from_u128(0x40),
+                    manifest: DispositionManifest {
+                        world: World::Main,
+                        external_mail_id: "3125305".to_owned(),
+                        sender: "MoogleMail".to_owned(),
+                        recipient: "Bot".to_owned(),
+                        subject_digest: [3; 32],
+                        body_digest: [1; 32],
+                        credits: 0,
+                        cod: 0,
+                        received_minute_raw: "2026-01-01 00:00".to_owned(),
+                        received_at: Timestamp::UNIX_EPOCH,
+                        attachments: vec![DispositionManifestAttachment {
+                            ordinal: 1,
+                            name: "Item".to_owned(),
+                            canonical_eid: Some("42".to_owned()),
+                        }],
+                        manifest_digest: [2; 32],
+                    },
+                },
+            });
+            Box::pin(async move { Ok(claim) })
+        }
+
+        fn release_return_take(
+            &self,
+            _lease: ReturnTakeLease,
+            retry_at: Timestamp,
+        ) -> ConsignmentFuture<'_, ()> {
+            self.released.lock().expect("锁").push(retry_at);
+            Box::pin(async { Ok(()) })
+        }
+
+        fn reconcile_return_take(
+            &self,
+            _lease: ReturnTakeLease,
+            reason: DispositionReconcileReason,
+        ) -> ConsignmentFuture<'_, ()> {
+            self.reconciled.lock().expect("锁").push(reason);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct FixedClock(Timestamp);
+
+    impl Clock for FixedClock {
+        fn now(&self) -> Timestamp {
+            self.0
+        }
+    }
+
+    fn take_source(current: bool) -> (Arc<RecordingTakeStore>, StoreReturnTakeWork) {
+        let store = Arc::new(RecordingTakeStore {
+            current,
+            released: Mutex::default(),
+            reconciled: Mutex::default(),
+        });
+        let source = StoreReturnTakeWork {
+            store: store.clone(),
+            clock: Arc::new(FixedClock(Timestamp::UNIX_EPOCH)),
+        };
+        (store, source)
+    }
+
+    fn claimed_take() -> ClaimedTake {
+        ClaimedTake {
+            intake_id: Uuid::from_u128(0x01),
+            work_id: Uuid::from_u128(0x20),
+            delivery_id: Uuid::from_u128(0x30),
+            attempt_id: Uuid::from_u128(0x50),
+            fence: 1,
+            claim_token: Uuid::from_u128(0x60),
+        }
+    }
+
+    /// 放回的重领时刻由持久的尝试次数与本适配器的时钟按应用层曲线算出并交存储持久化；
+    /// 页面结论转人工核对、不放回；租约已失时不落库。
+    #[tokio::test]
+    async fn unprepared_takes_settle_through_the_store_with_a_persisted_retry_time() {
+        let seconds = |at: &Timestamp| (*at - Timestamp::UNIX_EPOCH).num_seconds();
+        let (store, source) = take_source(true);
+        let take = claimed_take();
+        assert_eq!(source.settle_unprepared(&take, ReturnTakeFailureRoute::Retry).await, Ok(2));
+        assert_eq!(source.settle_unprepared(&take, ReturnTakeFailureRoute::Backoff).await, Ok(2));
+        let released = store.released.lock().expect("锁").iter().map(seconds).collect::<Vec<_>>();
+        assert_eq!(released, [10, 1_800], "第 2 次尝试：普通退避 10 秒，长退避 30 分钟");
+        assert!(store.reconciled.lock().expect("锁").is_empty());
+
+        let reason = DispositionReconcileReason::ManifestChanged;
+        assert_eq!(
+            source.settle_unprepared(&take, ReturnTakeFailureRoute::Reconcile(reason)).await,
+            Ok(2)
+        );
+        assert_eq!(*store.reconciled.lock().expect("锁"), [reason]);
+        assert_eq!(store.released.lock().expect("锁").len(), 2, "转人工核对不放回");
+
+        let (lost, source) = take_source(false);
+        assert_eq!(
+            source.settle_unprepared(&take, ReturnTakeFailureRoute::Backoff).await,
+            Err(ConsignmentError::LeaseLost)
+        );
+        assert!(lost.released.lock().expect("锁").is_empty());
+        assert!(lost.reconciled.lock().expect("锁").is_empty());
     }
 }

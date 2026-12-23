@@ -34,6 +34,19 @@ use crate::database::mail::originals::disposition::{
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations::load_observation;
 
+/// 退件清单期望（装备集合相等且非空、Credits 相等、COD 为 0）是否参与接管判定。
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ManifestGate {
+    /// 生产唯一的取值。
+    Enforced,
+    /// 仅数据库测试夹具：种下“已接管”之后的状态，用来覆盖现金腿的起写、消费与恢复。
+    ///
+    /// 现金腿不满足“装备非空”，线上目前到不了接管之后的状态；来源、同 MID 与逐项来源证明
+    /// 仍照常判定，只放过清单期望这一项。
+    #[cfg(feature = "test-db")]
+    WaivedForSeeding,
+}
+
 /// 接管请求：只含定位信息与命令身份，其余事实全部锁内重读。
 pub(crate) struct AcquireRequest<'a> {
     /// RTS 的稳定原信键。
@@ -45,6 +58,7 @@ pub(crate) struct AcquireRequest<'a> {
     pub(crate) command_id: Uuid,
     /// 直接接管同时写首次决定；隔离解除的首次决定（隔离）早已存在。
     pub(crate) write_initial_decision: bool,
+    pub(crate) manifest_gate: ManifestGate,
 }
 
 /// 一次接管的落库结果。
@@ -76,7 +90,7 @@ pub(crate) enum AcquireOutcome {
     Replay(AcquiredIntake),
     /// 只隔离、零资产动作。
     Quarantine(AcquireQuarantine),
-    /// 冲突案；第二个不同 MID 已记入冲突表。
+    /// 冲突案；主张已接管的同一轮同一腿的另一封不同 MID 的信已记入冲突表。
     Conflict(AcquireConflict),
 }
 
@@ -95,13 +109,18 @@ pub(crate) async fn acquire_in_tx(
         Some(read) => same_leg_other_k(connection, &read.origin, key).await?,
         None => None,
     };
+    let observed_manifest_digest = match request.manifest_gate {
+        ManifestGate::Enforced => origin.as_ref().and_then(|read| read.observed_manifest_digest),
+        #[cfg(feature = "test-db")]
+        ManifestGate::WaivedForSeeding => origin.as_ref().map(|_| observation.manifest_digest),
+    };
     let facts = LockedAcquireFacts {
         k: key.clone(),
         rts_observation_id: observation.observation_id,
         rts_returned_at: observation.received_at,
         // 观察必须是系统 RTS 且没有被识别为旧拍卖 owner；来源的其余证明由 read_origin 的持久事实承担。
         trusted_rts: observation.system_rts && observation.legacy_auction_owner.is_none(),
-        observed_manifest_digest: origin.as_ref().and_then(|read| read.observed_manifest_digest),
+        observed_manifest_digest,
         origin: origin.map(|read| read.origin),
         existing_for_k: existing.as_ref().map(existing_of),
         k_final: k_final(connection, key).await?,

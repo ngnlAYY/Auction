@@ -11,7 +11,7 @@ use auction_domain::consignment::returns::AcquireConflict;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::acquire::{AcquireOutcome, AcquireRequest, AcquiredIntake, acquire_in_tx};
+use super::acquire::{AcquireOutcome, AcquireRequest, AcquiredIntake, ManifestGate, acquire_in_tx};
 use super::intake::{RoundLocator, load_intake};
 use super::ledger::{
     Arbitration, LedgerCommand, Rejection, Step, Target, arbitrate, insert_success,
@@ -25,6 +25,28 @@ use crate::database::consignment::commands::{LockKeys, with_deposit_transaction}
 pub(super) async fn acquire_return(
     store: &DatabaseStore,
     command: AcquireReturn,
+) -> Result<AcquireReceipt, ConsignmentError> {
+    acquire_return_under(store, command, ManifestGate::Enforced).await
+}
+
+#[cfg(feature = "test-db")]
+impl DatabaseStore {
+    /// 仅数据库测试夹具：越过退件清单期望种下“已接管”状态。
+    ///
+    /// 现金腿不满足清单期望里的“装备非空”，线上到不了接管之后的状态；来源、同 MID 与逐项来源
+    /// 证明照常判定，只放过清单期望这一项。
+    pub async fn test_acquire_return_past_manifest_gate(
+        &self,
+        command: AcquireReturn,
+    ) -> Result<AcquireReceipt, ConsignmentError> {
+        acquire_return_under(self, command, ManifestGate::WaivedForSeeding).await
+    }
+}
+
+async fn acquire_return_under(
+    store: &DatabaseStore,
+    command: AcquireReturn,
+    manifest_gate: ManifestGate,
 ) -> Result<AcquireReceipt, ConsignmentError> {
     let facts = &command.facts;
     let mut pre =
@@ -83,6 +105,7 @@ pub(super) async fn acquire_return(
                     },
                     command_id: command.command_id.as_uuid(),
                     write_initial_decision: true,
+                    manifest_gate,
                 },
             )
             .await?;

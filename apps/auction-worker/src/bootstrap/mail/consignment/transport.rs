@@ -49,7 +49,14 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
             let prepared =
                 match gateway.prepare_consignment_disposition(integration, deadline).await {
                     Ok(prepared) => prepared,
-                    Err(reason) => return Ok(Err(not_sent(map_not_sent_reason(reason)))),
+                    // “是否页面结论”原样带进应用层；本适配器不解释它。
+                    Err(failure) => {
+                        return Ok(Err(ConsignmentNotSent {
+                            reason: map_not_sent_reason(failure.reason),
+                            observed_manifest_digest: None,
+                            page_verdict: failure.page_verdict,
+                        }));
+                    }
                 };
             let prepared: Box<dyn PreparedDisposition> = Box::new(WorkerPreparedDisposition {
                 observed_manifest_digest: prepared.observed_manifest_digest(),
@@ -186,8 +193,9 @@ fn integration_request(request: &ConsignmentDispositionRequest) -> Option<Dispos
     })
 }
 
+/// 本地拼不出请求或没有该世界的 gateway：零读取，不是对页面的结论。
 fn not_sent(reason: ConsignmentNotSentReason) -> ConsignmentNotSent {
-    ConsignmentNotSent { reason, observed_manifest_digest: None }
+    ConsignmentNotSent { reason, observed_manifest_digest: None, page_verdict: false }
 }
 
 fn execution_result(

@@ -12,10 +12,11 @@ use std::time::Duration;
 use auction_application::consignment::{
     AcquireReceipt, ConsignmentFuture, DispositionAction, PostPermit,
 };
+use auction_application::mail::ReturnTakeFailureRoute;
 use auction_application::mail::ReturnTakeWorkStore;
 use auction_jobs::consignment::{
     ClaimedTake, PreparedTake, ReturnTakeRuntime, ReturnTakeTransport, ReturnTakeWorkSource,
-    TakeExecution, TakeProof, TakeRound,
+    TakeExecution, TakePreparation, TakeProof, TakeRound,
 };
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
@@ -56,6 +57,14 @@ impl ReturnTakeWorkSource for StoreWork {
             }))
         })
     }
+
+    fn settle_unprepared<'a>(
+        &'a self,
+        _take: &'a ClaimedTake,
+        _route: ReturnTakeFailureRoute,
+    ) -> ConsignmentFuture<'a, u32> {
+        panic!("本用例的准备不会失败，不应落库写前失败")
+    }
 }
 
 /// 远端传输替身：记 Take POST 次数，按脚本给出精确证明或结果未知。
@@ -66,12 +75,9 @@ struct Transport {
 }
 
 impl ReturnTakeTransport for Transport {
-    fn prepare<'a>(
-        &'a self,
-        _take: &'a ClaimedTake,
-    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+    fn prepare<'a>(&'a self, _take: &'a ClaimedTake) -> ConsignmentFuture<'a, TakePreparation> {
         Box::pin(async move {
-            Ok(Some(PreparedTake {
+            Ok(TakePreparation::Ready(PreparedTake {
                 session_binding_digest: self.session_binding_digest,
                 expected_manifest_digest: MANIFEST,
                 handle: Box::new(()),

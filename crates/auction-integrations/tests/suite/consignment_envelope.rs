@@ -34,7 +34,7 @@ use auction_integrations::mooglemail::{
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
     DispositionTarget, FrozenMailManifest, MoogleMailClient, MoogleMailClientConfig,
     MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
-    MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld, NotSentReason,
+    MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld, NotSentReason, PrepareNotSent,
     PreparedConsignmentDisposition, SentUnprovenReason, execute_prepared_consignment_disposition,
     parse_consignment_detail, parse_consignment_list_row,
 };
@@ -43,6 +43,7 @@ use auction_test_support::stubs::{NoInvalidation, ValidOwner};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
+mod prepare_verdict;
 mod rt1_frozen_subject;
 
 struct FixtureProfile {
@@ -513,7 +514,11 @@ async fn wrong_recipient_disposition_is_refused_without_post() {
             Instant::now() + Duration::from_secs(3),
         )
         .await;
-    assert!(matches!(outcome, Err(NotSentReason::IdentityChanged)));
+    // 清单与冻结值相等、只是收件人不是会话角色：这是读得出来的页面给出的否定结论。
+    assert!(matches!(
+        outcome,
+        Err(PrepareNotSent { reason: NotSentReason::IdentityChanged, page_verdict: true })
+    ));
     assert_eq!(server.write_requests(), 0);
 }
 

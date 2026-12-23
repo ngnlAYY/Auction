@@ -260,7 +260,7 @@ mod capability;
 mod cash;
 mod claims;
 mod decision_progress;
-mod disposition_work;
+pub(crate) mod disposition_work;
 mod disposition_write;
 pub(in crate::database) mod entitlement;
 mod expired;

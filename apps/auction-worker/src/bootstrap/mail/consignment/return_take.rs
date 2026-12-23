@@ -2,8 +2,10 @@
 //! 传输；拿到一次性许可后写一次 Take 并带回精确证明。
 //!
 //! 保护不变量 4、5、6：
-//! - 领取已失效（租约过期、fence / token / attempt 不是当前值）、领取形状不合法、处置传输写前
-//!   不可用，或重读到的清单摘要不等于冻结清单时，`prepare` 返回 `None`：不起写、零 Take。
+//! - 任何没拿到准备结果的情形都不起写、零 Take。领取已失效（租约过期、fence / token / attempt
+//!   不是当前值）或形状不合法时本轮让出、不写库；处置传输的写前失败原样带回（含“是否页面结论”），
+//!   重读到的清单摘要不等于冻结清单按页面结论带回，准备超时按截止已过带回——去向由应用层
+//!   `route_return_take_failure` 决定，本适配器不做取舍。
 //! - `execute` 只有“已证明”与“未知”；未知交人工核对，绝不再 Take。本适配器从不返回错误。
 //! - 主题按观察持久的摘要精确比对：冻结清单带所引观察行的 `subject_digest`，与工作、投递、attempt、
 //!   fence 和其余清单字段一起由处置传输的写前重读逐项核对；原信带 COD 时不领取。
@@ -13,10 +15,13 @@ use std::time::{Duration, Instant};
 
 use auction_application::consignment::{ConsignmentFuture, PostPermit};
 use auction_application::mail::{
-    ConsignmentDispositionRequest, ConsignmentDispositionTransport, PreparedDisposition,
-    ReturnTakeClaim, ReturnTakeLease, ReturnTakeWorkStore,
+    ConsignmentDispositionRequest, ConsignmentDispositionTransport, ConsignmentNotSent,
+    ConsignmentNotSentReason, PreparedDisposition, ReturnTakeClaim, ReturnTakeLease,
+    ReturnTakeWorkStore,
 };
-use auction_jobs::consignment::{ClaimedTake, PreparedTake, ReturnTakeTransport, TakeExecution};
+use auction_jobs::consignment::{
+    ClaimedTake, PreparedTake, ReturnTakeTransport, TakeExecution, TakePreparation,
+};
 
 use super::transport::MoogleMailConsignmentTransport;
 
@@ -35,12 +40,13 @@ impl MoogleMailReturnTakeTransport {
         &self,
         take: &ClaimedTake,
         deadline: Option<Instant>,
-    ) -> Result<Option<PreparedTake>, auction_application::consignment::ConsignmentError> {
+    ) -> Result<TakePreparation, auction_application::consignment::ConsignmentError> {
+        // 任何读取之前本地预算就已用尽：让出、不写库。
         let Some(deadline) = deadline else {
-            return Ok(None);
+            return Ok(TakePreparation::Deferred);
         };
         if self.deadline.is_zero() || Instant::now() >= deadline {
-            return Ok(None);
+            return Ok(TakePreparation::Deferred);
         }
         let tokio_deadline = tokio::time::Instant::from_std(deadline);
         let lease = ReturnTakeLease {
@@ -56,7 +62,8 @@ impl MoogleMailReturnTakeTransport {
         .await
         {
             Ok(Ok(Some(claim))) => claim,
-            Ok(Ok(None)) => return Ok(None),
+            // 已不是当前领取：没有可落库的对象，让出。
+            Ok(Ok(None)) => return Ok(TakePreparation::Deferred),
             Ok(Err(error)) => return Err(error),
             Err(elapsed) => {
                 tracing::warn!(
@@ -64,18 +71,18 @@ impl MoogleMailReturnTakeTransport {
                     error = %elapsed,
                     "退件 Take 重读当前领取达到预算截止，不起写"
                 );
-                return Ok(None);
+                return Ok(deadline_expired());
             }
         };
         if Instant::now() >= deadline {
-            return Ok(None);
+            return Ok(deadline_expired());
         }
         if !matches_take(&claim, take) {
             tracing::warn!(
                 code = "return_take_claim_mismatch",
                 "退件 Take 当前领取与工作不符，不起写"
             );
-            return Ok(None);
+            return Ok(TakePreparation::Deferred);
         }
         let expected = claim.work.manifest.manifest_digest;
         let request = ConsignmentDispositionRequest {
@@ -95,10 +102,8 @@ impl MoogleMailReturnTakeTransport {
         .await
         {
             Ok(Ok(Ok(prepared))) => prepared,
-            Ok(Ok(Err(not_sent))) => {
-                tracing::warn!(reason = ?not_sent.reason, "退件 Take 写前准备未成，不起写");
-                return Ok(None);
-            }
+            // 写前失败原样带回；去哪由应用层按“是否页面结论”决定。
+            Ok(Ok(Err(not_sent))) => return Ok(TakePreparation::NotSent(not_sent)),
             Ok(Err(error)) => return Err(error),
             Err(elapsed) => {
                 tracing::warn!(
@@ -106,18 +111,23 @@ impl MoogleMailReturnTakeTransport {
                     error = %elapsed,
                     "退件 Take 写前准备达到预算截止，不起写"
                 );
-                return Ok(None);
+                return Ok(deadline_expired());
             }
         };
         if Instant::now() >= deadline {
-            return Ok(None);
+            return Ok(deadline_expired());
         }
-        // 同一会话重读到的清单必须就是冻结清单，否则原信已变，不 Take（交恢复路径核对）。
-        if prepared.observed_manifest_digest() != expected {
-            tracing::warn!(code = "manifest_changed", "退件原信清单已变，不起写");
-            return Ok(None);
+        // 同一会话重读到的清单必须就是冻结清单，否则原信已变，不 Take。准备已成功，页面读得出来，
+        // 这是对页面的否定结论。
+        let observed = prepared.observed_manifest_digest();
+        if observed != expected {
+            return Ok(TakePreparation::NotSent(ConsignmentNotSent {
+                reason: ConsignmentNotSentReason::ManifestChanged,
+                observed_manifest_digest: Some(observed),
+                page_verdict: true,
+            }));
         }
-        Ok(Some(PreparedTake {
+        Ok(TakePreparation::Ready(PreparedTake {
             session_binding_digest: prepared.session_binding_digest(),
             expected_manifest_digest: expected,
             handle: Box::new(prepared),
@@ -126,7 +136,7 @@ impl MoogleMailReturnTakeTransport {
 }
 
 impl ReturnTakeTransport for MoogleMailReturnTakeTransport {
-    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, TakePreparation> {
         Box::pin(async move {
             self.prepare_with_deadline(take, Instant::now().checked_add(self.deadline)).await
         })
@@ -136,7 +146,7 @@ impl ReturnTakeTransport for MoogleMailReturnTakeTransport {
         &'a self,
         take: &'a ClaimedTake,
         outer_deadline: Instant,
-    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+    ) -> ConsignmentFuture<'a, TakePreparation> {
         Box::pin(async move {
             let deadline =
                 Instant::now().checked_add(self.deadline).map(|local| local.min(outer_deadline));
@@ -160,6 +170,15 @@ impl ReturnTakeTransport for MoogleMailReturnTakeTransport {
     }
 }
 
+/// 准备超时：截止已过而未起写，按暂时性失败带回（不是页面结论）。
+fn deadline_expired() -> TakePreparation {
+    TakePreparation::NotSent(ConsignmentNotSent {
+        reason: ConsignmentNotSentReason::DeadlineExpired,
+        observed_manifest_digest: None,
+        page_verdict: false,
+    })
+}
+
 /// 重读的当前领取必须仍是 executor 手里的那一项 Take 工作。
 fn matches_take(claim: &ReturnTakeClaim, take: &ClaimedTake) -> bool {
     claim.validate()
@@ -179,11 +198,12 @@ mod tests {
 
     use auction_application::consignment::{ConsignmentFuture, DispositionAction};
     use auction_application::mail::{
-        DispositionManifest, DispositionManifestAttachment, DispositionWorkClaim, ReturnTakeClaim,
-        ReturnTakeLease, ReturnTakeWorkStore,
+        ConsignmentNotSentReason, DispositionManifest, DispositionManifestAttachment,
+        DispositionReconcileReason, DispositionWorkClaim, ReturnTakeClaim, ReturnTakeLease,
+        ReturnTakeWorkStore,
     };
     use auction_domain::World;
-    use auction_jobs::consignment::{ClaimedTake, ReturnTakeTransport};
+    use auction_jobs::consignment::{ClaimedTake, ReturnTakeTransport, TakePreparation};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -253,6 +273,32 @@ mod tests {
                 }
             })
         }
+
+        fn release_return_take(
+            &self,
+            _lease: ReturnTakeLease,
+            _retry_at: Timestamp,
+        ) -> ConsignmentFuture<'_, ()> {
+            panic!("传输适配器不落库")
+        }
+
+        fn reconcile_return_take(
+            &self,
+            _lease: ReturnTakeLease,
+            _reason: DispositionReconcileReason,
+        ) -> ConsignmentFuture<'_, ()> {
+            panic!("传输适配器不落库")
+        }
+    }
+
+    /// 准备超时按“截止已过、不是页面结论”带回。
+    fn timed_out(preparation: &TakePreparation) -> bool {
+        matches!(
+            preparation,
+            TakePreparation::NotSent(not_sent)
+                if not_sent.reason == ConsignmentNotSentReason::DeadlineExpired
+                    && !not_sent.page_verdict
+        )
     }
 
     fn claimed_take() -> ClaimedTake {
@@ -275,13 +321,9 @@ mod tests {
         };
         let started = Instant::now();
         let outer_deadline = started + Duration::from_millis(40);
-        assert!(
-            hanging
-                .prepare_until(&claimed_take(), outer_deadline)
-                .await
-                .expect("超时按不可用处理")
-                .is_none()
-        );
+        assert!(timed_out(
+            &hanging.prepare_until(&claimed_take(), outer_deadline).await.expect("超时不是错误")
+        ));
         assert!(started.elapsed() < Duration::from_secs(1), "外层传入 deadline 必须截断存储读取");
 
         let slow = MoogleMailReturnTakeTransport {
@@ -291,7 +333,7 @@ mod tests {
         };
         let started = Instant::now();
         assert!(
-            slow.prepare(&claimed_take()).await.expect("超时按不可用处理").is_none(),
+            timed_out(&slow.prepare(&claimed_take()).await.expect("超时不是错误")),
             "自身 deadline 也必须截断超时的存储读取"
         );
         assert!(started.elapsed() < Duration::from_secs(1));

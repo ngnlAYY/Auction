@@ -31,8 +31,8 @@ use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::outcome::conflict;
 use crate::database::consignment::returns::{
-    AcquireOutcome, AcquireRequest, LockPlan, RoundLocator, acquire_in_tx, pre_read_by_round,
-    pre_read_by_round_id,
+    AcquireOutcome, AcquireRequest, LockPlan, ManifestGate, RoundLocator, acquire_in_tx,
+    pre_read_by_round, pre_read_by_round_id,
 };
 
 /// 整封首次决定的锁集合；接管分支另加原轮合同的买家与实物。
@@ -163,6 +163,7 @@ pub(crate) async fn acquire_envelope_in_tx(
             },
             command_id,
             write_initial_decision: true,
+            manifest_gate: ManifestGate::Enforced,
         },
     )
     .await?;

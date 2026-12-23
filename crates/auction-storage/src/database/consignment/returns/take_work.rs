@@ -7,11 +7,15 @@
 //! - 只领尚未起写的工作：已有 `mail_disposition_write_starts` 的工作只由恢复路径按原 attempt 只读核对，
 //!   这里不再推进 fence、不再登记 attempt（新 fence 本就拿不到 POST 许可，重复领取只会无界追加尝试行）；
 //! - 已消费的接管不再领取；
-//! - 重读只在租约仍有效、attempt / fence / token 都是当前值时返回，否则本轮不起写。
+//! - 重读只在租约仍有效、attempt / fence / token 都是当前值时返回，否则本轮不起写；
+//! - 写前准备失败的放回与转人工核对转调寄售处置的同一条释放 / 核对语句（行锁、租约与 fence 条件
+//!   更新、已有起写事实拒绝放回、人工核对写投递审计），不建第二套状态机；重领时刻持久化在投递上。
 
+use auction_application::consignment::ConsignmentError;
 use auction_application::consignment::{ConsignmentFuture, DispositionAction};
 use auction_application::mail::{
-    DispositionWorkClaim, ReturnTakeClaim, ReturnTakeLease, ReturnTakeWorkStore,
+    DispositionReconcileReason, DispositionRetryReason, DispositionWorkClaim, ReturnTakeClaim,
+    ReturnTakeLease, ReturnTakeWorkStore,
 };
 use auction_time::Timestamp;
 use sqlx::Row;
@@ -19,6 +23,7 @@ use uuid::Uuid;
 
 use crate::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::delivery::scheduler::disposition_work::{reconcile, release_for_retry};
 use crate::database::mail::originals::disposition::manifest_from_payload;
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::mail::originals::work_claim::{
@@ -48,6 +53,49 @@ impl ReturnTakeWorkStore for DatabaseStore {
             load_current_return_take(self, lease).await.map_err(WriteError::into_application)
         })
     }
+
+    fn release_return_take(
+        &self,
+        lease: ReturnTakeLease,
+        retry_at: Timestamp,
+    ) -> ConsignmentFuture<'_, ()> {
+        Box::pin(async move {
+            let claim = current_work(self, lease).await.map_err(WriteError::into_application)?;
+            release_for_retry(
+                self.pool(),
+                &claim,
+                DispositionRetryReason::TemporaryUnavailable,
+                retry_at,
+            )
+            .await
+            .map_err(WriteError::into_application)
+        })
+    }
+
+    fn reconcile_return_take(
+        &self,
+        lease: ReturnTakeLease,
+        reason: DispositionReconcileReason,
+    ) -> ConsignmentFuture<'_, ()> {
+        Box::pin(async move {
+            let claim = current_work(self, lease).await.map_err(WriteError::into_application)?;
+            reconcile(self.pool(), &claim, reason, None).await.map_err(WriteError::into_application)
+        })
+    }
+}
+
+/// 取回仍是当前领取的 Take 工作；取不到即租约已失。
+///
+/// 这里只定位工作与投递；是否仍是当前领取由随后的释放 / 核对语句在投递行锁内按 token、fence 与
+/// 租约再次核对（不变量 4、5），两次读取之间丢租约只会得到 `LeaseLost`。
+async fn current_work(
+    store: &DatabaseStore,
+    lease: ReturnTakeLease,
+) -> Result<DispositionWorkClaim, WriteError> {
+    load_current_return_take(store, lease)
+        .await?
+        .map(|claim| claim.work)
+        .ok_or(WriteError::Application(ConsignmentError::LeaseLost))
 }
 
 async fn claim_due_return_take(

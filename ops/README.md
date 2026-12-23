@@ -204,7 +204,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`），口径见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
 
-迁移 `000170`–`000176` 随同一版本发布，按上面的流程在全部角色停止后执行，七个迁移都不需要额外的停机顺序；等级以各迁移文件末尾的登记为准。其中四个是 `breaking`：升级之后回退区间必然含 breaking，`rollback` 与手工换回都被拒绝，回到旧程序只能恢复升级前的停机备份（判定与步骤见[程序回退](deploy/RECOVERY.md#程序回退)）。
+迁移 `000170`–`000176` 随同一版本发布，按上面的流程在全部角色停止后执行，七个迁移都不需要额外的停机顺序；等级以各迁移文件末尾的登记为准。其中四个是 `breaking`：升级之后回退区间必然含 breaking，`rollback` 与手工换回都被拒绝，回到旧程序只能恢复升级前的停机备份（判定与步骤见[程序回退](deploy/RECOVERY.md#程序回退)）。寄售退件接管门的迁移 `000177`（`breaking`）可以与它们同批发布，也可以随之后的版本单独发布，执行要求与回退约束相同。
 
 | 迁移 | 等级 | 执行时的锁与对旧程序的影响 | 升级前后的清点 |
 | --- | --- | --- | --- |
@@ -215,6 +215,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 | `000174` 租约过期的人工 Sent 证明 | breaking | 只替换判定函数 `delivery_has_operator_sent_proof`，不取表锁、不改写任何行；新程序面对尚未迁移的库时，租约过期的 `confirm-sent` 被拒且不写入 | 无 |
 | `000175` 资金占用释放 | breaking | 对 `settlement_funding_entries`、`settlement_fulfillment_dispatches` 取 `SHARE ROW EXCLUSIVE` 表锁，重建两处 CHECK（既有行都满足）、派发历史新增一列，并新增表 `settlement_unsent_releases` | 恢复升级前备份之前按[程序回退](deploy/RECOVERY.md#程序回退)清点释放事实 |
 | `000176` 收款预留 | compatible | 只新增表 `settlement_funding_collection_reserves` 及其守卫，旧程序不读不写 | 升级后重新 `funds preview`（见[Bot 资金账户解冻前清点](#bot-资金账户解冻前清点)）；换回旧程序前按[程序回退](deploy/RECOVERY.md#程序回退)清点已预留未入账的付款 |
+| `000177` 寄售退件接管的同 MID 约束 | breaking | 只把 `consignment_return_intakes` 的 CHECK `c6_intake_mail_distinct_ck` 换成方向相反的 `c6_intake_mail_same_ck`（`NOT VALID`，不校验也不改写存量行；替换时短暂持有该表的排他锁），不建表、不动数据；旧程序按“两个 MID 不同”放行的接管写入被库拒绝 | 升级前执行[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点；恢复升级前备份之前按该节“寄售退件的人工解除接管”末尾的说明保存“接管后跟踪”清点的全部输出 |
 
 同一版本另有不随迁移、升级后由 Worker 自动执行的存量处理（付款提醒的收口、带阻断记录的付款实收、已完成恢复记录的自愈、同一装备再次成交时资产冲突检查的放行、结果未知的恢复收回 Take 的系统证明、COD 退回队列不再被队头堵住、收回 Take 完成后不再被失败过的付款提醒重新阻断、未开户库的内部留存、主题不是全小写 `consign` 的寄售处置（其中 Return 会把资产寄还发件人）），升级前按三个小节清点：[结算恢复存量的升级前清点](#结算恢复存量的升级前清点)、[未开户库内部留存的升级前清点](#未开户库内部留存的升级前清点)、[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点（有寄售存量时）。
 
@@ -851,9 +852,9 @@ Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提�
 寄售处置（Take / Return）的冻结主题取自所引观察行持久的主题摘要，写前重读按它精确比对；此前写入的是占位主题 `consign`，主题不是全小写 `consign` 的寄件原信与隔离解除的处置会在写前被拒并转人工核对（`manifest_changed`）。升级到带这项修复的版本不改任何持久数据、没有迁移，回退到旧程序后行为回到“恒拒”。升级后的行为变化：
 
 - 清单可冻结（只含装备附件、没有未判标记）的这类处置开始正常执行。存量里仍可领取（投递 `prepared` 或过租的 `claimed`）的工作会在升级后按原决定执行，其中 Return 会把资产寄还发件人，执行时间可能与决定相隔很久；已转 `manual_reconcile` 的不会自动重排，仍由人工处理。
-- 寄售 Take 遇原信 COD 不为 0（或读不出）一律不领取：普通处置转人工核对（原因 `action_unavailable`），退件接管的 Take 每个租约周期重试并记 warn。系统退件（发件人 `MoogleMail`）被决定为 Return 时同样在 POST 之前拒绝并转人工核对。
+- 寄售 Take 遇原信 COD 不为 0（或读不出）一律不领取：普通处置转人工核对（原因 `action_unavailable`）；退件接管的 Take 页面读得出 COD 不为 0 时同样转人工核对，读不出时按长退避重试，见下文“寄售退件的人工解除接管”。系统退件（发件人 `MoogleMail`）被决定为 Return 时同样在 POST 之前拒绝并转人工核对。
 - 含 Credits 附件的 Return 不受这项修复影响：清单不可冻结，写前重读恒为清单不符，仍转人工核对（遗留问题）。
-- 真实的寄售退件仍然不会被自动领回：系统退件沿用原邮件 MID，现行接管判定要求两者不同，退件在接管阶段进入隔离，资产留在 Bot 收件箱；依赖退件领回的出口（买方退款被退回、未付载体退件、原件腿核对等）需要在游戏内人工处理。翻转寄售收件门控前应知晓这一点。
+- 真实的寄售退件不会被自动领回：收件轮询的首次决定一律隔离，资产留在 Bot 收件箱。装备腿的退件可由管理员解除隔离为接管并领回，现金腿的退件仍只隔离，见下文“寄售退件的人工解除接管”。翻转寄售收件门控前应知晓这一点。
 
 升级前在只读事务里做三项清点：
 
@@ -900,7 +901,56 @@ WHERE o.quarantine_id IS NOT NULL
 
 清点 B 里有仍可领取的 Return 而想先逐笔确认时，升级窗口内用[主动暂停外部访问](#主动暂停外部访问)挡住，确认后再放开。
 
-寄售退件的现金腿（只含 Credits 的卖款或退款邮件被系统退回）目前不会自动领回：观察清单里的 Credits 项使接管时的清单比对判为不符，原信进入隔离，不建立接管、Take 工作或 attempt，也不出现在 `open_cash_return_blocks` 里，应在 Admin 隔离详情页逐封核对。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
+**寄售退件的人工解除接管。** 系统退件沿用原邮件 MID、COD 为 0。带迁移 `000177` 的版本把接管判定改为“同一 MID 的正向证明”：退件的 MID 必须就是原发送绑定的 Sent MID，并逐项证明正文末行的派发引用指向该轮、退回方是该轮冻结的收件人、原正文摘要与主题摘要（`[RTS] ` 加原主题）相符、收件人是当前会话的 Bot、观察可领取且没有未判附件；带回的装备集合等于原发送且非空、Credits 相等、COD 为 0。全部成立才建立接管与一份冻结 COD 为 0 的 Take 工作，否则继续隔离。MID 不同的来信永不接管。
+
+- 只有**装备腿**（main 装备 COD、isekai 原件交割、撤回寄还）可以接管。收件轮询的首次决定仍一律隔离（责任码 `suspected_system_rts`）；管理员在隔离详情页等系统重检完成后，以“解除为接管”（`acquire_return`）解除。解除返回“证据未证明”表示上面某一项没有成立，隔离保持不变，不要改用“接受”解除。
+- **现金腿**（买方退款、卖款、isekai 付款载体）的退件仍只隔离：不建立接管、Take 工作或 attempt，也不出现在 `open_cash_return_blocks` 里，在隔离详情页逐封核对后于游戏内人工处理。
+- 解除后 Take 由 Worker 的退件 Take 循环执行。写前准备失败时：暂时性失败按 5–300 秒退避自动重试（日志码 `return_take_retry`）；读不出可判定的页面（协议漂移、页面的世界声明读不出、动作区或清单解析不出、身份证据没证明出来；仍有附件却不可领取、带清单外资产的退件也被动作区解析拒绝，归在这一类）按 15 分钟–6 小时长退避重试、永不自动终局（`return_take_unreadable`，持续出现时人工打开该信核对）；页面读得出来并给出否定结论（清单变了——含附件已被人工领走后的页面、收件人不是 Bot、COD 不为 0）转人工核对（`return_take_reconciled`，投递进入 `manual_reconcile`，不再自动领取）。
+- 没有出口的情形（保持隔离或长退避，只能人工核对）：首次观察时页面不可领取、收件人或正文读不出、带未判附件的退件（重检只确认内容不变，不会用新观察替换首次观察）；退件正文被截断或被改写导致派发引用、原正文摘要对不上；同一投递有多个或没有 Sent 绑定；系统退件“有附件但不可领取”或带清单外资产的 Take 工作（动作区解析不出，长退避、不转人工核对）。附件已被人工领走的退件不在此列：页面读得出来，其 Take 转人工核对（`return_take_reconciled`）。
+- 对停在隔离、长退避或已转人工核对的退件按“丢失”处理（确认损失、退款等）之前，先在游戏内打开 Bot 收件箱确认该信与附件的实际状态：信还在、附件还在时资产并没有丢；附件是被人工领走的，装备在 Bot 库存里，同样没有丢。
+
+解除前用下面的只读清点预判哪些隔离是候选（在只读事务里执行）：`mid_is_bound_sent_mid` 为真、`cod = 0`、`reference_matches` 为真、`leg = 'original'`、`sent_bindings = 1` 且 `existing_intake` 为空的行可尝试解除为接管；它同时是检验“寄售退件沿用原 MID”这条推断的第一手数据。第二条语句数存量里 MID 不同的接管行（新约束 `NOT VALID` 不校验它们，预期为 0；非 0 时先查清来源再升级）。
+
+```sql
+BEGIN READ ONLY;
+WITH latest AS (
+    SELECT DISTINCT ON (o.bot_uid, o.world_id, o.external_mid)
+           o.bot_uid, o.world_id, o.external_mid, o.id AS observation_id, o.observed_at,
+           o.sender, o.takeable, o.credits, o.cod, o.raw_count,
+           o.derived_facts->>'dispatch_reference' AS dispatch_reference,
+           o.derived_facts->>'returned_from'      AS returned_from,
+           jsonb_array_length(o.manifest)         AS item_count
+    FROM public.mail_envelope_observations AS o
+    ORDER BY o.bot_uid, o.world_id, o.external_mid, o.observed_at DESC
+)
+SELECT q.id AS quarantine_id, q.world_id, q.external_mid, q.version, q.created_at,
+       l.observed_at, l.takeable, l.credits, l.cod, l.item_count,
+       l.dispatch_reference, l.returned_from,
+       b.delivery_id IS NOT NULL                    AS mid_is_bound_sent_mid,
+       r.contract_id, r.obligation_id, r.round,
+       (r.round_id::text = l.dispatch_reference)    AS reference_matches,
+       a.leg,
+       (SELECT count(*) FROM public.delivery_sent_bindings AS b2
+         WHERE b2.delivery_id = r.delivery_id AND b2.world_id = q.world_id) AS sent_bindings,
+       i.id AS existing_intake
+FROM public.mail_quarantines AS q
+JOIN latest AS l USING (bot_uid, world_id, external_mid)
+LEFT JOIN public.delivery_sent_bindings AS b
+       ON b.world_id = q.world_id AND b.external_mail_id = q.external_mid
+LEFT JOIN public.consignment_dispatch_rounds AS r ON r.delivery_id = b.delivery_id
+LEFT JOIN public.consignment_dispatch_attempts AS a
+       ON a.delivery_id = b.delivery_id AND a.fence = b.fencing_version
+LEFT JOIN public.consignment_return_intakes AS i
+       ON i.contract_id = r.contract_id AND i.obligation_id = r.obligation_id
+      AND i.original_round = r.round
+WHERE q.state = 'active' AND q.responsibility_code = 'suspected_system_rts'
+ORDER BY q.created_at;
+
+SELECT count(*) FROM public.consignment_return_intakes WHERE external_mid <> sent_mid;
+ROLLBACK;
+```
+
+迁移 `000177` 是 `breaking`：换回旧程序后，旧程序只会写“退件 MID 与 Sent MID 不同”的接管行，被 `c6_intake_mail_same_ck` 拒绝，退件一律停在隔离（失败关闭，不丢资产）；已由新程序建立的接管与 Take 工作旧程序仍可执行。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
 
 跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
 

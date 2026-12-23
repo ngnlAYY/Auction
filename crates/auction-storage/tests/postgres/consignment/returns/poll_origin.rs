@@ -14,7 +14,8 @@ use auction_application::mail::{
 };
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
-    EnvelopeObservation, LegacyReturnEvidence, SenderIdentity, TrustedConsignmentRts,
+    EnvelopeObservation, LegacyReturnEvidence, SenderIdentity, SystemRtsFirstDecision,
+    TrustedConsignmentRts,
 };
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -196,16 +197,18 @@ async fn intakes(pool: &PgPool) -> (i64, i64) {
     .await
 }
 
-/// 正例：可信寄售 RTS 经预读定位、规划与 poll 同事务决定落成 `return_acquired`，恰一个接管与 Take 工作；
-/// 反例：伪造来源（指向不存在的原轮）照样生成接管命令，但写端锁内复判不成立，整封隔离、零接管行。
+/// 现行策略（`SystemRtsFirstDecision::CURRENT` 为隔离）：预读照样定位出寄售 RTS 的原义务与原轮，
+/// 但规划只产出隔离决定，poll 同事务落成 `quarantined`（责任码 `suspected_system_rts`），零接管行、
+/// 零 Take 工作；接管只经 Admin 解除隔离。伪造来源同样只隔离。
 #[tokio::test]
-async fn postgres_consignment_returns_poll_acquires_trusted_rts_and_quarantines_forged_origin() {
+async fn postgres_consignment_returns_poll_quarantines_a_located_rts_under_the_current_policy() {
     let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_refund_rts(pool, &store, Rts { n: 1 }).await;
     seed_main_readiness(pool).await;
     assert_eq!(intakes(pool).await, (0, 0));
+    assert_eq!(SystemRtsFirstDecision::CURRENT, SystemRtsFirstDecision::Quarantine);
 
     let obligation = Uuid::parse_str(OBLIGATION_3).expect("义务");
     let (located, receipt) = poll_rts(&store, pool, "fake-mailbox-a", Rts { n: 2 }, None).await;
@@ -213,13 +216,20 @@ async fn postgres_consignment_returns_poll_acquires_trusted_rts_and_quarantines_
         located,
         Some(TrustedConsignmentRts { obligation_id: obligation, original_round: 1 })
     );
-    assert_eq!(receipt.disposition, ReceiptDisposition::ReturnAcquired);
-    assert!(receipt.return_intake.is_some());
-    assert_eq!(intakes(pool).await, (1, 1));
+    assert_eq!(receipt.disposition, ReceiptDisposition::Quarantined);
+    assert!(receipt.return_intake.is_none());
+    assert_eq!(intakes(pool).await, (0, 0), "首次决定不接管");
+    let responsibility: String = sqlx::query_scalar(
+        "SELECT responsibility_code FROM public.mail_quarantines WHERE external_mid = $1",
+    )
+    .bind(Rts { n: 2 }.mid())
+    .one(pool, "隔离责任码")
+    .await;
+    assert_eq!(responsibility, "suspected_system_rts");
 
     let forged = TrustedConsignmentRts { obligation_id: obligation, original_round: 2 };
     let (_, receipt) = poll_rts(&store, pool, "fake-mailbox-b", Rts { n: 3 }, Some(forged)).await;
     assert_eq!(receipt.disposition, ReceiptDisposition::Quarantined);
     assert!(receipt.return_intake.is_none());
-    assert_eq!(intakes(pool).await, (1, 1), "伪造来源零接管、零 Take 工作");
+    assert_eq!(intakes(pool).await, (0, 0), "伪造来源零接管、零 Take 工作");
 }

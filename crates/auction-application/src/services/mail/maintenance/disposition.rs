@@ -1513,6 +1513,7 @@ mod tests {
         transport.push_prepare(PrepareReply::NotSent(ConsignmentNotSent {
             reason: ConsignmentNotSentReason::ManifestChanged,
             observed_manifest_digest: Some([8; 32]),
+            page_verdict: true,
         }));
         assert_eq!(
             block_on(service.run_once(request())).expect("清单变化"),
@@ -1556,6 +1557,7 @@ mod tests {
         transport.push_execute(ExecuteReply::NotSent(ConsignmentNotSent {
             reason: ConsignmentNotSentReason::ManifestChanged,
             observed_manifest_digest: Some([8; 32]),
+            page_verdict: true,
         }));
         assert_eq!(
             block_on(service.run_once(request())).expect("写前清单变化"),
@@ -1612,6 +1614,7 @@ mod tests {
         transport.push_prepare(PrepareReply::NotSent(ConsignmentNotSent {
             reason: ConsignmentNotSentReason::TemporaryUnavailable,
             observed_manifest_digest: None,
+            page_verdict: false,
         }));
         assert_eq!(
             block_on(service.run_once(request())).expect("临时失败"),
@@ -1630,6 +1633,7 @@ mod tests {
         transport.push_prepare(PrepareReply::NotSent(ConsignmentNotSent {
             reason: ConsignmentNotSentReason::TemporaryUnavailable,
             observed_manifest_digest: None,
+            page_verdict: false,
         }));
         assert_eq!(
             block_on(service.run_once(request())).expect("临时失败"),

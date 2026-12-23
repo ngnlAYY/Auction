@@ -18,7 +18,7 @@ pub use envelope::{
     LockedEnvelopeFacts, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS, MAX_OBSERVED_NAME_BYTES,
     MAX_OBSERVED_PARTY_BYTES, MAX_OBSERVED_RAW_EID_BYTES, MatchedDepositItem, PendingReason,
     QuarantineReason, ReservationBinding, ReservationState, ReturnItem, ReturnItemReason,
-    ReturnManifest, SenderIdentity, TrustedConsignmentRts, decide_envelope,
+    ReturnManifest, SenderIdentity, SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope,
     decide_envelope_with_origin, valid_observation_text,
 };
 pub use errors::DepositError;

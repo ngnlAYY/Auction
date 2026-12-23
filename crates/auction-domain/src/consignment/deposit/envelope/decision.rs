@@ -90,27 +90,52 @@ pub fn decide_envelope(facts: &LockedEnvelopeFacts) -> EnvelopeRoute {
     return_or_quarantine(facts, reasons)
 }
 
-/// 带来源的整封决定：先走 [`decide_envelope`]；只有它落到“疑似系统 RTS”隔离、且调用方已把
-/// 该 RTS 识别为寄售来源的可信 RTS 时，才改为交退件接管。
+/// 轮询首判遇到可信寄售系统退件时的入口策略。
+///
+/// 两个调用点（应用层拟定、存储锁内复判）必须传同一个 [`SystemRtsFirstDecision::CURRENT`]，
+/// 否则拟定与复判不符；所以取值只在这里定义一次，不做成配置字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemRtsFirstDecision {
+    /// 首判一律隔离为疑似系统 RTS；接管只经 Admin 隔离解除在人工触发下进行。
+    Quarantine,
+    /// 首判即交退件接管。
+    Acquire,
+}
+
+impl SystemRtsFirstDecision {
+    /// 当前生效的策略：人工触发。
+    ///
+    /// 带装备的寄售退件页面可否领取、Take 回执的形状都没有真实样本；自动接管下若回执证明
+    /// 不了，每一封真实退件都会外写一次后停在“已发未证明”。人工触发把影响面限制在运营选定
+    /// 的那一封（不变量 4）。拿到真实样本并确认后再翻转为 [`SystemRtsFirstDecision::Acquire`]。
+    pub const CURRENT: Self = Self::Quarantine;
+}
+
+/// 带来源的整封决定：先走 [`decide_envelope`]；只有它落到“疑似系统 RTS”隔离、调用方已把
+/// 该 RTS 识别为寄售来源的可信 RTS、且策略为 [`SystemRtsFirstDecision::Acquire`] 时，才改为
+/// 交退件接管。
 ///
 /// 保护不变量 4、6：旧拍卖 owner、读取失败、缺 UID 与已有决定等前置门仍先于接管；
-/// 没有来源时与 [`decide_envelope`] 逐字一致，既有 `SuspectedSystemRts` 行为不变。
+/// 没有来源或策略为 [`SystemRtsFirstDecision::Quarantine`] 时与 [`decide_envelope`] 逐字一致，
+/// 既有 `SuspectedSystemRts` 行为不变。
 ///
 /// 本函数不读数据库，来源的可信性全由调用方保证：`origin` 必须由同一接管事务在锁内读取的
 /// 寄售来源得出，不得传入锁外读到的值。
 pub fn decide_envelope_with_origin(
     facts: &LockedEnvelopeFacts,
     origin: Option<TrustedConsignmentRts>,
+    policy: SystemRtsFirstDecision,
 ) -> EnvelopeRoute {
     let route = decide_envelope(facts);
-    match (route, origin) {
+    match (route, origin, policy) {
         (
             EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(
                 QuarantineReason::SuspectedSystemRts,
             )),
             Some(origin),
+            SystemRtsFirstDecision::Acquire,
         ) => EnvelopeRoute::Consignment(EnvelopeDecision::AcquireReturn(origin)),
-        (route, _) => route,
+        (route, _, _) => route,
     }
 }
 

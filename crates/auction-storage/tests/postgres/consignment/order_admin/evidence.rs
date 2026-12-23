@@ -32,16 +32,16 @@ use super::super::deposit::support::{
 use super::super::funding::cod_fixture::{Shape, certify, seed as seed_isekai_sale};
 use super::super::ledger136::fixture::{
     AVAILABLE_COMMAND, PAY_ATTEMPT, PAY_DELIVERY, PAY_MID, PAY_ROUND, PRICE, PURCHASE_COMMAND,
-    PURCHASED_AT, available_sql, original_dispatch_sql, purchase_command, purchase_listing,
-    purchase_position, purchase_sql,
+    PURCHASED_AT, available_sql, purchase_command, purchase_listing, purchase_position,
+    purchase_sql,
 };
 use super::super::ledger136::purchase::{buyer_claimed_original_from, buyer_claimed_original_sql};
 use super::super::recovery::sale_recovery::refund_call::{closures, fund_the_sale};
 use super::super::recovery::unpaid_recovery::{DISPOSITION, disposition_sql};
 use super::super::recovery::{PROOF, command_ids, proof_sql};
 use super::super::returns::fixture::{
-    Claim, Rts, SIGNED_VALIDATOR, claim_take, consume_input, original_facts, seed_original_started,
-    service as return_service, start, take_delivery,
+    Claim, Rts, SIGNED_VALIDATOR, claim_take, consume_input, original_dispatch_as, original_facts,
+    seed_original_started, service as return_service, start, take_delivery,
 };
 use super::resolve::{contract, funds, order_events, paid_sale_with_loss_proof, resolutions};
 use super::{command, count, ledger_of, rejection, resolve_input, service};
@@ -155,14 +155,14 @@ async fn other_consumption(
          VALUES ('{POSITION}', 4, '{AVAILABLE_COMMAND}', 'in_transit', 'committed',
                  'in_transit', NULL, '{LISTING}', 6, '{PURCHASED_AT}');"
     );
-    succeeds(pool, &other(&(original_dispatch_sql() + &in_transit))).await;
-    let rts = Rts { n: 2 };
-    succeeds(pool, &rts.sql(0, 101)).await;
+    succeeds(pool, &other(&(original_dispatch_as(PAY_MID) + &in_transit))).await;
+    // 系统退件沿用原信 MID（另一份合同的原件 Send 绑定在 9011），COD 为 0。
+    let rts = Rts::returning("9011");
+    succeeds(pool, &rts.sql(0, 0)).await;
     let mut facts = original_facts(rts);
     facts.contract_id = Uuid::parse_str(&other(CONTRACT)).expect("合同");
     facts.obligation_id = Uuid::parse_str(&other(OBLIGATION_1)).expect("义务");
     facts.original_attempt.delivery_id = Uuid::parse_str(&other(PAY_DELIVERY)).expect("投递");
-    facts.sent_mid = "9011".to_owned();
     let service = return_service(store);
     let receipt = service.acquire(facts).await.expect("接管");
     let claim = Claim::new(22, 1, true);

@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AcquireReceipt, ConsignmentError, ConsumeReturnInput, ReturnIntakeStore, ReturnService,
-    StartTakeInput, WriteStart,
+    AcquireReceipt, AcquireReturn, ConsignmentError, ConsignmentFuture, ConsumeReceipt,
+    ConsumeReturn, ConsumeReturnInput, ReturnIntakeStore, ReturnService, StartReturnTake,
+    StartTakeInput, WriteStart, WriteStartOutcome,
 };
 use auction_application::settlement::{CashLeg, CashPhase, SettleCash};
 use auction_domain::World;
@@ -21,13 +22,13 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_2, OBLIGATION_3};
 use super::super::deposit::support::{CREDENTIAL, LISTING, POSITION, SESSION, succeeds};
-use super::super::funding::fixture::{id, mutation, seed_refund_spent};
+use super::super::funding::fixture::{id, mutation, seed_refund_spent_as};
 use super::super::ledger136::fixture::{
-    AVAILABLE_COMMAND, PAY_DELIVERY, PAY_MID, PRICE, PURCHASED_AT, REFUND_DELIVERY, REFUND_MID,
+    AVAILABLE_COMMAND, PAY_ATTEMPT, PAY_DELIVERY, PAY_ROUND, PRICE, PURCHASED_AT, REFUND_DELIVERY,
     SOLD_AT, original_dispatch_sql, round_sql, seed_purchased, send_sql,
 };
 use super::super::recovery::sale_recovery::refund_call::{
-    PAYOUT_ATTEMPT, PAYOUT_DELIVERY, PAYOUT_MID, PAYOUT_ROUND, fund_the_sale,
+    PAYOUT_ATTEMPT, PAYOUT_DELIVERY, PAYOUT_ROUND, fund_the_sale,
 };
 use crate::support::query_ext::FetchExt;
 
@@ -45,6 +46,12 @@ pub struct Rts {
 }
 
 impl Rts {
+    /// 退回某封已绑定 Sent MID 的信的 RTS：系统退件沿用原信 MID。
+    pub fn returning(sent_mid: &str) -> Self {
+        let mid: u32 = sent_mid.parse().expect("数字 MID");
+        Self { n: mid.checked_sub(600).expect("夹具 MID 不小于 600") }
+    }
+
     pub fn mid(&self) -> String {
         (600 + self.n).to_string()
     }
@@ -57,7 +64,11 @@ impl Rts {
         OriginalMailKey::new("12345", World::Main, &self.mid()).expect("规范原信键")
     }
 
-    /// 系统 RTS 的原信与观察行；Credits、COD 取与首派冻结身份一致的值，装备为空。
+    /// 系统 RTS 的原信与观察行，按生产形状取值：MID 就是被退回那封信的 Sent MID，COD 为 0。
+    ///
+    /// 来源证明各项从该 MID 的 Sent 绑定反查：主题摘要是 `[RTS] ` 加轮冻结主题的 SHA-256，派发
+    /// 引用是轮 ID，退回方是发送尝试冻结的收件人，原正文摘要是轮的正文摘要，收件人是会话角色名，
+    /// 装备清单等于发送冻结的装备。该 MID 没有 Sent 绑定时这些项为空，观察只是一封来源不明的 RTS。
     pub fn sql(&self, credits: i64, cod: i64) -> String {
         let (mid, obs) = (self.mid(), self.observation());
         format!(
@@ -72,17 +83,11 @@ impl Rts {
                  evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
                  returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
                  season_window_id)
-             VALUES ('{obs}', '12345', 'main', '{mid}', 'obs-{mid}', '{SESSION}',
-                     'fake-mailbox', NULL, NULL, '{SOLD_AT}', 'parser-v1',
-                     NULL, decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
-                     decode(repeat('e1', 32), 'hex'), 'MoogleMail', 'FakeBot',
-                     true, true, {credits}, {cod}, NULL, '[]'::jsonb,
-                     '{{\"subject_is_consign\":true,\"sender_identity\":\"verified\",
-                       \"list_detail_consistent\":true,\"duplicate_raw_eid\":false,
-                       \"canonical_alias_ambiguous\":false,\"unknown_attachment\":false,
-                       \"system_rts\":true,\"legacy_auction_owner\":null,
-                       \"received_minute_raw\":\"2026-01-01T05:00\",\"items\":[]}}'::jsonb,
-                     NULL);"
+             SELECT '{obs}', '12345', 'main', '{mid}', 'obs-{mid}', '{SESSION}',
+                    'fake-mailbox', NULL, NULL, '{SOLD_AT}', 'parser-v1', NULL,
+                    {RTS_PROOF_COLUMNS}
+             FROM (SELECT 1) AS one LEFT JOIN LATERAL ({SENT_SOURCE} '{mid}') AS src ON true;",
+            RTS_PROOF_COLUMNS = rts_proof_columns("'e1'", credits, cod, ""),
         )
     }
 
@@ -97,7 +102,7 @@ impl Rts {
                 delivery_id: Uuid::parse_str(REFUND_DELIVERY).expect("投递"),
                 fence: 1,
             },
-            sent_mid: REFUND_MID.to_owned(),
+            sent_mid: self.mid(),
             rts_observation_id: self.observation(),
             rts_returned_at: Timestamp::UNIX_EPOCH,
             leg: ReturnLeg::CashRefund,
@@ -107,10 +112,53 @@ impl Rts {
     }
 }
 
-/// 现金退款腿已支出（原支出 P），并有一封与首派冻结身份一致的 RTS。
+/// 被退回那封信的来源：按 Sent MID 反查绑定、发送尝试与派发轮；末尾接 MID 字面量。
+const SENT_SOURCE: &str =
+    "SELECT sha256(convert_to('[RTS] ' || round.subject, 'UTF8')) AS subject_digest,
+            round.round_id::text AS reference, attempt.expectation->>'recipient' AS returned_from,
+            encode(round.body_digest, 'hex') AS body_digest,
+            attempt.expectation->'equipment_ids' AS equipment_ids
+     FROM public.delivery_sent_bindings AS binding
+     JOIN public.delivery_send_attempts AS attempt
+       ON attempt.delivery_id = binding.delivery_id
+      AND attempt.fencing_version = binding.fencing_version
+     JOIN public.consignment_dispatch_rounds AS round ON round.delivery_id = binding.delivery_id
+     WHERE binding.world_id = 'main' AND binding.external_mail_id =";
+
+/// 观察行自 `subject_digest` 起的各列（来源取自 `src`）；`extra_facts` 是并入 `derived_facts` 的
+/// jsonb 表达式片段（以 `||` 开头，或为空串）。
+fn rts_proof_columns(manifest_byte: &str, credits: i64, cod: i64, extra_facts: &str) -> String {
+    format!(
+        "COALESCE(src.subject_digest, decode(repeat('66', 32), 'hex')),
+         decode(repeat('67', 32), 'hex'), decode(repeat({manifest_byte}, 32), 'hex'),
+         'MoogleMail',
+         (SELECT player_name FROM public.mail_evidence_sessions WHERE id = '{SESSION}'),
+         true, true, {credits}, {cod},
+         NULLIF(jsonb_array_length(COALESCE(src.equipment_ids, '[]'::jsonb)), 0),
+         COALESCE((SELECT jsonb_agg(jsonb_build_object('ordinal', item.ordinal, 'kind',
+                       'equipment', 'name', 'Fake Gear', 'raw_eid', item.eid, 'canonical_eid',
+                       item.eid, 'protected_ref', '83000000-0000-0000-0000-000000000001')
+                       ORDER BY item.ordinal)
+                   FROM jsonb_array_elements_text(src.equipment_ids)
+                        WITH ORDINALITY AS item(eid, ordinal)), '[]'::jsonb),
+         jsonb_build_object('subject_is_consign', true, 'sender_identity', 'verified',
+             'list_detail_consistent', true, 'duplicate_raw_eid', false,
+             'canonical_alias_ambiguous', false, 'unknown_attachment', false, 'system_rts', true,
+             'legacy_auction_owner', NULL, 'received_minute_raw', '2026-01-01T05:00',
+             'returned_from', src.returned_from, 'body_digest', src.body_digest,
+             'dispatch_reference', src.reference, 'items',
+             COALESCE((SELECT jsonb_agg(jsonb_build_object('ordinal', item.ordinal, 'world',
+                           'main', 'tradeable', true, 'history_ok', true) ORDER BY item.ordinal)
+                       FROM jsonb_array_elements_text(src.equipment_ids)
+                            WITH ORDINALITY AS item(eid, ordinal)), '[]'::jsonb)) {extra_facts},
+         NULL"
+    )
+}
+
+/// 现金退款腿已支出（原支出 P），并有一封退回它的 RTS：MID 就是退款 Send 的 Sent MID。
 pub async fn seed_refund_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
-    seed_refund_spent(pool, store).await;
-    // 退款首派的冻结身份是 Credits 0、COD 0、无装备（夹具的 Send 行），RTS 照此一致。
+    seed_refund_spent_as(pool, store, &rts.mid()).await;
+    // 系统退件带回原信的 Credits（夹具的 Send 行冻结为 0），COD 恒为 0。
     succeeds(pool, &rts.sql(0, 0)).await;
 }
 
@@ -118,7 +166,6 @@ pub async fn seed_refund_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
 pub fn original_facts(rts: Rts) -> ReturnIntakeFacts {
     let mut facts = rts.facts(OBLIGATION_1);
     facts.original_attempt.delivery_id = Uuid::parse_str(PAY_DELIVERY).expect("投递");
-    facts.sent_mid = PAY_MID.to_owned();
     facts.leg = ReturnLeg::Original;
     facts
 }
@@ -130,7 +177,6 @@ pub const PAYOUT: i64 = 96;
 pub fn payout_facts(rts: Rts) -> ReturnIntakeFacts {
     let mut facts = rts.facts(OBLIGATION_2);
     facts.original_attempt.delivery_id = Uuid::parse_str(PAYOUT_DELIVERY).expect("投递");
-    facts.sent_mid = PAYOUT_MID.to_owned();
     facts.leg = ReturnLeg::CashPayout;
     facts
 }
@@ -154,6 +200,7 @@ pub async fn seed_payout_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
     seed_purchased(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
     fund_the_sale(pool).await;
+    // 卖款 Send 绑定的 Sent MID 就是这封 RTS 的 MID：系统退件沿用原信 MID。
     let round =
         round_sql(PAYOUT_ROUND, PAYOUT_DELIVERY, OBLIGATION_2, PAYOUT_ATTEMPT, "cash_payout");
     let payout_round = round.replace(
@@ -162,7 +209,7 @@ pub async fn seed_payout_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
     );
     assert_ne!(payout_round, round, "夹具应把轮的 Credits 改为卖款 S");
     // 投递载荷按生产首派的形状带 credits / cod（预览据此判定资产有界）。
-    let send = send_sql(PAYOUT_DELIVERY, OBLIGATION_2, PAYOUT_MID, 0).replace(
+    let send = send_sql(PAYOUT_DELIVERY, OBLIGATION_2, &rts.mid(), 0).replace(
         "'{}'::jsonb",
         &format!(
             "'{{\"operation\":\"send\",\"world\":\"main\",\"credits\":{PAYOUT},\"cod\":0}}'::jsonb"
@@ -181,8 +228,9 @@ pub async fn seed_payout_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
             "UPDATE public.deliveries
              SET status = 'succeeded', fencing_version = 1, attempt_count = 1,
                  sending_at = '{PURCHASED_AT}', completed_at = '{SOLD_AT}',
-                 external_reference = 'mooglemail:main:send:{PAYOUT_MID}', updated_at = '{SOLD_AT}'
-             WHERE id = '{PAYOUT_DELIVERY}';"
+                 external_reference = 'mooglemail:main:send:{mid}', updated_at = '{SOLD_AT}'
+             WHERE id = '{PAYOUT_DELIVERY}';",
+            mid = rts.mid(),
         ),
     )
     .await;
@@ -219,11 +267,31 @@ fn in_transit_sql() -> String {
     )
 }
 
-/// 原件腿已派发（position 在 in_transit），并有一封与冻结身份一致的 RTS（Credits 0、COD 为价格）。
+/// 原件腿首派冻结的装备（发送期望的 `equipment_ids`），也是 RTS 带回的那一件。
+pub const ORIGINAL_EID: &str = "42";
+
+/// 原件腿（OBLIGATION_1）的首派，Sent MID 取 `mid`，发送期望带一件装备、COD 为价格。
+pub fn original_dispatch_as(mid: &str) -> String {
+    let send = send_sql(PAY_DELIVERY, OBLIGATION_1, mid, PRICE);
+    let with_equipment = send.replace(
+        "'equipment_ids', '[]'::jsonb",
+        &format!("'equipment_ids', '[\"{ORIGINAL_EID}\"]'::jsonb"),
+    );
+    assert_ne!(with_equipment, send, "夹具应把发送期望改为带一件装备");
+    with_equipment + &round_sql(PAY_ROUND, PAY_DELIVERY, OBLIGATION_1, PAY_ATTEMPT, "original")
+}
+
+/// 原件腿已派发（position 在 in_transit），并有一封退回它的 RTS：同一 MID、同一件装备、
+/// Credits 0、COD 0（原信的 COD 是价格，系统退件不带 COD）。
 pub async fn seed_original_rts(pool: &PgPool, rts: Rts) {
+    seed_original_sent(pool, rts).await;
+    succeeds(pool, &rts.sql(0, 0)).await;
+}
+
+/// 原件腿已派发并绑定 Sent MID（等于 `rts` 的 MID），RTS 还没到：供用例自己写观察行。
+pub async fn seed_original_sent(pool: &PgPool, rts: Rts) {
     seed_purchased(pool).await;
-    succeeds(pool, &(original_dispatch_sql() + &in_transit_sql())).await;
-    succeeds(pool, &rts.sql(0, PRICE)).await;
+    succeeds(pool, &(original_dispatch_as(&rts.mid()) + &in_transit_sql())).await;
 }
 
 /// 原件腿：已接管、Take 已起写，证明尚未提交。
@@ -271,7 +339,43 @@ pub fn archived_empty_final_sql(rts: Rts) -> String {
     )
 }
 
+/// 现金腿越过接管门的存储端口：种的是接管之后的状态，线上该状态目前不可达。
+///
+/// 现金腿不满足退件清单期望里的“装备非空”，生产路径只会隔离；它的起写、消费、恢复与管理用例
+/// 仍要覆盖，所以接管这一步改走只在 `test-db` 构建存在的入口（只放过清单期望，来源、同 MID 与
+/// 逐项来源证明照常判定）。装备腿原样走生产路径。
+struct PastGateForCashLegs(Arc<DatabaseStore>);
+
+impl ReturnIntakeStore for PastGateForCashLegs {
+    fn acquire_return(&self, command: AcquireReturn) -> ConsignmentFuture<'_, AcquireReceipt> {
+        Box::pin(async move {
+            if command.facts.leg.is_cash() {
+                self.0.test_acquire_return_past_manifest_gate(command).await
+            } else {
+                self.0.acquire_return(command).await
+            }
+        })
+    }
+
+    fn start_return_take(
+        &self,
+        command: StartReturnTake,
+    ) -> ConsignmentFuture<'_, WriteStartOutcome> {
+        self.0.start_return_take(command)
+    }
+
+    fn consume_return(&self, command: ConsumeReturn) -> ConsignmentFuture<'_, ConsumeReceipt> {
+        self.0.consume_return(command)
+    }
+}
+
+/// 退件服务；现金腿的接管越过清单期望（见 [`PastGateForCashLegs`]）。
 pub fn service(store: &Arc<DatabaseStore>) -> ReturnService {
+    ReturnService::new(Arc::new(PastGateForCashLegs(store.clone())))
+}
+
+/// 退件服务，全部走生产路径：现金腿在这里只会被隔离。
+pub fn production_service(store: &Arc<DatabaseStore>) -> ReturnService {
     let port: Arc<dyn ReturnIntakeStore> = store.clone();
     ReturnService::new(port)
 }
@@ -429,30 +533,27 @@ pub fn quarantined_rts_sql(rts: Rts, reference: &str) -> String {
     let command = Uuid::from_u128(0xc7c0_0000_0000_5000_8000_0000_0000_0000 + u128::from(n));
     let initial = Uuid::from_u128(0xc7d0_0000_0000_4000_8000_0000_0000_0000 + u128::from(n));
     let quarantine = Uuid::from_u128(0xc7b0_0000_0000_4000_8000_0000_0000_0000 + u128::from(n));
-    let observation = |id: Uuid, remote: &str, digest: &str, link: &str, facts: &str| {
-        format!(
-            "INSERT INTO public.mail_envelope_observations
+    // 两次观察都按生产形状取值（见 `Rts::sql`）；第二次观察的派发引用取 `reference`，
+    // 可以与 Sent 绑定反查出的轮不同，用来构造“引用指向别的轮”。
+    let observation =
+        |id: Uuid, remote: &str, digest: &str, link: &str, reference: Option<&str>| {
+            let extra = reference.map_or_else(String::new, |reference| {
+                format!("|| jsonb_build_object('dispatch_reference', '{reference}')")
+            });
+            format!(
+                "INSERT INTO public.mail_envelope_observations
                 (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
                  mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
                  evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
                  returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
                  season_window_id)
-             VALUES ('{id}', '12345', 'main', '{mid}', '{remote}', '{SESSION}', 'fake-mailbox',
-                     {link}, '{SOLD_AT}', 'parser-v1', NULL, decode(repeat('66', 32), 'hex'),
-                     decode(repeat('67', 32), 'hex'), decode(repeat('{digest}', 32), 'hex'),
-                     'MoogleMail', 'FakeBot', true, true, 0, 0, NULL, '[]'::jsonb,
-                     '{facts}'::jsonb, NULL);"
-        )
-    };
-    let facts = |extra: &str| {
-        format!(
-            "{{\"subject_is_consign\":true,\"sender_identity\":\"verified\",
-              \"list_detail_consistent\":true,\"duplicate_raw_eid\":false,
-              \"canonical_alias_ambiguous\":false,\"unknown_attachment\":false,
-              \"system_rts\":true,\"legacy_auction_owner\":null,
-              \"received_minute_raw\":\"2026-01-01T05:00\",\"items\":[]{extra}}}"
-        )
-    };
+             SELECT '{id}', '12345', 'main', '{mid}', '{remote}', '{SESSION}', 'fake-mailbox',
+                    {link}, '{SOLD_AT}', 'parser-v1', NULL,
+                    {columns}
+             FROM (SELECT 1) AS one LEFT JOIN LATERAL ({SENT_SOURCE} '{mid}') AS src ON true;",
+                columns = rts_proof_columns(&format!("'{digest}'"), 0, 0, &extra),
+            )
+        };
     let body = format!(
         "{{\"schema_version\":2,\"operation\":\"decide_envelope\",
           \"disposition\":\"quarantined\",\"command_id\":\"{command}\",
@@ -486,13 +587,13 @@ pub fn quarantined_rts_sql(rts: Rts, reference: &str) -> String {
          UPDATE public.mail_quarantines SET version = 2, updated_at = '{SOLD_AT}'
          WHERE id = '{quarantine}';
          {second_row}",
-        first_row = observation(first, &format!("obs-q1-{mid}"), "77", "NULL, NULL", &facts("")),
+        first_row = observation(first, &format!("obs-q1-{mid}"), "77", "NULL, NULL", None),
         second_row = observation(
             second,
             &format!("obs-q2-{mid}"),
             "e1",
             &format!("'{quarantine}', 2"),
-            &facts(&format!(",\"dispatch_reference\":\"{reference}\"")),
+            Some(reference),
         ),
     )
 }
