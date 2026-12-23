@@ -415,6 +415,7 @@ dependencies = [
  "auction-integrations",
  "auction-jobs",
  "auction-observability",
+ "auction-test-support",
  "auction-time",
  "futures-util",
  "jiff",

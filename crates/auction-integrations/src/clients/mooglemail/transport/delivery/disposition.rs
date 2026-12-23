@@ -109,7 +109,7 @@ impl DispositionRequest {
             && target.fence > 0
             && !target.frozen.sender.is_empty()
             && !target.frozen.recipient.is_empty()
-            && !target.frozen.subject.is_empty()
+            && target.frozen.subject_digest != [0; 32]
             && target.frozen.credits <= i64::MAX as u64
             && target.frozen.cod <= i64::MAX as u64
     }

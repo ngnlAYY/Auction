@@ -39,6 +39,9 @@ auction-integrations.workspace = true
 # 可选：发送围栏故障的贯通用例经真实 Worker 运行时领取并分发本 crate 的投递，核对 Worker 错误信号；
 # 不进入运行时制品，外部传输仍是脚本替身。
 auction-jobs.workspace = true
+# 可选：寄售处置的跨层用例用回环邮箱替身与脱敏寄售页，让存储领到的冻结清单对真实解析路径做写前
+# 准备；不进入运行时制品，不连接外部账号。
+auction-test-support.workspace = true
 # 可选：只给测试开启 tokio 暂停时间，确定性验证连接配额等待的 acquire 时限；不进入运行时制品。
 tokio = { workspace = true, features = ["test-util"] }
 

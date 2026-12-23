@@ -35,7 +35,8 @@ pub struct DispositionManifest {
     pub external_mail_id: String,
     pub sender: String,
     pub recipient: String,
-    pub subject: String,
+    /// 详情页完整主题的 SHA-256；取自工作所引观察行的持久摘要，不取投递载荷。
+    pub subject_digest: [u8; 32],
     pub body_digest: [u8; 32],
     pub credits: u64,
     pub cod: u64,
@@ -54,7 +55,7 @@ impl DispositionManifest {
         !self.external_mail_id.is_empty()
             && !self.sender.is_empty()
             && !self.recipient.is_empty()
-            && !self.subject.is_empty()
+            && self.subject_digest != [0; 32]
             && self.body_digest != [0; 32]
             && self.manifest_digest != [0; 32]
             && self.received_at.timestamp_nanos_opt().is_some()
@@ -67,7 +68,7 @@ auction_domain::redacted_debug!(DispositionManifest |v| {
     external_mail_id,
     "sender" => "[REDACTED]",
     "recipient" => "[REDACTED]",
-    "subject" => "[REDACTED]",
+    subject_digest,
     credits,
     cod,
     "attachment_count" => v.attachments.len(),

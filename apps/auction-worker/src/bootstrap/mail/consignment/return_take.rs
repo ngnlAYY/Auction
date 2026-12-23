@@ -5,7 +5,8 @@
 //! - 领取已失效（租约过期、fence / token / attempt 不是当前值）、领取形状不合法、处置传输写前
 //!   不可用，或重读到的清单摘要不等于冻结清单时，`prepare` 返回 `None`：不起写、零 Take。
 //! - `execute` 只有“已证明”与“未知”；未知交人工核对，绝不再 Take。本适配器从不返回错误。
-//! - 不按 RTS 主题比对：Take 工作的持久主题是固定占位，只认工作、投递、attempt、fence 与冻结清单。
+//! - 主题按观察持久的摘要精确比对：冻结清单带所引观察行的 `subject_digest`，与工作、投递、attempt、
+//!   fence 和其余清单字段一起由处置传输的写前重读逐项核对；原信带 COD 时不领取。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -233,7 +234,7 @@ mod tests {
                                     external_mail_id: "3125305".to_owned(),
                                     sender: "MoogleMail".to_owned(),
                                     recipient: "Bot".to_owned(),
-                                    subject: "Return".to_owned(),
+                                    subject_digest: [3; 32],
                                     body_digest: [1; 32],
                                     credits: 0,
                                     cod: 0,

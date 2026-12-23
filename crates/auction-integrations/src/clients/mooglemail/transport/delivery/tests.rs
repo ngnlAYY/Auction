@@ -793,7 +793,7 @@ fn frozen_manifest(
         external_mail_id: "3125305".to_owned(),
         sender: "MoogleMail".to_owned(),
         recipient: "FixtureBot".to_owned(),
-        subject: "[RTS] fixture".to_owned(),
+        subject_digest: [0x44; 32],
         body_digest: [0x33; 32],
         credits,
         cod,

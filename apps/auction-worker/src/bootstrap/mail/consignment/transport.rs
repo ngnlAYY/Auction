@@ -150,7 +150,7 @@ fn integration_request(request: &ConsignmentDispositionRequest) -> Option<Dispos
         external_mail_id: request.manifest.external_mail_id.clone(),
         sender: request.manifest.sender.clone(),
         recipient: request.manifest.recipient.clone(),
-        subject: request.manifest.subject.clone(),
+        subject_digest: request.manifest.subject_digest,
         body_digest: request.manifest.body_digest,
         credits: request.manifest.credits,
         cod: request.manifest.cod,
@@ -255,5 +255,76 @@ fn map_not_sent_reason(
         NotSentReason::WriteNotStarted => ConsignmentNotSentReason::WriteNotStarted,
         NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
         NotSentReason::TemporaryUnavailable => ConsignmentNotSentReason::TemporaryUnavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::consignment::DispositionAction;
+    use auction_application::mail::{
+        ConsignmentDispositionRequest, DispositionManifest, DispositionManifestAttachment,
+    };
+    use auction_domain::World;
+    use auction_integrations::mooglemail::{DispositionRequest, MoogleMailWorld};
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::integration_request;
+
+    fn request(
+        subject_digest: [u8; 32],
+        action: DispositionAction,
+    ) -> ConsignmentDispositionRequest {
+        ConsignmentDispositionRequest {
+            action,
+            final_decision_id: Uuid::from_u128(0x10),
+            work_id: Uuid::from_u128(0x20),
+            delivery_id: Uuid::from_u128(0x30),
+            attempt_id: Uuid::from_u128(0x40),
+            fence: 3,
+            manifest: DispositionManifest {
+                world: World::Isekai,
+                external_mail_id: "3125305".to_owned(),
+                sender: "MoogleMail".to_owned(),
+                recipient: "Bot".to_owned(),
+                subject_digest,
+                body_digest: [1; 32],
+                credits: 0,
+                cod: 0,
+                received_minute_raw: "2026-01-01 00:00".to_owned(),
+                received_at: Timestamp::UNIX_EPOCH,
+                attachments: vec![DispositionManifestAttachment {
+                    ordinal: 1,
+                    name: "Item".to_owned(),
+                    canonical_eid: Some("42".to_owned()),
+                }],
+                manifest_digest: [2; 32],
+            },
+            expected_observation_id: Uuid::from_u128(0x50),
+        }
+    }
+
+    /// 存储领到的观察主题摘要原样进入网关的冻结清单：装配根不改写、不重算。
+    #[test]
+    fn integration_request_carries_the_subject_digest_verbatim() {
+        let subject_digest = [0xa7; 32];
+        let take =
+            integration_request(&request(subject_digest, DispositionAction::Take)).expect("请求");
+        assert!(matches!(take, DispositionRequest::Take(_)));
+        let frozen = &take.target().frozen;
+        assert_eq!(frozen.subject_digest, subject_digest);
+        assert_eq!(frozen.world, MoogleMailWorld::Isekai);
+        assert_eq!((frozen.body_digest, frozen.manifest_digest), ([1; 32], [2; 32]));
+        assert!(take.validate());
+
+        let ret =
+            integration_request(&request(subject_digest, DispositionAction::Return)).expect("请求");
+        assert!(matches!(ret, DispositionRequest::Return(_)));
+        assert_eq!(ret.target().frozen.subject_digest, subject_digest);
+
+        // 全零摘要照样原样带过去，由网关的请求形状校验拒绝（零读取、零 POST）。
+        let zero = integration_request(&request([0; 32], DispositionAction::Take)).expect("请求");
+        assert_eq!(zero.target().frozen.subject_digest, [0; 32]);
+        assert!(!zero.validate());
     }
 }

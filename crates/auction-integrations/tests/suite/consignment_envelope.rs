@@ -43,6 +43,8 @@ use auction_test_support::stubs::{NoInvalidation, ValidOwner};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
+mod rt1_frozen_subject;
+
 struct FixtureProfile {
     identity: Arc<std::sync::Mutex<(String, String)>>,
 }
@@ -632,12 +634,8 @@ async fn take_after_page_mismatches_stay_unproven() {
             DETAIL_SINGLE,
             detail_take_after().replace(removed, &format!("{removed}\nCoD Paid: 10 Credits")),
         ),
-        (
-            "cod_amount_mismatch",
-            "900009",
-            detail_cod(),
-            detail_take_after().replace(removed, &format!("{removed}\nCoD Paid: 999 Credits")),
-        ),
+        // “领取前带 COD、回执金额不符”不在此表：带 COD 的寄售 Take 在准备阶段即被拒
+        // （rt1_take_with_cod_is_refused_before_post），回执金额判定由解析器单测覆盖。
         ("unparseable_after_page", "900001", DETAIL_SINGLE, DETAIL_MISSING.to_owned()),
     ];
     for (name, mid, before, after) in cases {

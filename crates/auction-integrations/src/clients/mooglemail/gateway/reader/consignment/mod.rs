@@ -18,7 +18,8 @@ use crate::clients::mooglemail::MoogleMailTarget;
 use crate::clients::mooglemail::MoogleMailWorld;
 use crate::clients::mooglemail::gateway::MoogleMailGateway;
 use crate::clients::mooglemail::parser::{
-    ConsignmentDetailObservation, ConsignmentListRow, FrozenMailManifest, MoogleMailActionState,
+    ConsignmentDetailObservation, FrozenMailManifest, MoogleMailActionState,
+    parse_frozen_consignment_detail,
 };
 use crate::clients::mooglemail::transport::{
     DispositionAction, DispositionRequest, NotSentReason, manifest_matches,
@@ -207,17 +208,8 @@ async fn read_disposition_page(
         .map_err(map_disposition_read_error)?;
     let document =
         gateway.client.get(&target, session.cookie()).await.map_err(map_disposition_read_error)?;
-    let row = ConsignmentListRow {
-        external_mail_id: frozen.external_mail_id.clone(),
-        world,
-        world_marker: Some(world),
-        sender: frozen.sender.clone(),
-        subject: frozen.subject.clone(),
-        received_minute_raw: frozen.received_minute_raw.clone(),
-        received_at: frozen.received_at,
-    };
-    let observation =
-        crate::clients::mooglemail::parser::parse_consignment_detail(&document, world, &row);
+    // 主题按观察持久的摘要精确比对；冻结清单不携带主题文本（不变量 5、6）。
+    let observation = parse_frozen_consignment_detail(&document, world, frozen);
     let action_state =
         gateway.parser.parse_action_state(&document, world).map_err(action_unavailable)?;
     // 寄售清单只含装备与 Credits；页面出现其他资产时保持既有口径，按动作不可用处理。
@@ -239,15 +231,20 @@ fn preflight_action(
     }
     match request.action() {
         DispositionAction::Take => {
+            // 不变量 6：领取带 COD 的邮件会由 Bot 支付该 COD；寄售 Take（首次接受、隔离解除、
+            // 退件接管）一律要求原信 COD 为 0，读不出也按非 0 处理，与寄件接受规则同向。
             if !observation.claimable
                 || observation.mail_state != Some(1)
                 || observation.unknown_attachment
+                || observation.cod != Some(0)
             {
                 return Err(NotSentReason::ActionUnavailable);
             }
         }
         DispositionAction::Return => {
-            if !observation.returnable {
+            // 不变量 6：系统退件的发件人是 `MoogleMail`，Return 不会把资产寄还任何玩家；
+            // 即使页面带 Return 按钮也不外写，留给人工核对。
+            if !observation.returnable || observation.system_rts() {
                 return Err(NotSentReason::ActionUnavailable);
             }
         }

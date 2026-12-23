@@ -187,8 +187,8 @@ async fn write_intake(
     .await?;
     let (take_delivery_id, delivery_command_id) =
         delivery_identity(decision_id, DispositionAction::Take);
-    // 主题沿寄售处置的固定值；RTS 的真实主题没有持久列（S2-8 定论：不加列）。Take 的证明只按冻结清单摘要与
-    // 原信键比对，不比对主题，执行器不得以这里的主题判定 Take 是否成立。
+    // Take 的写前重读按冻结清单逐项比对；主题没有文本列，取所引观察持久的 `subject_digest`
+    // （领取时经工作行的 `expected_observation_id` 连出）。
     create_work_in_tx(
         connection,
         &WorkSeed {
@@ -199,7 +199,6 @@ async fn write_intake(
             action: DispositionAction::Take,
             mail_key: key,
             observation,
-            subject: "consign",
             return_manifest: None,
             now,
         },

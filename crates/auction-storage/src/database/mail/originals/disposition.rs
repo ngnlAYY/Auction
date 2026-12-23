@@ -39,9 +39,8 @@ pub(crate) struct WorkSeed<'a> {
     pub(crate) decision_id: Uuid,
     pub(crate) action: DispositionAction,
     pub(crate) mail_key: &'a OriginalMailKey,
+    /// 冻结清单各字段的来源；冻结主题以该观察行持久的 `subject_digest` 为准，领取时连出。
     pub(crate) observation: &'a StoredObservation,
-    /// 主题；寄售邮件固定 `consign`，旧 owner 分支不创建工作。
-    pub(crate) subject: &'a str,
     /// 拒件清单；Return 时必填。
     pub(crate) return_manifest: Option<&'a ReturnManifest>,
     pub(crate) now: Timestamp,
@@ -156,7 +155,10 @@ fn manifest_payload(seed: &WorkSeed<'_>) -> Value {
         "external_mail_id": seed.mail_key.external_mid(),
         "sender": seed.observation.sender.clone().unwrap_or_default(),
         "recipient": seed.observation.recipient.clone().unwrap_or_default(),
-        "subject": seed.subject,
+        // 遗留键，现行程序不读：冻结主题以所引观察行的 `subject_digest` 为准。保留固定值只为
+        // 已发布程序回退时仍能解出载荷（其 `manifest_from_payload` 要求该键存在），回退后的
+        // 行为是写前重读拒绝、零 POST，不会误执行。
+        "subject": "consign",
         "body_digest": seed.observation.body_digest.to_vec(),
         "credits": seed.observation.credits.unwrap_or(0),
         "cod": seed.observation.cod.unwrap_or(0),
@@ -177,10 +179,12 @@ fn return_manifest_payload(manifest: &ReturnManifest) -> Value {
     })
 }
 
-/// 从投递载荷解出冻结清单；摘要以工作行持久值为准。
+/// 从投递载荷解出冻结清单；清单摘要以工作行持久值为准，主题摘要以工作所引观察行
+/// （`expected_observation_id`）的持久值为准，载荷里的遗留键 `subject` 不读（不变量 5）。
 pub(crate) fn manifest_from_payload(
     payload: &Value,
     manifest_digest: [u8; 32],
+    subject_digest: [u8; 32],
 ) -> Result<DispositionManifest, WriteError> {
     let Some(frozen) = payload.get("expected_manifest") else {
         return Err(WriteError::invariant("consignment_work_manifest"));
@@ -217,7 +221,7 @@ pub(crate) fn manifest_from_payload(
         external_mail_id: text(frozen, "external_mail_id", "consignment_work_manifest_mid")?,
         sender: text(frozen, "sender", "consignment_work_manifest_sender")?,
         recipient: text(frozen, "recipient", "consignment_work_manifest_recipient")?,
-        subject: text(frozen, "subject", "consignment_work_manifest_subject")?,
+        subject_digest,
         body_digest,
         credits: integer(frozen, "credits", "consignment_work_manifest_credits")?,
         cod: integer(frozen, "cod", "consignment_work_manifest_cod")?,

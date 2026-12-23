@@ -128,7 +128,7 @@ impl ConsignmentDetailObservation {
             external_mail_id: self.external_mail_id.clone(),
             sender: self.sender.clone(),
             recipient: self.recipient.clone(),
-            subject: self.subject.clone(),
+            subject_digest: self.subject_digest,
             body_digest: self.body_digest,
             credits,
             cod,

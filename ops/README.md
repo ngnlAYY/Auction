@@ -496,6 +496,58 @@ Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提�
 
 隔离解除只接受最新一条观察。仍停在初始版本的隔离要有一次已完成的重检才能解除：列入滞留清单 `rechecked_quarantine_still_active` 的隔离已经具备，没有排队或执行中的重检时可直接解除，不必再发起重检（再排一次反而要等它完成）；从未完成过重检、或重检被取消的初始版本隔离，先在详情页发起重检并等它完成。最近一次重检被取消的隔离（即使更早完成过重检）同样须重新发起重检并等它完成，更早的完成不再算数。重读的清单或认证身份与已存观察不一致时，重检不会结束、隔离不可解除：重检保持待处理并按退避重读（5 秒起、上限 300 秒），原信恢复一致后同一条重检自行完成，见滞留清单 `quarantine_recheck_unconfirmed`。没有已完成的重检、或仍有排队/执行中的重检时，解除返回“证据未证明”，等重检结束后重试即可。解除为接受另要求原信 Credits 与 COD 均为 0、可领取且 Take 能力就绪，不满足时同样返回“证据未证明”，改按退回或交还原 owner 解除。
 
+寄售处置（Take / Return）的冻结主题取自所引观察行持久的主题摘要，写前重读按它精确比对；此前写入的是占位主题 `consign`，主题不是全小写 `consign` 的寄件原信与隔离解除的处置会在写前被拒并转人工核对（`manifest_changed`）。升级到带这项修复的版本不改任何持久数据、没有迁移，回退到旧程序后行为回到“恒拒”。升级后的行为变化：
+
+- 清单可冻结（只含装备附件、没有未判标记）的这类处置开始正常执行。存量里仍可领取（投递 `prepared` 或过租的 `claimed`）的工作会在升级后按原决定执行，其中 Return 会把资产寄还发件人，执行时间可能与决定相隔很久；已转 `manual_reconcile` 的不会自动重排，仍由人工处理。
+- 寄售 Take 遇原信 COD 不为 0（或读不出）一律不领取：普通处置转人工核对（原因 `action_unavailable`），退件接管的 Take 每个租约周期重试并记 warn。系统退件（发件人 `MoogleMail`）被决定为 Return 时同样在 POST 之前拒绝并转人工核对。
+- 含 Credits 附件的 Return 不受这项修复影响：清单不可冻结，写前重读恒为清单不符，仍转人工核对（遗留问题）。
+- 真实的寄售退件仍然不会被自动领回：系统退件沿用原邮件 MID，现行接管判定要求两者不同，退件在接管阶段进入隔离，资产留在 Bot 收件箱；依赖退件领回的出口（买方退款被退回、未付载体退件、原件腿核对等）需要在游戏内人工处理。翻转寄售收件门控前应知晓这一点。
+
+升级前在只读事务里做三项清点：
+
+```sql
+-- A. 未起写、未消费的退件接管 Take。预计为空；非空说明线上存在“退件 MID 与原 Sent MID 不同”的形状，
+--    先查清再升级。cod 不为 0 的行升级后被拒（零 POST、持续重试），cod 为 0 的装备行会被领进 Bot 库存。
+SELECT i.id AS intake_id, i.world_id, i.external_mid, i.sent_mid, i.leg,
+       o.credits, o.cod, d.status, d.attempt_count, d.created_at
+FROM public.consignment_return_intakes AS i
+JOIN public.mail_disposition_work AS w ON w.id = i.take_work_id
+JOIN public.deliveries AS d ON d.id = w.delivery_id
+JOIN public.mail_envelope_observations AS o
+  ON o.bot_uid = w.bot_uid AND o.world_id = w.world_id
+ AND o.external_mid = w.external_mid AND o.id = w.expected_observation_id
+WHERE d.status IN ('prepared', 'claimed')
+  AND NOT EXISTS (SELECT 1 FROM public.mail_disposition_write_starts AS s WHERE s.work_id = w.id)
+  AND NOT EXISTS (SELECT 1 FROM public.consignment_return_consumptions AS c WHERE c.intake_id = i.id);
+
+-- B. 主题不是全小写 consign 的普通处置：prepared / claimed 的升级后会执行，manual_reconcile 的不会。
+--    action 为 return 且 system_rts 为 true 的行升级后在 POST 之前被拒，先人工核对；
+--    credits 大于 0 的行仍会转人工核对。
+SELECT w.id AS work_id, w.action, w.world_id, w.external_mid, o.credits, o.cod,
+       o.derived_facts ->> 'system_rts' AS system_rts,
+       d.status, d.attempt_count, d.created_at
+FROM public.mail_disposition_work AS w
+JOIN public.deliveries AS d ON d.id = w.delivery_id
+JOIN public.mail_envelope_observations AS o
+  ON o.bot_uid = w.bot_uid AND o.world_id = w.world_id
+ AND o.external_mid = w.external_mid AND o.id = w.expected_observation_id
+WHERE d.origin_kind = 'consignment_disposition'
+  AND d.status IN ('prepared', 'claimed', 'manual_reconcile')
+  AND o.subject_digest <> sha256('consign'::bytea)
+  AND NOT EXISTS (SELECT 1 FROM public.consignment_return_intakes AS i WHERE i.take_work_id = w.id);
+
+-- C. 仍在隔离的寄售系统退件数（真实退件目前都在这里）；只为掌握规模。
+SELECT count(DISTINCT o.quarantine_id)
+FROM public.mail_envelope_observations AS o
+WHERE o.quarantine_id IS NOT NULL
+  AND (o.derived_facts ->> 'system_rts')::boolean
+  AND o.derived_facts ->> 'legacy_auction_owner' IS NULL
+  AND NOT EXISTS (SELECT 1 FROM public.mail_quarantine_releases AS r
+                  WHERE r.quarantine_id = o.quarantine_id);
+```
+
+清点 B 里有仍可领取的 Return 而想先逐笔确认时，升级窗口内用[主动暂停外部访问](#主动暂停外部访问)挡住，确认后再放开。
+
 寄售退件的现金腿（只含 Credits 的卖款或退款邮件被系统退回）目前不会自动领回：观察清单里的 Credits 项使接管时的清单比对判为不符，原信进入隔离，不建立接管、Take 工作或 attempt，也不出现在 `open_cash_return_blocks` 里，应在 Admin 隔离详情页逐封核对。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
 
 跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。

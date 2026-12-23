@@ -10,6 +10,8 @@ pub mod fixture;
 mod intake_effects;
 mod poll_origin;
 mod release;
+mod rt1_production_shape;
+mod rt1_subject_digest;
 mod season_take;
 mod stock_probe;
 mod take_work;
