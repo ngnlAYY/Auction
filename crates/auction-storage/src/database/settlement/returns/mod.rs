@@ -12,6 +12,7 @@ mod errors;
 mod observed;
 mod reads;
 mod recheck;
+mod release_chain;
 mod resend;
 mod restart;
 mod retry;

@@ -1,6 +1,7 @@
 //! 原义务上的补寄与履约收口：授权补寄把履约重置为下一派发编号的 pending，交给既有履约 Worker
 //! 按新身份准备、激活与核对；代管或留箱结案以明确原因终结执行中的履约；补寄的可信寄出证明
-//! 成立后结束本案。原投递、原发送证明与原领回事实都不改写（不变量 8）。
+//! 成立后结束本案（本案授权的派发被资金占用释放退役时，以释放链链尾的证明为准）。原投递、原发送
+//! 证明与原领回事实都不改写（不变量 8）。
 
 use auction_application::core::ApplicationError;
 use auction_application::settlement::{SettlementReturnError, SettlementReturnProgress};
@@ -13,6 +14,7 @@ use uuid::Uuid;
 use super::admission::FulfillmentRow;
 use super::cases::{CaseEvent, CaseRow, CaseTransition, load_case, transition};
 use super::errors::ReturnTransactionError;
+use super::release_chain::next_proven_resend;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 
@@ -167,7 +169,8 @@ async fn fulfillment_audit(
     Ok(())
 }
 
-/// 收口一项补寄已有可信寄出证明的案件：派发历史中本案授权的投递已成功且有 Sent 证明。
+/// 收口一项补寄已有可信寄出证明的案件：本案授权的派发，或它被资金占用释放退役后释放链的链尾，
+/// 投递已成功且有 Sent 证明。
 pub(super) async fn complete_due_resend_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
@@ -182,41 +185,25 @@ pub(super) async fn complete_due_resend_postgres(
     .map_err(ReturnTransactionError::into_application)
 }
 
+/// 不变量 2：候选的证明读取与案件收口在同一 Serializable 事务内，案件行锁定后复核状态与授权编号；
+/// 只锁案件行，不新增取锁顺序。并发或重放的第二次调用读到已结案的案件，不再产生事件。
+/// 不变量 4、8：收口只依据链尾派发已成立的 Sent 证明，不触发任何外发，也不改写派发或释放事实；
+/// 事件记录实际得证的派发编号与投递（经释放链时不同于 `resend_dispatch_no`）。
 async fn complete_once(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnProgress>, ReturnTransactionError> {
     let mut tx = pool.begin_serializable().await?;
-    let candidate: Option<(Uuid, Uuid, i32)> = sqlx::query_as(
-        r#"SELECT c.return_mail_id, dispatch.delivery_id, dispatch.dispatch_no
-           FROM public.settlement_return_cases AS c
-           JOIN public.settlement_fulfillment_dispatches AS dispatch
-             ON dispatch.obligation_id = c.obligation_id
-            AND dispatch.dispatch_no = c.resend_dispatch_no
-            AND dispatch.authorized_by = c.return_mail_id
-           JOIN public.deliveries AS delivery ON delivery.id = dispatch.delivery_id
-           WHERE c.status = 'resend_pending'
-             AND c.closed_at IS NULL
-             AND delivery.status = 'succeeded'
-             AND delivery.result_metadata ->> 'external_reference_proven' = 'true'
-             AND COALESCE(public.delivery_has_frozen_sent_proof(
-                 delivery.id, delivery.result_metadata, delivery.external_reference
-             ), false)
-           ORDER BY c.updated_at, c.return_mail_id
-           LIMIT 1"#,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((return_mail_id, delivery_id, dispatch_no)) = candidate else {
+    let Some(proven) = next_proven_resend(&mut tx).await? else {
         tx.commit().await?;
         return Ok(None);
     };
-    let Some(case) = load_case(&mut tx, return_mail_id, true).await? else {
+    let Some(case) = load_case(&mut tx, proven.return_mail_id, true).await? else {
         tx.commit().await?;
         return Ok(None);
     };
     if case.status != SettlementReturnCaseStatus::ResendPending
-        || case.resend_dispatch_no != Some(dispatch_no)
+        || case.resend_dispatch_no != Some(proven.authorized_dispatch_no)
     {
         tx.commit().await?;
         return Ok(None);
@@ -230,7 +217,10 @@ async fn complete_once(
         CaseEvent {
             kind: "resent",
             command: None,
-            details: json!({"dispatch_no": dispatch_no, "delivery_id": delivery_id}),
+            details: json!({
+                "dispatch_no": proven.dispatch_no,
+                "delivery_id": proven.delivery_id,
+            }),
         },
         now,
     )

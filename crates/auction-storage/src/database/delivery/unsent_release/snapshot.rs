@@ -20,8 +20,8 @@ pub(super) struct Snapshot {
 
 /// 读取目标投递的准入事实；投递不存在返回 `None`。
 ///
-/// 退件案件授权的补寄单独投影：按派发历史的授权来源与待补寄案件两处读取，任一成立即阻断，
-/// 案件与派发历史不一致时也不会漏判。
+/// 退件案件授权的补寄不单独阻断：这类投递被释放后，案件沿释放链以链尾派发的 Sent 证明收口
+/// （见 `settlement/returns/release_chain.rs`）。
 /// 分配按投递指针取全量（不筛状态、金额），多条或状态不符由判定失败关闭；历史绑定与账户状态各自
 /// 独立读取，损坏的关联不会被 JOIN 悄悄滤掉（不变量 6）。
 pub(super) async fn load(
@@ -70,13 +70,6 @@ pub(super) async fn load(
                             WHERE x.delivery_id = d.id)
                  OR EXISTS (SELECT 1 FROM public.settlement_equipment_losses x
                             WHERE x.delivery_id = d.id)),
-             'return_resend_dispatch', (
-                 EXISTS (SELECT 1 FROM public.settlement_fulfillment_dispatches x
-                         WHERE x.delivery_id = d.id AND x.authorized_by IS NOT NULL)
-                 OR EXISTS (SELECT 1 FROM public.settlement_return_cases x
-                            WHERE x.obligation_id = f.obligation_id
-                              AND x.status = 'resend_pending'
-                              AND x.resend_dispatch_no = f.dispatch_no)),
              'recovery_allows_execution', false,
              'dispatch_delivery_id', (SELECT h.delivery_id
                  FROM public.settlement_fulfillment_dispatches h
