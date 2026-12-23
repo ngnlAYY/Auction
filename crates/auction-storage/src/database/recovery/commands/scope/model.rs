@@ -84,7 +84,7 @@ pub(in crate::database::recovery::commands) struct RelistResult {
     pub(in crate::database::recovery::commands) resolution: &'static str,
     pub(in crate::database::recovery::commands) auction_id: Option<Uuid>,
     pub(in crate::database::recovery::commands) lot_id: Option<Uuid>,
-    /// 永久不能重挂时的阻断码；停在 `relist_pending` 并退出自动重试，交由 Admin 人工处理。
+    /// 永久不能重挂时的阻断码；停在 `relist_pending` 并退出自动重试，目前没有 Admin 或其他系统内出口。
     pub(in crate::database::recovery::commands) blocking_code: Option<&'static str>,
 }
 
