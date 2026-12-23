@@ -5,7 +5,9 @@
 //! - 被保留的 CLI 必须就是执行本命令的 CLI，且内嵌 schema 等于数据库版本，否则回退后的
 //!   `service start/restart` 会先执行回退要避开的迁移，或无法管理超前的数据库；
 //! - 目标角色程序的内嵌 schema 未知时，只允许数据库仍为观测版本的回退；
-//! - 数据库超前于目标角色程序时，三角色有效配置必须显式为 `compatible`，且目标程序支持该判定。
+//! - 数据库超前于目标角色程序时，三角色有效配置必须显式为 `compatible`，且目标程序支持该判定；
+//! - 任一角色配置开启寄售时一律拒绝：页面栈回执只登记一套程序，保留的 CLI 与换上的角色无法同时
+//!   与它相符（这一项在 `service::prepare` 之前判定，不访问 systemctl）。
 //!
 //! 任一不满足都在停机前拒绝，不自动修改配置。
 
@@ -13,10 +15,11 @@ use std::path::Path;
 
 use anyhow::Context;
 use auction_application::operations::MigrationCompatibilityMode;
-use auction_config::Role;
+use auction_config::{CONSIGNMENT_COMPLETE, ConsignmentActivation, Role, consignment_activation};
 
 use super::super::install::{ROLE_BINARIES, RetainedBinary, RollbackRecord, SchemaSource};
 use super::super::role_binary;
+use crate::config_dir::ConfigDir;
 use crate::receipt::{DeploymentReceipt, Outcome};
 use crate::service::ManagedRole;
 use crate::support::digest::sha256_path;
@@ -24,6 +27,59 @@ use crate::support::digest::sha256_path;
 /// 迁移 075 与 `[readiness] migration_compatibility_mode` 同批引入：内嵌 schema 低于它的程序
 /// 既不认识该字段，也没有兼容后缀判定。
 pub(super) const COMPATIBLE_READINESS_SINCE: i64 = 75;
+
+/// 寄售开启时拒绝回退的固定文本：写明未做任何改动、原因与全部出路。措辞不说“换回旧角色”，
+/// `--receipt-id` 指向反向记录的重新前进同样被拒。
+const CONSIGNMENT_BLOCKS_ROLLBACK: &str = "已开启一口价挂单，本次 rollback 在停机前拒绝：没有停止任何服务，没有替换任何文件。\
+     原因：页面栈回执（RECEIPT.v1）只能登记一套程序，而 rollback（含 --receipt-id 指向反向记录的\
+     重新前进）保留当前 auction-cli、把三个角色换成回滚记录中的程序，两者无法同时与回执相符，换上的\
+     角色会拒绝启动。可选做法：一、修复后继续向前（service start，或用发布包重新 deploy）；二、先按 \
+     ops/README.md《寄售市场的停用与恢复》停用寄售再重跑 rollback——停用会使当前在售挂单立即失效，\
+     重新开启后卖家须重新登记，已托管与在途的订单继续处理；重跑前还须按 ops/deploy/RECOVERY.md\
+     《寄售开启时的回退》把页面入口指针切回回滚目标版本，否则换上的角色继续提供当前版本的页面；\
+     三、按 ops/deploy/RECOVERY.md 恢复停机备份。";
+
+/// 不变量 6（失败关闭）：三份角色配置中任何一份开启寄售、读不出或判定失败，都在停机前拒绝回退。
+/// 页面栈回执只有一个 build ID 与一套程序摘要：登记当前 CLI 时换上的角色核对失败、拒绝启动；
+/// 登记回滚目标时当前 CLI 的预检自己就被拒。这里只读配置文件，不读回执、不访问 systemctl 与
+/// 数据库，`--dry-run` 同样执行；不放宽任何一方的回执核对。
+pub(super) fn require_consignment_disabled(
+    config_dir: &ConfigDir,
+    preview: bool,
+    debug: bool,
+) -> anyhow::Result<()> {
+    for role in [Role::Public, Role::Admin, Role::Worker] {
+        let unconfirmed = || {
+            format!(
+                "无法确认 {} 配置是否开启一口价挂单，本次 rollback 在停机前拒绝：没有停止任何服务，\
+                 没有替换任何文件；修复该角色配置后重试",
+                role.name()
+            )
+        };
+        let config = config_dir.load(role).with_context(unconfirmed)?;
+        let blocked = consignment_blocks_rollback(config.consignment.enabled(), preview, debug)
+            .with_context(unconfirmed)?;
+        if blocked {
+            anyhow::bail!(CONSIGNMENT_BLOCKS_ROLLBACK);
+        }
+    }
+    Ok(())
+}
+
+/// 单个角色的寄售开关是否挡住回退。唯一例外是本地调试预览（`preview` 与 `debug` 同时为真且本
+/// 程序是调试构建）：该构型开启寄售时根本不核对回执（口径同
+/// `auction_config::process_consignment_activation`），不存在两套程序对一份回执的矛盾。制品门
+/// 自身拒绝开启时返回错误，调用方同样按拒绝处理。
+pub(super) fn consignment_blocks_rollback(
+    enabled: bool,
+    preview: bool,
+    debug: bool,
+) -> anyhow::Result<bool> {
+    let activation = consignment_activation(enabled, CONSIGNMENT_COMPLETE, preview, debug)
+        .context("判定一口价挂单启用状态失败")?;
+    let receipt_exempt = preview && debug && cfg!(debug_assertions);
+    Ok(activation == ConsignmentActivation::Enabled && !receipt_exempt)
+}
 
 /// 回滚记录对应的部署回执必须是 deploy/rollback 的最终结果并带部署证据。安装完成、启动失败时
 /// 也以同一标识发布失败回执：新程序已装上但未就绪，仍必须能换回旧程序，因此失败回执同样接受。

@@ -39,6 +39,11 @@ pub(crate) use verification::{role_binary, running_roles, unit_states};
 
 pub(crate) use rollback::run as run_rollback;
 
+/// 给出 rollback 指引的错误文本统一追加的一句：寄售开启时 rollback 在停机前被拒（见
+/// `rollback::preconditions::require_consignment_disabled`），运维不应到停机窗口里才发现。
+const ROLLBACK_CONSIGNMENT_NOTE: &str =
+    "已开启一口价挂单时 rollback 会在停机前拒绝，见 ops/deploy/RECOVERY.md#程序回退";
+
 pub(crate) async fn run(config_dir: &ConfigDir, args: DeployArgs) -> anyhow::Result<()> {
     let artifact = artifact::inspect(&args.artifact_dir).context("部署制品校验失败")?;
     require_artifact_cli(&artifact)?;
@@ -98,7 +103,8 @@ async fn run_inspected(
     if expected_version < current_version {
         anyhow::bail!(
             "制品内嵌 schema 版本 {expected_version} 低于数据库 {current_version}；\
-             回退请使用 auction-cli rollback，含破坏性迁移只能按 ops/deploy/RECOVERY.md 恢复"
+             回退请使用 auction-cli rollback，含破坏性迁移只能按 ops/deploy/RECOVERY.md 恢复。\
+             {ROLLBACK_CONSIGNMENT_NOTE}"
         );
     }
     // 观测到的数据库版本不等于旧角色程序的内嵌 schema：回退保留当前 CLI 后两者可以不同。旧角色

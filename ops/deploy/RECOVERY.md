@@ -334,6 +334,26 @@ WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_receipts x
 
 平时保持迁移 shadow。日志 target `auction::storage::migration_readiness` 只输出 class、E/D 与两个判定布尔值；`auction_readiness_migration_shadow_mismatch_total{class}` 只允许 `compatible_ahead` 预期差异，分支覆盖见 `auction_readiness_migration_checks_total{branch}`。无样本不能证明超前分支已验证；切换由用户审阅，不自动开启 compatible。兼容放宽不授权旧 CLI 迁移、备份、恢复或盘点未来 schema；需要恢复数据库时继续走完整恢复流程。
 
+### 寄售开启时的回退
+
+已开启一口价挂单（Public、Admin、Worker 任一角色的有效配置 `[consignment] enabled = true`；某份角色配置读不出时同样处理）时，`auction-cli rollback` 在取得部署锁、读出回滚记录之后、任何停机动作之前拒绝：不停止服务、不替换文件、不写回执，`--dry-run` 同样拒绝，`--receipt-id` 指向 deploy 记录（换成旧程序）与指向反向记录（回退之后重新前进）都被拒。原因是页面栈回执 `RECEIPT.v1` 只登记一个 build 与一套程序摘要，而 `rollback` 保留当前 `auction-cli`、把三个角色换成回滚记录中的程序：回执登记当前版本时换上的角色核对失败、拒绝启动，登记回滚目标时当前 CLI 的预检自己就被拒，没有任何一份回执能同时满足两者。`deploy` 失败、服务已停止时同样适用；手工只换三个角色的做法遇到的是同一矛盾，同样不可行。
+
+开启寄售的主机因此没有就地回退，出路只有三条：
+
+- **继续向前**：修复原因后用安装目录的 CLI 执行 `service start`，或用（修复后的）发布包重新 `deploy`（CLI 与角色同一构建，回执一致）。被挡住的“重新前进”也走这一条。
+- **先停用寄售再回退**：代价见[ops/README.md#寄售市场的停用与恢复](../README.md#寄售市场的停用与恢复)——停用会增加一次持久代次，当前在售的旧代挂单立即失效，重新开启后卖家须重新登记；已托管与在途的存量照常收口。步骤见下。
+- **恢复停机备份**：按[恢复流程](#恢复流程)执行，并做[外部历史核对](#6-外部历史核对与启动)。
+
+停用后回退的步骤（与《寄售市场的停用与恢复》第 1–2 步一致）：
+
+1. 停止三个角色（`auction-cli service stop`；部署失败后服务已停止则略过），在三角色共用的 `common.toml` 设 `[consignment] enabled = false`。
+2. 当前版本还能启动时，先 `auction-cli service start`（先起 Worker 并确认就绪，再起 Admin、Public），让**当前版本的 Worker** 完成停用同步（代次递增、旧代挂单关闭），确认登记就绪状态为关闭后再做第 3、4 步。当前版本无法启动时保持服务停止，直接做第 3、4 步：`rollback` 按 Worker → Admin → Public 启动回滚记录中的角色，由换上的 Worker 在领单和宣布就绪以前完成同一停用同步；同步结果未确认时按[ops/README.md#寄售市场的停用与恢复](../README.md#寄售市场的停用与恢复)的“保留停用配置，待原数据库恢复后完成同步”处理。
+3. 执行 `rollback` 之前把页面入口指针切回回滚目标版本：`auction-cli web switch --web-root <mount_root> --surface all --to new --build-id <回滚目标版本的 Solid build>`。开启过寄售的主机都配置了 `[web].mount_root`，升级前的 `web install` / `web switch` 已把两端 `ENTRY.v1` 指向新版本；关闭寄售只是不再核对 `RECEIPT.v1`，Public 与 Admin 仍按挂载加载页面，而且只要求指针所指 build 自身完整、不要求它等于本程序的构建号。漏掉这一步，换上的旧角色会正常启动并继续提供新版本页面（新页面配旧服务端，读取可能返回 404 或 400 `invalid_query`，刷新也不会恢复）。构建号取回滚目标版本发布包 `docs/WEB-STACK.v1` 的 `build_id`；先用 `auction-cli web status --web-root <mount_root>` 确认两端都有该 build 且 `verified` 为 true，缺少时用该版本的发布包重新 `web install` 后再切换。切换后不要单独重启当前版本的 Public / Admin，紧接着执行第 4 步，由 `rollback` 启动角色时加载。
+4. 执行 `rollback`。完成后用 `web status` 复核两端指针的 `build_id` 等于回滚目标版本。
+5. 回退完成后**不要重新开启寄售**：此时安装目录的 CLI 与三个角色不是同一构建，没有任何回执能同时通过两者的核对（CLI 的 `service start/restart`、`config check`、`keys` 与三个角色的启动各自拿自身程序核对同一份回执）。须先重新部署到 CLI 与角色同一构建的版本：向前 `deploy` 之前按[ops/README.md#升级](../README.md#升级)用要部署的发布包重新 `web install` 并 `web switch --surface all --to new` 到它的 build（第 3 步已把指针与回执改成回滚目标版本的 build，须让两者重新登记要部署的版本），紧接着 `deploy`；再按[ops/README.md#寄售市场的停用与恢复](../README.md#寄售市场的停用与恢复)第 3 步重新开启寄售，卖家重新登记挂单。
+
+升级前安装新版本页面（`web install` / `web switch`）之后不要重启旧角色，见[ops/README.md#升级](../README.md#升级)。
+
 ### 安装中途失败的手工换回
 
 `deploy` 第 9 步安装制品或 `rollback` 安装旧角色程序中途失败时，命令先自动把本次已替换的程序从停机后刚保留的回滚记录换回并复核该记录覆盖的程序（deploy 四个，rollback 三个角色）的摘要。错误写明“已复核为部署前的旧程序”（`deploy`）时安装目录就是部署前的旧程序，不需要本节，直接执行第 4 步启动；写明“已复核为回退前的程序”（`rollback`）时安装目录仍是回退前的程序，按错误给出的指引处置，同样不需要本节。
@@ -635,7 +655,7 @@ ROLLBACK;
 | 损失事实与人工案件 | 1 | 000137 损失案件用例与 Admin 案件流 | 非零意味着已有 position 终局为损失：必须恢复到同版本程序；案件没有金额或付款列，不得在库外补记 |
 | 权利 | 2 | 000137 权利用例 | 回填行全部为 `active` 且无动作，可只读保留；出现有动作的权利或非 `active` 状态，说明已有领取或续办发生，必须恢复到同版本程序 |
 | 挑战与会话 | 3 | 权利会话用例 | 非零时先停服务，会话与令牌只存摘要且随截止失效，不要凭回退重签 |
-| 通知 outbox | 4 | 000137 Worker 的权利通知发送 | 无结果的工作尚未发送，结果为 `unknown` 的绝不自动重发，按[外部历史核对与启动](#6-外部历史核对与启动)用原邮件记录核对；持有租约的工作按围栏自然过期 |
+| 通知 outbox | 4 | 000137 Worker 的权利通知发送 | 无结果的工作尚未发送，结果为 `unknown` 的绝不自动重发，按[外部历史核对与启动](#6-外部历史核对与启动)用原邮件记录核对；持有租约的工作按围栏自然过期。`notice_kind` 为 `loss_receipt` 的行是历史遗留：这类行没有投递方、永不发送（灭失确认已不再写入），无结果属预期，不需要处置，也不要补发 |
 | 提醒与重列决定 | 5 | 000137 Worker | 每合同提醒与每处置重列只作一次，非零时保持原决定，不重算 |
 
 任一表出现与上表预期不符的行，先暂停外部访问并保存查询输出，再回到[恢复流程](#恢复流程)；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
@@ -769,6 +789,8 @@ auction-cli --config-dir /etc/auction db migrate --owner-secrets /etc/auction/ow
    WHERE d.status = 'manual_reconcile'
      AND d.failure_code IN ('external_recovery_sent_match', 'external_recovery_payload_match');
    ```
+
+   寄售派发轮的边界：核对范围只含 `pending`/`claimed` 的投递，恢复库里仍是 `prepared`（已备好、尚未授权）的寄售轮不在扫描之内，工具发现不了它们在恢复点之后是否寄出过；解除暂停前对照游戏内 Sent 人工核对这类轮，发现已寄出时保持暂停并登记给维护者。寄售轮被步骤 3 隔离后（恢复身份由载荷里的装备清单重建，已寄出的原件轮按这份身份匹配到 Sent，失败码通常为 `external_recovery_payload_match`、`match_evidence` 为 `restored_payload`，不是精确证明）与其他隔离投递一样没有系统出口：投递保持 `manual_reconcile`、订单停在待人工核对，须逐单在游戏内核对后登记给维护者，不会自动重发。
 
 5. 确定恢复后先解除暂停（或等待到期），再启动对应 unit；通过 Admin“投递队列”“结算报表”复核，核对完成后才恢复之前停用的外部功能。
 

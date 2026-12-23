@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::install::{self, ROLE_BINARIES, RecordDirectory, RetainRequest, RollbackRecord};
 use super::receipts::{FailedReceipt, Failure, settle};
 use super::verification::{install_dir_artifacts, run_accounts};
-use super::{gates, role_binary, running_roles, space, unit_states};
+use super::{ROLLBACK_CONSIGNMENT_NOTE, gates, role_binary, running_roles, space, unit_states};
 use crate::app::{print_json, progress};
 use crate::cli::{RollbackArgs, UnitArgs};
 use crate::config_dir::{ConfigDir, Deployment};
@@ -33,6 +33,18 @@ mod preconditions;
 use self::guidance::{install_failed, stopped_before_install};
 
 pub(crate) async fn run(config_dir: &ConfigDir, args: RollbackArgs) -> anyhow::Result<()> {
+    let preview = cfg!(feature = "consignment-dev-preview");
+    run_for_build(config_dir, args, preview, cfg!(debug_assertions)).await
+}
+
+/// `preview`、`debug` 是本程序的编译期事实（写法同 `ConfigDir::validate_consignment`），只用于
+/// 寄售门禁；拆成参数是为了让用例不随构建 feature 改变结论。
+async fn run_for_build(
+    config_dir: &ConfigDir,
+    args: RollbackArgs,
+    preview: bool,
+    debug: bool,
+) -> anyhow::Result<()> {
     let RollbackArgs {
         receipt_id,
         units,
@@ -56,6 +68,9 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: RollbackArgs) -> anyhow::R
         Some(value) => install::load(state, value)?,
         None => install::latest(state)?,
     };
+    // 不变量 6（失败关闭）：寄售开启时换上的角色必然因页面栈回执不符而拒绝启动，必须在任何停机
+    // 动作之前拒绝；放在 prepare 之前，避免先报出与回退无关的“回执与当前程序不一致”。
+    preconditions::require_consignment_disabled(config_dir, preview, debug)?;
     let deployment = service::prepare(config_dir, &systemctl).await?;
     let states = unit_states(&systemctl).await?;
     let install_dir =
@@ -276,7 +291,8 @@ async fn apply(
     if let Err(error) = require_cli_unchanged(install_dir, plan.kept_cli_sha256) {
         let failure = error.context(format!(
             "三个角色程序已换回但安装目录的 auction-cli 在回退期间被改变，未启动服务；人工核对后可用 \
-             auction-cli rollback --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复",
+             auction-cli rollback --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复。\
+             {ROLLBACK_CONSIGNMENT_NOTE}",
             reverse.record_id
         ));
         return Err(failed.publish(
@@ -298,7 +314,8 @@ async fn apply(
         Err(error) => {
             let failure = error.context(format!(
                 "旧角色程序已安装但启动失败；服务当前停止。可用 auction-cli rollback \
-                     --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复",
+                     --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复。\
+                     {ROLLBACK_CONSIGNMENT_NOTE}",
                 reverse.record_id
             ));
             // 没有可核对的运行进程：用保留记录的摘要描述已安装的旧程序。
@@ -311,7 +328,7 @@ async fn apply(
         Err(error) => {
             let failure = error.context(format!(
                 "旧角色程序已启动但运行程序核对失败；可用 auction-cli rollback --receipt-id {} \
-                 重新前进，或按 ops/deploy/RECOVERY.md 恢复",
+                 重新前进，或按 ops/deploy/RECOVERY.md 恢复。{ROLLBACK_CONSIGNMENT_NOTE}",
                 reverse.record_id
             ));
             let artifacts = installed_retained_artifacts(record, install_dir);

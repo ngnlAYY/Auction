@@ -41,7 +41,7 @@ cargo build --locked --release -p auction-cli
 | `switch` | `list`、`set`、`clear` | set/clear 追加运行时开关事实与审计，三角色约 5 秒内生效 |
 | `service` | `status`、`start`、`stop`、`restart`、`receipt list/show` | 启停 systemd unit；start/restart 执行迁移并追加部署回执；receipt 只读状态目录 |
 | `deploy` | `<制品目录> [--dry-run]` | 停机、备份、逐个原子替换为 CI 制品程序（中途失败时换回已替换的程序）并迁移；`--dry-run` 只核对并输出计划，见[制品部署与回退](#制品部署与回退) |
-| `rollback` | `--receipt-id <deploy_receipt_id> [--dry-run]` | 换回 `deploy` 保留的旧程序、不执行迁移；中间迁移须全部登记为 `compatible`，见[回退](#回退) |
+| `rollback` | `--receipt-id <deploy_receipt_id> [--dry-run]` | 换回 `deploy` 保留的旧程序、不执行迁移；中间迁移须全部登记为 `compatible`；已开启一口价挂单时在停机前拒绝，见[回退](#回退) |
 | `db` | `status`、`migrate`、`grants`、`create`、`preflight`、`inventory`、`retention-dry-run`、`retention-purge`、`inspect-consistency`、`asset-reports`、`report-solvency`、`rebuild` | `migrate`/`grants`/`create`/`rebuild`/`retention-purge` 写入；`inspect-consistency`、`report-solvency` 只向 `audit_records` 追加巡检或偿付能力报告；`status`、`preflight`、`inventory`、`retention-dry-run`、`asset-reports` 只读 |
 | `backup` | `create`、`verify`、`restore`、`scheduled`、`scope-extract` | restore 写数据库；scheduled 写本地备份/回执并按资格清理，可选 age 加密/R2 副本与外部打卡；scope-extract 只写新的解出目录 |
 | `wal` | `archive`、`base-backup`、`upload` | archive/base-backup 写本地暂存（`archive_command` 与每周 timer 入口）；upload 读暂存、写 R2 `wal/` 与 `base/` 前缀，按规则清理本地副本 |
@@ -204,7 +204,7 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 - **第 9 步安装中途失败**：三角色已停止，迁移尚未执行，命令已尝试把本次替换的程序从回滚记录换回；失败回执的 `artifacts` 对可读取文件记录安装目录中的实际摘要与字节数，不可读取的目标只记录绝对路径，`sha256` 和 `bytes` 为 `null`，不能据此认定程序身份；`deploy` 段仍是尝试安装的制品，不能作为已安装程序的身份（见[部署回执扩展](#部署回执扩展)）。
   - 错误含“已复核为部署前的旧程序”：四个程序已复核为部署前的旧程序，处置与上一条相同，用安装目录中的 CLI 执行 `service start`，不要用制品 CLI。安装目录核对会通过（失败回执记录的就是这些旧程序），但本次回滚记录保留的也正是它们，`rollback` 会因目标与当前程序相同而在停机前拒绝。
   - 错误含“自动换回未完成”：换回本身失败，错误点名失败的程序并列出各程序的当前摘要，安装目录可能新旧混合。旧程序完整保留在 `<state-dir>/rollback/<deploy_receipt_id>/bin/`，摘要见同一记录目录下的 `record.json`；按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)逐个换回并核对摘要后，用安装目录中的 CLI 启动，同样不要用制品 CLI 启动。安装目录恢复为一致的旧程序之前不要重跑 `deploy`：新的回滚记录会把混合程序当作旧版本保留。
-- **启动或运行核对失败**：新程序已安装、迁移可能已提交；按错误文本给出的 `rollback --receipt-id` 或[ops/README.md#升级](../../ops/README.md#升级)处理。失败发生在迁移完成之前（启动阶段的端口检查或迁移失败）时，安装目录的新 CLI 比数据库新，`rollback` 会在停机前拒绝：修复原因后用安装目录的 CLI 执行 `service start --owner-secrets …` 完成升级，或按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)用本次回滚记录把四个程序整体换回。
+- **启动或运行核对失败**：新程序已安装、迁移可能已提交；按错误文本给出的 `rollback --receipt-id`（已开启一口价挂单时它会在停机前拒绝，见[回退](#回退)）或[ops/README.md#升级](../../ops/README.md#升级)处理。失败发生在迁移完成之前（启动阶段的端口检查或迁移失败）时，安装目录的新 CLI 比数据库新，`rollback` 会在停机前拒绝：修复原因后用安装目录的 CLI 执行 `service start --owner-secrets …` 完成升级，或按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)用本次回滚记录把四个程序整体换回。
 
 ### 安装目录信任
 
@@ -240,6 +240,7 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
 
 `rollback` 只把 Worker、Admin、Public 三个运行角色换回 `deploy` 保留的旧程序，**安装目录中的 `auction-cli` 保持不变**，也**不执行迁移**：回退后由当前 CLI 继续执行备份、预检、`service start/restart` 与再次前进，旧 CLI 无法管理已超前的数据库。
 
+- **已开启一口价挂单时一律拒绝**。取得部署锁、读出回滚记录之后，先逐个加载 Public、Admin、Worker 的角色配置：任一份的有效配置 `[consignment] enabled = true`，或任一份读不出（无法确认，失败关闭），就在配置预检、任何 `systemctl` 调用与停机之前拒绝，不停止服务、不替换文件、不写回执；`--dry-run` 同样拒绝，`--receipt-id` 指向 deploy 记录与指向反向记录（重新前进）都不放行。原因：页面栈回执 `RECEIPT.v1` 只登记一个 build 与一套程序摘要，而 `rollback` 保留当前 `auction-cli`、把三个角色换成回滚记录中的程序，两者无法同时与回执相符，换上的角色会拒绝启动；这道门不读回执，也不放宽 CLI 或角色各自的回执核对。唯一例外是本地调试预览构建（同时带 `consignment-dev-preview` 与调试断言，该构型不核对回执），发布制品不可能满足。错误文本给出三条出路：修复后继续向前（`service start`，或用发布包重新 `deploy`）；先停用寄售再重跑（当前在售挂单立即失效；重跑前须用 `web switch` 把页面入口指针切回回滚目标版本，否则换上的角色继续提供当前版本的页面）；恢复停机备份。步骤见[ops/deploy/RECOVERY.md#寄售开启时的回退](../../ops/deploy/RECOVERY.md#寄售开启时的回退)。`deploy` 与 `rollback` 给出回退指引的失败文本都带一句同样的提示。
 - 必须由安装目录中的 `auction-cli` 执行（运行程序摘要必须等于 `<install-dir>/auction-cli`），它的内嵌 schema 必须等于数据库版本：较高（部署在迁移完成前失败）时回退后的任何 `service start/restart`（含开机的 auction-stack）都会先执行回退要避开的迁移，较低时它无法管理数据库，两种情况都在停机前拒绝，前者按错误提示修复后完成升级或按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)整体换回。
 - 先取得部署锁并固定状态目录，再经它读取回滚记录、部署回执与保留程序（见[部署状态目录](#部署状态目录)）。回滚记录必须存在且保留程序摘要仍与记录一致；安装目录中的三个角色程序必须仍是该记录对应部署回执里的版本，否则拒绝（先核对安装目录与 unit `ExecStart`）。回滚记录保留的三个角色程序就是安装目录当前的程序时同样拒绝：回退不会改变任何程序，常见于安装中途失败并已换回后省略 `--receipt-id` 选中了带失败回执的记录，恢复运行用 `service start`，重试原来的回退须显式指定原记录。安装目录同样先过[安装目录信任](#安装目录信任)。
 - 省略 `--receipt-id` 时，先只读取每条记录的 `record.json` 并按 `created_at` 选出最新一条，再只散列它的保留程序；较旧记录缺少保留程序不影响默认选择。`record.json` 是保留旧程序的最后一步，缺少它的目录是保留中途失败的残留、从未成为回退目标，跳过并在 stderr 点名；`record.json` 存在但读不出、损坏或无效时点名该目录失败关闭（不静默跳过），创建时间并列时同样拒绝，此时用 `--receipt-id` 指定目标。
@@ -250,7 +251,7 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
   - 错误含“已复核为回退前的程序”：安装目录仍是回退前的程序、数据库未变，按上一条处置（错误同样给出对应的命令）。反向记录已带失败回执，它的 `artifacts` 就是当前程序（安装目录核对会通过），保留的也正是当前程序：省略 `--receipt-id` 的 `rollback` 会选中它并因目标与当前程序相同而在停机前拒绝，重试时显式指定原记录 ID。
   - 错误含“自动换回未完成”：换回本身失败，错误点名失败的程序并列出各角色程序的当前摘要，安装目录可能新旧混合。回退前的角色程序完整保留在 `<state-dir>/rollback/<反向记录 ID>/bin/`，摘要见同一记录目录下的 `record.json`；按[ops/deploy/RECOVERY.md#安装中途失败的手工换回](../../ops/deploy/RECOVERY.md#安装中途失败的手工换回)换回并核对摘要后再处置，换回前不要启动服务。
 - `--actor` 与 `deploy` 相同；不接受 `--backup-id`，回退回执的 `backup_id` 为 `null`。
-- `--dry-run` 只做记录、安装目录、保留 CLI、兼容区间与就绪模式、时段、磁盘空间与在途发送核对，输出 `planned_steps`、`gates.versions`、`gates.readiness` 与 `gates.disk_space`。
+- `--dry-run` 只做记录、寄售开关、安装目录、保留 CLI、兼容区间与就绪模式、时段、磁盘空间与在途发送核对，输出 `planned_steps`、`gates.versions`、`gates.readiness` 与 `gates.disk_space`。
 
 ### 部署回执扩展
 
@@ -282,7 +283,7 @@ v1 回执的 `deploy` 段是平铺字段（`artifact_directory`、`package`、`s
 - `verify`：核对新版正式包、外层 tarball 摘要与验证回执的绑定；`status` 只读输出各 surface 的入口指针与各 build 的逐文件核对结果。
 - `install`：核对通过后把正式包的页面导出树装成只读 build，首次安装时建立入口指针；回执按 `--install-dir` 登记各程序的服务路径与摘要，并写入 `installed_at`。
 - `materialize-legacy`：从旧正式二进制的回环源站按旧包清单逐文件取回旧 Dioxus 壳，全部核对通过才安装，不改指针。
-- `switch --surface public|admin|all --to old|new --build-id <id>`：两边 build 逐文件复核后原子替换入口指针并重写回执；Solid 跨版本升级（`B1 -> B2`）须使用 `--surface all` 校验双端目标 `independent_build_id` 一致后再同切双端指针与 `RECEIPT.v1`；回切旧壳只改默认入口，独立入口始终是 Solid。服务只在启动时读取挂载与回执，切换后须重启 Public 与 Admin。
+- `switch --surface public|admin|all --to old|new --build-id <id>`：两边 build 逐文件复核后原子替换入口指针并重写回执；Solid 跨版本升级（`B1 -> B2`）须使用 `--surface all` 校验双端目标 `independent_build_id` 一致后再同切双端指针与 `RECEIPT.v1`；回切旧壳只改默认入口，独立入口始终是 Solid。服务只在启动时读取挂载与回执，切换后须重启 Public 与 Admin；升级前用新版本发布包安装或切换时不要重启旧角色，紧接着执行 `deploy`，见[ops/README.md#升级](../../ops/README.md#升级)。
 - `drill-verify`：按 `RECEIPT.v1` 核对冷回切演练回执，浏览器步骤与签收见[页面栈冷回切演练](../../ops/deploy/WEB-SWITCH-DRILL.md)。
 
 ## 停机门禁

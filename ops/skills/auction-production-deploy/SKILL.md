@@ -97,7 +97,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 
 失败处理按 `ops/README.md#升级`：除安装中途失败时换回已替换的程序外，命令不会自动回滚或重启，先用 `service status` 和 journal 确认实际状态，再决定是 `service start --owner-secrets …`（它照常执行内嵌迁移，schema 已匹配时为空操作）、`rollback --receipt-id`，还是恢复停机备份。停机后、安装前失败（停机备份、双 CLI 校验、保留旧程序），以及安装中途失败且错误含“已复核为部署前的旧程序”时，只能用 `<程序目录>/auction-cli` 执行 `service start` 恢复旧版（沿用本次的 `--config-dir`、`--owner-secrets`、`--state-dir` 与 unit 参数），不要用 `$PKGDIR/bin/auction-cli`：它会先把 schema 迁到新版本，而安装目录仍是旧程序。安装中途失败且错误含“没有替换任何程序，但安装目录及程序身份未能复核”（`UntouchedUnverified`）时，同样不要启动服务，按 `ops/deploy/RECOVERY.md#重建安装目录信任` 核对并修复后再处置。错误含“自动换回未完成”时按 `ops/deploy/RECOVERY.md#安装中途失败的手工换回` 处理。失败回执的 `deploy` 段只是尝试安装的制品，实际程序以回执 `artifacts` 的摘要为准；安装中途失败并已换回时本次回滚记录保留的就是当前程序，`rollback` 会因目标与当前程序相同而拒绝。
 
-`rollback` 只换回三个角色、保留当前 CLI，必须用 `<程序目录>/auction-cli rollback …` 执行；部署在迁移完成前失败时保留的 CLI 比数据库新，rollback 会在停机前拒绝，按错误提示处理。跨迁移回退前须由用户确认把三角色共用 common 的 `[readiness] migration_compatibility_mode` 显式设为 `compatible`（rollback 不改配置，未设置时在停机前拒绝），回到同版程序后再恢复 `shadow`。
+`rollback` 只换回三个角色、保留当前 CLI，必须用 `<程序目录>/auction-cli rollback …` 执行；部署在迁移完成前失败时保留的 CLI 比数据库新，rollback 会在停机前拒绝，按错误提示处理。跨迁移回退前须由用户确认把三角色共用 common 的 `[readiness] migration_compatibility_mode` 显式设为 `compatible`（rollback 不改配置，未设置时在停机前拒绝），回到同版程序后再恢复 `shadow`。已开启一口价挂单（任一角色 `[consignment] enabled = true`）时 rollback 一律在停机前拒绝（`--dry-run` 同样），不要把它当作可选项：按 `ops/deploy/RECOVERY.md#寄售开启时的回退` 的三条出路处置，停用寄售属于业务取舍，须先由用户决定。
 
 ## 7. 部署后核对（任一项不符即按失败处理）
 
