@@ -17,6 +17,11 @@ pub(crate) use delivery_retry::{
     lock_recovery_delivery_retry_actions, lock_recovery_delivery_retry_scope,
     reset_after_delivery_retry, resume_after_delivery_proof,
 };
+// 调用方（邮箱巡检的恢复 Take 证明出口）在同一修复系列的后续批次接入；接入后删除本例外。
+#[allow(unused_imports)]
+pub(crate) use delivery_retry::resume_after_take_proof;
+#[cfg(feature = "test-db")]
+pub use delivery_retry::test_resume_after_take_proof;
 mod mapping;
 mod relist;
 mod scope;

@@ -13,6 +13,7 @@ use crate::database::recovery::scheduler::actions::run_serializable_action_trans
 use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::mapping::request_hash_from_optional;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
+use crate::database::recovery::scheduler::reminder_closure::reminder_delivery_open;
 use crate::database::recovery::scheduler::repository_error;
 
 pub(crate) async fn claim_action_postgres(
@@ -45,7 +46,7 @@ async fn claim_action_in_transaction(
     lease_microseconds: i64,
     claim_token: Uuid,
 ) -> Result<Option<RecoveryActionClaim>, FencedTxError> {
-    let Some(row) = sqlx::query(
+    let Some(row) = sqlx::query(concat!(
         r#"WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
                   SELECT action.id,
                   action.recovery_id,
@@ -137,6 +138,19 @@ async fn claim_action_in_transaction(
                          ) IS NOT NULL
                  )
              )
+             -- 付款提醒只在逾期阶段派发：退件收回或重寄后尚未派发的提醒冻结在原状态，再次逾期时由
+             -- 同一动作、同一命令身份寄出。已有投递的提醒任何未完成阶段都沿原路径走完（不变量 4）：
+             -- 已排队的要观察结果；已关联投递的 prepared，以及投递已准备而动作尚未回写的 pending，
+             -- 冻结它们会把那条投递永久留在 prepared 或让在途的投递无人观察。冻结的提醒若还带着
+             -- 过期未释放的领取而付款已成立，由到期推进的空闲轮次收口，不靠重新领取。
+             AND (
+                 action.kind <> 'payment_reminder'
+                 OR action.execution_state <> 'pending'
+                 OR recovery.stage = 'payment_overdue'
+                 OR "#,
+        reminder_delivery_open!("action"),
+        r#"
+             )
              AND (action.claim_token IS NULL OR action.claim_expires_at <= (SELECT at FROM sql_clock))
              AND (action.next_attempt_at IS NULL OR action.next_attempt_at <= (SELECT at FROM sql_clock))
            ORDER BY COALESCE(action.next_attempt_at, action.created_at),
@@ -145,7 +159,7 @@ async fn claim_action_in_transaction(
                     action.id
            LIMIT 1
            FOR UPDATE OF action SKIP LOCKED"#,
-    )
+    ))
     .fetch_optional(&mut **transaction)
     .await
     .map_err(FencedTxError::from)?

@@ -56,6 +56,8 @@ pub use migrations::postgres_migrate_to;
 pub use migrations::{
     CompatibleSuffixViolation, MigrationCompatibilityEntry, check_compatible_suffix,
 };
+#[cfg(feature = "test-db")]
+pub use recovery::commands::test_resume_after_take_proof;
 mod settlement;
 pub use auction::competition::PostgresCompetitionTransaction;
 pub use maintenance::bootstrap::{

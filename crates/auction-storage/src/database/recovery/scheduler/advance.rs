@@ -13,6 +13,10 @@ use crate::database::audit_record::{AuditRow, AuditTime, insert_audit};
 use crate::database::recovery::scheduler::payment_default::{
     RecallClosure, close_payment_recall, lift_recall_block,
 };
+use crate::database::recovery::scheduler::reminder_closure::{
+    ReminderClosure, abandoned_reminder_candidates, close_payment_reminder,
+    heal_completed_recoveries_postgres, restore_reminder_block,
+};
 use crate::database::recovery::scheduler::repository_error;
 
 #[derive(Debug)]
@@ -31,6 +35,8 @@ pub(super) struct DueRecoveryRow {
     /// 付款投递已有自动或人工发送证明；没有证明时逾期提醒只延后。
     pub(super) payment_sent_proven: bool,
 }
+/// 每个空闲轮次最多收口的领取悬空提醒数；余下的留给后续轮次。
+const ABANDONED_REMINDER_LIMIT: i64 = 20;
 /// 付款邮件缺乏发送证明时的延后间隔；只影响重试节奏，不改冻结期限。
 const PAYMENT_MAIL_UNPROVEN_RETRY_MINUTES: i64 = 15;
 
@@ -61,14 +67,81 @@ pub(super) async fn advance_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryCaseAdvance>, auction_application::core::RepositoryError> {
-    crate::database::retry_serializable(
+    let advanced = crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
         AdvanceError::retryable,
         || advance_postgres_once(pool, now),
     )
     .await
+    .map_err(AdvanceError::into_repository)?;
+    // 没有到期记录的轮次顺带自愈已完成记录上遗留的提醒动作与阻断，并收口已付款记录上领取悬空的
+    // 未派发提醒：放在推进之后，自愈出错只让空闲轮次报错（可观测），不会挡住真正到期的推进。
+    if advanced.is_none() {
+        heal_completed_recoveries_postgres(pool, now).await?;
+        close_abandoned_reminders_postgres(pool, now).await?;
+    }
+    Ok(advanced)
+}
+
+/// 已付款、未完成的恢复记录上领取悬空的未派发提醒的有界收口（候选口径见
+/// `abandoned_reminder_candidates!`）。付款推进那一刻提醒被有效领取占着没有收口，Worker 随后既没
+/// 产生投递也没释放；租约到期后它不在逾期阶段、不再被领取，留着会一直被资产冲突门当成同一装备的
+/// 未完成恢复动作。这里按付款成立收口（与付款推进同一函数、证明种类与审计），纯记账：不改写投递、
+/// 不引出外发（不变量 4），提升 fencing 让旧领取此后无法再关联投递。
+///
+/// 与已完成记录的自愈一样先做不持锁的探测，无候选时不开事务；有候选时在 Serializable 事务内按同一
+/// 条件锁父记录后复核，再由收口锁动作（父记录→动作），并发的领取或释放以序列化冲突重试。重复
+/// 执行不产生第二次写入：收口后的动作不再是 pending。
+async fn close_abandoned_reminders_postgres(
+    pool: &crate::database::TrackedPool<Postgres>,
+    now: Timestamp,
+) -> Result<(), auction_application::core::RepositoryError> {
+    let candidates: Vec<Uuid> = sqlx::query(abandoned_reminder_candidates!())
+        .bind(None::<Vec<Uuid>>)
+        .bind(ABANDONED_REMINDER_LIMIT)
+        .fetch_all(pool)
+        .await
+        .and_then(|rows| rows.iter().map(|row| row.try_get("id")).collect())
+        .map_err(|error| AdvanceError::from(error).into_repository())?;
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    crate::database::retry_serializable(
+        pool,
+        auction_observability::DatabaseTransactionOwner::Recovery,
+        AdvanceError::retryable,
+        || close_abandoned_reminders_once(pool, &candidates, now),
+    )
+    .await
     .map_err(AdvanceError::into_repository)
+}
+
+async fn close_abandoned_reminders_once(
+    pool: &crate::database::TrackedPool<Postgres>,
+    candidates: &[Uuid],
+    now: Timestamp,
+) -> Result<(), AdvanceError> {
+    let mut transaction = pool.begin_serializable().await?;
+    let rows = sqlx::query(concat!(
+        abandoned_reminder_candidates!(),
+        " FOR UPDATE OF recovery SKIP LOCKED"
+    ))
+    .bind(candidates)
+    .bind(ABANDONED_REMINDER_LIMIT)
+    .fetch_all(&mut *transaction)
+    .await?;
+    for row in rows {
+        close_payment_reminder(
+            &mut transaction,
+            row.try_get("id")?,
+            ReminderClosure::PaymentObserved,
+            now,
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
 }
 
 async fn advance_postgres_once(
@@ -257,21 +330,29 @@ async fn advance_postgres_once(
         if stored_action != action_id {
             return Err(repository_error("recovery 提醒 action 标识冲突").into());
         }
+        // 重寄轮沿用首轮的提醒动作：它若仍停在失败或人工核对，重新投影为阻断，寄出前不判违约。
+        restore_reminder_block(&mut transaction, row.id, action_id, now).await?;
     }
 
-    // 付款成立即取代召回：尚未完成的 payment_recall 同事务收口，它留下的阻断与人工核对指针一并
-    // 解除；否则已完成或进入交付的记录会带着无法再执行的召回与清不掉的失败告警。
-    if payment_satisfied
-        && row.stage == "payment_overdue"
-        && close_payment_recall::<AdvanceError>(
-            &mut transaction,
-            row.id,
-            RecallClosure::PaymentObserved,
-            now,
-        )
-        .await?
-    {
-        lift_recall_block(&mut transaction, row.id).await?;
+    // 付款成立即取代召回与提醒：尚未完成的 payment_recall，失败、结果未知或真正未派发（没有任何
+    // 未落定投递）的 payment_reminder 同事务收口，它们留下的阻断与人工核对指针一并解除；否则已完成
+    // 或进入交付的记录会带着无法再执行的动作与清不掉的失败告警。提醒可能在更早的轮次失败或冻结，
+    // 所以不限原阶段；已有投递的提醒仍由领取、激活与观察收口，记录完成后由自愈兜底。
+    if payment_satisfied {
+        let recall_closed = row.stage == "payment_overdue"
+            && close_payment_recall::<AdvanceError>(
+                &mut transaction,
+                row.id,
+                RecallClosure::PaymentObserved,
+                now,
+            )
+            .await?;
+        let reminder_closed =
+            close_payment_reminder(&mut transaction, row.id, ReminderClosure::PaymentObserved, now)
+                .await?;
+        if recall_closed || reminder_closed {
+            lift_recall_block(&mut transaction, row.id).await?;
+        }
     }
 
     let recovery_id: Uuid = updated.try_get("id")?;

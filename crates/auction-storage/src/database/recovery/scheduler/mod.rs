@@ -25,8 +25,10 @@ use self::returns::record::record_return_postgres;
 use crate::database::DatabaseStore;
 mod actions;
 mod advance;
+pub(crate) mod blocking;
 mod mapping;
 mod payment_default;
+mod reminder_closure;
 mod returns;
 pub(crate) use returns::{RecoveryHandoffError, handoff_recovery_return_in_tx};
 

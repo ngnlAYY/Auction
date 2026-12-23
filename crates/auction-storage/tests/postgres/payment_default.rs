@@ -4,6 +4,7 @@
 //! - 召回的付款邮件退回后：未达退回上限也拉黑买家，召回动作与它留下的人工核对指针同事务收口。
 //! - 违约的记录不重寄：拉黑完成前停在回收中，完成后装备退回卖家、成交撤销。
 //! - 判定后买家先付款：召回动作按付款收口并解除阻断，不拉黑。
+//! - 宽限只从真实寄出的提醒起算：按付款成立或记录完成收口的提醒不是寄出证明。
 //!
 //! 只用直接 SQL 构造事实，经 `RecoveryWorkStore`、`RecoveryResolutionStore` 驱动。
 
@@ -25,15 +26,15 @@ use crate::support;
 use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 已逾期、提醒动作刚建立的主世界 COD 成交；全部时刻都在过去，动作可按真实时钟领取。
-struct Overdue {
-    sale: CodSale,
-    recovery_id: Uuid,
+pub(crate) struct Overdue {
+    pub(crate) sale: CodSale,
+    pub(crate) recovery_id: Uuid,
     /// 进入 `payment_overdue` 的时刻（付款期限后一分钟）。
-    overdue_at: Timestamp,
-    sent_mid: String,
+    pub(crate) overdue_at: Timestamp,
+    pub(crate) sent_mid: String,
 }
 
-async fn seed_overdue(pool: &PgPool, store: &DatabaseStore, sequence: i64) -> Overdue {
+pub(crate) async fn seed_overdue(pool: &PgPool, store: &DatabaseStore, sequence: i64) -> Overdue {
     let settled_at = (Timestamp::now() - Duration::days(10))
         .duration_trunc(Duration::minutes(1))
         .expect("按分钟取整");
@@ -121,7 +122,7 @@ async fn seed_overdue(pool: &PgPool, store: &DatabaseStore, sequence: i64) -> Ov
 }
 
 /// 逾期提醒已寄出并留下发送证明。
-async fn mark_reminder_sent(pool: &PgPool, recovery_id: Uuid, proven_at: Timestamp) {
+pub(crate) async fn mark_reminder_sent(pool: &PgPool, recovery_id: Uuid, proven_at: Timestamp) {
     sqlx::query(
         "UPDATE public.settlement_recovery_actions
          SET execution_state = 'satisfied', state_version = state_version + 1,
@@ -492,4 +493,40 @@ async fn postgres_payment_after_default_closes_the_recall_without_blacklist() {
     .one(pool, "读取拉黑动作")
     .await;
     assert_eq!(blacklists, 0, "已付款的买家不拉黑");
+}
+
+#[tokio::test]
+async fn postgres_payment_default_ignores_a_reminder_closed_without_being_sent() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let overdue = seed_overdue(pool, &store, 7_500_005).await;
+    let grace = RecoveryPolicy::payment_default_grace();
+    let proven_at = overdue.overdue_at + Duration::hours(1);
+
+    // 反例：提醒动作是 satisfied，但证明种类不是真实寄出（收口类证明）；买家仍可提醒，逾期再久
+    // 也不判违约。
+    mark_reminder_sent(pool, overdue.recovery_id, proven_at).await;
+    sqlx::query(
+        "UPDATE public.settlement_recovery_actions
+         SET proof_kind = 'recovery_reminder_payment_observed'
+         WHERE recovery_id = $1 AND kind = 'payment_reminder'",
+    )
+    .bind(overdue.recovery_id)
+    .run(pool, "提醒证明改为收口类")
+    .await;
+    let none = store
+        .declare_due_payment_default(proven_at + grace + Duration::days(2))
+        .await
+        .expect("提醒未真实寄出时的判定");
+    assert!(none.is_none(), "没有真实寄出证明的提醒不得起算宽限");
+    assert!(!recovery_state(pool, overdue.recovery_id).await.3);
+
+    // 正例：同一条动作换回真实寄出的证明后，宽限届满即判定。
+    mark_reminder_sent(pool, overdue.recovery_id, proven_at).await;
+    let declared = store
+        .declare_due_payment_default(proven_at + grace)
+        .await
+        .expect("真实寄出后的判定")
+        .expect("宽限期届满必须判定");
+    assert_eq!(declared.recovery_id.as_uuid(), overdue.recovery_id);
 }

@@ -10,7 +10,11 @@ use crate::database::fenced_transaction::FencedTxError;
 use crate::database::recovery::scheduler::actions::{
     lock_action, run_serializable_action_transaction,
 };
+use crate::database::recovery::scheduler::blocking::{
+    action_blocks_recovery, preserved_blocking_codes,
+};
 use crate::database::recovery::scheduler::mapping::map_storage_error;
+use crate::database::recovery::scheduler::reminder_closure::close_reminder_settled_after_payment;
 use crate::database::recovery::scheduler::repository_error;
 
 /// 旧版 recovery owner 支持的三种 action 终态。
@@ -99,8 +103,19 @@ pub(crate) async fn release_action_postgres(
         let claim = claim_snapshot.clone();
         let failure_code = failure_code.clone();
         Box::pin(async move {
+            // 未派发的付款提醒释放后可能要按付款成立收口（见下）：先锁父记录再锁动作，与动作完成
+            // 的 recovery→actions 顺序一致。其余动作的释放不碰父记录。
+            let undispatched_reminder =
+                claim.kind == "payment_reminder" && claim.execution_state.as_str() == "pending";
+            if undispatched_reminder {
+                sqlx::query("SELECT id FROM public.settlement_recoveries WHERE id=$1 FOR UPDATE")
+                    .bind(claim.recovery_id.as_uuid())
+                    .fetch_one(&mut **transaction)
+                    .await
+                    .map_err(FencedTxError::from)?;
+            }
             lock_action(transaction, claim.action_id.as_uuid()).await?;
-            let result = sqlx::query(
+            let released = sqlx::query(
                 r#"UPDATE public.settlement_recovery_actions
                    SET claim_token = NULL,
                        claimed_at = NULL,
@@ -116,7 +131,8 @@ pub(crate) async fn release_action_postgres(
                      AND state_version = $6
                      AND claim_token = $7
                      AND claim_fencing = $8
-                     AND claim_expires_at > clock_timestamp()"#,
+                     AND claim_expires_at > clock_timestamp()
+                   RETURNING updated_at"#,
             )
             .bind(retry_at)
             .bind(&failure_code)
@@ -126,11 +142,22 @@ pub(crate) async fn release_action_postgres(
             .bind(claim.state_version)
             .bind(claim.claim_token)
             .bind(claim.fencing_version)
-            .execute(&mut **transaction)
+            .fetch_optional(&mut **transaction)
             .await
-            .map_err(FencedTxError::from)?;
-            if result.rows_affected() != 1 {
-                return Err(repository_error("recovery action 释放 fence 已失效").into());
+            .map_err(FencedTxError::from)?
+            .ok_or_else(|| repository_error("recovery action 释放 fence 已失效"))?;
+            // 付款成立那一刻它被这次领取占着、没能随付款推进收口；释放后它不再派发，也不会再回到
+            // 逾期，同事务按付款成立收口（付款未成立或已有未落定投递时什么都不写）。
+            if undispatched_reminder {
+                let released_at: Timestamp =
+                    released.try_get("updated_at").map_err(map_storage_error)?;
+                close_reminder_settled_after_payment(
+                    transaction,
+                    claim.recovery_id.as_uuid(),
+                    claim.action_id.as_uuid(),
+                    released_at,
+                )
+                .await?;
             }
             Ok(())
         })
@@ -232,7 +259,9 @@ pub(super) async fn complete_action_in_transaction(
     let updated_at: Timestamp = updated.try_get("updated_at").map_err(map_storage_error)?;
 
     let projected = if terminal.state() == "satisfied" {
-        sqlx::query(
+        // 其余动作是否仍阻断按共用口径判定：离开逾期阶段的付款提醒不计入，退件收回成功后不会被
+        // 失败过的提醒重新挡住。
+        sqlx::query(concat!(
             r#"UPDATE public.settlement_recoveries AS recovery
                SET custody_proof_kind = CASE
                        WHEN action.kind IN ('payment_reminder', 'buyer_blacklist', 'payment_recall')
@@ -255,12 +284,9 @@ pub(super) async fn complete_action_in_transaction(
                        ELSE $4
                    END,
                    blocking_code = CASE
-                       WHEN recovery.blocking_code IN (
-                           'send_unattributed',
-                           'evidence_mismatch',
-                           'relist_season_closed',
-                           'relist_equipment_held'
-                       ) THEN recovery.blocking_code
+                       WHEN recovery.blocking_code IN ("#,
+            preserved_blocking_codes!(),
+            r#") THEN recovery.blocking_code
                        ELSE remaining.blocking_code
                    END,
                    manual_reconcile_delivery_id = remaining.manual_reconcile_delivery_id,
@@ -274,9 +300,13 @@ pub(super) async fn complete_action_in_transaction(
                                THEN other.delivery_id ELSE NULL END
                               AS manual_reconcile_delivery_id
                    FROM public.settlement_recovery_actions AS other
+                   INNER JOIN public.settlement_recoveries AS parent
+                       ON parent.id = other.recovery_id
                    WHERE other.recovery_id = action.recovery_id
                      AND other.id <> action.id
-                     AND other.execution_state IN ('failed', 'manual_reconcile')
+                     AND "#,
+            action_blocks_recovery!("other", "parent"),
+            r#"
                    ORDER BY other.id
                    LIMIT 1
                ) AS remaining ON TRUE
@@ -286,7 +316,7 @@ pub(super) async fn complete_action_in_transaction(
                  AND recovery.stage <> 'completed'
                  AND recovery.resolution IS NULL
                RETURNING recovery.state_version"#,
-        )
+        ))
         .bind(proof_kind)
         .bind(proof_reference)
         .bind(proof_digest)
@@ -296,10 +326,21 @@ pub(super) async fn complete_action_in_transaction(
         .await
         .map_err(FencedTxError::from)?
     } else {
+        // 付款提醒在逾期阶段之外落入失败或人工核对时不改写父记录的阻断码与人工核对指针（动作自身
+        // 照常落终态）：此时它不是有效动作，重回逾期时由到期推进重新投影。写成列上的 CASE 而不是
+        // 收窄 WHERE，是因为下面以“有返回行”作为父记录投影成功的判据。
         sqlx::query(
             r#"UPDATE public.settlement_recoveries AS recovery
-               SET blocking_code = $1,
+               SET blocking_code = CASE
+                       WHEN action.kind = 'payment_reminder'
+                            AND recovery.stage <> 'payment_overdue'
+                           THEN recovery.blocking_code
+                       ELSE $1
+                   END,
                    manual_reconcile_delivery_id = CASE
+                       WHEN action.kind = 'payment_reminder'
+                            AND recovery.stage <> 'payment_overdue'
+                           THEN recovery.manual_reconcile_delivery_id
                        WHEN $2::boolean THEN action.delivery_id
                        ELSE NULL
                    END,
@@ -355,5 +396,17 @@ pub(super) async fn complete_action_in_transaction(
     )
     .await
     .map_err(FencedTxError::from)?;
+    // 付款提醒落入失败或人工核对时付款已经成立（付款推进之后投递才被拒收或结果未知）：它不再是
+    // 有效动作，也没有别的路径再收口，同事务按付款成立收口并解除它刚投影的阻断。付款未成立时
+    // 什么都不写，照上面的口径阻断或等待重回逾期。
+    if terminal.state() != "satisfied" && claim.kind == "payment_reminder" {
+        close_reminder_settled_after_payment(
+            transaction,
+            claim.recovery_id.as_uuid(),
+            claim.action_id.as_uuid(),
+            updated_at,
+        )
+        .await?;
+    }
     Ok(())
 }

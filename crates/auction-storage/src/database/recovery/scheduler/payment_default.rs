@@ -18,6 +18,9 @@ use crate::database::delivery::audit::SUCCEED;
 use crate::database::delivery::audit::append as append_delivery_audit;
 use crate::database::delivery::audit::worker_state_metadata;
 use crate::database::recovery::scheduler::advance::{AdvanceError, insert_advance_audit};
+use crate::database::recovery::scheduler::blocking::{
+    action_blocks_recovery, preserved_blocking_codes,
+};
 use crate::database::recovery::scheduler::repository_error;
 
 /// 召回动作在同一恢复记录内的固定序号（提醒 0、收回 1、拉黑 2）。
@@ -79,6 +82,8 @@ async fn declare_payment_default_once(
                ON reminder.recovery_id = recovery.id
               AND reminder.kind = 'payment_reminder'
               AND reminder.execution_state = 'satisfied'
+              -- 宽限只从真实寄出的提醒起算：按付款成立或记录完成收口的提醒不是寄出证明。
+              AND reminder.proof_kind = 'delivery_recovery_reminder_sent'
            WHERE recovery.stage = 'payment_overdue'
              AND recovery.payment_default_at IS NULL
              AND recovery.blocking_code IS NULL
@@ -457,22 +462,19 @@ async fn settle_unknown_recall_delivery(
     Ok(())
 }
 
-/// 召回动作收口后重算恢复记录上由动作留下的阻断与人工核对指针，口径与动作完成时的投影一致：
-/// 退件归属、证据不符与重挂类阻断码保留，其余取仍处于失败或人工核对的其他动作。不提升
+/// 召回或提醒动作收口后重算恢复记录上由动作留下的阻断与人工核对指针，口径与动作完成时的投影
+/// 一致：保留码原样保留，其余取按共用口径仍阻断的其他动作。对父记录的阶段没有限制。不提升
 /// `state_version`：调用方在同一事务内已经推进过该记录。
 pub(super) async fn lift_recall_block(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     recovery_id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    sqlx::query(concat!(
         r#"UPDATE public.settlement_recoveries AS recovery
            SET blocking_code = CASE
-                   WHEN recovery.blocking_code IN (
-                       'send_unattributed',
-                       'evidence_mismatch',
-                       'relist_season_closed',
-                       'relist_equipment_held'
-                   ) THEN recovery.blocking_code
+                   WHEN recovery.blocking_code IN ("#,
+        preserved_blocking_codes!(),
+        r#") THEN recovery.blocking_code
                    ELSE remaining.blocking_code
                END,
                manual_reconcile_delivery_id = remaining.manual_reconcile_delivery_id
@@ -484,13 +486,17 @@ pub(super) async fn lift_recall_block(
                            THEN other.delivery_id ELSE NULL END
                           AS manual_reconcile_delivery_id
                FROM public.settlement_recovery_actions AS other
+               INNER JOIN public.settlement_recoveries AS parent
+                   ON parent.id = other.recovery_id
                WHERE other.recovery_id = target.recovery_id
-                 AND other.execution_state IN ('failed', 'manual_reconcile')
+                 AND "#,
+        action_blocks_recovery!("other", "parent"),
+        r#"
                ORDER BY other.id
                LIMIT 1
            ) AS remaining ON TRUE
            WHERE recovery.id = target.recovery_id"#,
-    )
+    ))
     .bind(recovery_id)
     .execute(&mut **transaction)
     .await?;

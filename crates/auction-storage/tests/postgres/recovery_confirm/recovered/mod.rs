@@ -10,6 +10,7 @@
 
 mod custody;
 pub(crate) mod fixture;
+mod paid_reminder;
 
 use std::assert_matches;
 use std::time::Duration as StdDuration;
