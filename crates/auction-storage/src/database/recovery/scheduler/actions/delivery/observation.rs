@@ -143,7 +143,7 @@ fn succeeded_outcome(
                     "take",
                     "action_removed_or_success_page",
                     expected_reference,
-                ),
+                ) || swept_take_proven(result_metadata, claim, expected_reference),
             )
         }
         // 召回的目标是 Sent 侧的原付款邮件：回执必须指向同一 MID，并带 Sent 侧的召回观察证明，或
@@ -218,8 +218,13 @@ fn mail_action_proven(
         && result_metadata.get("external_mail_id").and_then(serde_json::Value::as_str)
             == Some(expected_reference)
         && result_metadata.get("proof").and_then(serde_json::Value::as_str) == Some(proof)
-        && result_metadata.get("expected_credits").and_then(serde_json::Value::as_i64)
-            == Some(claim.expected_credits)
+        && expected_assets_match(result_metadata, claim)
+}
+
+/// 回执携带的预期资产与动作冻结的 Credits、COD 与附件逐项相等。
+fn expected_assets_match(result_metadata: &serde_json::Value, claim: &RecoveryActionClaim) -> bool {
+    result_metadata.get("expected_credits").and_then(serde_json::Value::as_i64)
+        == Some(claim.expected_credits)
         && result_metadata.get("expected_cod").and_then(serde_json::Value::as_i64)
             == Some(claim.expected_cod)
         && result_metadata
@@ -232,6 +237,26 @@ fn mail_action_proven(
                         .zip(&claim.expected_attachment_ids)
                         .all(|(value, expected)| value.as_str() == Some(expected))
             })
+}
+
+/// 邮箱巡检为结果未知的收回 Take 绑定的领取回执证明：integrations 在原 Take 会话里核对过原
+/// 退件身份、原正文前缀与逐条领取回执（`take_receipt_proven`），存储在证明事务内把预期资产与
+/// 动作冻结事实逐项比对后才写入。与成功页回执同等强度；“附件已空”“邮件缺失”等弱观察与人工
+/// 结论都不带这组字段，不构成证明（不变量 4、6）。巡检合并写入的元数据以 `recovered_mid` 标识
+/// 目标邮件，不保证带 `external_mail_id`。
+fn swept_take_proven(
+    result_metadata: &serde_json::Value,
+    claim: &RecoveryActionClaim,
+    expected_reference: &str,
+) -> bool {
+    let text = |key: &str| result_metadata.get(key).and_then(serde_json::Value::as_str);
+    text("operation") == Some("take")
+        && text("proof") == Some("action_recovered_inbox_v1")
+        && text("reason") == Some("take_receipt_proven")
+        && text("recovered_mid") == Some(expected_reference)
+        && result_metadata.get("external_reference_proven").and_then(serde_json::Value::as_bool)
+            == Some(true)
+        && expected_assets_match(result_metadata, claim)
 }
 
 fn valid_reminder_delivery(

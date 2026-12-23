@@ -197,11 +197,11 @@ impl MailboxMaintenanceService {
                         }
                     }
                 }
-                // 入站 Take 与结算退件 Take 都只经原 Take 会话的冻结身份恢复。
+                // 入站 Take、结算退件 Take 与恢复收回 Take 都只经原 Take 会话的冻结身份恢复。
                 "take"
                     if matches!(
                         candidate.origin_kind.as_str(),
-                        "mail_intake" | "settlement_return_action"
+                        "mail_intake" | "settlement_return_action" | "settlement_recovery_action"
                     ) =>
                 {
                     recovery_budget -= 1;
@@ -1462,6 +1462,76 @@ mod tests {
         assert_eq!(
             (calls[0].0, &calls[0].1["reason"]),
             ("bind", &Value::from("inbox_mail_absent"))
+        );
+    }
+
+    /// 恢复收回 Take：领取的同样是系统退件，资产为一件装备；原 Take 会话冻结了凭据。
+    fn recovery_take() -> MoogleMailboxUnprovenSend {
+        let mut send = return_take();
+        send.origin_kind = "settlement_recovery_action".to_owned();
+        send.credits = 0;
+        if let Some(identity) = send.return_take.as_mut() {
+            identity.attachment_count = 1;
+        }
+        send
+    }
+
+    /// 领取回执成立：与结算退件 Take 同一证明形状，携带预期资产与领取前附件条目数，交存储锁内
+    /// 与恢复动作冻结事实逐项比对。
+    #[test]
+    fn recovery_take_with_receipt_proof_binds_exact_proof() {
+        let calls = recover_return_take(
+            recovery_take(),
+            MoogleMailboxReturnTake::Taken,
+            Some(original_session()),
+        );
+        assert_eq!(calls.len(), 1);
+        let (kind, metadata) = &calls[0];
+        assert_eq!(*kind, "bind");
+        assert_eq!(metadata["proof"], "action_recovered_inbox_v1");
+        assert_eq!(metadata["reason"], "take_receipt_proven");
+        assert_eq!(metadata["recovered_mid"], "993101");
+        assert_eq!(metadata["expected_credits"], 0);
+        assert_eq!(metadata["expected_cod"], 0);
+        assert_eq!(metadata["expected_attachment_ids"], serde_json::json!(["4401"]));
+        assert_eq!(metadata["receipt_attachment_count"], 1);
+    }
+
+    /// 恢复来源不落入入站 Take 的弱证明分支：夹具的收件箱资产观察始终给出“附件已空”（入站 Take
+    /// 会据此绑定 `attachments_absent`），回执不是 Taken 时仍不写任何事实，也不重排、不留证；
+    /// 换凭据版本、没有观察会话、配置 Cookie 执行或证据缺系统后缀事实的 Taken 同样不绑定。
+    #[test]
+    fn recovery_take_without_receipt_proof_writes_nothing() {
+        let session = Some(original_session());
+        for (label, outcome) in [
+            ("回执不成立", MoogleMailboxReturnTake::Unproven),
+            ("邮件缺失", MoogleMailboxReturnTake::Missing),
+            ("原信仍在", present("MoogleMail", 0, &["4401"])),
+            ("资产少一件", present("MoogleMail", 0, &[])),
+        ] {
+            assert!(
+                recover_return_take(recovery_take(), outcome, session.clone()).is_empty(),
+                "{label}"
+            );
+        }
+        let taken = || MoogleMailboxReturnTake::Taken;
+        let mut other_version = original_session();
+        other_version.credential_version = 4;
+        assert!(
+            recover_return_take(recovery_take(), taken(), Some(other_version)).is_empty(),
+            "凭据版本不符"
+        );
+        assert!(recover_return_take(recovery_take(), taken(), None).is_empty(), "没有观察会话");
+        let mut unbound = recovery_take();
+        if let Some(expectation) = unbound.take_expectation.as_mut() {
+            expectation.credential = None;
+        }
+        assert!(recover_return_take(unbound, taken(), session.clone()).is_empty(), "配置 Cookie");
+        let mut no_identity = recovery_take();
+        no_identity.return_take = None;
+        assert!(
+            recover_return_take(no_identity, taken(), session).is_empty(),
+            "证据缺少系统后缀事实"
         );
     }
 }
