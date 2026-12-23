@@ -124,12 +124,27 @@ pub(super) async fn configure_mail_poll(
             reply_policy,
             Arc::clone(&external_metrics),
         )?;
-    let maintenance = Arc::new(auction_application::mail::MailboxMaintenanceService::new(
-        Arc::new(delivery_transport.maintenance_adapter())
-            as Arc<dyn auction_application::mail::MoogleMailboxMaintenance>,
-        Arc::clone(&store) as Arc<dyn auction_application::mail::MoogleMailboxEvidenceStore>,
-        Arc::new(SystemClock),
-    ));
+    let maintenance = Arc::new(
+        auction_application::mail::MailboxMaintenanceService::new(
+            Arc::new(delivery_transport.maintenance_adapter())
+                as Arc<dyn auction_application::mail::MoogleMailboxMaintenance>,
+            Arc::clone(&store) as Arc<dyn auction_application::mail::MoogleMailboxEvidenceStore>,
+            Arc::new(SystemClock),
+        )
+        // 寄售草稿丢弃记录的有界重试用运行时计时器等待。
+        .with_record_retry_wait(tokio::time::sleep)
+        // 记录交给独立任务：整轮维护超时取消调用方后，任务仍把有界重试跑完（不变量 4）。
+        // 不用 TaskGuard——它在句柄落下时中止任务，正是这里要避免的。停机时由排空的关键段
+        // 按活动计数等待该任务（`WorkerShutdown::drain`）；关键段预算为 0 的旧路径不等待。
+        .with_detached_record(|record| {
+            let task = tokio::spawn(record);
+            Box::pin(async move {
+                if let Err(error) = task.await {
+                    tracing::error!(%error, "寄售草稿丢弃记录任务异常结束");
+                }
+            })
+        }),
+    );
     let (runtimes, gateways) = runtime::build_poll_runtimes(
         mail_config,
         Arc::clone(&client),

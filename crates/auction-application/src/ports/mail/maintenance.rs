@@ -415,7 +415,19 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         observation: &'a MailScanPageObservation,
     ) -> ApplicationFuture<'a, ()>;
 
+    /// 停在 `sending` 的寄售派发轮中可以参加“草稿匹配与丢弃”的候选：租约已过期超过旧写请求的最长
+    /// 在途时间、当前 fence 没有 Sent 绑定、未作废、本 fence 还没有消费过丢弃围栏。只用于草稿匹配，
+    /// 不得作为 Sent 恢复、重排或重发的输入（不变量 4）。默认实现返回空集：没有寄售存储的实现不参加。
+    fn consignment_draft_candidates<'a>(
+        &'a self,
+        _world_id: &'a str,
+        _limit: u32,
+    ) -> ApplicationFuture<'a, Vec<MoogleMailboxUnprovenSend>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// 原子登记原 fencing 尝试的一次性 discard；状态、冻结身份变化或提交未知均不授权外写。
+    /// 寄售派发轮的一次性按 fence 计：同一 fence 至多授权一次，作废后以新 fence 重新起写的尝试另计。
     fn begin_compose_discard<'a>(
         &'a self,
         delivery_id: Uuid,
@@ -441,6 +453,8 @@ pub trait MoogleMailboxEvidenceStore: Send + Sync {
         observation: Value,
     ) -> ApplicationFuture<'a, bool>;
 
+    /// 记录本次 POST 确认的草稿丢弃。寄售派发轮在同一事务里另把原件腿的这次起写作废（现金腿只记
+    /// 观察）；同一 `(投递, fence)` 的重复调用幂等，不新增事实（不变量 1）。
     fn record_compose_discard<'a>(
         &'a self,
         delivery_id: Uuid,

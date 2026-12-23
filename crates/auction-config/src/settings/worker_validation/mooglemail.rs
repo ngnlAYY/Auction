@@ -463,6 +463,44 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         assert!(!MoogleMailWorkerConfig::default().removed_mail_templates);
     }
 
+    /// 寄售草稿丢弃的过租余量按写请求超时的上限推出（上限加 60 秒不得超过余量）：被放弃的写 POST
+    /// 最长在途到客户端超时，维护必须等它结束才读草稿。字段自身的范围上限是 300；又因
+    /// `fetch_timeout_seconds`、`item_timeout_seconds` 上限同为 300 且必须大于它，整份配置能通过的
+    /// 最大值是 299。放宽任一上限时本用例失败，提醒同步调大 `COMPOSE_DISCARD_VOID_GRACE_SECONDS`。
+    #[test]
+    fn request_timeout_upper_bound_stays_inside_the_compose_discard_grace() {
+        const REQUEST_TIMEOUT_RANGE_MAXIMUM: u64 = 300;
+        const {
+            assert!(
+                REQUEST_TIMEOUT_RANGE_MAXIMUM as i64 + 60
+                    <= auction_application::consignment::COMPOSE_DISCARD_VOID_GRACE_SECONDS
+            );
+        };
+        // 其余时限取各自的上限，让写请求超时成为唯一的变量。
+        let config = |request_timeout_seconds, enclosing_timeout_seconds| MoogleMailWorkerConfig {
+            request_timeout_seconds,
+            fetch_timeout_seconds: enclosing_timeout_seconds,
+            item_timeout_seconds: enclosing_timeout_seconds,
+            batch_timeout_seconds: 86_400,
+            ..MoogleMailWorkerConfig::default()
+        };
+        let maximum = REQUEST_TIMEOUT_RANGE_MAXIMUM;
+        assert!(validate_mooglemail_worker(&config(maximum - 1, maximum)).is_ok());
+        // 范围上限本身被“外层时限必须更大且不超过 300”挡住；外层时限放到 301 同样被拒。
+        for enclosing in [maximum, maximum + 1] {
+            assert_matches!(
+                validate_mooglemail_worker(&config(maximum, enclosing)),
+                Err(ConfigError::InvalidMoogleMailConfig(message))
+                    if message.contains("fetch_timeout_seconds")
+            );
+        }
+        assert_matches!(
+            validate_mooglemail_worker(&config(maximum + 1, maximum + 2)),
+            Err(ConfigError::InvalidMoogleMailConfig(message))
+                if message.starts_with("request_timeout_seconds")
+        );
+    }
+
     #[test]
     fn mail_scan_daily_full_interval_is_bounded_and_defaults_to_one_day() {
         let default = MoogleMailWorkerConfig::default();

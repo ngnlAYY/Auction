@@ -267,7 +267,8 @@ pub(super) async fn bind_send(
 /// 全库排除相同内容、同凭据且时间重叠的未绑定尝试，不能让批次前缀抢占不唯一的 MID。
 /// `sent_window` 为列表时间所在的半开分钟区间：开始于区间结束前、且在区间开始时仍未结束的尝试
 /// 都可能产出该邮件。被管理员重试的旧尝试若已失去终态时窗，保守保留开放上界，不猜测远端未发送。
-async fn ambiguous_attempt(
+/// 已作废的寄售派发尝试已被系统证明没有产出邮件或草稿，不构成歧义。
+pub(super) async fn ambiguous_attempt(
     tx: &mut Transaction<'_, Postgres>,
     delivery_id: Uuid,
     fencing_version: i64,
@@ -283,6 +284,8 @@ async fn ambiguous_attempt(
                  ON bound.delivery_id=other.delivery_id AND bound.fencing_version=other.fencing_version
              WHERE (other.delivery_id,other.fencing_version)<>($1,$2)
                AND bound.delivery_id IS NULL AND other.world_id=$3
+               AND NOT EXISTS (SELECT 1 FROM public.consignment_dispatch_voids void
+                   WHERE void.delivery_id=other.delivery_id AND void.fence=other.fencing_version)
                AND translate(other.expectation->>'recipient','ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz') COLLATE \"C\"
                    = translate($4::jsonb->>'recipient','ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz') COLLATE \"C\"
                AND other.expectation->'body_digest'=$4::jsonb->'body_digest'
