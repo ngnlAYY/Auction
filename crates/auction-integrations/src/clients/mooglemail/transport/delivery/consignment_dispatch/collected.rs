@@ -17,6 +17,7 @@ use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 
+use super::recheck::same_credential;
 use super::{SentRequestParts, sent_request_digest};
 use crate::clients::mooglemail::parser::parse_canonical_credits;
 use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
@@ -45,7 +46,7 @@ pub struct ConsignmentCollectionTarget {
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,
-    /// 起写事务冻结的发信凭据绑定；只读观察前须与当前会话凭据一致。
+    /// 起写事务冻结的发信凭据绑定；只读观察前后，当前会话须是同一凭据的同一版本（不比较运行代次）。
     pub credential: Option<DeliverySendCredentialBinding>,
 }
 
@@ -88,7 +89,11 @@ impl MoogleMailDeliveryTransport {
                     return ConsignmentCollection::Unavailable;
                 }
             };
-        if session.observation_credential_binding() != target.credential {
+        // 与只读复核同一口径：重启后的运行代次不同不妨碍读取同一账号同一版 Cookie 的 Sent 详情。
+        if !same_credential(
+            session.observation_credential_binding().as_ref(),
+            target.credential.as_ref(),
+        ) {
             tracing::warn!(
                 world = world.as_str(),
                 code = "collection_credential_mismatch",
@@ -105,7 +110,10 @@ impl MoogleMailDeliveryTransport {
         match self.sender.inspect_sent(session.cookie(), world, &entry, Timestamp::now()).await {
             Ok(observation) => match session.check_current().await {
                 Ok(()) => {
-                    if session.observation_credential_binding() != target.credential {
+                    if !same_credential(
+                        session.observation_credential_binding().as_ref(),
+                        target.credential.as_ref(),
+                    ) {
                         tracing::warn!(
                             world = world.as_str(),
                             code = "collection_credential_mismatch",

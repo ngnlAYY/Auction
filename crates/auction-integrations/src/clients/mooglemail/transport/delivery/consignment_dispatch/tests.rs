@@ -16,6 +16,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::ApplicationFuture;
 use auction_application::delivery::DeliverySendCredentialBinding;
+use auction_application::mail::MailScanStream;
 use auction_application::settlement::{
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
     SettlementInternalEvidenceSnapshot,
@@ -35,7 +36,8 @@ use crate::clients::mooglemail::parser::canonical_mail_body_digest;
 use crate::clients::mooglemail::test_support::{NoInvalidation, NoLoginKeys, loopback_client};
 use crate::clients::mooglemail::{
     MoogleMailCookie, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
-    MoogleMailMessageFields, MoogleMailRuntimeCredential, MoogleMailSendRequest, MoogleMailWorld,
+    MoogleMailMessageFields, MoogleMailOperation, MoogleMailRuntimeCredential,
+    MoogleMailSendRequest, MoogleMailWorld,
 };
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
@@ -460,14 +462,28 @@ fn recheck_target(body_digest: [u8; 32]) -> ConsignmentDispatchRecheckTarget {
         credits: mail.credits,
         cod: mail.cod,
         equipment_ids: mail.equipment_ids,
-        credential: None,
+        credential: Some(frozen_binding()),
     }
+}
+
+/// 复核夹具冻结的发信凭据绑定：起写必带持久凭据，没有它的只读复核一律不读。
+fn frozen_binding() -> DeliverySendCredentialBinding {
+    DeliverySendCredentialBinding {
+        credential_id: Uuid::from_u128(0xc001),
+        credential_version: 3,
+        runtime_generation: 7,
+    }
+}
+
+/// 当前会话与 `frozen_binding` 是同一凭据同一版本的 transport。
+fn recheck_transport(server: &MailDouble) -> MoogleMailDeliveryTransport {
+    persistent_transport(server, Uuid::from_u128(0xc001), 3, 7)
 }
 
 #[tokio::test]
 async fn recheck_finds_the_frozen_sent_mail_without_writing() {
     let server = MailDouble::start().await.expect("loopback server");
-    let transport = transport(&server, Duration::from_secs(5));
+    let transport = recheck_transport(&server);
     let target = recheck_target(canonical_mail_body_digest(&captured_mail().body));
 
     let outcome = transport.recheck_consignment_dispatch(&target).await;
@@ -482,7 +498,7 @@ async fn recheck_finds_the_frozen_sent_mail_without_writing() {
 #[tokio::test]
 async fn recheck_with_another_body_finds_nothing_and_writes_nothing() {
     let server = MailDouble::start().await.expect("loopback server");
-    let transport = transport(&server, Duration::from_secs(5));
+    let transport = recheck_transport(&server);
     let mut digest = canonical_mail_body_digest(&captured_mail().body);
     digest[0] ^= 1;
 
@@ -495,7 +511,7 @@ async fn recheck_with_another_body_finds_nothing_and_writes_nothing() {
 #[tokio::test]
 async fn recheck_on_an_uncovered_sent_list_is_unavailable_without_writing() {
     let server = MailDouble::start().await.expect("loopback server");
-    let transport = transport(&server, Duration::from_secs(5));
+    let transport = recheck_transport(&server);
     // 已采集的末页不当作真实末页：列表没有覆盖到很早的 `sending_at`。
     server.set_captured_pages_complete(false);
     let target = recheck_target(canonical_mail_body_digest(&captured_mail().body));
@@ -503,6 +519,49 @@ async fn recheck_on_an_uncovered_sent_list_is_unavailable_without_writing() {
     let outcome = transport.recheck_consignment_dispatch(&target).await;
 
     assert_eq!(outcome, ConsignmentDispatchRecheck::Unavailable, "未覆盖不得补记");
+    assert_eq!(server.write_requests(), 0, "复核只读");
+}
+
+/// 邮箱维护的 Sent 水位已推进到 `sending_at` 之后（同账号之后又发过信或巡检扫过）时，复核仍能查到
+/// 那一封，且复核前后扫描检查点不变：复核不读取也不推进水位，不占用巡检的每日完整校验。
+#[tokio::test]
+async fn recheck_finds_the_sent_behind_the_scan_watermark_and_leaves_the_checkpoint_alone() {
+    let server = MailDouble::start().await.expect("loopback server");
+    let transport = recheck_transport(&server);
+    let world = MoogleMailWorld::Main;
+    let session =
+        transport.credentials.begin_read(world, MoogleMailOperation::Sent).await.expect("读会话");
+    // 巡检口径的完整扫描：水位落在列表最新一封上。
+    let scanned =
+        transport.sender.scan_sent_summaries(session.cookie(), world).await.expect("维护扫描");
+    let sent_at = scanned
+        .summaries
+        .iter()
+        .find(|entry| entry.external_mail_id == "3125305")
+        .expect("采集列表含 3125305")
+        .sent_at;
+    let before = transport
+        .sender
+        .scan_checkpoint(session.cookie(), world, MailScanStream::Sent)
+        .expect("维护扫描留下检查点");
+    let watermark = before.watermark.as_ref().expect("水位");
+    assert!(watermark.observed_at > sent_at, "夹具前提：水位晚于目标邮件所在分钟");
+    let target = ConsignmentDispatchRecheckTarget {
+        sending_at: sent_at,
+        ..recheck_target(canonical_mail_body_digest(&captured_mail().body))
+    };
+
+    // 连读两次：第二次不得因第一次读取而退化为“未覆盖”。
+    for round in 0..2 {
+        let outcome = transport.recheck_consignment_dispatch(&target).await;
+        let ConsignmentDispatchRecheck::Found(sent) = outcome else {
+            panic!("第 {round} 次复核应找到水位之后的那一封：{outcome:?}");
+        };
+        assert_eq!(sent.sent_mid, "3125305");
+    }
+
+    let after = transport.sender.scan_checkpoint(session.cookie(), world, MailScanStream::Sent);
+    assert_eq!(after, Some(before), "复核不得改写 Sent 扫描检查点");
     assert_eq!(server.write_requests(), 0, "复核只读");
 }
 
@@ -520,7 +579,7 @@ fn cash_recheck_target(credits: i64) -> ConsignmentDispatchRecheckTarget {
 #[tokio::test]
 async fn recheck_finds_the_sent_mail_whose_credits_equal_the_frozen_amount() {
     let server = MailDouble::start().await.expect("loopback server");
-    let transport = transport(&server, Duration::from_secs(5));
+    let transport = recheck_transport(&server);
 
     let found = transport.recheck_consignment_dispatch(&cash_recheck_target(49_000)).await;
 
@@ -531,13 +590,12 @@ async fn recheck_finds_the_sent_mail_whose_credits_equal_the_frozen_amount() {
     assert_eq!(server.write_requests(), 0, "复核只读");
 }
 
-/// 负例用自己的一台替身与 transport：同一 transport 的 Sent 读取保留进程内扫描水位，第二次只做增量扫描，
-/// 已见过的邮件不再成为候选，负向断言会在比对之前就空转。这里断言候选 3125364 的详情确实被读取，
-/// 即走到了逐项比对，并因剩余 Credits（49,000）不等于冻结值（1）而拒绝。
+/// 负例断言候选 3125364 的详情确实被读取，即走到了逐项比对，并因剩余 Credits（49,000）不等于
+/// 冻结值（1）而拒绝，而不是在比对之前就空转。
 #[tokio::test]
 async fn recheck_reads_the_candidate_and_rejects_different_credits() {
     let server = MailDouble::start().await.expect("loopback server");
-    let transport = transport(&server, Duration::from_secs(5));
+    let transport = recheck_transport(&server);
 
     let outcome = transport.recheck_consignment_dispatch(&cash_recheck_target(1)).await;
 
@@ -684,8 +742,9 @@ async fn recheck_and_collection_reject_mismatched_credential_before_reading_sent
             ..expected.clone()
         }),
         Some(DeliverySendCredentialBinding { credential_version: 4, ..expected.clone() }),
-        Some(DeliverySendCredentialBinding { runtime_generation: 8, ..expected.clone() }),
     ];
+    // 只读口径不比较运行代次：冻结代次 6、当前会话代次 7（Worker 重启后）仍是同一凭据。
+    let restarted = DeliverySendCredentialBinding { runtime_generation: 6, ..expected };
 
     for credential in mismatch_cases {
         let recheck_target = ConsignmentDispatchRecheckTarget {
@@ -718,7 +777,7 @@ async fn recheck_and_collection_reject_mismatched_credential_before_reading_sent
     assert_eq!(server.read_requests(), 0, "凭据不符不得向 Sent 箱发任何读取请求");
 
     let matched_recheck = ConsignmentDispatchRecheckTarget {
-        credential: Some(expected.clone()),
+        credential: Some(restarted.clone()),
         ..recheck_target(canonical_mail_body_digest(&mail.body))
     };
     assert!(matches!(
@@ -737,11 +796,11 @@ async fn recheck_and_collection_reject_mismatched_credential_before_reading_sent
         credits: 49_000,
         cod: 0,
         equipment_ids: Vec::new(),
-        credential: Some(expected),
+        credential: Some(restarted),
     };
     assert_eq!(
         transport.observe_consignment_collection(&matched_collection).await,
         ConsignmentCollection::Pending,
-        "凭据相符时可正常读取未领取的 Sent 详情"
+        "凭据相符（仅运行代次不同）时可正常读取未领取的 Sent 详情"
     );
 }

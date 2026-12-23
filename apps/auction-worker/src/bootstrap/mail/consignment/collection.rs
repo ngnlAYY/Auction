@@ -532,9 +532,10 @@ mod tests {
         fn revoke_internal_use(&self) {}
     }
 
-    #[tokio::test]
-    async fn collection_observer_forwards_credential_binding_and_rejects_mismatch() {
-        let server = MailDouble::start().await.expect("loopback server");
+    const ACTIVE_CREDENTIAL: Uuid = Uuid::from_u128(0xc001);
+
+    /// 当前会话是凭据 `ACTIVE_CREDENTIAL` 第 3 版、运行代次为 `generation` 的观察适配。
+    fn observer(server: &MailDouble, generation: i64) -> MoogleMailCollectionObserver {
         let client = MoogleMailClient::with_config(MoogleMailClientConfig {
             endpoint: server.endpoint(),
             maximum_response_bytes: 8 * 1024 * 1024,
@@ -542,10 +543,9 @@ mod tests {
             request_timeout: std::time::Duration::from_secs(5),
         })
         .expect("loopback client");
-        let active_credential = Uuid::from_u128(0xc001);
         let credentials = MoogleMailCredentialSet::from_runtime_credentials(
             vec![MoogleMailRuntimeCredential {
-                credential_id: active_credential,
+                credential_id: ACTIVE_CREDENTIAL,
                 state_version: 3,
                 world: None,
                 player_name: None,
@@ -553,17 +553,32 @@ mod tests {
                     .expect("fixture cookie"),
             }],
             Arc::new(NoInvalidation),
-            Some(Arc::new(StaticOwnership(7))),
+            Some(Arc::new(StaticOwnership(generation))),
         )
         .expect("runtime credential set");
         let transport =
             Arc::new(MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys)));
-        let observer = MoogleMailCollectionObserver {
+        MoogleMailCollectionObserver {
             transport,
             clock: Arc::new(TestClock),
             evidence: Arc::new(FakeEvidence { mode: Mode::Good, requests: Mutex::new(Vec::new()) }),
-        };
+        }
+    }
 
+    fn binding(
+        credential_id: Uuid,
+        version: i64,
+        generation: i64,
+    ) -> DeliverySendCredentialBinding {
+        DeliverySendCredentialBinding {
+            credential_id,
+            credential_version: version,
+            runtime_generation: generation,
+        }
+    }
+
+    /// 已采集、未领取的 Sent 3125364（49,000 Credits）的冻结身份。
+    fn uncollected(credential: DeliverySendCredentialBinding) -> PendingCollection {
         let mut item = pending();
         item.sent_mid = "3125364".to_owned();
         item.expectation = DeliverySendExpectation {
@@ -577,20 +592,67 @@ mod tests {
             credits: 49_000,
             cod: 0,
             equipment_ids: Vec::new(),
-            credential: Some(DeliverySendCredentialBinding {
-                credential_id: Uuid::from_u128(0xc002),
-                credential_version: 3,
-                runtime_generation: 7,
-            }),
+            credential: Some(credential),
         };
+        item
+    }
+
+    /// 已采集、已领取的 Sent 3125305 的冻结身份：冻结正文是回执块之前的原正文，回执为 `49,000 Credits`。
+    fn collected(credential: DeliverySendCredentialBinding) -> PendingCollection {
+        let mut item = pending();
+        item.sent_mid = "3125305".to_owned();
+        item.expectation = DeliverySendExpectation {
+            world_id: "main".to_owned(),
+            recipient: "Uqqkeyxklyws".to_owned(),
+            subject: "Auction seller payout [b11a4e25-ad30-544e-b717-52ccd3e3f4cc]".to_owned(),
+            body_digest: [
+                52, 174, 113, 183, 178, 164, 155, 115, 169, 249, 8, 66, 85, 129, 150, 102, 190,
+                228, 255, 248, 213, 26, 188, 151, 216, 247, 32, 201, 48, 154, 79, 52,
+            ],
+            credits: 49_000,
+            cod: 0,
+            equipment_ids: Vec::new(),
+            credential: Some(credential),
+        };
+        item
+    }
+
+    #[tokio::test]
+    async fn collection_observer_forwards_credential_binding_and_rejects_mismatch() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let observer = observer(&server, 7);
+
+        let item = uncollected(binding(Uuid::from_u128(0xc002), 3, 7));
         assert_eq!(observer.observe(&item).await.expect("观察返回"), CollectionRead::Unavailable);
         assert_eq!(server.read_requests(), 0, "凭据不符时不得读取 Sent 详情");
 
-        item.expectation.credential = Some(DeliverySendCredentialBinding {
-            credential_id: active_credential,
-            credential_version: 3,
-            runtime_generation: 7,
-        });
+        let item = uncollected(binding(ACTIVE_CREDENTIAL, 3, 7));
         assert_eq!(observer.observe(&item).await.expect("观察返回"), CollectionRead::Pending);
+    }
+
+    /// Worker 重启后运行代次加一（冻结 10、当前 11）：重启前起写、已被领取的 Sent 仍判为已领取，
+    /// 卖款与确领得以继续推进。反例：凭据版本或凭据 ID 不同时不读 Sent 详情，按无法确定等待。
+    #[tokio::test]
+    async fn collection_after_restart_is_collected_and_other_credentials_are_not_read() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let observer = observer(&server, 11);
+
+        for mismatched in
+            [binding(ACTIVE_CREDENTIAL, 4, 10), binding(Uuid::from_u128(0xc002), 3, 10)]
+        {
+            assert_eq!(
+                observer.observe(&collected(mismatched)).await.expect("观察返回"),
+                CollectionRead::Unavailable
+            );
+        }
+        assert_eq!(server.read_requests(), 0, "凭据版本或 ID 不同时不得读取 Sent 详情");
+
+        let item = collected(binding(ACTIVE_CREDENTIAL, 3, 10));
+        let read = observer.observe(&item).await.expect("观察返回");
+        let CollectionRead::Collected(observation) = read else {
+            panic!("仅运行代次不同且已领取应判为已领取：{read:?}");
+        };
+        assert_eq!(observation.remote_observation_id, "3125305");
+        assert_ne!(observation.evidence_digest, [0; 32]);
     }
 }

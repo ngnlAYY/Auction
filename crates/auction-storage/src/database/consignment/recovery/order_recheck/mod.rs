@@ -7,6 +7,7 @@
 //! - 同一租约重复完成返回原结果，旧 token、旧 fence 或过租确定拒绝，已完成的工作不可再领取；
 //! - 结果不接受调用方声明，`bound` 只在快照每一项都已有终局证据时成立，数据库守卫再核一次；
 //! - 领取与完成只写复核自己的两张表，不改投递、起写或证据事实，不产生任何起写或外写许可。
+//! - 自动只读补证的候选读口与存量计数只读，不取行锁。
 //!
 //! 复核结果不进入订单阶段投影（投影不读这两张表），完成不改变订单阶段，因此不追加阶段事件；
 //! 补记的证据经既有写口写入时，由写口在自己的事务里经统一入口追加阶段事件。
@@ -15,13 +16,16 @@ mod pending;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, OrderRecheckClaim, OrderRecheckLease, OrderRecheckOutcome,
-    OrderRecheckWorkStore,
+    OrderRecheckWorkStore, RecheckDispatchAttempt,
 };
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
 
-use self::pending::{pending_dispatch_attempts, pending_return_takes, snapshot_has_open_items};
+use self::pending::{
+    legacy_unbound_dispatch_count, pending_dispatch_attempts, pending_return_takes,
+    snapshot_has_open_items, unbound_dispatch_attempts,
+};
 use crate::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::mail::originals::work_claim::claim_lease_micros;
@@ -47,6 +51,31 @@ impl OrderRecheckWorkStore for DatabaseStore {
                 Completion::Done(outcome) => Ok(outcome),
                 Completion::LeaseLost => Err(ConsignmentError::LeaseLost),
             }
+        })
+    }
+
+    fn unbound_dispatch_attempts(
+        &self,
+        after: Option<(Timestamp, Uuid)>,
+        limit: u32,
+    ) -> ConsignmentFuture<'_, Vec<RecheckDispatchAttempt>> {
+        Box::pin(async move {
+            let read = async {
+                let mut connection = self.pool().acquire().await?;
+                unbound_dispatch_attempts(&mut connection, after, i64::from(limit)).await
+            };
+            read.await.map_err(WriteError::into_application)
+        })
+    }
+
+    fn legacy_unbound_dispatch_count(&self) -> ConsignmentFuture<'_, u64> {
+        Box::pin(async move {
+            let read = async {
+                let mut connection = self.pool().acquire().await?;
+                let count = legacy_unbound_dispatch_count(&mut connection).await?;
+                Ok::<_, WriteError>(u64::try_from(count)?)
+            };
+            read.await.map_err(WriteError::into_application)
         })
     }
 }

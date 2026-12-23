@@ -53,7 +53,7 @@ pub use heartbeat::MailEvidenceReadinessRuntime;
 pub use loop_kind::ConsignmentLoop;
 pub(crate) use loop_kind::observe_worker_iteration;
 pub use order_recheck::{
-    DispatchSentReader, OrderRecheckRuntime, RecheckRound, run as run_order_rechecks,
+    DispatchSentReader, OrderRecheckRuntime, RecheckRound, ReprobeState, run as run_order_rechecks,
 };
 pub use recovery::{RecoveryRuntime, run as run_recovery};
 pub use redispatch::{

@@ -35,10 +35,6 @@ use crate::database::consignment::commands::with_deposit_transaction;
 
 /// 建立作废表的迁移版本。只读补证与草稿候选以该版本在 `schema_migration_compatibility` 的登记时刻
 /// 作为存量闸门：早于它起写的寄售轮不参加任何自动动作；登记行不存在时闸门为空集（失败关闭）。
-#[cfg_attr(
-    not(feature = "test-db"),
-    expect(dead_code, reason = "存量闸门的读取方（只读补证与草稿候选）在同一发布的后续批次接入")
-)]
 pub(crate) const DISPATCH_VOID_SCHEMA_VERSION: i64 = 172;
 
 /// 未作废的最新起写 `(尝试 ID, fence)`；`Some` 即“已起写”，该投递不得再发 POST 许可。

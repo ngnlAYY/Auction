@@ -204,6 +204,7 @@ async fn run(fixture: &Fixture, enabled: bool) -> Arc<Sources> {
             worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(60),
             paused: Arc::new(|| false),
+            reprobe: Default::default(),
         }))
         .with_redispatch(Arc::new(RedispatchRuntime { source: sources.clone(), service }))
         .with_return_takes(Arc::new(ReturnTakeRuntime {

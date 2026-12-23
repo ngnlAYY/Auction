@@ -138,9 +138,10 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn recheck_forwards_credential_binding_and_rejects_mismatch_without_reading_sent() {
-        let server = MailDouble::start().await.expect("loopback server");
+    const ACTIVE_CREDENTIAL: Uuid = Uuid::from_u128(0xa1);
+
+    /// 当前会话是凭据 `ACTIVE_CREDENTIAL` 第 2 版、运行代次为 `generation` 的读取适配。
+    fn reader(server: &MailDouble, generation: i64) -> MoogleMailDispatchSentReader {
         server.set_captured_pages_complete(true);
         let client = MoogleMailClient::with_config(MoogleMailClientConfig {
             endpoint: server.endpoint(),
@@ -149,10 +150,9 @@ mod tests {
             request_timeout: Duration::from_secs(5),
         })
         .expect("loopback client");
-        let active_credential = Uuid::from_u128(0xa1);
         let credentials = MoogleMailCredentialSet::from_runtime_credentials(
             vec![auction_integrations::mooglemail::MoogleMailRuntimeCredential {
-                credential_id: active_credential,
+                credential_id: ACTIVE_CREDENTIAL,
                 state_version: 2,
                 world: None,
                 player_name: None,
@@ -160,36 +160,22 @@ mod tests {
                     .expect("fixture cookie"),
             }],
             Arc::new(NoInvalidation),
-            Some(Arc::new(StaticOwnership(10))),
+            Some(Arc::new(StaticOwnership(generation))),
         )
         .expect("runtime credential set");
         let transport =
             Arc::new(MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys)));
-        let reader = MoogleMailDispatchSentReader {
+        MoogleMailDispatchSentReader {
             transport,
             clock: Arc::new(FixedClock(
                 Timestamp::parse_from_rfc3339("2026-01-01T00:00:00Z").expect("时刻"),
             )),
-        };
+        }
+    }
 
-        let base_expectation = DeliverySendExpectation {
-            world_id: "main".to_owned(),
-            recipient: "Uqqkeyxklyws".to_owned(),
-            subject: "Auction seller payout [b11a4e25-ad30-544e-b717-52ccd3e3f4cc]".to_owned(),
-            body_digest: [
-                68, 172, 236, 238, 1, 105, 127, 219, 174, 226, 131, 217, 65, 206, 61, 81, 252, 164,
-                148, 76, 172, 112, 110, 50, 52, 87, 35, 43, 163, 120, 102, 151,
-            ],
-            credits: 0,
-            cod: 0,
-            equipment_ids: Vec::new(),
-            credential: Some(DeliverySendCredentialBinding {
-                credential_id: Uuid::from_u128(0xb2),
-                credential_version: 2,
-                runtime_generation: 10,
-            }),
-        };
-        let mismatched = RecheckDispatchAttempt {
+    /// 已采集 Sent 3125305 的冻结身份，起写时冻结的凭据绑定由调用方给出。
+    fn attempt(credential: DeliverySendCredentialBinding) -> RecheckDispatchAttempt {
+        RecheckDispatchAttempt {
             attempt_id: Uuid::from_u128(1),
             round_id: Uuid::from_u128(2),
             obligation_id: Uuid::from_u128(3),
@@ -199,25 +185,73 @@ mod tests {
             fence: 1,
             bot_uid: "7001".to_owned(),
             world: World::Main,
-            expectation: base_expectation.clone(),
+            expectation: DeliverySendExpectation {
+                world_id: "main".to_owned(),
+                recipient: "Uqqkeyxklyws".to_owned(),
+                subject: "Auction seller payout [b11a4e25-ad30-544e-b717-52ccd3e3f4cc]".to_owned(),
+                body_digest: [
+                    68, 172, 236, 238, 1, 105, 127, 219, 174, 226, 131, 217, 65, 206, 61, 81, 252,
+                    164, 148, 76, 172, 112, 110, 50, 52, 87, 35, 43, 163, 120, 102, 151,
+                ],
+                credits: 0,
+                cod: 0,
+                equipment_ids: Vec::new(),
+                credential: Some(credential),
+            },
             sending_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),
             started_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),
-        };
+        }
+    }
+
+    fn binding(
+        credential_id: Uuid,
+        version: i64,
+        generation: i64,
+    ) -> DeliverySendCredentialBinding {
+        DeliverySendCredentialBinding {
+            credential_id,
+            credential_version: version,
+            runtime_generation: generation,
+        }
+    }
+
+    #[tokio::test]
+    async fn recheck_forwards_credential_binding_and_rejects_mismatch_without_reading_sent() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let reader = reader(&server, 10);
+
+        let mismatched = attempt(binding(Uuid::from_u128(0xb2), 2, 10));
         assert!(reader.find_sent(&mismatched).await.expect("复核返回").is_none());
         assert_eq!(server.read_requests(), 0, "凭据不符时不得读取 Sent 箱");
 
-        let matched = RecheckDispatchAttempt {
-            expectation: DeliverySendExpectation {
-                credential: Some(DeliverySendCredentialBinding {
-                    credential_id: active_credential,
-                    credential_version: 2,
-                    runtime_generation: 10,
-                }),
-                ..base_expectation
-            },
-            ..mismatched
-        };
+        let matched = attempt(binding(ACTIVE_CREDENTIAL, 2, 10));
         let found = reader.find_sent(&matched).await.expect("复核返回").expect("同凭据应找到");
         assert_eq!(found.sent_mid, "3125305");
+    }
+
+    /// Worker 重启后运行代次加一（冻结 10、当前 11）：同一凭据同一版本的订单复核仍能查到重启前起写的
+    /// Sent。反例：凭据 ID 或凭据版本不同时不读 Sent 箱（不变量 4、6：只读，失败关闭）。
+    #[tokio::test]
+    async fn recheck_after_restart_still_finds_the_sent_and_other_credentials_are_not_read() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let reader = reader(&server, 11);
+
+        for mismatched in [
+            binding(Uuid::from_u128(0xb2), 2, 10),
+            binding(ACTIVE_CREDENTIAL, 3, 10),
+            binding(ACTIVE_CREDENTIAL, 1, 11),
+        ] {
+            assert!(reader.find_sent(&attempt(mismatched)).await.expect("复核返回").is_none());
+        }
+        assert_eq!(server.read_requests(), 0, "凭据 ID 或版本不同时不得读取 Sent 箱");
+
+        let frozen_before_restart = attempt(binding(ACTIVE_CREDENTIAL, 2, 10));
+        let found = reader
+            .find_sent(&frozen_before_restart)
+            .await
+            .expect("复核返回")
+            .expect("仅运行代次不同应找到");
+        assert_eq!(found.sent_mid, "3125305");
+        assert!(server.read_requests() > 0);
     }
 }
