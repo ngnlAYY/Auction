@@ -1,9 +1,9 @@
 //! 预览阻断项的类别与三种对账意图的有效集合。
 //!
 //! 三种写操作需要证明的事情不同：首次开户与追加额度会写 opening 来源，须证明新额度不来自别人
-//! 的钱；零额复核不发行、不划拨，只把状态写回 `ready`，前提与现金门相同。类别在阻断项产生时
-//! 给出，不靠事后解析字符串。没有列入其他类别的阻断一律归 `Proof`，新增的阻断默认挡住写来源
-//! 的对账（不变量 6）。
+//! 的钱；零额复核不发行、不划拨，只把状态写回 `ready`，前提与现金门相同。在途收款只挡首次开户：
+//! 追加额度逐笔按面额预留并登记，零额复核不挡。类别在阻断项产生时给出，不靠事后解析字符串。
+//! 没有列入其他类别的阻断一律归 `Proof`，新增的阻断默认挡住写来源的对账（不变量 6）。
 
 use std::collections::BTreeMap;
 
@@ -18,8 +18,8 @@ pub(super) enum BlockerClass {
     Proof,
     /// 写来源会打破其归属证明的在途成交（边界链完整的未认证寄售成交）。
     Attribution,
-    /// 已外发未入账的拍卖 COD 及其召回派生项：不挡零额复核；写来源的对账仍被挡住，面额另计入
-    /// 预留。
+    /// 已外发未入账的拍卖 COD 及其召回派生项：只挡首次开户。追加额度不挡，逐笔按面额预留并登记；
+    /// 零额复核不挡。
     Collection,
     /// 只在首次开户时成立的旧责任前提。
     Opening,
@@ -28,11 +28,11 @@ pub(super) enum BlockerClass {
 impl BlockerClass {
     /// 已有账户追加额度是否被这一类阻断。
     ///
-    /// 在途收款同样挡：COD 实收以本 UID 最近一次 opening 来源为边界，付款邮件不晚于边界寄出的
-    /// 实收一律拒绝入账；追加额度写入新来源会让已外发的 COD 永远无法入账（不变量 6），只按面额
-    /// 预留不够。
+    /// 在途收款不挡：它的面额计入预留，从观察现金里先扣出，并与新来源同事务登记为收款预留事实；
+    /// COD 实收的寄出边界只对有这条事实的付款放行，其余付款仍被最近一次 opening 来源挡住
+    /// （不变量 6）。
     pub(super) fn blocks_add_funds(self) -> bool {
-        matches!(self, Self::Structural | Self::Proof | Self::Attribution | Self::Collection)
+        matches!(self, Self::Structural | Self::Proof | Self::Attribution)
     }
 
     /// 已有账户零额复核是否被这一类阻断：正向清单，只有结构类。
@@ -76,7 +76,7 @@ impl Blockers {
 mod tests {
     use super::{BlockerClass, Blockers};
 
-    /// 类别 × 三种意图的有效集合：首次开户全挡；追加额度只不挡 opening；
+    /// 类别 × 三种意图的有效集合：首次开户全挡；追加额度不挡在途收款与 opening；
     /// 零额复核只挡 structural。
     #[test]
     fn effective_sets_follow_the_class_table() {
@@ -84,7 +84,7 @@ mod tests {
             (BlockerClass::Structural, "funding_outcome_unknown", true, true),
             (BlockerClass::Proof, "delivery:\"d1\":outcome_unknown", true, false),
             (BlockerClass::Attribution, "consignment_sale:c1:uncertified", true, false),
-            (BlockerClass::Collection, "lot:\"l1\":payment_collection_unclosed", true, false),
+            (BlockerClass::Collection, "lot:\"l1\":payment_collection_unclosed", false, false),
             (BlockerClass::Opening, "lot:\"l2\":legacy_seller_unsettled", false, false),
         ];
         let mut blockers = Blockers::default();

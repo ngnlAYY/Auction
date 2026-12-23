@@ -4,6 +4,9 @@
 //!
 //! 付款边界（`sending_at > 付款来源建立时间`）作为显式阻断项返回而不是在 SQL 中过滤成“无行”，
 //! 日志保持同一拒绝码，便于按 `safe_kind`/`stage` 直接定位“投递早于资金初始化/对账”的原因。
+//! 边界取“无预留边界”：追加额度的对账来源若已为这笔付款登记收款预留（同一义务、派发、寄出时刻与
+//! 面额），它的容量检查已把这笔面额从观察现金里扣出，不再充当这笔付款的边界；没有预留事实的付款
+//! 仍以最近一次 opening 来源为边界（不变量 6）。
 
 use auction_domain::{
     SETTLEMENT_PPM, SettlementId, SettlementLine, SettlementMode, SettlementObligationKind, World,
@@ -89,7 +92,11 @@ pub struct CodReceiptSnapshot {
     pub settlement_mode: Option<String>,
     pub frozen_sent_proven: bool,
     pub sending_at: Option<Timestamp>,
+    /// 本 UID 最近一次 opening 来源的建立时刻；只用来判断账户是否已有 opening 来源。
     pub funding_source_boundary: Option<Timestamp>,
+    /// 无预留边界：没有为这笔付款的当前派发登记收款预留的 opening 来源中最晚的建立时刻。没有任何
+    /// 预留事实时等于 `funding_source_boundary`。
+    pub funding_uncovered_boundary: Option<Timestamp>,
     /// 付款义务所在恢复记录的首寄期限 D0（创建时刻加冻结策略版本的付款期限），与生成方取同一
     /// 来源；用于重建正文期限变量。重寄会重新起算恢复记录的当前期限，但冻结正文不变，不能用它。
     pub initial_payment_deadline_at: Option<Timestamp>,
@@ -215,8 +222,10 @@ impl CodReceiptSnapshot {
         buyer: i64,
     ) -> Result<(), CodReceiptBlocker> {
         let sending_at = self.sending_at.ok_or(CodReceiptBlocker::SendingTimeMissing)?;
+        self.funding_source_boundary.ok_or(CodReceiptBlocker::OpeningSourceMissing)?;
+        // 全部 opening 来源都登记了这笔付款的预留（含开户来源）不是代码会写出的状态：失败关闭。
         let boundary =
-            self.funding_source_boundary.ok_or(CodReceiptBlocker::OpeningSourceMissing)?;
+            self.funding_uncovered_boundary.ok_or(CodReceiptBlocker::OpeningSourceMissing)?;
         if sending_at <= boundary {
             return Err(CodReceiptBlocker::SendBeforeFundingBoundary);
         }

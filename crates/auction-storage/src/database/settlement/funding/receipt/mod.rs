@@ -1,7 +1,8 @@
 //! 新COD来源的精确账号/邮件绑定；唯一协议观察来自A，金额来自原冻结业务。
 //!
 //! 业务准入在 `auction_application::settlement::CodReceiptSnapshot` 的纯判定中完成；本文件只负责按
-//! 既有锁序读取、数据库时钟时效与最后约束查询，以及资金化失败的闭集拒绝码。
+//! 既有锁序读取、数据库时钟时效与最后约束查询，以及资金化失败的闭集拒绝码。寄出边界同时投影最近
+//! 一次 opening 来源与“无预留边界”（排除已为这笔付款登记收款预留的来源），判定在纯逻辑里完成。
 
 use auction_application::settlement::FundingError;
 use auction_application::settlement::{
@@ -63,6 +64,24 @@ pub(super) async fn validate_receipt(
                       WHERE uid=$4
                         AND kind=$5
                   ) AS funding_source_boundary,
+                  -- 无预留边界：登记过这笔付款当前派发的收款预留（同一义务、投递、寄出时刻与面额）
+                  -- 的来源不充当边界；其余来源照常。
+                  (
+                      SELECT max(source.created_at)
+                      FROM public.settlement_funding_sources AS source
+                      WHERE source.uid=$4
+                        AND source.kind=$5
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM public.settlement_funding_collection_reserves AS reserve
+                            WHERE reserve.source_id=source.id
+                              AND reserve.uid=source.uid
+                              AND reserve.payment_obligation_id=o.id
+                              AND reserve.delivery_id=d.id
+                              AND reserve.sending_at=d.sending_at
+                              AND reserve.face_amount=o.amount+o.carrier_credit
+                        )
+                  ) AS funding_uncovered_boundary,
                   CASE WHEN s.lot_id IS NULL THEN NULL ELSE jsonb_build_object(
                       'lot_id',s.lot_id,
                       'end_price',s.end_price,
@@ -149,6 +168,7 @@ fn receipt_snapshot(row: &sqlx::postgres::PgRow) -> Result<CodReceiptSnapshot, F
         frozen_sent_proven: row.try_get("frozen_sent_proven").map_err(decode)?,
         sending_at: row.try_get("sending_at").map_err(decode)?,
         funding_source_boundary: row.try_get("funding_source_boundary").map_err(decode)?,
+        funding_uncovered_boundary: row.try_get("funding_uncovered_boundary").map_err(decode)?,
         // 正文期限按首寄期限 D0 重建；恢复记录事实不完整或版本未知时按载荷不符失败关闭。
         initial_payment_deadline_at: initial_payment_deadline(
             row.try_get("recovery_created_at").map_err(decode)?,

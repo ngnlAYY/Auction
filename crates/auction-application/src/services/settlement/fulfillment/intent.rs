@@ -806,6 +806,9 @@ mod tests {
                 frozen_sent_proven: false,
                 sending_at: Some(claim.claimed_at),
                 funding_source_boundary: Some(claim.claimed_at - auction_time::Duration::hours(1)),
+                funding_uncovered_boundary: Some(
+                    claim.claimed_at - auction_time::Duration::hours(1),
+                ),
                 initial_payment_deadline_at: claim.initial_payment_deadline_at,
             };
             let subject = canonical_settlement_fulfillment_subject(kind, claim.obligation_id)

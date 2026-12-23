@@ -101,6 +101,7 @@ fn snapshot() -> CodReceiptSnapshot {
         frozen_sent_proven: false,
         sending_at: Some(at(10)),
         funding_source_boundary: Some(at(0)),
+        funding_uncovered_boundary: Some(at(0)),
         initial_payment_deadline_at: Some(deadline()),
     }
 }
@@ -119,6 +120,7 @@ fn funding_boundary_is_an_explicit_business_rejection() {
     let mut guard = snapshot();
     guard.sending_at = Some(at(0));
     guard.funding_source_boundary = Some(at(0));
+    guard.funding_uncovered_boundary = Some(at(0));
     assert_eq!(evaluate(&guard), Err(CodReceiptBlocker::SendBeforeFundingBoundary));
 
     let mut guard = snapshot();
@@ -128,6 +130,30 @@ fn funding_boundary_is_an_explicit_business_rejection() {
     let mut guard = snapshot();
     guard.funding_source_boundary = None;
     assert_eq!(evaluate(&guard), Err(CodReceiptBlocker::OpeningSourceMissing));
+}
+
+/// 寄出边界按“无预留边界”判定：只有登记过这笔付款预留的来源不充当边界，其余来源照常拒绝。
+#[test]
+fn uncovered_boundary_decides_the_send_boundary() {
+    // 最近一次来源晚于寄出，但它为这笔付款登记了预留：边界回到更早的未覆盖来源，放行。
+    let mut covered = snapshot();
+    covered.sending_at = Some(at(10));
+    covered.funding_source_boundary = Some(at(20));
+    covered.funding_uncovered_boundary = Some(at(0));
+    assert_eq!(evaluate(&covered), Ok(()));
+
+    // 存在晚于寄出且没有预留事实的来源：拒绝。
+    let mut uncovered = snapshot();
+    uncovered.sending_at = Some(at(10));
+    uncovered.funding_source_boundary = Some(at(30));
+    uncovered.funding_uncovered_boundary = Some(at(20));
+    assert_eq!(evaluate(&uncovered), Err(CodReceiptBlocker::SendBeforeFundingBoundary));
+
+    // 全部来源都声称覆盖这笔付款（含开户来源）不是合法状态：失败关闭。
+    let mut missing = snapshot();
+    missing.funding_source_boundary = Some(at(20));
+    missing.funding_uncovered_boundary = None;
+    assert_eq!(evaluate(&missing), Err(CodReceiptBlocker::OpeningSourceMissing));
 }
 
 #[test]

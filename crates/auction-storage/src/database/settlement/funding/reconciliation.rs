@@ -6,14 +6,16 @@
 //! 单独过现金门，入账侧与现金门对 `ready` 的要求不因本模块放松。
 //!
 //! 有效阻断集合由预览按意图给出（`blockers` 全集、`blocks.add_funds`、`blocks.reverify`）。在途
-//! 收款对追加额度仍是阻断：COD 实收以本 UID 最近一次 opening 来源为边界
-//! （`CodReceiptBlocker::SendBeforeFundingBoundary`），付款邮件不晚于边界寄出的实收一律拒绝入账，
-//! 在已外发未入账的拍卖 COD 之上再写一条 opening 来源会让它们永远无法入账，必须等它们入账或收口。
+//! 收款不挡追加额度：已外发未入账的拍卖 COD 逐笔按面额从观察现金里预留，并与新的 opening 来源同
+//! 事务写成只追加的收款预留事实。COD 实收的寄出边界
+//! （`CodReceiptBlocker::SendBeforeFundingBoundary`）只对有这条事实的付款放行，没有被预览点名的付款
+//! 仍以最近一次 opening 来源为边界拒绝入账（失败关闭）。
 
 use auction_application::settlement::{
-    FundingCashGate, FundingCommitOutcome, FundingError, FundingFuture, FundingMutation,
-    FundingPreview, FundingReconciliationCommand, FundingReconciliationResult,
-    FundingReconciliationWriter, InternalEvidencePurpose, SettlementInternalEvidenceSnapshot,
+    FundingCashGate, FundingCollectionReserveItem, FundingCommitOutcome, FundingError,
+    FundingFuture, FundingMutation, FundingPreview, FundingReconciliationCommand,
+    FundingReconciliationResult, FundingReconciliationWriter, InternalEvidencePurpose,
+    SettlementInternalEvidenceSnapshot,
 };
 use auction_domain::{SettlementAmount, World, funding_reconciliation_capacity};
 use sha2::{Digest, Sha256};
@@ -95,9 +97,11 @@ struct Plan {
 /// 按意图取有效阻断集合并做容量判断；不读写数据库。
 ///
 /// 保护的不变量（2、6、9）：
-/// - 写来源的两种模式要求各自的有效阻断全空（追加额度的集合含在途收款，只不含开户类，后者在
-///   已有账户时不产生），并让 观察现金 >= 未支出占用 + 隔离增量 + 自有 + 补偿 + 预留；此时预留
-///   只剩已断链寄售成交的付款面额，这笔已付现金不会被当成新额度。
+/// - 写来源的两种模式要求各自的有效阻断全空（追加额度的集合不含在途收款与开户类），并让
+///   观察现金 >= 未支出占用 + 隔离增量 + 自有 + 补偿 + 预留；预留是在途拍卖 COD 的面额加已断链
+///   寄售成交的付款面额，这些可能已付的现金不会被当成新额度。
+/// - 在途拍卖 COD 的预留条目合计不得超过预留；只有追加额度会在这些条目之上写来源，其余模式
+///   带着条目写来源一律拒绝（按现有阻断规则不会出现，出现即失败关闭）。
 /// - 零额复核只在预览阻断全空、且容量足够时才写入隔离增量（与修复前能提交的零额对账写入相同）；
 ///   否则退回纯状态复核，不写来源、不动任何分配，未写的增量记入审计。
 /// - 结构类阻断（未知占用、账户结构冲突）对任何模式都失败关闭。
@@ -119,6 +123,14 @@ fn plan(
     if command.compensation_credits > preview.unfunded_compensation {
         return Err(FundingError::Invalid);
     }
+    let reserved_faces = preview
+        .collection_reserve_lots
+        .iter()
+        .try_fold(0i64, |sum, item| sum.checked_add(item.face_amount))
+        .ok_or(FundingError::Invalid)?;
+    if reserved_faces > preview.collection_reserve {
+        return Err(FundingError::Invalid);
+    }
     let fits = funding_reconciliation_capacity(
         SettlementAmount::new(observed_credits).map_err(invalid)?,
         SettlementAmount::new(preview.allocated_local).map_err(invalid)?,
@@ -133,6 +145,9 @@ fn plan(
         Mode::Open | Mode::AddFunds => true,
         Mode::Reverify => fits && preview.blockers.is_empty() && preview.isolated_liabilities > 0,
     };
+    if write && mode != Mode::AddFunds && !preview.collection_reserve_lots.is_empty() {
+        return Err(FundingError::Unproven);
+    }
     let isolation = if write { preview.isolated_liabilities } else { 0 };
     let amount = isolation
         .checked_add(command.proprietary_credits)
@@ -277,6 +292,14 @@ async fn apply(
             issue(tx, &command.expected_uid, &mutation, source_id, target, amount).await?;
         }
     }
+    let reserved: &[FundingCollectionReserveItem] = match (plan.mode, source_id) {
+        (Mode::AddFunds, Some(source_id)) => {
+            let items = &preview.collection_reserve_lots;
+            record_collection_reserves(tx, &command.expected_uid, source_id, items).await?;
+            items
+        }
+        _ => &[],
+    };
     crate::validate_mail_evidence_time(tx, evidence).await.map_err(evidence_error)?;
     let version: i64 = sqlx::query_scalar(
         r#"UPDATE public.settlement_funding_accounts
@@ -304,6 +327,7 @@ async fn apply(
         "command": command,
         "mode": plan.mode.as_str(),
         "collection_reserve": preview.collection_reserve,
+        "collection_reserve_items": reserved,
         "deferred_isolation": plan.deferred_isolation,
         "suppressed_blockers": plan.suppressed_blockers,
         "evidence": {
@@ -339,6 +363,7 @@ async fn apply(
             "isolated_liabilities": preview.isolated_liabilities,
             "deferred_isolation": plan.deferred_isolation,
             "collection_reserve": preview.collection_reserve,
+            "collection_reserve_items": reserved,
             "suppressed_blockers": plan.suppressed_blockers,
             "proprietary_credits": command.proprietary_credits,
             "compensation_credits": command.compensation_credits,
@@ -347,6 +372,47 @@ async fn apply(
     )
     .await?;
     Ok(result)
+}
+
+/// 把追加额度为在途拍卖 COD 预留的面额逐笔写成只追加事实，与新来源同事务（不变量 3、8）。
+///
+/// 保护的不变量（2、6）：COD 实收的寄出边界只对有这条事实的 (来源, 付款, 派发, 寄出时刻, 面额)
+/// 放行。寄出时刻由服务端从已锁定的投递行复制（`lock_funding_liabilities` 持有义务、投递与履约的
+/// 行锁直到提交），不经预览 JSON 往返；插入守卫再核对来源、义务、当前派发、面额与未入账。定位
+/// 不到恰好一行时整笔回滚，不写出“有来源、缺预留”的半截状态。
+async fn record_collection_reserves(
+    tx: &mut Transaction<'_, Postgres>,
+    uid: &str,
+    source_id: uuid::Uuid,
+    items: &[FundingCollectionReserveItem],
+) -> Result<(), FundingError> {
+    for item in items {
+        let inserted = sqlx::query(
+            r#"INSERT INTO public.settlement_funding_collection_reserves
+                   (source_id, uid, payment_obligation_id, delivery_id, sending_at, face_amount)
+               SELECT $1, $2, payment.id, delivery.id, delivery.sending_at, $5
+               FROM public.settlement_obligations AS payment
+               JOIN public.settlement_obligation_fulfillments AS fulfillment
+                 ON fulfillment.obligation_id = payment.id
+               JOIN public.deliveries AS delivery ON delivery.id = fulfillment.delivery_id
+               WHERE payment.id = $3
+                 AND delivery.id = $4
+                 AND delivery.sending_at IS NOT NULL"#,
+        )
+        .bind(source_id)
+        .bind(uid)
+        .bind(item.payment_obligation_id)
+        .bind(item.delivery_id)
+        .bind(item.face_amount)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+        if inserted != 1 {
+            return Err(FundingError::Unproven);
+        }
+    }
+    Ok(())
 }
 
 /// 观察现金低于未支出占用：提交冻结并留下命令与审计（不变量 3、6、8），在任何阻断判断之前。
@@ -463,7 +529,8 @@ async fn append_audit(
 #[cfg(test)]
 mod tests {
     use auction_application::settlement::{
-        FundingBlocks, FundingCashFloor, FundingError, FundingPreview, FundingReconciliationCommand,
+        FundingBlocks, FundingCashFloor, FundingCollectionReserveItem, FundingError,
+        FundingPreview, FundingReconciliationCommand,
     };
     use uuid::Uuid;
 
@@ -492,7 +559,8 @@ mod tests {
         }
     }
 
-    /// 预览：`open` 是全集，另两个集合按类别表给出；预留只在存在在途收款时非零。
+    /// 预览：`open` 是全集，另两个集合按类别表给出；预留只在存在在途收款时非零。在途拍卖 COD 的
+    /// 类型化条目由各用例用 `in_flight_lot` 另行填入。
     fn preview(
         open: &[&str],
         add_funds: &[&str],
@@ -510,10 +578,20 @@ mod tests {
             blockers: owned(open),
             blocks: FundingBlocks { add_funds: owned(add_funds), reverify: owned(reverify) },
             collection_reserve: reserve,
+            collection_reserve_lots: Vec::new(),
             notices: Vec::new(),
             cash_floor: FundingCashFloor::default(),
             facts: serde_json::Value::Null,
             digest: [0; 32],
+        }
+    }
+
+    fn in_flight_lot(face_amount: i64) -> FundingCollectionReserveItem {
+        FundingCollectionReserveItem {
+            lot_id: Uuid::from_u128(1),
+            payment_obligation_id: Uuid::from_u128(2),
+            delivery_id: Uuid::from_u128(3),
+            face_amount,
         }
     }
 
@@ -566,9 +644,9 @@ mod tests {
         assert_eq!((held.amount, held.deferred_isolation), (0, ISOLATED));
     }
 
-    /// 追加额度：有效阻断全空时，现金须覆盖 占用 + 隔离 + 自有 + 补偿 + 预留（已断链寄售成交的
-    /// 付款面额）。已外发未入账的拍卖 COD 在预览的追加额度集合里，照常挡住追加；只有开户类
-    /// （不在该集合里）被压下并记入审计。
+    /// 追加额度：有效阻断全空时，现金须覆盖 占用 + 隔离 + 自有 + 补偿 + 预留。已外发未入账的拍卖
+    /// COD 不在预览的追加额度集合里：它不挡追加，但面额计入预留，容量须覆盖；它与开户类一样被
+    /// 压下并记入审计。
     #[test]
     fn add_funds_requires_clear_blockers_and_covers_the_reserve() {
         let reserved = preview(&[], &[], &[], RESERVE);
@@ -590,13 +668,18 @@ mod tests {
             matches!(plan(&command(0, 5), &reserved, true, 1_000_000), Err(FundingError::Invalid)),
             "超过未注资补偿"
         );
-        let in_flight = preview(&[COLLECTION], &[COLLECTION], &[], RESERVE);
+        let mut in_flight = preview(&[COLLECTION], &[], &[], RESERVE);
+        in_flight.collection_reserve_lots = vec![in_flight_lot(RESERVE)];
+        let topped = plan(&command(0, 4), &in_flight, true, floor + 4)
+            .expect("在途收款不在 add_funds 里，容量覆盖预留即可");
+        assert_eq!((topped.mode, topped.amount), (Mode::AddFunds, ISOLATED + 4));
+        assert_eq!(topped.suppressed_blockers, [COLLECTION]);
         assert!(
             matches!(
-                plan(&command(0, 4), &in_flight, true, 1_000_000),
-                Err(FundingError::Unproven)
+                plan(&command(0, 4), &in_flight, true, floor + 3),
+                Err(FundingError::Unavailable)
             ),
-            "在途收款挡追加"
+            "容量须覆盖在途收款的预留"
         );
         let proof = preview(&[PROOF], &[PROOF], &[], RESERVE);
         assert!(
@@ -607,6 +690,33 @@ mod tests {
         let passed =
             plan(&command(0, 4), &opening, true, ALLOCATED + ISOLATED + 4).expect("不在集合里");
         assert_eq!(passed.suppressed_blockers, [OPENING]);
+    }
+
+    /// 预留条目与预留合计、对账模式不一致时失败关闭：条目合计大于预留是无效快照；只有追加额度
+    /// 可以在条目之上写来源。
+    #[test]
+    fn reserve_items_must_fit_the_reserve_and_only_add_funds_writes_over_them() {
+        let mut inflated = preview(&[COLLECTION], &[], &[], RESERVE);
+        inflated.collection_reserve_lots = vec![in_flight_lot(RESERVE), in_flight_lot(1)];
+        assert!(
+            matches!(plan(&command(0, 4), &inflated, true, 1_000_000), Err(FundingError::Invalid)),
+            "条目合计大于预留"
+        );
+        // 按阻断规则不会出现的组合：阻断全空却带着预留条目。
+        let mut stray = preview(&[], &[], &[], RESERVE);
+        stray.collection_reserve_lots = vec![in_flight_lot(RESERVE)];
+        assert!(
+            matches!(plan(&command(0, 0), &stray, true, 1_000_000), Err(FundingError::Unproven)),
+            "零额复核带预留条目写来源"
+        );
+        assert!(
+            matches!(plan(&command(0, 0), &stray, false, 1_000_000), Err(FundingError::Unproven)),
+            "首次开户带预留条目写来源"
+        );
+        // 零额复核不写来源时不受影响。
+        let kept = plan(&command(0, 0), &stray, true, ALLOCATED).expect("纯复核");
+        assert_eq!((kept.amount, kept.deferred_isolation), (0, ISOLATED));
+        assert!(plan(&command(0, 4), &stray, true, 1_000_000).is_ok(), "追加额度");
     }
 
     /// 首次开户看全集：任何一项都挡；全空时零额度也建立边界（由调用方写来源）。

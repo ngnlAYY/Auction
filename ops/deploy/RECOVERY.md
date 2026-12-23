@@ -321,6 +321,17 @@ ROLLBACK;
 
 换回前把三角色共用 common 的 `[readiness] migration_compatibility_mode` 设为 `"compatible"`（启动快照，不由 runtime 覆盖，修改需重启）；默认 shadow 在数据库超前时不会就绪。替换角色程序并保留新版 CLI 与数据库，分体用新版 CLI `service start`（已确认无待执行迁移），合并正常启动旧 supervisor。记录版本、E/D、区间、模式与启动结果；只有部署回同版程序后才恢复 shadow，旧程序面对超前数据库时恢复 strict/shadow 会按设计撤销就绪。
 
+跨过迁移 `000176`（compatible）换回不认识收款预留表的旧程序前，先在只读事务里清点“已预留未入账”的付款：
+
+```sql
+SELECT r.*
+FROM public.settlement_funding_collection_reserves r
+WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_receipts x
+                  WHERE x.payment_obligation_id = r.payment_obligation_id);
+```
+
+有行时，这些在途 COD 在旧程序上被实收的寄出边界拒绝入账（`funding_receipt_send_before_boundary`，失败关闭，不会重复计入），卖方货款或异世界交付随之停住；升回新程序后照常入账。能等则先等它们入账或收口再回退，不能等则把清单交给维护者跟进，不要手工改写来源或预留行。
+
 平时保持迁移 shadow。日志 target `auction::storage::migration_readiness` 只输出 class、E/D 与两个判定布尔值；`auction_readiness_migration_shadow_mismatch_total{class}` 只允许 `compatible_ahead` 预期差异，分支覆盖见 `auction_readiness_migration_checks_total{branch}`。无样本不能证明超前分支已验证；切换由用户审阅，不自动开启 compatible。兼容放宽不授权旧 CLI 迁移、备份、恢复或盘点未来 schema；需要恢复数据库时继续走完整恢复流程。
 
 ### 安装中途失败的手工换回

@@ -111,13 +111,27 @@ pub struct FundingPreview {
     /// 已有账户按命令意图分别适用的阻断集合，都是 `blockers` 的子集。
     pub blocks: FundingBlocks,
     /// 追加额度时须从观察现金中先扣除的在途收款面额：外发未入账的拍卖 COD 与已断链寄售成交的
-    /// 付款面额；取面额上界，不区分买家是否已付。
+    /// 付款面额；取面额上界，不区分买家是否已付。拍卖 COD 的部分在追加额度提交时逐笔预留并登记
+    /// （见 `collection_reserve_lots`）。
     pub collection_reserve: i64,
+    /// 计入 `collection_reserve` 的在途拍卖 COD，按 `lot_id` 排序；追加额度提交时逐条写成收款预留
+    /// 事实，COD 实收的寄出边界只对有这条事实的付款放行。
+    pub collection_reserve_lots: Vec<FundingCollectionReserveItem>,
     /// 仅提示，不阻断任何模式。
     pub notices: Vec<String>,
     pub cash_floor: FundingCashFloor,
     pub facts: serde_json::Value,
     pub digest: [u8; 32],
+}
+
+/// 追加额度为一笔在途拍卖 COD 预留的面额：付款义务、它的当前派发与冻结载荷的 COD 面额。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundingCollectionReserveItem {
+    pub lot_id: Uuid,
+    pub payment_obligation_id: Uuid,
+    pub delivery_id: Uuid,
+    /// 付款义务的 `amount + carrier_credit`，等于冻结载荷的 `cod`。
+    pub face_amount: i64,
 }
 
 /// 已有账户的对账按命令意图分别适用的阻断集合；首次开户仍看 [`FundingPreview::blockers`] 全集。
@@ -134,7 +148,8 @@ pub struct FundingBlocks {
 pub struct FundingCashFloor {
     /// 零额复核：未支出占用合计。
     pub reverify: i64,
-    /// 追加额度的基数：未支出占用、隔离增量与在途收款预留之和。
+    /// 追加额度的基数：未支出占用、隔离增量与在途收款预留之和（预留含全部已外发未入账拍卖 COD 的
+    /// 面额，买家尚未付款的也计入）。
     pub add_funds_base: i64,
 }
 

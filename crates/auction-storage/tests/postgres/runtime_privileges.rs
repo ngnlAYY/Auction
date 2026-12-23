@@ -14,7 +14,7 @@ use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 迁移以触发器保护的只追加表（抽样覆盖竞价、审计、结算、资金、投递证明、开关事实、通知模板修订、
 /// 结算退件证据以及 000155 收口的 12 张只追加命令/资金分录与收据表）。
-const APPEND_ONLY_TABLES: [&str; 25] = [
+const APPEND_ONLY_TABLES: [&str; 26] = [
     "audit_records",
     "bids",
     "auction_settlements",
@@ -38,6 +38,7 @@ const APPEND_ONLY_TABLES: [&str; 25] = [
     "user_mail_commands",
     "settlement_funding_entries",
     "settlement_funding_receipts",
+    "settlement_funding_collection_reserves",
     "feedback_submissions",
     "feedback_dispositions",
 ];
@@ -45,7 +46,7 @@ const APPEND_ONLY_TABLES: [&str; 25] = [
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// 授权链上的全部入口：公开入口与逐版改名得到的前驱；都必须只允许 owner 执行。
-const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 17] = [
+const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 18] = [
     "public.apply_auction_runtime_privileges()",
     "public.apply_auction_runtime_privileges_000117()",
     "public.apply_auction_runtime_privileges_000122()",
@@ -63,6 +64,7 @@ const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 17] = [
     "public.apply_auction_runtime_privileges_000163()",
     "public.apply_auction_runtime_privileges_000165()",
     "public.apply_auction_runtime_privileges_000172()",
+    "public.apply_auction_runtime_privileges_000175()",
 ];
 
 /// 执行一条语句并返回数据库错误码；成功返回 `None`。

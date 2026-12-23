@@ -1,5 +1,5 @@
-//! 资金对账三种模式的 PostgreSQL 18 用例：零额复核与解冻、追加额度时的在途收款预留、阻断全空时
-//! 与修复前一致的写入。
+//! 资金对账三种模式的 PostgreSQL 18 用例：零额复核与解冻、追加额度时在途收款的逐笔预留与登记、
+//! 阻断全空时与修复前一致的写入。
 //!
 //! 成交、结算明细、恢复记录与履约行用 SQL 造合法前置状态（生产结算写入的形状）；开户与对账、付款
 //! 投递的 prepare/activate、发送围栏（载体走现金门）、实收 `satisfy_collected`、冻结与预览全部走
@@ -17,12 +17,12 @@ use auction_application::delivery::{
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
-    FundingCashGate, FundingCommitOutcome, FundingPreview, FundingReconciliationCommand,
-    FundingReconciliationReader, FundingReconciliationResult, FundingReconciliationWriter,
-    INTERNAL_EVIDENCE_PROTOCOL, InternalEvidencePurpose, MailAccountEvidenceBinding,
-    MailRuntimeBinding, SettlementDeliveryPreparation, SettlementFulfillmentClaim,
-    SettlementFulfillmentProof, SettlementFulfillmentStore, SettlementInternalCommand,
-    SettlementInternalCommitOutcome, SettlementInternalEvidenceSnapshot,
+    FundingCashGate, FundingCollectionReserveItem, FundingCommitOutcome, FundingPreview,
+    FundingReconciliationCommand, FundingReconciliationReader, FundingReconciliationResult,
+    FundingReconciliationWriter, INTERNAL_EVIDENCE_PROTOCOL, InternalEvidencePurpose,
+    MailAccountEvidenceBinding, MailRuntimeBinding, SettlementDeliveryPreparation,
+    SettlementFulfillmentClaim, SettlementFulfillmentProof, SettlementFulfillmentStore,
+    SettlementInternalCommand, SettlementInternalCommitOutcome, SettlementInternalEvidenceSnapshot,
     SettlementInternalFulfillmentStore, VerifiedMailSentCollectionObservation,
     VerifiedMainCashObservation, canonical_settlement_fulfillment_subject,
 };
@@ -37,6 +37,7 @@ use crate::support::fixtures::{historic_policy, seed_user};
 use crate::support::query_ext::{FetchExt, RunExt};
 use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
 
+mod collection_reserve;
 mod compensation_short;
 mod frozen_cod;
 mod modes;
@@ -337,6 +338,18 @@ async fn claim_obligation(store: &DatabaseStore, obligation: Uuid) -> Settlement
     .expect("目标履约可被领取")
 }
 
+/// 模拟时间推进：让全部履约领取租约到期。同一库内有多笔成交时，一次 `claim_due` 会把到期的履约
+/// 一并领走，后续按义务取 claim 前先让这些租约到期，代替等待 Worker 的下一轮领取。
+async fn expire_claims(pool: &PgPool) {
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET claim_expires_at = claimed_at + interval '1 microsecond'
+         WHERE claimed_at IS NOT NULL AND claim_expires_at IS NOT NULL",
+    )
+    .run(pool, "模拟履约租约到期")
+    .await;
+}
+
 /// 经履约端口 prepare/activate 出投递。
 async fn dispatch(store: &DatabaseStore, obligation: Uuid, payload: Value) -> Uuid {
     let claim = claim_obligation(store, obligation).await;
@@ -427,6 +440,13 @@ async fn send_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale: 
 
 /// 付款投递过发送围栏：main COD 直接进入 sending，载体的 1C 走现金门（占用转为在途）。
 async fn start_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale: &Sale) -> Sending {
+    let sending = claim_payment(store, env, payment, sale).await;
+    fence_payment(store, env, payment, &sending).await;
+    sending
+}
+
+/// 付款投递经履约端口准备、激活并由投递端口领取，尚未过发送围栏。
+async fn claim_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale: &Sale) -> Sending {
     let cod = BUYER + payment.carrier();
     let payload = match payment {
         Payment::Equipment => json!({
@@ -448,6 +468,18 @@ async fn start_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale:
     };
     let template = payload["template"].clone();
     let delivery = dispatch(store, sale.payment, payload).await;
+    reclaim_payment(store, env, payment, sale, delivery, template).await
+}
+
+/// 领取一条待发的付款投递（首寄或恢复重寄后的同一投递行），并冻结它的发送身份。
+async fn reclaim_payment(
+    store: &DatabaseStore,
+    env: &Env,
+    payment: Payment,
+    sale: &Sale,
+    delivery: Uuid,
+    template: Value,
+) -> Sending {
     let claim = claim_delivery(store, delivery).await;
     let expectation = Arc::new(DeliverySendExpectation {
         world_id: "main".to_owned(),
@@ -455,14 +487,20 @@ async fn start_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale:
         subject: subject(payment, sale.payment),
         body_digest: [0x5a; 32],
         credits: payment.carrier(),
-        cod,
+        cod: BUYER + payment.carrier(),
         equipment_ids: match payment {
             Payment::Equipment => vec![sale.external_equipment.clone()],
             Payment::Carrier => Vec::new(),
         },
         credential: Some(binding(env)),
     });
-    let prepared = DeliveryPreparedExpectation::Send(Arc::clone(&expectation));
+    Sending { claim, expectation, template }
+}
+
+/// 已领取的付款投递过发送围栏。
+async fn fence_payment(store: &DatabaseStore, env: &Env, payment: Payment, sending: &Sending) {
+    let claim = &sending.claim;
+    let prepared = DeliveryPreparedExpectation::Send(Arc::clone(&sending.expectation));
     let outcome = match payment {
         Payment::Equipment => {
             store.start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared)).await
@@ -493,7 +531,6 @@ async fn start_payment(store: &DatabaseStore, env: &Env, payment: Payment, sale:
     }
     .expect("发送围栏确定完成");
     assert_matches!(outcome, DeliveryFenceOutcome::Sending, "付款投递进入 sending");
-    Sending { claim, expectation, template }
 }
 
 /// 以 Sent 证明收口已起写的付款投递。
@@ -692,6 +729,68 @@ async fn booking(pool: &PgPool, sale: &Sale) -> (String, i64, i64) {
     .bind(sale.payment)
     .bind(sale.lot)
     .one(pool, "读取入账事实")
+    .await
+}
+
+/// 收款预留事实：(来源, 付款义务, 投递, 寄出时刻, 面额)，按来源建立时刻与付款义务排序。
+async fn reserves(pool: &PgPool) -> Vec<(Uuid, Uuid, Uuid, Timestamp, i64)> {
+    sqlx::query_as(
+        "SELECT r.source_id, r.payment_obligation_id, r.delivery_id, r.sending_at, r.face_amount
+         FROM public.settlement_funding_collection_reserves r
+         JOIN public.settlement_funding_sources s ON s.id = r.source_id
+         ORDER BY s.created_at, r.payment_obligation_id",
+    )
+    .all(pool, "读取收款预留事实")
+    .await
+}
+
+/// 付款义务当前派发的投递与寄出时刻。
+async fn payment_delivery(pool: &PgPool, payment: Uuid) -> (Uuid, Option<Timestamp>) {
+    sqlx::query_as(
+        "SELECT d.id, d.sending_at
+         FROM public.settlement_obligation_fulfillments f
+         JOIN public.deliveries d ON d.id = f.delivery_id
+         WHERE f.obligation_id = $1",
+    )
+    .bind(payment)
+    .one(pool, "读取付款投递")
+    .await
+}
+
+/// 追加额度应为这笔在途付款登记的预留条目。
+async fn reserve_item(
+    pool: &PgPool,
+    payment: Payment,
+    sale: &Sale,
+) -> FundingCollectionReserveItem {
+    FundingCollectionReserveItem {
+        lot_id: sale.lot,
+        payment_obligation_id: sale.payment,
+        delivery_id: payment_delivery(pool, sale.payment).await.0,
+        face_amount: BUYER + payment.carrier(),
+    }
+}
+
+/// 付款邮件是否晚于“无预留边界”寄出（实收入账的前提）：边界是没有为这笔付款的当前派发登记预留的
+/// opening 来源中最晚的建立时刻。
+async fn sent_after_boundary(pool: &PgPool, payment: Uuid) -> bool {
+    sqlx::query_scalar(
+        "SELECT d.sending_at > (
+             SELECT max(s.created_at) FROM public.settlement_funding_sources s
+             WHERE s.uid = $2 AND s.kind = 'reconciliation'
+               AND NOT EXISTS (
+                   SELECT 1 FROM public.settlement_funding_collection_reserves r
+                   WHERE r.source_id = s.id AND r.payment_obligation_id = o.id
+                     AND r.delivery_id = d.id AND r.sending_at = d.sending_at
+                     AND r.face_amount = o.amount + o.carrier_credit))
+         FROM public.settlement_obligations o
+         JOIN public.settlement_obligation_fulfillments f ON f.obligation_id = o.id
+         JOIN public.deliveries d ON d.id = f.delivery_id
+         WHERE o.id = $1",
+    )
+    .bind(payment)
+    .bind(UID)
+    .one(pool, "比较寄出时刻与无预留边界")
     .await
 }
 
