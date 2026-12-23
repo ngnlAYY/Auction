@@ -86,7 +86,7 @@ fn credential_error(error: AdminCredentialError) -> Response {
         AdminCredentialError::Conflict | AdminCredentialError::CommandConflict => api_response(
             StatusCode::CONFLICT,
             "credential_conflict",
-            "同类 active Cookie、凭据标签、指纹或命令负载与当前记录冲突",
+            "同类 active Cookie、凭据标签、指纹或命令负载与当前记录冲突，或改名时仍有使用该凭据当前版本的未收口投递",
         ),
         AdminCredentialError::VersionConflict { .. } => api_response(
             StatusCode::CONFLICT,

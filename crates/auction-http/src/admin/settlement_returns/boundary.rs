@@ -94,7 +94,7 @@ fn business_error(error: SettlementReturnError) -> Response {
         SettlementReturnError::ObligationIneligible => (
             StatusCode::CONFLICT,
             "settlement_return_obligation_ineligible",
-            "原结算义务已不可补寄",
+            "原结算义务已不可补寄，或未完成恢复记录的买家退款不能留箱",
         ),
         SettlementReturnError::SendUnresolved => (
             StatusCode::CONFLICT,

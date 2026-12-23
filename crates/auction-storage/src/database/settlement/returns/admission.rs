@@ -97,6 +97,10 @@ pub(super) async fn admission_facts(
     // 再次领回的机器证明只对结果未知的案件有意义；其他状态不读事件历史。
     let take_retry_proven = case.status == SettlementReturnCaseStatus::TakeUnknown
         && take_retry_proven(tx, case.return_mail_id).await?;
+    let recovery_refund_open = match case.obligation_id {
+        Some(obligation_id) => recovery_refund_open(tx, obligation_id).await?,
+        None => false,
+    };
     let resends_used = match fulfillment.as_ref() {
         Some(fulfillment) => {
             let completed_resends = fulfillment
@@ -123,9 +127,33 @@ pub(super) async fn admission_facts(
             resend_limit,
             take_proven,
             take_retry_proven,
+            recovery_refund_open,
         },
         fulfillment,
     })
+}
+
+/// 义务是否为某条已确认收回装备（`resolution = 'equipment_recovered'`）且尚未完成的恢复记录的
+/// 买方退款义务。这样的恢复记录只凭退款履约 `satisfied` 或退款退件领回代管完成；留箱结案两者都
+/// 不成立，所以这类退件的留箱由领域准入拒绝（不变量 6）。按“未完成”而不是“退款阶段”判定：重挂
+/// 受阻时退款可以先于重挂寄出，恢复记录此时仍在 `relist_pending`，之后才进入 `refunding`。恢复
+/// 记录完成之后的退件，以及没有收回结论的历史成交（未注资旧 lot 的退款留箱）不受限——它们的
+/// 恢复记录不等这笔退款。
+async fn recovery_refund_open(
+    tx: &mut Transaction<'_, Postgres>,
+    obligation_id: Uuid,
+) -> Result<bool, ReturnTransactionError> {
+    Ok(sqlx::query_scalar(
+        r#"SELECT EXISTS(
+               SELECT 1 FROM public.settlement_recoveries
+               WHERE buyer_refund_obligation_id = $1
+                 AND resolution = 'equipment_recovered'
+                 AND stage <> 'completed'
+           )"#,
+    )
+    .bind(obligation_id)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// 现金退件原派发的资金关联：已支出（spent）或本案已返还为 `Funded`；占用过分配（当前指针或

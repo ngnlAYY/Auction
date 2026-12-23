@@ -350,7 +350,7 @@ pub enum SettlementReturnError {
     ProofRequired,
     #[error("补寄次数已达案件冻结上限")]
     ResendLimit,
-    #[error("原结算义务已不可补寄")]
+    #[error("原结算义务已不可补寄，或未完成恢复记录的买家退款不能留箱")]
     ObligationIneligible,
     #[error("原派发的发送结果未核实，须先经 Sent 证明收口原发送")]
     SendUnresolved,

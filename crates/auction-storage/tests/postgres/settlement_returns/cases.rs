@@ -6,7 +6,9 @@
 //! - 精确领回证明只消费一次：现金由 spent 恢复为 available（金额 M，不是 2M），返还事实唯一绑定
 //!   入站与 Take；补寄沿用原义务、换新派发，旧派发仍受资金保护；
 //! - 代管与留箱结案保留原权利人责任，偿付只计一次代管负债，余额早于领回证明时结论未知；
-//! - 事实表只追加，运行账号只能 INSERT。
+//! - 事实表只追加，运行账号只能 INSERT；
+//! - 已确认收回装备、尚未完成的恢复记录的买方退款退件不能留箱结案（留箱后恢复记录再无事实可
+//!   完成），领回代管不受影响；恢复记录完成后的退件与普通结算退件的留箱不变。
 //!
 //! Take 的外部执行以直接 SQL 模拟终态，其余推进经存储端口。
 
@@ -26,6 +28,7 @@ use uuid::Uuid;
 
 use super::flows::{PAYOUT, returned_payout, returned_payout_with_credits, seed_spent_payout};
 use super::{evidence, insert_inbound, insert_sent_fulfillment, take_delivery};
+use crate::recovery_confirm::fixture::{SaleSpec, insert_reclaiming_sale};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
 use crate::support::query_ext::{FetchExt, RunExt};
@@ -572,4 +575,155 @@ async fn postgres_return_take_unknown_never_restores_funds() {
         };
         assert!(DeliveryAdminPort::execute(&store, command).await.is_err(), "{action:?} 必须拒绝");
     }
+}
+
+/// 留箱命令数与案件、退款履约的当前状态。
+async fn inbox_attempt_state(
+    pool: &PgPool,
+    case: Uuid,
+    refund: Uuid,
+) -> (i64, String, i64, String) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM public.settlement_return_commands WHERE return_mail_id = $1),
+                c.status, c.case_version, f.execution_state
+         FROM public.settlement_return_cases AS c
+         JOIN public.settlement_obligation_fulfillments AS f ON f.obligation_id = $2
+         WHERE c.return_mail_id = $1",
+    )
+    .bind(case)
+    .bind(refund)
+    .one(pool, "读取留箱尝试后的状态")
+    .await
+}
+
+/// 恢复记录已确认收回装备、尚未完成（退款阶段，或重挂受阻而仍在待重挂）时退款被系统退回：留箱
+/// 结案被拒且不在允许动作里，什么都不写；领回代管仍可用。恢复记录完成后同一案件的留箱照常成立，
+/// 普通结算退件（卖方货款）的留箱不受影响。
+#[tokio::test]
+async fn postgres_recovery_refund_return_rejects_inbox_closure_until_recovery_completes() {
+    let (_database, owner, store) = support::TestDatabase::owner_runtime().await;
+    let (owner_pool, pool) = (owner.postgres_pool(), store.postgres_pool());
+    let sale = insert_reclaiming_sale(
+        owner_pool,
+        SaleSpec {
+            world: "isekai",
+            sequence: 7_500_061,
+            cod_return_count: 0,
+            cod_return_limit: 3,
+            blacklist_satisfied: false,
+        },
+    )
+    .await;
+    // 与确认 equipment_recovered 之后的生产形态一致：恢复记录进入退款阶段，或有退款被激活并寄出。
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET stage = 'refunding', resolution = 'equipment_recovered',
+             state_version = state_version + 1, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(sale.recovery_id)
+    .run(owner_pool, "恢复记录进入退款阶段")
+    .await;
+    sqlx::query("DELETE FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1")
+        .bind(sale.refund)
+        .run(owner_pool, "移除尚未开始的退款履约")
+        .await;
+    let (minute, _) = settlement_minute();
+    let refund_delivery = insert_sent_fulfillment(
+        owner_pool,
+        sale.refund,
+        "settlement_buyer_refund",
+        100,
+        minute + Duration::minutes(50),
+        "enqueued",
+    )
+    .await;
+    let case = insert_inbound(
+        owner_pool,
+        "992061",
+        minute + Duration::minutes(80),
+        Some(("MoogleMail", format!("[RTS] Auction buyer refund [{}]", sale.refund))),
+        evidence(sale.refund, 100, &[]),
+    )
+    .await;
+    let consumed = store
+        .consume_due_settlement_return(Timestamp::now())
+        .await
+        .expect("消费退件")
+        .expect("必须领取到退件");
+    assert_eq!((consumed.return_mail_id, consumed.delivery_id), (case, Some(refund_delivery)));
+    let before = inbox_attempt_state(pool, case, sale.refund).await;
+    assert_eq!((before.0, before.1.as_str(), before.2), (0, "awaiting_decision", 1));
+
+    let detail = store.settlement_return_detail(case).await.expect("退款退件详情");
+    assert!(
+        !detail.allowed_actions.contains(&SettlementReturnAction::CloseInbox)
+            && detail.allowed_actions.contains(&SettlementReturnAction::ReclaimAndHold),
+        "{:?}",
+        detail.allowed_actions
+    );
+    assert!(detail.blockers.contains(&(
+        SettlementReturnAction::CloseInbox,
+        auction_domain::SettlementReturnBlocker::ObligationIneligible
+    )));
+    assert_eq!(
+        business(
+            handle(&store, Uuid::new_v4(), case, 1, SettlementReturnAction::CloseInbox)
+                .await
+                .expect_err("未完成恢复记录的退款不能留箱")
+        ),
+        SettlementReturnError::ObligationIneligible
+    );
+    assert_eq!(inbox_attempt_state(pool, case, sale.refund).await, before, "拒绝不留任何写入");
+    let stage: String =
+        sqlx::query_scalar("SELECT stage FROM public.settlement_recoveries WHERE id = $1")
+            .bind(sale.recovery_id)
+            .one(pool, "读取恢复阶段")
+            .await;
+    assert_eq!(stage, "refunding");
+
+    // 重挂受阻时退款先于重挂寄出，恢复记录仍在待重挂：同样不能留箱。
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET stage = 'relist_pending', state_version = state_version + 1, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(sale.recovery_id)
+    .run(owner_pool, "恢复记录停在待重挂")
+    .await;
+    assert_eq!(
+        business(
+            handle(&store, Uuid::new_v4(), case, 1, SettlementReturnAction::CloseInbox)
+                .await
+                .expect_err("待重挂期间的退款同样不能留箱")
+        ),
+        SettlementReturnError::ObligationIneligible
+    );
+    assert_eq!(inbox_attempt_state(pool, case, sale.refund).await, before);
+
+    // 恢复记录完成后（例如此前一封退款退件已领回代管）不再限制留箱。
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET stage = 'completed', completed_at = now(), state_version = state_version + 1,
+             updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(sale.recovery_id)
+    .run(owner_pool, "恢复记录完成")
+    .await;
+    let detail = store.settlement_return_detail(case).await.expect("完成后的详情");
+    assert!(detail.allowed_actions.contains(&SettlementReturnAction::CloseInbox));
+    let closed = handle(&store, Uuid::new_v4(), case, 1, SettlementReturnAction::CloseInbox)
+        .await
+        .expect("恢复记录完成后可以留箱");
+    assert_eq!(closed.status, SettlementReturnCaseStatus::InboxClosed);
+
+    // 普通结算退件（卖方货款）：留箱不变。
+    let payout = returned_payout(&store, 7_500_062, "992062").await;
+    let detail = store.settlement_return_detail(payout.case).await.expect("货款退件详情");
+    assert!(detail.allowed_actions.contains(&SettlementReturnAction::CloseInbox));
+    let closed = handle(&store, Uuid::new_v4(), payout.case, 1, SettlementReturnAction::CloseInbox)
+        .await
+        .expect("货款退件留箱");
+    assert_eq!(closed.status, SettlementReturnCaseStatus::InboxClosed);
 }
