@@ -224,8 +224,12 @@ pub(super) async fn attach_loops(
     let owners: Arc<dyn LegacyAuctionOwnerResolver> = store.clone();
     let reader = Arc::new(WorkerConsignmentRecheckReader::new(mail.gateways.clone(), owners));
     let transport = Arc::new(MoogleMailConsignmentTransport::new(mail.gateways.clone()));
-    let disposition =
-        DispositionMaintenanceService::new(commands.clone(), repository.clone(), transport.clone());
+    let disposition = DispositionMaintenanceService::new(
+        commands.clone(),
+        repository.clone(),
+        transport.clone(),
+        tokio::time::sleep,
+    );
     let quarantine = QuarantineRecheckService::new(commands, repository, reader);
     // 不变量 4、5：[J3]/[J4] 此处装配的 `lease_duration` 传给处置、权利通知与 3 个外写 executor
     // 派生 `lease_until - commit_headroom` 截止；`disposition`/`right_notices`/`dispatch`/

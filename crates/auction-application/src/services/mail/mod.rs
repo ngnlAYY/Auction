@@ -6,6 +6,7 @@ pub(crate) mod observation_fixture;
 pub(crate) mod processing;
 pub(crate) mod user;
 
+pub use maintenance::DispositionDecisionProgress;
 pub use maintenance::{
     ComposeCleanupFailure, ConsignmentDispositionExecution, ConsignmentDispositionProof,
     ConsignmentDispositionRequest, ConsignmentDispositionTransport, ConsignmentNotSent,

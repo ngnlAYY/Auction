@@ -1063,7 +1063,12 @@ async fn postgres_disabled_service_continues_started_disposition() {
     let repository = Arc::new(repository(&database).await);
     let commands = Arc::new(DepositCommandService::from_repository(repository.clone()));
     let transport = Arc::new(CountingTransport::default());
-    let service = DispositionMaintenanceService::new(commands, repository, transport.clone());
+    let service = DispositionMaintenanceService::new(
+        commands,
+        repository,
+        transport.clone(),
+        tokio::time::sleep,
+    );
     let now = auction_time::Timestamp::now();
     let round = service
         .run_once(DispositionRoundRequest {
@@ -1075,7 +1080,8 @@ async fn postgres_disabled_service_continues_started_disposition() {
         .await
         .expect("处置维护");
     assert_eq!(round, DispositionRound::Reconciled);
-    assert_eq!(transport.prepares.load(Ordering::Relaxed), 1, "已开始的工作仍应被领取");
+    // 已起写的工作重领后只按持久事实裁决，不再做写前准备。
+    assert_eq!(transport.prepares.load(Ordering::Relaxed), 0, "已起写的工作不再准备");
     assert_eq!(transport.posts.load(Ordering::Relaxed), 0, "停用后不得新增远端 POST");
     let starts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.mail_disposition_write_starts WHERE work_id=$1",
@@ -1477,8 +1483,12 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
 
     let repo = Arc::new(repository(&database).await);
     let commands = Arc::new(DepositCommandService::from_repository(repo.clone()));
-    let service =
-        DispositionMaintenanceService::new(commands, repo, Arc::new(ExpectedObservationTransport));
+    let service = DispositionMaintenanceService::new(
+        commands,
+        repo,
+        Arc::new(ExpectedObservationTransport),
+        tokio::time::sleep,
+    );
     let now = auction_time::Timestamp::now();
     let round = service
         .run_once(DispositionRoundRequest {
@@ -1523,6 +1533,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
         ret_commands,
         ret_repo,
         Arc::new(ExpectedObservationTransport),
+        tokio::time::sleep,
     );
     let ret_round = ret_service
         .run_once(DispositionRoundRequest {
