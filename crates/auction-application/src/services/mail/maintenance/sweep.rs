@@ -46,6 +46,7 @@ impl MailboxMaintenanceService {
             return Err(repository_error("维护世界无效"));
         }
         check_deadline(deadline)?;
+        let started = Instant::now();
         let mut report = MailboxMaintenanceReport::default();
         let batch = self.store.unproven_sends(world_id, CANDIDATES_PER_SWEEP as i64).await?;
         let sweep_id = Uuid::new_v4();
@@ -69,7 +70,17 @@ impl MailboxMaintenanceService {
             )
             .await?;
         check_deadline(deadline)?;
-        self.clean_compose(world_id, &batch.candidates, deadline, activity, &mut report).await?;
+        // 寄售派发轮只作为草稿匹配的独立候选，不进入上面的 Sent 恢复、重排与游标推进（不变量 4）。
+        let consignment = self.consignment_draft_candidates(world_id, started, deadline).await;
+        self.clean_compose(
+            world_id,
+            &batch.candidates,
+            &consignment,
+            deadline,
+            activity,
+            &mut report,
+        )
+        .await?;
         let slots_left = CANDIDATES_PER_SWEEP.saturating_sub(batch.candidates.len());
         // 补采只用原路径剩下的时间和额度，轮转仍以同一次持久读取为起点（不变量 5）。
         if world_id == "main"
@@ -361,6 +372,7 @@ mod tests {
             Arc, Mutex,
             atomic::{AtomicBool, AtomicUsize, Ordering},
         },
+        task::{Context, Poll, Waker},
         time::Instant,
     };
 
@@ -410,6 +422,9 @@ mod tests {
         /// 未清空的草稿；`None` 表示 compose 已干净。
         dirty_compose: Option<MoogleMailboxComposeState>,
         discard_fails: bool,
+        /// 丢弃成功时的结论；缺省为“页面本来就干净”。
+        discard_outcome: MoogleMailboxDiscard,
+        discard_calls: AtomicUsize,
         /// 收件箱资产观察；缺省为“未返回观察会话”。
         inbox: MoogleMailboxInboxObservation,
         /// 结算退件 Take 的回执观察；缺省为“未返回观察会话”。
@@ -427,6 +442,8 @@ mod tests {
                 reads_fail,
                 dirty_compose: None,
                 discard_fails: false,
+                discard_outcome: MoogleMailboxDiscard::AlreadyClean,
+                discard_calls: AtomicUsize::new(0),
                 inbox: MoogleMailboxInboxObservation { assets: None, observation_credential: None },
                 return_take: MoogleMailboxReturnTakeObservation {
                     outcome: MoogleMailboxReturnTake::Unproven,
@@ -469,12 +486,14 @@ mod tests {
             _world_id: &'a str,
             _expected: &'a MoogleMailboxComposeState,
         ) -> ApplicationFuture<'a, MoogleMailboxDiscard> {
+            self.discard_calls.fetch_add(1, Ordering::SeqCst);
             let discard_fails = self.discard_fails;
+            let outcome = self.discard_outcome;
             Box::pin(async move {
                 if discard_fails {
                     return Err(ApplicationError::CapabilityUnavailable("fixture discard"));
                 }
-                Ok(MoogleMailboxDiscard::AlreadyClean)
+                Ok(outcome)
             })
         }
         fn sent_entries<'a>(
@@ -563,6 +582,12 @@ mod tests {
         write_observations: bool,
         write_sightings: bool,
         observation_attempts: AtomicUsize,
+        /// 停在 sending 的寄售派发轮候选（只用于草稿匹配）。
+        consignment: Vec<MoogleMailboxUnprovenSend>,
+        fence_calls: AtomicUsize,
+        /// 丢弃记录还要失败的次数。
+        record_failures: AtomicUsize,
+        record_calls: AtomicUsize,
     }
     impl FixtureStore {
         fn new(bind_called: Arc<AtomicBool>, fence_granted: bool) -> Self {
@@ -581,6 +606,10 @@ mod tests {
                 write_observations: true,
                 write_sightings: true,
                 observation_attempts: AtomicUsize::new(0),
+                consignment: Vec::new(),
+                fence_calls: AtomicUsize::new(0),
+                record_failures: AtomicUsize::new(0),
+                record_calls: AtomicUsize::new(0),
             }
         }
     }
@@ -648,8 +677,16 @@ mod tests {
             _fencing_version: i64,
             _expectation: Option<&'a DeliverySendExpectation>,
         ) -> ApplicationFuture<'a, bool> {
+            self.fence_calls.fetch_add(1, Ordering::SeqCst);
             let granted = self.fence_granted;
             Box::pin(async move { Ok(granted) })
+        }
+        fn consignment_draft_candidates<'a>(
+            &'a self,
+            _world_id: &'a str,
+            _limit: u32,
+        ) -> ApplicationFuture<'a, Vec<MoogleMailboxUnprovenSend>> {
+            Box::pin(async { Ok(self.consignment.clone()) })
         }
         fn record_sent_observation<'a>(
             &'a self,
@@ -678,7 +715,17 @@ mod tests {
             _fencing_version: i64,
             _observation: Value,
         ) -> ApplicationFuture<'a, ()> {
-            Box::pin(async { Ok(()) })
+            self.record_calls.fetch_add(1, Ordering::SeqCst);
+            let fails = self
+                .record_failures
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+                .is_ok();
+            Box::pin(async move {
+                if fails {
+                    return Err(ApplicationError::CapabilityUnavailable("fixture record"));
+                }
+                Ok(())
+            })
         }
         fn bind_recovered_send<'a>(
             &'a self,
@@ -1176,6 +1223,7 @@ mod tests {
             block_on(service.clean_compose(
                 "main",
                 &[MoogleMailboxSweepCandidate { delivery_id, send: Some(send) }],
+                &[],
                 Instant::now() + std::time::Duration::from_secs(60),
                 &ExternalWriteActivity::default(),
                 &mut report,
@@ -1533,5 +1581,327 @@ mod tests {
             recover_return_take(no_identity, taken(), session).is_empty(),
             "证据缺少系统后缀事实"
         );
+    }
+    /// 计数的排空活动：只统计 `complete`。
+    #[derive(Default)]
+    struct CountingActivity {
+        completed: AtomicUsize,
+    }
+    impl crate::ports::operations::ExternalWriteActivityPort for CountingActivity {
+        fn enter_critical(&self) -> bool {
+            true
+        }
+        fn complete(&self) {
+            self.completed.fetch_add(1, Ordering::SeqCst);
+        }
+        fn poll_cancelled(&self, _context: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+            std::task::Poll::Pending
+        }
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+
+    /// 停在 sending 的寄售原件轮候选与它写到一半的草稿（只附了第一件装备、未设 COD）。
+    fn consignment_round() -> (MoogleMailboxUnprovenSend, MoogleMailboxComposeState) {
+        let mut round = candidate(NoopClock.now(), "");
+        round.fencing_version = 3;
+        round.sending_fencing_version = 3;
+        round.cod = 500;
+        round.send_expectation = Some(DeliverySendExpectation {
+            world_id: "main".to_owned(),
+            recipient: round.recipient.clone(),
+            subject: "fake subject".to_owned(),
+            body_digest: [0xd1; 32],
+            credits: 0,
+            cod: 500,
+            equipment_ids: vec!["41".to_owned(), "42".to_owned()],
+            credential: Some(original_session()),
+        });
+        let draft = MoogleMailboxComposeState {
+            clean: false,
+            recipient: round.recipient.clone(),
+            subject: "fake subject".to_owned(),
+            body: String::new(),
+            credits: 0,
+            cod: Some(0),
+            attachment_count: 1,
+            equipment_ids: vec!["41".to_owned()],
+            body_digest: [0xd1; 32],
+            observation_credential: Some(original_session()),
+        };
+        (round, draft)
+    }
+
+    /// 寄售草稿清理的一次运行：返回维护端、存储、活动计数、重试等待序列与服务。
+    struct ConsignmentCleanup {
+        maintenance: Arc<FixtureMaintenance>,
+        store: Arc<FixtureStore>,
+        activity: Arc<CountingActivity>,
+        waits: Arc<Mutex<Vec<std::time::Duration>>>,
+        service: MailboxMaintenanceService,
+    }
+
+    fn consignment_cleanup(
+        configure: impl FnOnce(&mut FixtureMaintenance, &mut FixtureStore),
+    ) -> ConsignmentCleanup {
+        let (round, draft) = consignment_round();
+        // Sent 列表里有一封同收件人、同主题的邮件：寄售候选若被当作恢复候选就会去绑定它。
+        let mut maintenance = FixtureMaintenance::new(
+            MoogleMailboxSentEntries {
+                entries: vec![MoogleMailboxSentEntry {
+                    external_mail_id: "880001".to_owned(),
+                    recipient: round.recipient.clone(),
+                    subject: "fake subject".to_owned(),
+                    sent_at: round.sending_at,
+                }],
+                covered_from: None,
+                complete: true,
+                page_observation: None,
+            },
+            false,
+        );
+        maintenance.dirty_compose = Some(draft);
+        maintenance.discard_outcome = MoogleMailboxDiscard::Discarded;
+        let mut store = FixtureStore::new(Arc::new(AtomicBool::new(false)), true);
+        store.consignment.push(round);
+        configure(&mut maintenance, &mut store);
+        let maintenance = Arc::new(maintenance);
+        let store = Arc::new(store);
+        let waits = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&waits);
+        let service =
+            MailboxMaintenanceService::new(maintenance.clone(), store.clone(), Arc::new(NoopClock))
+                .with_record_retry_wait(move |delay| {
+                    recorded.lock().expect("等待序列").push(delay);
+                    std::future::ready(())
+                });
+        ConsignmentCleanup {
+            maintenance,
+            store,
+            activity: Arc::new(CountingActivity::default()),
+            waits,
+            service,
+        }
+    }
+
+    impl ConsignmentCleanup {
+        fn sweep(&self) -> Result<MailboxMaintenanceReport, ApplicationError> {
+            block_on(self.service.sweep(
+                "main",
+                Instant::now() + std::time::Duration::from_secs(60),
+                &ExternalWriteActivity::new(self.activity.clone()),
+            ))
+        }
+        fn calls(&self) -> (usize, usize, usize, usize) {
+            (
+                self.store.fence_calls.load(Ordering::SeqCst),
+                self.maintenance.discard_calls.load(Ordering::SeqCst),
+                self.store.record_calls.load(Ordering::SeqCst),
+                self.activity.completed.load(Ordering::SeqCst),
+            )
+        }
+    }
+
+    /// 不变量 1、4：寄售轮的草稿只丢弃一次；记录第一次失败、第二次成功时原样重试，确认后才
+    /// complete。寄售候选只参加草稿匹配，不成为 Sent 恢复、重排或轮转游标的输入。
+    #[test]
+    fn consignment_draft_is_discarded_once_and_its_record_is_retried() {
+        let run = consignment_cleanup(|_, store| store.record_failures = AtomicUsize::new(1));
+        let report = run.sweep().expect("记录重试后成功");
+        assert_eq!(run.calls(), (1, 1, 2, 1), "围栏、丢弃、记录、complete");
+        assert_eq!(*run.waits.lock().expect("等待序列"), [std::time::Duration::from_millis(200)]);
+        assert!(report.discarded && report.compose_clean);
+        assert_eq!((report.compose_matches, report.compose_failure), (1, None));
+        assert_eq!(report.matched_delivery, Some(run.store.consignment[0].delivery_id));
+        assert!(!run.store.bind_called.load(Ordering::SeqCst), "不绑定 Sent");
+        assert!(run.store.take_calls.lock().expect("Take 调用").is_empty(), "不重排");
+        assert_eq!(run.store.regular_attempts.load(Ordering::SeqCst), 0, "不推进轮转游标");
+        assert_eq!((report.sent_candidates, report.sent_recovered), (0, 0));
+    }
+
+    /// 不变量 4：记录 5 次都失败时报告 `record_discard` 并返回错误；不 complete、不再丢弃。
+    #[test]
+    fn consignment_discard_record_exhaustion_is_reported_without_another_discard() {
+        let run =
+            consignment_cleanup(|_, store| store.record_failures = AtomicUsize::new(usize::MAX));
+        let mut report = MailboxMaintenanceReport::default();
+        let outcome = block_on(run.service.clean_compose(
+            "main",
+            &[],
+            &run.store.consignment,
+            Instant::now() + std::time::Duration::from_secs(60),
+            &ExternalWriteActivity::new(run.activity.clone()),
+            &mut report,
+        ));
+        assert!(outcome.is_err(), "重试耗尽照旧返回错误");
+        assert_eq!(report.compose_failure, Some(ComposeCleanupFailure::RecordDiscard));
+        assert_eq!(run.calls(), (1, 1, 5, 0), "围栏、丢弃、记录、complete");
+        assert_eq!(
+            *run.waits.lock().expect("等待序列"),
+            [200, 1_000, 2_000, 4_000].map(std::time::Duration::from_millis)
+        );
+        assert!(run.sweep().is_err(), "整轮同样报错");
+    }
+
+    /// 不变量 4：记录重试期间整轮维护被截止时间取消（调用方 future 被丢弃）时，独立的记录任务仍把
+    /// 重试跑完并自己 complete；不重复丢弃。
+    #[test]
+    fn consignment_discard_record_survives_the_sweep_being_cancelled() {
+        type Task = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
+        let ConsignmentCleanup { maintenance, store, activity, service, .. } =
+            consignment_cleanup(|_, store| store.record_failures = AtomicUsize::new(1));
+        // 重试等待挂起到放行为止，让取消正好落在第一次失败之后的等待里。
+        let held = Arc::new(AtomicBool::new(true));
+        let gate = Arc::clone(&held);
+        // 替身运行方式：任务停在共享槽里，调用方只是轮询它；调用方被丢弃后任务仍可继续驱动。
+        let parked: Arc<Mutex<Option<Task>>> = Arc::default();
+        let slot = Arc::clone(&parked);
+        let service = service
+            .with_record_retry_wait(move |_| {
+                let gate = Arc::clone(&gate);
+                std::future::poll_fn(move |_| {
+                    if gate.load(Ordering::SeqCst) { Poll::Pending } else { Poll::Ready(()) }
+                })
+            })
+            .with_detached_record(move |task| {
+                *slot.lock().expect("任务槽") = Some(task);
+                let slot = Arc::clone(&slot);
+                Box::pin(std::future::poll_fn(move |context| {
+                    let mut parked = slot.lock().expect("任务槽");
+                    let Some(task) = parked.as_mut() else { return Poll::Ready(()) };
+                    let polled = task.as_mut().poll(context);
+                    if polled.is_ready() {
+                        *parked = None;
+                    }
+                    polled
+                }))
+            });
+        let calls = || {
+            (
+                store.fence_calls.load(Ordering::SeqCst),
+                maintenance.discard_calls.load(Ordering::SeqCst),
+                store.record_calls.load(Ordering::SeqCst),
+                activity.completed.load(Ordering::SeqCst),
+            )
+        };
+        let port = ExternalWriteActivity::new(activity.clone());
+        let mut sweep = Box::pin(service.sweep(
+            "main",
+            Instant::now() + std::time::Duration::from_secs(60),
+            &port,
+        ));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(sweep.as_mut().poll(&mut context).is_pending(), "停在重试等待里");
+        assert_eq!(calls(), (1, 1, 1, 0), "围栏、丢弃、记录、complete");
+        // 外层超时：整轮维护的 future 被丢弃。
+        drop(sweep);
+        held.store(false, Ordering::SeqCst);
+        let task = parked.lock().expect("任务槽").take().expect("记录任务仍在");
+        block_on(task);
+        assert_eq!(calls(), (1, 1, 2, 1), "取消后记录仍写入并 complete，不再丢弃");
+    }
+
+    /// 不变量 4、6：本轮剩余预算不足三分之一时不读取寄售候选，于是不取围栏、不丢弃；预算充足时照常。
+    #[test]
+    fn consignment_draft_waits_for_a_sweep_with_enough_budget_left() {
+        let run = consignment_cleanup(|_, _| {});
+        let now = Instant::now();
+        let started = now.checked_sub(std::time::Duration::from_secs(50)).expect("夹具起点");
+        let short = block_on(run.service.consignment_draft_candidates(
+            "main",
+            started,
+            now + std::time::Duration::from_secs(10),
+        ));
+        assert!(short.is_empty(), "剩 10 秒、总预算 60 秒：留给下一轮");
+        let mut report = MailboxMaintenanceReport::default();
+        block_on(run.service.clean_compose(
+            "main",
+            &[],
+            &short,
+            now + std::time::Duration::from_secs(10),
+            &ExternalWriteActivity::new(run.activity.clone()),
+            &mut report,
+        ))
+        .expect("没有候选不是错误");
+        assert_eq!(run.calls(), (0, 0, 0, 0), "不消费围栏");
+        assert_eq!((report.compose_matches, report.compose_clean), (0, false));
+        let enough = block_on(run.service.consignment_draft_candidates(
+            "main",
+            now,
+            now + std::time::Duration::from_secs(60),
+        ));
+        assert_eq!(enough.len(), 1);
+    }
+
+    /// 不变量 4、6：页面本来就干净、丢弃报错或围栏拒绝时不记录（不作废）；匹配不成立时连围栏都不取。
+    #[test]
+    fn consignment_draft_without_a_confirmed_discard_records_nothing() {
+        let clean = consignment_cleanup(|maintenance, _| {
+            maintenance.discard_outcome = MoogleMailboxDiscard::AlreadyClean;
+        });
+        let report = clean.sweep().expect("已干净");
+        assert_eq!(clean.calls(), (1, 1, 0, 1));
+        assert!(report.compose_clean && !report.discarded);
+
+        let failed = consignment_cleanup(|maintenance, _| maintenance.discard_fails = true);
+        let report = failed.sweep().expect("丢弃失败只记入报告");
+        assert_eq!(failed.calls(), (1, 1, 0, 0));
+        assert_eq!(report.compose_failure, Some(ComposeCleanupFailure::DiscardCompose));
+
+        let denied = consignment_cleanup(|_, store| store.fence_granted = false);
+        let report = denied.sweep().expect("围栏拒绝只记入报告");
+        assert_eq!(denied.calls(), (1, 0, 0, 1));
+        assert_eq!(report.compose_failure, Some(ComposeCleanupFailure::FenceDenied));
+
+        // 写信页多出一条未识别的附件：寄售匹配不成立。
+        let extra = consignment_cleanup(|maintenance, _| {
+            maintenance.dirty_compose.as_mut().expect("草稿").attachment_count += 1;
+        });
+        let report = extra.sweep().expect("不匹配");
+        assert_eq!(extra.calls(), (0, 0, 0, 0));
+        assert_eq!((report.compose_matches, report.matched_delivery), (0, None));
+    }
+
+    /// 前缀规则只属于寄售候选：同一冻结身份放在通用候选里匹配不上半成品草稿；通用与寄售各匹配
+    /// 一条时合计为 2，放弃，不取围栏。
+    #[test]
+    fn generic_candidates_get_no_prefix_rule_and_a_double_match_is_abandoned() {
+        let as_generic = consignment_cleanup(|_, store| {
+            let send = store.consignment.pop().expect("寄售候选");
+            store.candidates.push(MoogleMailboxSweepCandidate {
+                delivery_id: send.delivery_id,
+                send: Some(send),
+            });
+        });
+        let report = as_generic.sweep().expect("通用候选不匹配半成品草稿");
+        assert_eq!(report.compose_matches, 0);
+        assert_eq!(as_generic.calls(), (0, 0, 0, 0));
+
+        let double = consignment_cleanup(|maintenance, store| {
+            // 草稿是全量的：既与通用候选全等，也是寄售候选的完整前缀。
+            let draft = maintenance.dirty_compose.as_mut().expect("草稿");
+            draft.equipment_ids = vec!["41".to_owned(), "42".to_owned()];
+            draft.attachment_count = 2;
+            draft.cod = Some(500);
+            let mut generic = store.consignment[0].clone();
+            generic.delivery_id = Uuid::new_v4();
+            store.candidates.push(MoogleMailboxSweepCandidate {
+                delivery_id: generic.delivery_id,
+                send: Some(generic),
+            });
+        });
+        let mut report = MailboxMaintenanceReport::default();
+        block_on(double.service.clean_compose(
+            "main",
+            &double.store.candidates,
+            &double.store.consignment,
+            Instant::now() + std::time::Duration::from_secs(60),
+            &ExternalWriteActivity::new(double.activity.clone()),
+            &mut report,
+        ))
+        .expect("放弃不是错误");
+        assert_eq!((report.compose_matches, report.matched_delivery), (2, None));
+        assert_eq!(double.calls(), (0, 0, 0, 0));
     }
 }

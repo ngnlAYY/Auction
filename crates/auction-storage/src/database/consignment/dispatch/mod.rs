@@ -47,10 +47,6 @@ pub use downstream_round::{
 };
 pub(crate) use first_dispatch::create_first_round_in_tx;
 pub(crate) use void::DISPATCH_VOID_SCHEMA_VERSION;
-#[expect(
-    unused_imports,
-    reason = "草稿丢弃作废入口及其结论类型的调用方（邮箱维护）在同一发布的后续批次接入"
-)]
 pub(crate) use void::{ComposeDiscardRecord, void_after_compose_discard};
 pub(crate) use withdrawal_round::create_withdrawal_round_in_tx;
 pub use work_repository::DispatchWorkRepository;

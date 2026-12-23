@@ -1,4 +1,8 @@
 //! 草稿清理：仅在完整候选唯一匹配后，先持久提交一次性围栏再授权 POST 丢弃。
+//!
+//! 通用候选要求草稿与冻结身份全等；停在 `sending` 的寄售派发轮另走按暂存顺序的前缀匹配
+//! （见 `consignment_draft`）。两类匹配合计恰为一条才继续。只有本次 POST 确认的丢弃才记录结果；
+//! 页面本来就干净、丢弃结果未知或匹配失败都不记录，也不改变任何投递（不变量 4、6）。
 
 use std::time::Instant;
 
@@ -7,6 +11,7 @@ use serde_json::json;
 use super::ComposeCleanupFailure;
 use super::MailboxMaintenanceReport;
 use super::MailboxMaintenanceService;
+use super::consignment_draft::{consignment_discard_observation, consignment_draft_matches};
 use super::diagnostics::{check_deadline, record_unpersisted_error};
 use crate::errors::ApplicationError;
 use crate::ports::mail::{
@@ -17,10 +22,12 @@ use crate::ports::operations::ExternalWriteActivity;
 
 impl MailboxMaintenanceService {
     /// 读取当前草稿并在唯一精确匹配后丢弃；任何提前返回都保留本轮已获 Sent 证据。
+    /// `consignment` 是停在 `sending` 的寄售派发轮候选，只参加草稿匹配，不参加 Sent 恢复与重排。
     pub(super) async fn clean_compose(
         &self,
         world_id: &str,
         candidates: &[MoogleMailboxSweepCandidate],
+        consignment: &[MoogleMailboxUnprovenSend],
         deadline: Instant,
         activity: &ExternalWriteActivity,
         report: &mut MailboxMaintenanceReport,
@@ -37,11 +44,22 @@ impl MailboxMaintenanceService {
         if compose.clean {
             return Ok(());
         }
-        let mut matches =
-            candidates.iter().filter_map(|candidate| candidate.send.as_ref()).filter(|candidate| {
+        let generic = candidates
+            .iter()
+            .filter_map(|candidate| candidate.send.as_ref())
+            .filter(|candidate| {
                 candidate.world_id == world_id && compose_matches(candidate, &compose)
-            });
-        let Some(matched) = matches.next() else { return Ok(()) };
+            })
+            .map(|candidate| (candidate, false));
+        let staged = consignment
+            .iter()
+            .filter(|candidate| {
+                candidate.world_id == world_id && consignment_draft_matches(candidate, &compose)
+            })
+            .map(|candidate| (candidate, true));
+        // 通用匹配与寄售匹配合计恰为一条才继续；各匹配一条同样放弃。
+        let mut matches = generic.chain(staged);
+        let Some((matched, consignment_round)) = matches.next() else { return Ok(()) };
         report.compose_matches = 1 + matches.count();
         if report.compose_matches != 1 {
             return Ok(());
@@ -80,7 +98,15 @@ impl MailboxMaintenanceService {
             }
         };
         report.discarded = outcome == MoogleMailboxDiscard::Discarded;
-        if report.discarded {
+        if report.discarded && consignment_round {
+            // 寄售轮：记录即作废原件腿的这次起写；记录失败有界重试，耗尽时不 complete、不重复丢弃。
+            // 记录任务不随本轮截止时间取消，成功时自己 complete，这里不再重复。
+            let observation = consignment_discard_observation(&compose, self.clock.now());
+            self.record_consignment_discard(world_id, matched, observation, activity, report)
+                .await?;
+            report.compose_clean = true;
+            return Ok(());
+        } else if report.discarded {
             self.store
                 .record_compose_discard(
                     delivery_id,
@@ -96,6 +122,7 @@ impl MailboxMaintenanceService {
                 .await?;
         }
         // 丢弃已持久记录，或远端本来就没有草稿（`AlreadyClean`）：两者都是确定的无待执行外写结果。
+        // `AlreadyClean` 只说明读页面时已经没有草稿，不是“未发出”的证明：不记录、不作废。
         activity.complete();
         report.compose_clean = outcome == MoogleMailboxDiscard::AlreadyClean || report.discarded;
         Ok(())

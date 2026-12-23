@@ -1,7 +1,8 @@
 //! MoogleMail 维护的本地证据与受证明恢复；状态、资金、履约及追加审计同事务提交。
 //!
 //! `candidates` 拥有未证明发送的只读投影，`transition` 拥有受证明迁移事务，`observation` 拥有
-//! 结算退件 Take 原会话观察的留证事务，`error` 持有重试分类，`writes` 拥有巡检证据写入与迁移入口；
+//! 结算退件 Take 原会话观察的留证事务，`error` 持有重试分类，`writes` 拥有巡检证据写入与迁移入口，
+//! `consignment_draft` 拥有停在 `sending` 的寄售派发轮的草稿候选、丢弃围栏与丢弃记录分流；
 //! 本模块实现存储端口。
 //! 全部 SQL 经受观测池的执行器与事务，占用普通业务配额，不借用 readiness 与长期 owner 的保留连接。
 
@@ -12,6 +13,7 @@ use auction_application::delivery::{
 use auction_application::mail::{
     MailScanPageObservation, MoogleMailboxEvidenceStore, MoogleMailboxFailedSendSlot,
     MoogleMailboxSentEntry, MoogleMailboxSweepBatch, MoogleMailboxSweepPosition,
+    MoogleMailboxUnprovenSend,
 };
 use auction_domain::{DeliveryId, SettlementReturnTakeUnknownReason, World};
 use auction_time::Timestamp;
@@ -23,6 +25,7 @@ use crate::database::SqlContext;
 use crate::database::storage_error;
 
 mod candidates;
+mod consignment_draft;
 mod error;
 mod failed_sent;
 mod observation;
@@ -136,8 +139,33 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
             {
                 return Err(storage_error("MoogleMail 草稿丢弃围栏参数无效"));
             }
+            // 寄售派发轮按 fence 计一次性围栏，条件是 sending 且过租；其余投递走原通用围栏。
+            if consignment_draft::is_dispatch_round(self.pool(), delivery_id, fencing_version)
+                .await?
+            {
+                return consignment_draft::begin_discard(
+                    self.pool(),
+                    delivery_id,
+                    fencing_version,
+                    expectation,
+                )
+                .await;
+            }
             writes::begin_compose_discard(self.pool(), delivery_id, fencing_version, expectation)
                 .await
+        })
+    }
+
+    fn consignment_draft_candidates<'a>(
+        &'a self,
+        world_id: &'a str,
+        limit: u32,
+    ) -> ApplicationFuture<'a, Vec<MoogleMailboxUnprovenSend>> {
+        Box::pin(async move {
+            if !World::is_code(world_id) || !(1..=500).contains(&limit) {
+                return Err(storage_error("寄售草稿候选查询参数无效"));
+            }
+            consignment_draft::candidates(self.pool(), world_id, i64::from(limit)).await
         })
     }
 
@@ -231,6 +259,18 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
         Box::pin(async move {
             if delivery_id.is_nil() || fencing_version <= 0 || !observation.is_object() {
                 return Err(storage_error("MoogleMail 草稿丢弃证据参数无效"));
+            }
+            // 寄售派发轮：记录与原件腿的作废同事务提交，重复调用返回原事实（不变量 1、3）。
+            if consignment_draft::is_dispatch_round(self.pool(), delivery_id, fencing_version)
+                .await?
+            {
+                return consignment_draft::record_discard(
+                    self,
+                    delivery_id,
+                    fencing_version,
+                    &observation,
+                )
+                .await;
             }
             writes::record_observation(
                 self.pool(),

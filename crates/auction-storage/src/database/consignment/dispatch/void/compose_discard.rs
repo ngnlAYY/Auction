@@ -46,10 +46,6 @@ pub(crate) enum ComposeDiscardRecord {
 /// 拒绝、零写。现金腿只提交观察，不作废。
 ///
 /// [`COMPOSE_DISCARD_VOID_GRACE_SECONDS`]: auction_application::consignment::COMPOSE_DISCARD_VOID_GRACE_SECONDS
-#[cfg_attr(
-    not(feature = "test-db"),
-    expect(dead_code, reason = "调用方是同一发布后续批次的寄售草稿清理（邮箱维护的丢弃记录分流）")
-)]
 pub(crate) async fn void_after_compose_discard(
     store: &DatabaseStore,
     delivery_id: Uuid,

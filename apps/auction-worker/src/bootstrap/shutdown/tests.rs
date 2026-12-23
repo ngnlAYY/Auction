@@ -300,3 +300,114 @@ async fn preclaim_background_cleanup_is_cancelled_by_shutdown_close() {
         .expect("关闭必须唤醒后台清理");
     assert!(result.is_none(), "未进入关键段的后台清理必须被取消");
 }
+
+/// 已脱离 Worker future 的关键活动（寄售草稿丢弃记录这类独立任务）：登记后由 `tokio::spawn`
+/// 的任务持有，`hold` 之后落库并 complete；返回落库时刻的读取口。
+fn detached_critical_task(
+    shutdown: &WorkerShutdown,
+    hold: Duration,
+) -> Arc<Mutex<Option<Instant>>> {
+    let activity = shutdown.lifecycle.activity(CriticalWriteKind::ComposeDiscard);
+    assert!(activity.enter_critical(), "关闭前登记");
+    let persisted_at = Arc::new(Mutex::new(None));
+    let slot = Arc::clone(&persisted_at);
+    // 句柄直接落下：任务不再被任何 future 等待，只有活动计数能让排空等它。
+    drop(tokio::spawn(async move {
+        tokio::time::sleep(hold).await;
+        *slot.lock().expect("slot lock") = Some(Instant::now());
+        activity.complete();
+    }));
+    persisted_at
+}
+
+/// Worker future 已结束但仍有已登记的关键活动：排空在关键段预算内等它落库后才返回，
+/// 并原样交回 Worker 的结果（成功与失败各一）。
+#[tokio::test]
+async fn finished_worker_still_waits_for_detached_critical_activity() {
+    for worker_fails in [false, true] {
+        let metrics = Arc::new(RecordingShutdown::default());
+        let shutdown = WorkerShutdown::new(
+            ShutdownSettings { drain_timeout_seconds: 1, critical_write_timeout_seconds: 10 },
+            Arc::clone(&metrics) as Arc<dyn ShutdownRecorder>,
+        );
+        let persisted_at = detached_critical_task(&shutdown, Duration::from_millis(300));
+        let mut signals = TerminationSignals::subscribe().expect("subscribe termination signals");
+        shutdown.close();
+        let worker = async move {
+            if worker_fails { Err(anyhow::anyhow!("worker failed")) } else { Ok(()) }
+        };
+        let mut forced = false;
+        let result =
+            shutdown.drain(&mut signals, worker, ShutdownReason::Signal, &mut forced).await;
+        let drained_at = Instant::now();
+
+        assert_eq!(result.is_err(), worker_fails, "the worker result is returned unchanged");
+        assert!(!forced, "waiting inside the critical budget is not a forced exit");
+        let persisted_at =
+            persisted_at.lock().expect("slot lock").expect("record persisted before exit");
+        assert!(persisted_at <= drained_at, "exit only after the detached record is persisted");
+        assert_eq!(metrics.count("released:compose_discard"), 1);
+        assert_eq!(metrics.count("phase:worker:critical"), 1);
+        assert_eq!(metrics.count("phase:worker:drain"), 0);
+        let outcome = if worker_fails { "failed" } else { "completed" };
+        assert_eq!(metrics.count(&format!("finished:worker:signal:{outcome}")), 1);
+    }
+}
+
+/// 关键段预算在脱离的活动完成前耗尽：按强制收口报告，不把未完成的记录报告成正常排空。
+#[tokio::test]
+async fn detached_critical_activity_outliving_the_budget_forces_exit() {
+    for worker_fails in [false, true] {
+        let metrics = Arc::new(RecordingShutdown::default());
+        let shutdown = WorkerShutdown::new(
+            ShutdownSettings { drain_timeout_seconds: 1, critical_write_timeout_seconds: 1 },
+            Arc::clone(&metrics) as Arc<dyn ShutdownRecorder>,
+        );
+        let persisted_at = detached_critical_task(&shutdown, Duration::from_secs(30));
+        let mut signals = TerminationSignals::subscribe().expect("subscribe termination signals");
+        shutdown.close();
+        let worker = async move {
+            if worker_fails { Err(anyhow::anyhow!("worker failed")) } else { Ok(()) }
+        };
+        let closed_at = Instant::now();
+        let mut forced = false;
+        let result =
+            shutdown.drain(&mut signals, worker, ShutdownReason::Signal, &mut forced).await;
+
+        let error = result.expect_err("an unfinished critical activity is not a clean drain");
+        assert!(forced);
+        assert!(
+            closed_at.elapsed() < Duration::from_secs(5),
+            "the critical budget bounds the wait"
+        );
+        assert!(persisted_at.lock().expect("slot lock").is_none());
+        let detail = format!("{error:#}");
+        assert!(detail.contains("worker 排空预算耗尽"), "{detail}");
+        assert_eq!(detail.contains("worker failed"), worker_fails, "{detail}");
+        assert_eq!(metrics.count("finished:worker:signal:timed_out"), 1);
+        assert_eq!(metrics.count("finished:worker:signal:completed"), 0);
+        assert_eq!(metrics.count("finished:worker:signal:failed"), 0);
+    }
+}
+
+/// `critical_write_timeout_seconds = 0` 的旧路径不跟踪活动：Worker future 结束即返回，
+/// 脱离的任务无人等待（由运行时关闭中止）。
+#[tokio::test]
+async fn legacy_path_does_not_wait_for_detached_activity() {
+    let metrics = Arc::new(RecordingShutdown::default());
+    let shutdown = WorkerShutdown::new(
+        ShutdownSettings { drain_timeout_seconds: 1, critical_write_timeout_seconds: 0 },
+        Arc::clone(&metrics) as Arc<dyn ShutdownRecorder>,
+    );
+    let persisted_at = detached_critical_task(&shutdown, Duration::from_secs(30));
+    let mut signals = TerminationSignals::subscribe().expect("subscribe termination signals");
+    shutdown.close();
+    let mut forced = false;
+    let result =
+        shutdown.drain(&mut signals, async { Ok(()) }, ShutdownReason::Signal, &mut forced).await;
+
+    result.expect("the legacy path only waits for the worker future");
+    assert!(!forced);
+    assert!(persisted_at.lock().expect("slot lock").is_none());
+    assert_eq!(metrics.count("entered:compose_discard"), 0);
+}

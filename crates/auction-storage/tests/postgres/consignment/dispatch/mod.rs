@@ -5,6 +5,7 @@ pub(in crate::consignment) mod carrier_funding;
 mod cash_gate;
 pub(in crate::consignment) mod cash_rounds;
 mod defer;
+mod draft_discard;
 mod evidence;
 mod executor;
 mod expired_sweep;
