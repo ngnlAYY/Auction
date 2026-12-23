@@ -18,7 +18,7 @@ use tokio::task::JoinSet;
 
 use super::dispatch::process_delivery_claim;
 use super::handoff::release_unstarted_delivery;
-use super::report::{DeliveryTaskResult, merge_delivery_task_result};
+use super::report::{ClaimDeferrals, DeliveryTaskResult, merge_delivery_task_result};
 use crate::worker::diagnostics;
 use crate::worker::runtime::{PersistentWorker, WorkerError, merge_worker_result};
 
@@ -76,7 +76,7 @@ where
         let mut tasks = JoinSet::new();
         let mut skipped_recipients = HashSet::new();
         let mut unavailable_worlds = HashSet::new();
-        let mut unavailable_send_worlds = HashSet::new();
+        let mut deferrals = ClaimDeferrals::default();
         // 本进程不能以持久凭据身份执行 Take 的世界：结算退件 Take 本轮不领取，留在待执行；同世界
         // 其他投递照常领取。
         let unidentified_take_worlds = ["main", "isekai"]
@@ -120,7 +120,7 @@ where
                 merge_delivery_task_result(
                     &mut delivery_result,
                     &mut skipped_recipients,
-                    &mut unavailable_send_worlds,
+                    &mut deferrals,
                     &mut delivery_count,
                     result,
                 );
@@ -151,10 +151,9 @@ where
                         lease_until,
                         DeliveryClaimExclusions {
                             unavailable_worlds: unavailable_worlds.iter().cloned().collect(),
-                            unavailable_send_worlds: unavailable_send_worlds
-                                .iter()
-                                .cloned()
-                                .collect(),
+                            unavailable_send_worlds: deferrals.send_worlds(),
+                            deferred_delivery_ids: deferrals.delivery_ids(),
+                            deferred_cash_send_worlds: deferrals.cash_send_worlds(),
                             recipients: skipped_recipients
                                 .iter()
                                 .map(|(world, recipient)| DeliveryRecipientExclusion {
@@ -331,7 +330,7 @@ where
             merge_delivery_task_result(
                 &mut delivery_result,
                 &mut skipped_recipients,
-                &mut unavailable_send_worlds,
+                &mut deferrals,
                 &mut delivery_count,
                 result,
             );

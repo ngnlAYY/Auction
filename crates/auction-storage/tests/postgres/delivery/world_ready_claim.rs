@@ -2,7 +2,11 @@
 //!
 //! 未就绪（无就绪行或已过期）世界的最老工作领取必失败回滚；若选行不看就绪，它每轮仍排在队头，
 //! 堵住就绪世界的工作（不变量 6：未就绪失败关闭，但不得占队头）。
+//!
+//! 通用投递领取同理：本轮在发送前被暂缓的单条投递与该世界的现金 Send 只是本轮不再领取，不得连
+//! 带挡住同世界其他 Send（排除集不改变投递状态，不变量 5、9）。
 
+use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
 use auction_application::mail::DispositionWorkStore;
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
@@ -10,6 +14,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::delivery_rows::{frozen_notice, insert_pending_delivery};
 use crate::support::disposition::{consignment_payload, deposit_repo};
 use crate::support::query_ext::FetchExt;
 
@@ -219,6 +224,131 @@ async fn postgres_disposition_claim_returns_none_when_no_world_is_ready() {
 
     assert_eq!(claim(&store).await.expect("无就绪行时领取"), None);
     assert_eq!(work_state(pool, work).await, ("prepared".to_owned(), 0, 0));
+
+    store.postgres_pool().close().await;
+}
+
+/// 写入一条待发送的结算 Send；`credits` 为 `None` 时载荷不带该键。
+async fn seed_settlement_send(pool: &PgPool, world: &str, credits: Option<i64>) -> Uuid {
+    let id = Uuid::new_v4();
+    let mut payload =
+        frozen_notice("send", world, &id.to_string(), "settlement_seller_payout", "test");
+    match credits {
+        Some(credits) => payload["credits"] = credits.into(),
+        None => {
+            payload.as_object_mut().expect("载荷是对象").remove("credits");
+        }
+    }
+    insert_pending_delivery(
+        pool,
+        id,
+        0x33,
+        "settlement",
+        &format!("deferred-claim:{id}"),
+        &format!("player-{id}"),
+        &payload,
+    )
+    .await;
+    id
+}
+
+/// 按给定排除集领取一轮，返回领到的投递 ID（按领取顺序）。
+async fn claim_deliveries(store: &DatabaseStore, exclusions: DeliveryClaimExclusions) -> Vec<Uuid> {
+    let now = Timestamp::now();
+    store
+        .claim_due(
+            "deferred-claim-worker".to_owned(),
+            now,
+            now + Duration::minutes(2),
+            exclusions,
+            10,
+        )
+        .await
+        .expect("领取投递")
+        .into_iter()
+        .map(|claim| claim.delivery_id)
+        .collect()
+}
+
+async fn delivery_status(pool: &PgPool, id: Uuid) -> String {
+    sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
+        .bind(id)
+        .one(pool, "读取投递状态")
+        .await
+}
+
+/// 本轮按单条排除的投递不被领取、状态不变；同世界其余投递照常领取。排除只在本次请求内有效，
+/// 不带排除集的下一次领取仍能领到它。
+#[tokio::test]
+async fn postgres_delivery_claim_skips_only_the_deferred_delivery_ids() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let deferred = seed_settlement_send(pool, "main", Some(0)).await;
+    let later = seed_settlement_send(pool, "main", Some(0)).await;
+
+    let claimed = claim_deliveries(
+        &store,
+        DeliveryClaimExclusions {
+            deferred_delivery_ids: vec![deferred],
+            ..DeliveryClaimExclusions::default()
+        },
+    )
+    .await;
+    assert_eq!(claimed, vec![later], "同世界后一条投递不得被挡住");
+    assert_eq!(delivery_status(pool, deferred).await, "pending");
+
+    assert_eq!(claim_deliveries(&store, DeliveryClaimExclusions::default()).await, vec![deferred]);
+
+    store.postgres_pool().close().await;
+}
+
+/// 世界的现金 Send 被暂缓时，只跳过该世界带现金的 Send（与起写围栏现金门同口径：`credits` 不是
+/// 整数 0，缺键按带现金处理）；同世界零现金 Send 与其他世界的现金 Send 照常领取。
+#[tokio::test]
+async fn postgres_delivery_claim_skips_cash_sends_of_the_deferred_cash_world() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let main_cash = seed_settlement_send(pool, "main", Some(1_000)).await;
+    let main_unspecified = seed_settlement_send(pool, "main", None).await;
+    let main_zero = seed_settlement_send(pool, "main", Some(0)).await;
+    let isekai_cash = seed_settlement_send(pool, "isekai", Some(500)).await;
+
+    let mut claimed = claim_deliveries(
+        &store,
+        DeliveryClaimExclusions {
+            deferred_cash_send_worlds: vec!["main".to_owned()],
+            ..DeliveryClaimExclusions::default()
+        },
+    )
+    .await;
+    claimed.sort();
+    let mut expected = vec![main_zero, isekai_cash];
+    expected.sort();
+    assert_eq!(claimed, expected, "只跳过该世界带现金的 Send");
+    assert_eq!(delivery_status(pool, main_cash).await, "pending");
+    assert_eq!(delivery_status(pool, main_unspecified).await, "pending");
+
+    // 反例：排除集越界（未知世界）时失败关闭，不领取任何投递。
+    let invalid = store
+        .claim_due(
+            "deferred-claim-worker".to_owned(),
+            Timestamp::now(),
+            Timestamp::now() + Duration::minutes(2),
+            DeliveryClaimExclusions {
+                deferred_cash_send_worlds: vec!["elsewhere".to_owned()],
+                ..DeliveryClaimExclusions::default()
+            },
+            10,
+        )
+        .await;
+    assert!(invalid.is_err(), "未知世界的排除项必须拒绝");
+    assert_eq!(delivery_status(pool, main_cash).await, "pending");
+
+    let mut remaining = claim_deliveries(&store, DeliveryClaimExclusions::default()).await;
+    remaining.sort();
+    let mut expected = vec![main_cash, main_unspecified];
+    expected.sort();
+    assert_eq!(remaining, expected);
 
     store.postgres_pool().close().await;
 }

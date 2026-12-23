@@ -6,16 +6,15 @@ use auction_application::core::diagnostics::{
     DiagnosticContext, DiagnosticError, SafeErrorKind, diagnostic_id,
 };
 use auction_application::delivery::{
-    AuthorizedDeliverySend, DeliveryPreparedSend, DeliveryTransport, DeliveryTransportError,
-    DeliveryWorkClaim, DeliveryWorkStore,
+    AuthorizedDeliverySend, DELIVERY_PREFLIGHT_TIMEOUT, DeliveryPreparedSend, DeliveryTransport,
+    DeliveryTransportError, DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::operations::ExternalWriteActivity;
 use auction_application::runtime_switches::RuntimeSwitches;
-use auction_domain::World;
 use auction_observability::WorkerResult;
 
 use super::lease::DeliveryLease;
-use super::report::DeliveryTaskResult;
+use super::report::{ClaimDeferral, DeferralScope, DeliveryTaskResult};
 use crate::worker::diagnostics;
 use crate::worker::runtime::DeliveryWorkerRuntimeConfig;
 
@@ -39,6 +38,44 @@ impl<'a> PreparedDelivery<'a> {
     }
 }
 
+/// 只读准备的失败与它决定的本轮领取排除范围。
+pub(super) struct PreparationFailure {
+    pub(super) error: DeliveryTransportError,
+    /// 适配器给出的确定失败只涉及这条投递；租约、续租（数据库）与预算超时可能是世界级的。
+    pub(super) scope: DeferralScope,
+}
+
+impl PreparationFailure {
+    fn world(error: DeliveryTransportError) -> Self {
+        Self { error, scope: DeferralScope::World }
+    }
+
+    /// 租约或续租阶段的失败：准备期没有外部写入，只能延期。
+    fn lease(stage: &str) -> Self {
+        Self::world(delivery_preparation_error(stage))
+    }
+
+    fn transport(error: DeliveryTransportError) -> Self {
+        // 适配器按同一截止自行收口的准备超时与本地预算耗尽同类，仍按世界级处理。
+        let scope = if error.failure_code == DELIVERY_PREFLIGHT_TIMEOUT {
+            DeferralScope::World
+        } else {
+            DeferralScope::Delivery
+        };
+        Self { error, scope }
+    }
+}
+
+/// 准备失败的未持久化诊断类别。预算耗尽时 prepare 内部 biased select 与外层 timeout_at 同刻到期，
+/// 内部通常先返回 preflight_timeout，外层只兜底卡在续租等待中的情形；两者都按超时归类。
+pub(super) fn preflight_diagnostic_kind(failure_code: &str) -> SafeErrorKind {
+    if failure_code == DELIVERY_PREFLIGHT_TIMEOUT {
+        SafeErrorKind::TIMEOUT
+    } else {
+        SafeErrorKind::DEPENDENCY_UNAVAILABLE
+    }
+}
+
 /// 只读准备期间维持 claimed 租约。确认换绑时交给普通结果路径，不申请发送授权。
 pub(super) async fn prepare_delivery<'a, C: Clock>(
     store: &dyn DeliveryWorkStore,
@@ -48,12 +85,12 @@ pub(super) async fn prepare_delivery<'a, C: Clock>(
     claim: &DeliveryWorkClaim,
     lease: &mut DeliveryLease,
     request_deadline: tokio::time::Instant,
-) -> Result<PreparedDelivery<'a>, DeliveryTransportError> {
+) -> Result<PreparedDelivery<'a>, PreparationFailure> {
     // 首次确认独立于 select 排序，不能为了操作公平性绕过准备前的续租门禁。
     // 调用方 timeout_at 覆盖本次确认及后续全部续租，预算不随回执重置。
     if !renew_before_write(lease, store, claim, clock, config)
         .await
-        .map_err(delivery_preparation_error)?
+        .map_err(PreparationFailure::lease)?
     {
         return Ok(PreparedDelivery(None));
     }
@@ -64,8 +101,8 @@ pub(super) async fn prepare_delivery<'a, C: Clock>(
     loop {
         tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(request_deadline) => return Err(DeliveryTransportError::preflight_timeout()),
-            _ = tokio::time::sleep_until(lease.deadline) => return Err(delivery_preparation_error("lease_expired")),
+            _ = tokio::time::sleep_until(request_deadline) => return Err(PreparationFailure::world(DeliveryTransportError::preflight_timeout())),
+            _ = tokio::time::sleep_until(lease.deadline) => return Err(PreparationFailure::lease("lease_expired")),
             result = std::future::poll_fn(|context| {
                 // 与发送相同：直接核对两个截止，确保成功续租后操作先获得一次 poll。
                 let now = tokio::time::Instant::now();
@@ -73,11 +110,11 @@ pub(super) async fn prepare_delivery<'a, C: Clock>(
                     return std::task::Poll::Pending;
                 }
                 preparation.as_mut().poll(context)
-            }) => return result.map(|transport| PreparedDelivery(Some(transport))),
+            }) => return result.map(|transport| PreparedDelivery(Some(transport))).map_err(PreparationFailure::transport),
             _ = tokio::time::sleep_until(lease.renew_at) => {
                 if !renew_before_write(lease, store, claim, clock, config)
                     .await
-                    .map_err(delivery_preparation_error)?
+                    .map_err(PreparationFailure::lease)?
                 {
                     return Ok(PreparedDelivery(None));
                 }
@@ -100,7 +137,7 @@ async fn renew_before_write<C: Clock>(
 }
 
 /// 准备期没有外部写入；租约或预算失败只能延期，不产生未知发送结果。
-pub(super) fn delivery_preparation_error(stage: &str) -> DeliveryTransportError {
+fn delivery_preparation_error(stage: &str) -> DeliveryTransportError {
     DeliveryTransportError {
         failure_code: stage.to_owned(),
         safe_detail: "delivery 只读准备未完成，尚未开始远端写入".to_owned(),
@@ -116,13 +153,44 @@ pub(super) enum DeliveryHandoff {
     Sending,
     /// 围栏事务在截止前按业务门确定结束但没有进入 sending（确定回滚或已提交冻结），例如竞价警告
     /// 在交接期间失效；尚未外部写入，按正常延期释放 claim，不是 Worker 错误。
-    Deferred,
+    Deferred(DeferralCause),
     /// 围栏事务在截止前因内部故障（SQL 错误、冲突重试耗尽等）确定回滚：尚未外部写入，可以安全
     /// 释放 claim，但按存储层给出的安全分类保留 Worker 错误与未持久化计数，不能当作正常延期。
     Faulted(SafeErrorKind),
     /// 续租、证据、关闭登记或提交结果未得到确认；沿用原有错误隔离与 owner 撤销语义。
     Unconfirmed,
 }
+
+/// [`DeliveryHandoff::Deferred`] 的来源，决定本轮领取的排除范围。
+pub(super) enum DeferralCause {
+    /// 外部访问暂停在围栏前生效：世界级，不是这一条投递的问题。
+    ExternalAccessPaused,
+    /// 围栏事务的业务门（现金门、发送节奏、竞价警告失效、凭据绑定等）确定未进入 sending。
+    BusinessGate,
+}
+
+impl DeliveryHandoff {
+    /// 未进入 sending 时本轮领取的排除范围：业务门与非数据库类的围栏故障只涉及这条投递；外部
+    /// 访问暂停、结果未确认与数据库或超时类故障仍按世界级排除（失败关闭，等同原行为）。
+    pub(super) fn deferral_scope(&self) -> DeferralScope {
+        match self {
+            Self::Deferred(DeferralCause::BusinessGate) => DeferralScope::Delivery,
+            Self::Faulted(kind) if !WORLD_LEVEL_FAULTS.contains(kind) => DeferralScope::Delivery,
+            _ => DeferralScope::World,
+        }
+    }
+}
+
+/// 围栏确定回滚的故障里按世界级排除的类别：数据库与超时类故障不是单条投递的问题。资金 owner 在
+/// 现金围栏内的 SQL 错误与序列化冲突耗尽用自己的两个分类，同属数据库类。
+const WORLD_LEVEL_FAULTS: [SafeErrorKind; 6] = [
+    SafeErrorKind::REPOSITORY_CONFLICT,
+    SafeErrorKind::REPOSITORY_FAILED,
+    SafeErrorKind::REPOSITORY_SERIALIZATION_CONFLICT,
+    SafeErrorKind::FUNDING_STORAGE_ERROR,
+    SafeErrorKind::FUNDING_SERIALIZATION_CONFLICT,
+    SafeErrorKind::TIMEOUT,
+];
 
 /// 围栏调用的确定终点；提交结果未知用外层 `None` 表示。
 enum FenceEnd {
@@ -198,7 +266,7 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
     // 暂停可在准备、续租或现金证据复核期间生效：尚未进入 sending 围栏就不发起新的外部写入。
     // 围栏已提交的写入不受影响（调用方按已提交事实继续）。
     if switches.external_access_paused() {
-        return DeliveryHandoff::Deferred;
+        return DeliveryHandoff::Deferred(DeferralCause::ExternalAccessPaused);
     }
     // Send 摘要或 Take 原账号期待与 Sending 同事务落库；只复制枚举内的 Arc，不复制内容。
     let expectation = transport.expectation().cloned();
@@ -267,7 +335,9 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
     match fence {
         Some(FenceEnd::Sending) => {}
         // 业务门确定未进入 sending 不是 Worker 错误：由调用方按正常延期释放，不记 ERROR。
-        Some(FenceEnd::Deferred) => return DeliveryHandoff::Deferred,
+        Some(FenceEnd::Deferred) => {
+            return DeliveryHandoff::Deferred(DeferralCause::BusinessGate);
+        }
         // 内部故障确定回滚：同样由调用方释放，但保留错误分类；不撤销原会话。
         Some(FenceEnd::Faulted(kind)) => return DeliveryHandoff::Faulted(kind),
         Some(FenceEnd::NotStarted) | None => {
@@ -302,7 +372,8 @@ fn fence_end(outcome: auction_application::delivery::DeliveryFenceOutcome) -> Fe
     }
 }
 
-/// 尚未 poll 外部写入时尽力释放；SQL 仅允许有效 claimed，sending 提交未知仍保守隔离。
+/// 尚未 poll 外部写入时尽力释放；SQL 仅允许有效 claimed，sending 提交未知仍保守隔离。本轮按
+/// 世界级暂缓该世界的 Send。
 pub(super) async fn release_unstarted_delivery<C: Clock>(
     store: &dyn DeliveryWorkStore,
     clock: &C,
@@ -318,12 +389,18 @@ pub(super) async fn release_unstarted_delivery<C: Clock>(
         claim,
         worker_result,
         unpersisted_cause,
+        DeferralScope::World,
         None,
     )
     .await
 }
 
-/// 尚未 poll 外部写入时尽力释放，并在确定未起写且安全释放后正常收口关键写活动。
+/// 尚未 poll 外部写入时尽力释放，并在确定未起写且安全释放后正常收口关键写活动。`scope` 是调用方
+/// 按失败位置给出的本轮领取排除范围；释放未确认时一律退回世界级。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "释放所需的依赖、结果分类、排除范围与可选活动逐项传入，打包只会把同一组借用换个名字"
+)]
 pub(super) async fn release_unstarted_delivery_with_activity<C: Clock>(
     store: &dyn DeliveryWorkStore,
     clock: &C,
@@ -331,11 +408,13 @@ pub(super) async fn release_unstarted_delivery_with_activity<C: Clock>(
     claim: &DeliveryWorkClaim,
     worker_result: WorkerResult,
     unpersisted_cause: Option<SafeErrorKind>,
+    scope: DeferralScope,
     activity: Option<&ExternalWriteActivity>,
 ) -> DeliveryTaskResult {
     let released =
         tokio::time::timeout(config.finalize_timeout, store.release(claim.clone(), clock.now()))
             .await;
+    let release_confirmed = matches!(released, Ok(Ok(())));
     let worker_result = match released {
         Ok(Ok(())) => {
             if let Some(kind) = unpersisted_cause {
@@ -356,15 +435,6 @@ pub(super) async fn release_unstarted_delivery_with_activity<C: Clock>(
         worker_result,
         skipped_recipient: None,
         // 包括续租/fence 失败；本轮不紧密重领，但不让 batch=1 挡住其他 world 或 Take/Return。
-        deferred_world: claim
-            .payload
-            .get("world")
-            .and_then(serde_json::Value::as_str)
-            .filter(|world| {
-                World::is_code(world)
-                    && claim.payload.get("operation").and_then(serde_json::Value::as_str)
-                        == Some("send")
-            })
-            .map(str::to_owned),
+        deferral: ClaimDeferral::for_claim(claim, scope, release_confirmed),
     }
 }
