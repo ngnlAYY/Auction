@@ -812,6 +812,7 @@ consignment-relist-custody = 장비가 보관 중인지 확인되지 않아 다�
 consignment-right-title = 위탁 주문 계속 진행
 consignment-right-locator-label = 권리 로케이터
 consignment-right-locator-submit = 인증 코드 보내기
+consignment-right-locator-throttle-hint = 인증 코드 메일은 캐릭터당 10분에 한 통만 발송됩니다. 이 시간 안에 이미 발송된 경우 이번 요청으로는 다시 발송되지 않습니다. 나중에 다시 시도하거나 로그인한 뒤 본인 페이지에서 진행하세요. 로그인할 수 없으면 운영진에게 문의하세요.
 consignment-right-locate-explain = 로케이터가 없나요? 캐릭터 이름을 입력하세요. 일치하는 권리가 있으면 게임 내에서 해당 캐릭터에게 안내가 전달됩니다.
 consignment-right-identity-label = 캐릭터 이름
 consignment-right-locate-submit = 내 권리 찾기

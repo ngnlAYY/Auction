@@ -82,6 +82,10 @@ END)"#
 /// 玩家通知的冻结收件人已改名：该名称不再是任何当前用户，且存在改名事实。改名来源有三：
 /// Admin 改名（未撤回的 user_renames）、邮件 rebind（含大小写修正）与论坛身份同步；
 /// 后两者只追加历史、没有撤回语义，改回原名由“当前名存在”排除。发送围栏与预检退役共用。
+///
+/// 寄售通知按入队时的当前用户名冻结收件人：Admin 改名期间以新名入队、随后改名被撤回时，新名
+/// 只作为已撤回记录的 `next_username` 留存，同样不得再发送（不变量 6）。这一支只对
+/// `consignment_notice` 成立；卖方汇总与换季提醒的收件人可以是没有用户行的冻结角色名。
 macro_rules! recipient_renamed_fact {
     () => {
         r#"(
@@ -99,6 +103,11 @@ macro_rules! recipient_renamed_fact {
         UNION ALL
         SELECT 1 FROM public.forum_identity_history AS forum_sync
         WHERE forum_sync.previous_username = deliveries.recipient
+        UNION ALL
+        SELECT 1 FROM public.user_renames AS reverted
+        WHERE deliveries.origin_kind = 'consignment_notice'
+          AND reverted.next_username = deliveries.recipient
+          AND reverted.reverted_at IS NOT NULL
     )
 )"#
     };
@@ -529,13 +538,17 @@ mod notice_gate_tests {
             obligation_id uuid, execution_state text
         );
         CREATE TEMP TABLE users (id uuid, username text);
-        CREATE TEMP TABLE user_renames (previous_username text, reverted_at timestamptz);
+        CREATE TEMP TABLE user_renames (
+            previous_username text, next_username text, reverted_at timestamptz
+        );
         CREATE TEMP TABLE user_game_identity_history (previous_username text);
         CREATE TEMP TABLE forum_identity_history (previous_username text);
 
         INSERT INTO pg_temp.users VALUES
             ('00000000-0000-0000-0000-0000000000c9', 'alice');
-        INSERT INTO pg_temp.user_renames VALUES ('old-name', NULL);
+        INSERT INTO pg_temp.user_renames VALUES ('old-name', 'new-name', NULL);
+        -- 已撤回的改名：typo-name 只作为 next_username 留存，当前不属于任何用户。
+        INSERT INTO pg_temp.user_renames VALUES ('kept-name', 'typo-name', clock_timestamp());
         -- rebind 与论坛同步改名同样是改名事实；alice 曾改名又改回，当前名存在时不退役。
         INSERT INTO pg_temp.user_game_identity_history VALUES ('rebind-old'), ('alice');
         INSERT INTO pg_temp.forum_identity_history VALUES ('forum-old');
@@ -648,7 +661,17 @@ mod notice_gate_tests {
              '00000000-0000-0000-0000-0000000000fd', decode(repeat('77', 32), 'hex'),
              'mail_intake', 'forum:fixture', 'alice',
              '{"external_mail_id":"forum:fixture","world":"main","operation":"send","template":"forum_auction_notice"}'::jsonb,
-             'main', 'send', 'forum_auction_notice');
+             'main', 'send', 'forum_auction_notice'),
+            ('00000000-0000-0000-0000-0000000000ee',
+             '00000000-0000-0000-0000-0000000000fe', decode(repeat('88', 32), 'hex'),
+             'consignment_notice', 'consignment_notice:typo', 'typo-name',
+             '{"world":"isekai","operation":"send","template":"consignment_season_notice"}'::jsonb,
+             'isekai', 'send', 'consignment_season_notice'),
+            ('00000000-0000-0000-0000-0000000000ef',
+             '00000000-0000-0000-0000-0000000000ff', decode(repeat('66', 32), 'hex'),
+             'seller_summary', 'seller_summary:typo-name', 'typo-name',
+             '{"world":"main","operation":"send","template":"auction_seller_summary"}'::jsonb,
+             'main', 'send', 'auction_seller_summary');
     "#;
 
     #[tokio::test]
@@ -674,10 +697,11 @@ mod notice_gate_tests {
             eligible,
             // 顺序 e1..ed：可发、边界已过、仅 contingent、无义务、preview 可发、已开拍、
             // Admin 改名不可发、当前名可发（含改回原名）、rebind 改名不可发、论坛同步改名不可发、
-            // 边界不可解析、边界形似规范但非法、已删除的论坛回执即使有 notify 账本也不可发。
+            // 边界不可解析、边界形似规范但非法、已删除的论坛回执即使有 notify 账本也不可发、
+            // 已撤回改名的新名：寄售通知不可发、卖方汇总（冻结角色名）仍可发。
             vec![
                 true, false, false, false, true, false, false, true, false, false, false, false,
-                false,
+                false, false, true,
             ]
         );
 

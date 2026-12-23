@@ -302,6 +302,9 @@ pub(super) async fn load_expectation(
 /// 当前 fence 存在冻结发送尝试时优先冻结身份；恢复库没有这次 `sending` 写入时（备份点仍是
 /// pending/claimed，旧 Worker 在快照之后才进入 sending），用恢复库自己的 payload 重建世界、
 /// 收件人、金额与装备身份。payload 重建身份没有渲染标题与正文摘要，不是精确证明。
+///
+/// 装备身份按载荷形状取：寄售轮读冻结的 `equipment_ids`，拍卖结算经 `equipment_secret_refs`
+/// 解析，其余来源读 `attachment_ids`；无法完整重建时是 JSON null（未知），不是空数组。
 fn expectation_sql(tail: &str) -> String {
     format!(
         r#"SELECT delivery.id,
@@ -322,6 +325,23 @@ fn expectation_sql(tail: &str) -> String {
                           THEN (delivery.payload ->> 'cod')::bigint ELSE NULL END
                       ELSE NULL END AS payload_cod,
                   CASE
+                      -- 寄售轮投递同样以 settlement 来源入队，但载荷直接冻结外部装备 ID
+                      -- （equipment_ids，文本数组），没有 equipment_secret_refs。必须先认这个键：
+                      -- 否则缺 refs 时 0 = 0 成立，已寄出的寄售装备邮件会被当成“明确无装备”而判
+                      -- 资产不符并放行重发（不变量 4、6）。排序用字节序，与 Sent 详情解析端一致；
+                      -- 形状异常输出 null（未知，跳过装备比较），不得当作空数组。
+                      WHEN delivery.origin_kind = 'settlement' AND delivery.payload ? 'equipment_ids' THEN
+                          CASE WHEN jsonb_typeof(delivery.payload -> 'equipment_ids') = 'array' THEN (
+                              SELECT CASE
+                                  WHEN bool_and(jsonb_typeof(item.value) = 'string') IS NOT FALSE
+                                  THEN COALESCE(
+                                      jsonb_agg(item.value
+                                                ORDER BY (item.value #>> '{{}}') COLLATE "C"),
+                                      '[]'::jsonb)
+                                  ELSE 'null'::jsonb END
+                              FROM jsonb_array_elements(delivery.payload -> 'equipment_ids')
+                                       AS item(value))
+                          ELSE 'null'::jsonb END
                       WHEN delivery.origin_kind = 'settlement' THEN (
                           SELECT CASE
                               WHEN count(equipment.id) = jsonb_array_length(
@@ -458,5 +478,19 @@ mod tests {
         // 备份点之后才进入 sending 的投递在恢复库没有 attempt 行；内连接会整体漏检。
         assert!(!sql.contains("JOIN public.delivery_send_attempts"));
         assert!(sql.contains("payload_equipment_ids"));
+    }
+
+    /// 寄售轮载荷的装备键是 `equipment_ids`；这一支必须排在按 `equipment_secret_refs` 重建的
+    /// 分支之前，否则缺 refs 的寄售轮会被重建为“明确无装备”。
+    #[test]
+    fn expectation_sql_reads_consignment_round_equipment_before_secret_refs() {
+        let sql = expectation_sql("AND delivery.id = $1");
+        let consignment =
+            sql.find("delivery.payload ? 'equipment_ids'").expect("寄售轮装备分支存在");
+        let auction =
+            sql.find("delivery.payload -> 'equipment_secret_refs'").expect("拍卖结算装备分支存在");
+        assert!(consignment < auction, "寄售轮分支必须先于 refs 分支");
+        // format! 转义后的路径字面量必须是空路径，排序固定为字节序。
+        assert!(sql.contains(r#"(item.value #>> '{}') COLLATE "C""#));
     }
 }

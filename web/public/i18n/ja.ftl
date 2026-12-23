@@ -812,6 +812,7 @@ consignment-relist-custody = 装備が預かり中であることが確認でき
 consignment-right-title = 委託注文の手続きを続ける
 consignment-right-locator-label = 権利ロケーター
 consignment-right-locator-submit = 認証コードを送信
+consignment-right-locator-throttle-hint = 認証コードのメールは 1 キャラクターにつき 10 分間に 1 通までです。この間にすでに送信されている場合、今回は送信されません。しばらくしてからもう一度お試しいただくか、ログインしてご自身のページで手続きしてください。ログインできない場合は運営にお問い合わせください。
 consignment-right-locate-explain = ロケーターがない場合はキャラクター名を入力してください。該当する権利があれば、ゲーム内でそのキャラクターに案内が届きます。
 consignment-right-identity-label = キャラクター名
 consignment-right-locate-submit = 自分の権利を検索
