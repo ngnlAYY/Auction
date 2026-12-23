@@ -7,6 +7,7 @@ use auction_application::delivery::{
 use auction_domain::{
     DeliveryAcknowledgementFacts, FulfillmentExecutionState, validate_acknowledgement,
 };
+use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -15,6 +16,8 @@ use crate::database::EXTERNAL_RECOVERY_PAYLOAD_QUARANTINE_FAILURE_CODE;
 use crate::database::EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE;
 use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::consignment::dispatch::SENT_AFTER_VOID_CODE;
+use crate::database::consignment::recovery::{evidence_command_sql, evidence_commanded};
 use crate::database::delivery::scheduler::recipient::{binding_matches, key_reply_user};
 use crate::database::mail::delivery::disposition::mail_handed_over;
 use crate::database::recovery::commands::reset_after_delivery_retry;
@@ -128,10 +131,17 @@ pub(super) async fn read_guard(
 ///
 /// 隔离写入把失败码、`manual_reconcile` 与隔离事实放在同一事务；任何使投递离开该状态的动作都会
 /// 改写失败码，所以失败码仍在即表示当前 fence 仍是隔离结论。调用方在提交路径上已持有投递行锁。
+///
+/// 寄售轮投递另有一种同等事实：已作废尝试收到过迟到证据（履约上的标记或命令账本里的证据命令，见
+/// [`late_void_evidence`]）。两者都表示“可能已经寄出”，预览与提交共用本函数，由守卫统一按
+/// `SentSighted` 拒绝重试、对账重试与判失败；Release 不看这项事实。
 pub(super) async fn external_quarantined(
     transaction: &mut Transaction<'_, Postgres>,
     delivery: &DeliveryAdminSnapshot,
 ) -> Result<bool, sqlx::Error> {
+    if late_void_evidence(transaction, delivery.id).await? {
+        return Ok(true);
+    }
     if !matches!(
         delivery.failure_code.as_deref(),
         Some(
@@ -146,6 +156,64 @@ pub(super) async fn external_quarantined(
     )
     .bind(delivery.id)
     .fetch_one(&mut **transaction)
+    .await
+}
+
+/// 本投递已作废的寄售尝试是否收到过迟到证据。两种持久痕迹任一成立即为真：
+/// - 履约因迟到证据停在人工核对（`manual_reconcile` / `consignment_dispatch_sent_after_void`）；
+/// - 命令账本里有指向本投递已作废尝试的 `record_evidence` 命令，不论结果码。履约已因作废上限
+///   转人工、或投递正以更高围栏 `sending` 时，迟到证据只留下账本里的一条拒绝行、不改履约行；
+///   口径与季末退款的“从未寄出”判据共用（`evidence_command_sql`）。
+///
+/// 保护不变量 4、6：系统见过那次作废起写的寄出证据，外部结果未知，不允许由人工动作把履约改回
+/// `enqueued` 重新派发，也不允许判为未发。履约标记只由寄售证据事务写入，任何使履约离开人工核对的
+/// 写入都会改写状态或清掉失败码，所以两者同在即表示结论仍然有效；账本只追加，证据事实不随履约或
+/// 投递状态消失，所以账本条件不看履约状态。只读，不写任何表；提交路径在读取前已锁住投递行与履约行。
+///
+/// 只在单个投递的详情守卫与动作提交时求值，不在投递列表逐行求值。没有作废行的投递（非寄售轮或
+/// 从未作废）只多一次按 `(delivery_id, fence)` 唯一索引的探查，不扫账本。
+async fn late_void_evidence(
+    transaction: &mut Transaction<'_, Postgres>,
+    delivery_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let marked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public.settlement_obligation_fulfillments
+                       WHERE delivery_id = $1
+                         AND execution_state = 'manual_reconcile'
+                         AND last_error_code = $2)",
+    )
+    .bind(delivery_id)
+    .bind(SENT_AFTER_VOID_CODE)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if marked {
+        return Ok(true);
+    }
+    // 账本时刻下界：本投递及其派发轮的最早建立时刻再留一天余量（尝试 ID 由投递与围栏派生，投递
+    // 建立之前没有人能指向它）；没有作废行时为空，不扫账本。
+    let since: Option<Timestamp> = sqlx::query_scalar(
+        "SELECT min(LEAST(round_row.created_at, delivery.created_at)) - interval '1 day'
+         FROM public.consignment_dispatch_voids AS void
+         JOIN public.consignment_dispatch_rounds AS round_row
+           ON round_row.delivery_id = void.delivery_id
+         JOIN public.deliveries AS delivery ON delivery.id = void.delivery_id
+         WHERE void.delivery_id = $1",
+    )
+    .bind(delivery_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    let Some(since) = since else {
+        return Ok(false);
+    };
+    evidence_commanded(
+        transaction,
+        evidence_command_sql!(
+            "SELECT void.attempt_id FROM public.consignment_dispatch_voids AS void
+             WHERE void.delivery_id = $1"
+        ),
+        delivery_id,
+        since,
+    )
     .await
 }
 

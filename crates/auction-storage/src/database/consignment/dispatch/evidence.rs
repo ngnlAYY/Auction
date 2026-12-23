@@ -33,8 +33,8 @@ use crate::database::delivery::audit::{
 };
 use crate::database::settlement::fulfillment::manual_reconcile_locked_in_transaction;
 
-/// 已作废尝试收到迟到证据时写在履约行上的失败码。
-const SENT_AFTER_VOID_CODE: &str = "consignment_dispatch_sent_after_void";
+/// 已作废尝试收到迟到证据时写在履约行上的失败码。Admin 投递守卫凭它拒绝重新派发与判失败。
+pub(crate) const SENT_AFTER_VOID_CODE: &str = "consignment_dispatch_sent_after_void";
 
 /// 追加一条证据。
 pub(super) async fn record_evidence_in_tx(

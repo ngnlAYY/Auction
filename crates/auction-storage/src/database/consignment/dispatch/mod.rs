@@ -45,6 +45,7 @@ pub use downstream_round::{
     DownstreamDispatchContentSource, DownstreamDispatchRequest, DownstreamRoundRepository,
     PreparedDownstreamRound,
 };
+pub(crate) use evidence::SENT_AFTER_VOID_CODE;
 pub(crate) use first_dispatch::create_first_round_in_tx;
 pub(crate) use void::DISPATCH_VOID_SCHEMA_VERSION;
 pub(crate) use void::VOID_LIMIT_CODE;

@@ -84,7 +84,8 @@ pub struct DeliveryAdminGuardSnapshot {
     pub recipient_renamed: bool,
     /// 恢复 owner 是否允许重排关联动作。无关联时为真。
     pub recovery_retry_eligible: bool,
-    /// 外部恢复核对已凭 Sent 中的匹配邮件把本投递隔离为人工核对（失败码为两个隔离码之一）。
+    /// 外部恢复核对已凭 Sent 中的匹配邮件把本投递隔离为人工核对（失败码为两个隔离码之一），或
+    /// 寄售轮投递的履约因已作废尝试的迟到寄出证据停在人工核对。
     pub external_quarantined: bool,
     /// 恢复流程已接管本结算投递的义务被退回的邮件；非结算来源恒为假。
     pub recovery_owns_return: bool,
