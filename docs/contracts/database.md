@@ -346,6 +346,37 @@ Admin 判失败后的 `sent_reference_sighting` 补采复用人工 Sent 准入�
 
 人工命令复用发送恢复 helper 把原 fulfillment 从 manual_reconcile（Admin 失败更正时从 failed）恢复 enqueued，不创建新投递或收款来源；更正移除投递上的失败标记，原失败结论保留在命令账本、审计与 confirmation 快照中。装备分支随后由 Worker 读取真实当前 Sent：未领取继续等待；已领取由原资金 owner 使用同账号会话证明记录 COD 实收，并按原冻结金额放行卖方付款。货款分支在同事务复用自动 recovered-send 的 `finish_funded_delivery(...Sent)`，将原 unknown allocation 记为 spent，追加一次以原 delivery 身份绑定的支出分录；原金额及资金来源不变，同 ID 重放不重复入账。收件人领取仍由正常履约流程核验，原 Admin 手填引用成功的 Send 禁止保持不变。
 
+#### 资金预览的阻断类别、预留与提示
+
+资金预览（`FundingReconciliationReader::preview_funding`，`auction-cli funds preview`）只读；对账与 record_only 开户在最终写事务内重算同一快照。`blockers` 是首次开户会被拒绝的全部原因。每个阻断项在产生时带一个类别，已有账户按命令意图只看各自的有效集合 `blocks.add_funds`（追加自有或补偿额度）与 `blocks.reverify`（零额复核、解冻），两者都是 `blockers` 的子集；同一阻断码被多处给出时取更严的类别。阻断码不改名，lot 与投递 ID 沿用带 JSON 引号的写法。
+
+| 类别 | 成员 | 首次开户 | 追加额度 | 零额复核 |
+| --- | --- | --- | --- | --- |
+| structural | `funding_outcome_unknown`、`other_uid_protected_account_requires_reconciliation`、`record_only_account_blocks_cash_opening`、`consignment_cash_return:*`、`lot:*:seller_refund_conflict` | 挡 | 挡 | 挡 |
+| proof | 没有列入其他类别的全部阻断项 | 挡 | 挡 | 不挡 |
+| attribution | `consignment_sale:<合同>:uncertified`：本 UID、`strict_cash`、尚未认证也未封闭、开户边界链仍完整的寄售成交 | 挡 | 挡 | 不挡 |
+| collection | `lot:*:payment_collection_unclosed`（付款投递可定位、已外发、COD 面额为非负整数），以及同一 lot 的召回派生项 | 挡 | 不挡，按面额预留 | 不挡 |
+| opening | `lot:*:legacy_seller_unsettled`、`lot:*:legacy_refund_unsettled` | 挡 | 不产生 | 不产生 |
+
+- 在途收款：付款未 `satisfied`、没有 `settlement_funding_lots` 行、未被恢复收口的 lot，其付款投递已外发。付款投递定位不到或 COD 面额不可读时，`payment_collection_unclosed` 归 proof，不计预留。同一 lot 的召回派生项归 collection 的条件：`recovery_action:<动作>:assets_unresolved` 的动作是 `payment_recall`，状态为 `prepared`、`enqueued`，或为 `failed` 且其投递确定未外写；`lot:*:recovery_blocked` 的阻断码是 `recovery_delivery_failed`、没有人工核对指针与 `manual_reconcile` 的动作，且每个 `failed` 动作都是确定未外写的召回或零资产提醒的终态失败。其余一律归 proof。
+- `collection_reserve` 是追加额度时须从观察现金中先扣除的金额：全部在途收款 lot 的付款 COD 面额，加上已断链寄售成交的付款面额（付款义务的 `amount + carrier_credit`）。取面额上界，不区分买家是否已付。`cash_floor.reverify` 等于未支出占用合计，`cash_floor.add_funds_base` 等于未支出占用、隔离增量与预留之和。
+- 未注资旧 lot（付款已收、没有 `settlement_funding_lots` 行）的隔离额：退款已离开 Bot 计补偿额；否则货款已离开 Bot 计税额；其余计卖方金额加税额。“已离开”只认履约 `satisfied`、退件留箱结案（`settlement_return_cases.status=inbox_closed` 且履约 `failed/settlement_return_inbox`），或当前派发具备 `delivery_has_frozen_sent_proof` 且没有被退件案件绑定；只是状态为 `succeeded` 的投递不算。没有账户时，目标义务（退款义务已 `ready` 时是退款，否则是卖方货款）既未离开、也未被恢复收口、装备损失或领回代管（`held`）终结的，产生 opening 类阻断。
+- 退件结案（`held`、`inbox_closed`，且履约的失败码正是 `settlement_return_held` / `settlement_return_inbox`）是终态处置，不再报 `lot:*:seller_state:unproven` / `refund_state:unproven`。
+- 不重复隔离：待寄的结算投递，其义务在本 UID 名下已有 `available`、用途为 `seller` 或 `refund`、金额等于投递现金的分配时不再计入隔离增量；本 UID 已有 `ready` 或 `frozen` 账户时，`ready` 的 `winner_payment_carrier_cod` 义务上现金等于 `carrier_credit` 的待寄载体同样不计。形状不符的仍按旧附件隔离。已经写入的隔离额不回收。
+- 领回现金的归属：状态为 `succeeded`、来源不是 `settlement`、带现金的投递报 proof 类 `delivery:*:legacy_generic_cash_unattributed`。结算退件的 Take 投递（来源 `settlement_return_action`、操作 `take`）在 `settlement_return_takes` 有以它为 `take_delivery_id` 的领回事实、且事实的 `credits` 与 `cod` 等于投递载荷时不报：这笔钱在未注资旧 lot 上按卖方金额加税额隔离，在已注资 lot 上原分配已恢复为 `available`。恢复动作的投递（来源 `settlement_recovery_action`）只有 isekai 付款载体的两种带现金：违约召回（`payment_recall`，操作 `return`）与取消领回（`cancel_carrier_take`，操作 `take`）。`settlement_recovery_actions` 有以它为 `delivery_id` 的动作、状态 `satisfied`、动作种类与投递操作对应、`proof_kind` 为 `delivery_recovery_recall_succeeded` / `recovery_recall_return_recorded`（召回）或 `delivery_recovery_take_succeeded`（领回）、且 `expected_credits` 与 `expected_cod` 等于投递载荷时不报：召回只让原邮件退回收件箱，领回的载体现金回到余额后不进任何用途分配、也不计入自有额度。Take 已成功但领回事实尚未写入（未收口，或证明不成立转人工）的，恢复动作未收口、失败、转人工、以 `recovery_recall_payment_observed` 收口或金额不符的，以及其他来源的现金投递，照常阻断。
+- 不算结果未知的投递：已严格解码为零资产 Send 通知（闭集来源、`credits=0`、`cod=0`、无附件）且状态为 `failed` 的投递，含 Admin 判失败的；写入前确定失败的付款召回（`failed/recall_unavailable`、无远端引用、`result_metadata` 中 `write_started` 与 `outcome_unknown` 都是明确的 `false`）；资金占用已释放的未寄出投递（`failed/funding_released_unsent` 且 `result_metadata.resolution=operator_released_unsent`）。`sending` 与 `manual_reconcile` 不在此列。终态失败的零资产 `payment_reminder` 动作不再报 `assets_unresolved`。
+
+`notices` 只提示，不阻断任何意图：
+
+| 提示 | 含义 |
+| --- | --- |
+| `lot:*:legacy_resend_unfunded` | 没有账户；旧 lot 的目标义务算已结清，但属于领回代管，或已有寄出证明而收件人尚未领取。开户后若从代管补寄或被退回再寄，没有资金分配，会停在现金门前 |
+| `lot:*:legacy_unfunded_after_opening` | 已有账户；旧 lot 没有资金记录、付款已收、目标义务履约未 `satisfied`，这笔货款或退款付不出去 |
+| `lot:*:legacy_inbox_liability` | 旧 lot 的货款或退款退件留箱结案：钱在 Bot 收件箱的邮件里，不在观察现金中，只列出不隔离 |
+| `consignment_sale:<合同>:boundary_broken` | 未认证寄售成交的开户边界链已被之后的 opening 来源打破，无法再认证；付款面额计入 `collection_reserve` |
+
+`preview_digest` 只覆盖 `facts`。本节涉及的 `facts` 内容：`lots` 各行增加 `manual_reconcile_delivery_id`、`seller_return_held`、`seller_return_inbox`、`refund_return_held`、`refund_return_inbox`、`seller_sent_proven`、`seller_return_bound`、`refund_sent_proven`、`refund_return_bound`；`deliveries` 各行增加 `resolution`、`obligation_kind`、`carrier_credit`、`obligation_business`、`covered_amount`、`return_take_credits`、`return_take_cod`；新增 `assetless_failed_deliveries`、`verified_unwritten_recalls`、`collection_reserve_items`（`{kind: lot | consignment_sale, id, amount}`）、`legacy_unfunded_lots`（`{lot_id, obligation_kind, execution_state, reason}`，`reason` 为 `return_held`、`sent_unclaimed`、`unsent`）、`legacy_inbox_liabilities`（`{lot_id, obligation_kind, amount}`）与 `consignment.uncertified_sales`（`{contract_id, chain_intact, payment_face}`）。facts 增列使摘要变化，升级后须重新预览。
+
 ### 邮件来源
 
 | 表 | 内容 |

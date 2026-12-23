@@ -11,7 +11,7 @@ mod gate;
 mod intake;
 mod payload;
 
-pub(crate) use payload::assetless_mail_notification;
+pub(crate) use payload::{assetless_mail_notification, assetless_send_notification};
 
 struct AssetConflictTarget<'a> {
     kind: auction_domain::SettlementObligationKind,

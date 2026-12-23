@@ -106,9 +106,36 @@ pub struct FundingPreview {
     pub allocated_local: i64,
     pub isolated_liabilities: i64,
     pub unfunded_compensation: i64,
+    /// 首次开户会被拒绝的全部原因；已有账户的两种对账意图各自的有效集合见 `blocks`。
     pub blockers: Vec<String>,
+    /// 已有账户按命令意图分别适用的阻断集合，都是 `blockers` 的子集。
+    pub blocks: FundingBlocks,
+    /// 追加额度时须从观察现金中先扣除的在途收款面额：外发未入账的拍卖 COD 与已断链寄售成交的
+    /// 付款面额；取面额上界，不区分买家是否已付。
+    pub collection_reserve: i64,
+    /// 仅提示，不阻断任何模式。
+    pub notices: Vec<String>,
+    pub cash_floor: FundingCashFloor,
     pub facts: serde_json::Value,
     pub digest: [u8; 32],
+}
+
+/// 已有账户的对账按命令意图分别适用的阻断集合；首次开户仍看 [`FundingPreview::blockers`] 全集。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundingBlocks {
+    /// 追加额度（自有或补偿额度大于 0）会被拒绝的原因。
+    pub add_funds: Vec<String>,
+    /// 零额复核与解冻会被拒绝的原因。
+    pub reverify: Vec<String>,
+}
+
+/// 各对账意图所需观察现金的下限；追加额度另须加上本次追加的自有与补偿额度。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FundingCashFloor {
+    /// 零额复核：未支出占用合计。
+    pub reverify: i64,
+    /// 追加额度的基数：未支出占用、隔离增量与在途收款预留之和。
+    pub add_funds_base: i64,
 }
 
 /// 管理员只授权用途和目标断言；真实UID/现金由证据端口产生。

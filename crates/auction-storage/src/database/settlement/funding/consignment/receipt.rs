@@ -246,27 +246,52 @@ impl ReceiptFacts {
     }
 }
 
+/// `consignment_sales` 别名 `$sale` 的开户边界链仍完整：冻结的边界来源仍是该 UID 的 opening
+/// 来源，且边界之后没有另一次 opening。认证复验与资金预览共用同一判定式，预览列为“完整链”的
+/// 成交就是认证时不会被边界链拒绝的成交（不变量 2、6）。
+macro_rules! boundary_chain_intact_sql {
+    ($sale:literal) => {
+        concat!(
+            "((",
+            $sale,
+            ".funding_boundary_source_id IS NULL OR EXISTS (
+                       SELECT 1 FROM public.settlement_funding_sources AS boundary
+                       WHERE boundary.id = ",
+            $sale,
+            ".funding_boundary_source_id
+                         AND boundary.uid = ",
+            $sale,
+            ".funding_uid
+                         AND boundary.kind IN ('reconciliation', 'record_opening')))
+                  AND NOT EXISTS (
+                       SELECT 1 FROM public.settlement_funding_sources AS later
+                       WHERE later.uid = ",
+            $sale,
+            ".funding_uid
+                         AND later.kind IN ('reconciliation', 'record_opening')
+                         AND later.created_at > ",
+            $sale,
+            ".funding_boundary_at
+                         AND later.id IS DISTINCT FROM ",
+            $sale,
+            ".funding_boundary_source_id))"
+        )
+    };
+}
+pub(super) use boundary_chain_intact_sql;
+
 /// 开户边界链复验：Sale 冻结的边界来源仍是该 UID 的 opening 来源，且边界之后没有另一次 opening；
 /// 链变化（调整、结转、重开）时原 Send 不再能被原边界证明，整笔待核。
 pub(super) async fn verify_boundary_chain(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,
 ) -> Result<(), FundingError> {
-    let intact: bool = sqlx::query_scalar(
-        r#"SELECT (sale.funding_boundary_source_id IS NULL OR EXISTS (
-                       SELECT 1 FROM public.settlement_funding_sources AS boundary
-                       WHERE boundary.id = sale.funding_boundary_source_id
-                         AND boundary.uid = sale.funding_uid
-                         AND boundary.kind IN ('reconciliation', 'record_opening')))
-                  AND NOT EXISTS (
-                       SELECT 1 FROM public.settlement_funding_sources AS later
-                       WHERE later.uid = sale.funding_uid
-                         AND later.kind IN ('reconciliation', 'record_opening')
-                         AND later.created_at > sale.funding_boundary_at
-                         AND later.id IS DISTINCT FROM sale.funding_boundary_source_id)
-           FROM public.consignment_sales AS sale
-           WHERE sale.contract_id = $1"#,
-    )
+    let intact: bool = sqlx::query_scalar(concat!(
+        "SELECT ",
+        boundary_chain_intact_sql!("sale"),
+        " FROM public.consignment_sales AS sale
+           WHERE sale.contract_id = $1"
+    ))
     .bind(command.contract_id)
     .fetch_one(&mut **tx)
     .await

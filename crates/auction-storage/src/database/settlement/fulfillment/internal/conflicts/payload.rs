@@ -76,6 +76,25 @@ pub(crate) fn assetless_mail_notification(
         && payload.admitted("mail_intake", origin_id, command_id)
 }
 
+/// 资金责任预览用：任一闭集来源的零资产 Send 通知。只证明这封邮件不带现金、COD 与附件，
+/// 不判断它是否发出；调用方另须确认投递已是终态失败。闭集外的来源（含结算义务投递与寄售派发轮）
+/// 解码不过，不能证明，按有资产处理（不变量 6）。
+pub(crate) fn assetless_send_notification(
+    value: &serde_json::Value,
+    origin_kind: &str,
+    origin_id: &str,
+    command_id: Uuid,
+) -> bool {
+    let Ok(payload) = AttachmentPayload::deserialize(value) else {
+        return false;
+    };
+    payload.operation == "send"
+        && payload.credits == 0
+        && payload.cod == 0
+        && payload.attachment_ids.is_empty()
+        && payload.admitted(origin_kind, origin_id, command_id)
+}
+
 pub(super) fn unrelated_attachment_payload(
     value: &serde_json::Value,
     origin: &str,
@@ -105,7 +124,7 @@ mod tests {
 
     use super::{
         AssetConflictTarget, AttachmentPayload, assetless_mail_notification,
-        unrelated_attachment_payload,
+        assetless_send_notification, unrelated_attachment_payload,
     };
 
     /// 冲突门目标：main 世界的一件已知装备。
@@ -354,6 +373,90 @@ mod tests {
         let mut leading_zero = receipt;
         leading_zero["external_mail_id"] = json!("04243");
         assert!(!assetless_mail_notification(&leading_zero, "main:04243:send", command_id));
+    }
+
+    /// 资金预览的零资产 Send 通知：模板表内各来源的通知都识别；带现金、COD 或附件、缺必填字段、
+    /// 来源与行不符、非 Send 操作或闭集外来源一律不能证明。
+    #[test]
+    fn assetless_send_notification_requires_a_strictly_decoded_zero_asset_send() {
+        let assetless = |stored: &Stored| {
+            assetless_send_notification(
+                &stored.json(),
+                stored.origin,
+                &stored.origin_id,
+                stored.command_id,
+            )
+        };
+        for template in MailNotificationTemplate::ALL {
+            let binding = template.binding();
+            let stored = table_notification(template, binding.origin, binding.result_codes[0]);
+            assert!(assetless(&stored), "{template:?}");
+            // 同一载荷挂在别的来源行上不成立。
+            for other in
+                MailDeliveryOrigin::ALL.into_iter().filter(|other| *other != binding.origin)
+            {
+                assert!(
+                    !assetless_send_notification(
+                        &stored.json(),
+                        other.as_str(),
+                        &stored.origin_id,
+                        stored.command_id
+                    ),
+                    "{template:?}@{other:?}"
+                );
+            }
+            assert!(
+                !assetless_send_notification(
+                    &stored.json(),
+                    "settlement",
+                    &stored.origin_id,
+                    stored.command_id
+                ),
+                "结算义务投递不在通知闭集内"
+            );
+            for (case, key, value) in [
+                ("credits", "credits", json!(1)),
+                ("cod", "cod", json!(1)),
+                ("attachments", "attachment_ids", json!(["7"])),
+            ] {
+                let mut payload = stored.json();
+                payload[key] = value;
+                assert!(
+                    !assetless_send_notification(
+                        &payload,
+                        stored.origin,
+                        &stored.origin_id,
+                        stored.command_id
+                    ),
+                    "{template:?}: {case}"
+                );
+            }
+            for missing in ["credits", "cod", "attachment_ids"] {
+                let mut payload = stored.json();
+                payload.as_object_mut().expect("载荷是对象").remove(missing);
+                assert!(
+                    !assetless_send_notification(
+                        &payload,
+                        stored.origin,
+                        &stored.origin_id,
+                        stored.command_id
+                    ),
+                    "{template:?}: 缺 {missing}"
+                );
+            }
+        }
+        // 恢复来源的零资产 Take / Return 不是 Send 通知。
+        let recovery = format!("recovery:{}", Uuid::new_v4());
+        for operation in ["take", "return"] {
+            let stored = asset_action(
+                "settlement_recovery_action",
+                operation,
+                recovery.clone(),
+                "4243",
+                &[],
+            );
+            assert!(!assetless(&stored), "{operation}");
+        }
     }
 
     /// 冲突排除与入队、发送前解码同一口径：非规范 UUID、全零与 33 位附件 ID、超长
