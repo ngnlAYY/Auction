@@ -2,6 +2,9 @@
 //! 能读取案件所在世界的 MoogleMail 时才算可用；没有 Worker、只声明其他世界、心跳超出宽限窗口或
 //! 正在停止都显示不可用。最近一次心跳过期后一个 TTL 内（重启空窗）仍算可用。说明只读、不改变
 //! 案件，其他状态恒为不可用说明为假。
+//!
+//! 另覆盖核验领取的轮转：读取持续失败的案件保留租约，租约到期后排在从未领取过的案件之后，不会
+//! 一直占住队首。
 
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
@@ -235,4 +238,40 @@ async fn postgres_recheck_capability_heartbeat_grace_boundaries() {
     )
     .await;
     assert!(unavailable(&store, case).await, "最近一次心跳不再声明该世界");
+}
+
+/// 队首案件的读取持续失败（领取后不写回）：同一轮仍领到并处理第二件；租约到期后的下一轮先领
+/// 从未领取过的案件，失败的那件排在后面，再之后才轮到它。
+#[tokio::test]
+async fn postgres_recheck_claim_rotates_past_a_failing_head() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let stuck = recheck_pending_case(&store, "997201").await;
+    let healthy = recheck_pending_case(&store, "997202").await;
+    let lease = Duration::seconds(60);
+    let claim = async |now: Timestamp| {
+        store.claim_due_return_recheck(now, now + lease).await.expect("领取核验")
+    };
+
+    // 第一轮：队首被领取后读取失败，什么都不写回；同一轮第二件照常领取并写回。
+    let first_round = Timestamp::now();
+    let failed = claim(first_round).await.expect("领取队首");
+    assert_eq!(failed.return_mail_id, stuck);
+    let second = claim(first_round).await.expect("同一轮领取第二件");
+    assert_eq!(second.return_mail_id, healthy);
+    let progress = store
+        .record_return_recheck(
+            second,
+            SettlementReturnRecheckOutcome::NotFound { observed_at: first_round },
+        )
+        .await
+        .expect("写回第二件");
+    assert_eq!(progress.status, SettlementReturnCaseStatus::Quarantined);
+    assert!(claim(first_round).await.is_none(), "失败项租约未到期，同一轮不再领取");
+
+    // 下一轮（失败项租约已到期）：新提交的案件从未领取过，先于失败项。
+    let fresh = recheck_pending_case(&store, "997203").await;
+    let next_round = first_round + lease + Duration::seconds(1);
+    assert_eq!(claim(next_round).await.expect("领取未试过的案件").return_mail_id, fresh);
+    assert_eq!(claim(next_round).await.expect("随后轮到失败项").return_mail_id, stuck);
+    assert!(claim(next_round).await.is_none());
 }

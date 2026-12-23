@@ -24,6 +24,10 @@ use crate::database::settlement::fulfillment::{
 };
 
 /// 领取一项待核验案件；租约到期前其他 Worker 不会重复领取。
+///
+/// 候选先取从未领取过的，再按上次租约到期时间从早到晚：读取持续失败的案件每次领取都会把租约
+/// 到期时间推后，于是排到未试过与更久没试的案件之后，不会一直占住队首。排序只读持久租约列，
+/// 不改 `updated_at`，也不靠进程内状态（不变量 5）。
 pub(super) async fn claim_recheck_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
@@ -48,7 +52,7 @@ async fn claim_once(
                FROM public.settlement_return_cases AS c
                WHERE c.status = 'recheck_pending'
                  AND (c.recheck_claim_token IS NULL OR c.recheck_claim_expires_at <= $1)
-               ORDER BY c.updated_at, c.return_mail_id
+               ORDER BY c.recheck_claim_expires_at NULLS FIRST, c.updated_at, c.return_mail_id
                LIMIT 1
                FOR UPDATE SKIP LOCKED
            )

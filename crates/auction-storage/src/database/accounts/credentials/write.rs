@@ -133,6 +133,13 @@ pub(super) async fn mutate_postgres(
             {
                 return Err(admin_error(AdminCredentialError::InvalidRequest));
             }
+            // 改名只换显示名，却同样递增 `state_version`；未收口尝试靠“同一凭据、同一版本”在原
+            // 会话取证，版本一变就永久失配。启停与删除本来就该让旧尝试失配，不设此守卫。
+            if write.action == AdminCredentialCommandKind::Rename
+                && frozen_by_open_attempt(&mut transaction, &before).await?
+            {
+                return Err(admin_error(AdminCredentialError::Conflict));
+            }
             // 与用户快照一致，凭据修改不能倒退时间；首次停用也必须满足 rotated_at 的创建时间下界。
             // 只有显式停用才写失效时间：重命名一个已失效凭据不能把失效标记改写成编辑时间。
             let invalidated = write.action == AdminCredentialCommandKind::SetStatus
@@ -292,6 +299,47 @@ impl CredentialLedger<'_> {
         .await?;
         insert_audit(transaction, command_id, self.kind, self.credential_id, self.audit).await
     }
+}
+
+/// 是否存在未收口（`sending` / `manual_reconcile`）投递，其当前 Send 或 Take 尝试冻结的正是本凭据
+/// 的当前版本。只比较当前版本：冻结在旧版本的行已经失配，不因再次改名变得更糟，也不能永久挡住
+/// 改名。
+///
+/// 并发：发送围栏在 Serializable 事务里先对凭据行 `FOR UPDATE` 再写 `sending` 与尝试，本事务同样
+/// 是 Serializable 且已持有该行锁。围栏先取锁时，本事务等到它提交后才读到这里；若快照早于围栏
+/// 提交而看不到新尝试，本事务读投递、围栏写投递，围栏读凭据、本事务写凭据，构成读写依赖环，
+/// 更新提交时以 40001 中止并由 `retry_serializable` 用新快照重试（不变量 2）。
+async fn frozen_by_open_attempt(
+    transaction: &mut TrackedTransaction<'_, sqlx::Postgres>,
+    credential: &AdminCredential,
+) -> Result<bool, ApplicationError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM public.deliveries AS delivery
+             WHERE delivery.status IN ('sending', 'manual_reconcile')
+               AND (EXISTS (
+                        SELECT 1
+                        FROM public.delivery_current_send_attempt(delivery.id) AS attempt
+                        WHERE attempt.expectation -> 'credential' ->> 'credential_id'
+                                  = $1::uuid::text
+                          AND attempt.expectation -> 'credential' ->> 'credential_version'
+                                  = $2::bigint::text
+                    ) OR EXISTS (
+                        SELECT 1
+                        FROM public.delivery_current_take_attempt(delivery.id) AS attempt
+                        WHERE attempt.expectation -> 'credential' ->> 'credential_id'
+                                  = $1::uuid::text
+                          AND attempt.expectation -> 'credential' ->> 'credential_version'
+                                  = $2::bigint::text
+                    ))
+         )",
+    )
+    .bind(credential.id)
+    .bind(credential.state_version)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(map_storage_error)
 }
 
 pub(super) async fn load_credential_for_update(

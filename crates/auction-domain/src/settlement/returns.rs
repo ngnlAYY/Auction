@@ -196,7 +196,8 @@ crate::closed_enum! {
         StateConflict => "state_conflict",
         /// 补寄次数已达案件冻结上限，只能代管结案。
         ResendLimit => "resend_limit",
-        /// 原义务已不可补寄：成交撤销、已满足或终结、非当前派发、种类不支持或历史现金无资金分配。
+        /// 原义务不适用该动作：补寄时为成交撤销、已满足或终结、非当前派发、种类不支持或历史现金
+        /// 无资金分配；留箱时为义务是未完成恢复记录的买方退款。
         ObligationIneligible => "obligation_ineligible",
         /// 需要已持久化的领回证明。
         ProofRequired => "proof_required",
@@ -306,6 +307,9 @@ pub struct SettlementReturnAdmission {
     /// Take 结果未知后，最近一次持久观察正是当前 Take fence 上的 `assets_claimable`：原完整冻结
     /// 资产仍在且可领取，上一次 Take 没有取走它。
     pub take_retry_proven: bool,
+    /// 绑定义务是某条已确认收回装备、尚未完成的恢复记录的买方退款义务：该恢复记录只凭退款被
+    /// 领取或退款退件领回代管这两种事实完成，留箱结案两者都不成立。
+    pub recovery_refund_open: bool,
 }
 
 impl SettlementReturnAdmission {
@@ -343,6 +347,11 @@ impl SettlementReturnAdmission {
                     return Err(B::SendUnresolved);
                 }
                 if action == A::CloseInbox {
+                    // 留箱不等于退款成立，也不写领回事实：对未完成恢复记录的退款留箱结案，恢复
+                    // 记录再没有任何事实可以完成（不变量 6，失败关闭）。领回代管仍可用。
+                    if self.recovery_refund_open {
+                        return Err(B::ObligationIneligible);
+                    }
                     return Ok(());
                 }
                 if !self.assets_match {
@@ -456,6 +465,7 @@ mod tests {
             resend_limit: SETTLEMENT_RETURN_RESEND_LIMIT,
             take_proven: false,
             take_retry_proven: false,
+            recovery_refund_open: false,
         }
     }
 
@@ -555,6 +565,31 @@ mod tests {
         let mut taking = facts;
         taking.status = SettlementReturnCaseStatus::TakePending;
         assert!(taking.allowed_actions().is_empty(), "处理中不接受新动作");
+    }
+
+    /// 未完成恢复记录的买方退款退件不能留箱结案，领回补寄与领回代管不受影响；恢复记录完成后
+    /// （事实为假）留箱照常可用。
+    #[test]
+    fn open_recovery_refund_rejects_inbox_closure_only() {
+        let mut facts = bound(SettlementObligationKind::BuyerRefund);
+        facts.recovery_refund_open = true;
+        assert_eq!(
+            facts.check(SettlementReturnAction::CloseInbox),
+            Err(SettlementReturnBlocker::ObligationIneligible)
+        );
+        assert_eq!(
+            facts.allowed_actions(),
+            [SettlementReturnAction::ReclaimAndResend, SettlementReturnAction::ReclaimAndHold]
+        );
+        // 原发送未核实的原因优先于留箱限制，同一事实总得到同一错误码。
+        let mut unresolved = facts;
+        unresolved.funding = SettlementReturnFunding::Unresolved;
+        assert_eq!(
+            unresolved.check(SettlementReturnAction::CloseInbox),
+            Err(SettlementReturnBlocker::SendUnresolved)
+        );
+        facts.recovery_refund_open = false;
+        assert_eq!(facts.check(SettlementReturnAction::CloseInbox), Ok(()));
     }
 
     /// 补寄资格：种类、当前派发、现金资金分配与冻结上限分别给出确定原因。
