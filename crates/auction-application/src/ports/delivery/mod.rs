@@ -9,6 +9,7 @@ pub(crate) mod expectation;
 pub(crate) mod sent_admission;
 pub(crate) mod sent_confirmation;
 pub(crate) mod support;
+pub(crate) mod unsent_release;
 pub(crate) mod worker;
 
 pub use admin::{
@@ -40,6 +41,7 @@ pub use support::{
     PlayerSupportDeal, PlayerSupportNotification, PlayerSupportObligation, PlayerSupportReference,
     PlayerSupportRequest, PlayerSupportSelector, PlayerSupportUser,
 };
+pub use unsent_release::*;
 pub use worker::{
     AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DELIVERY_PREFLIGHT_TIMEOUT,
     DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedSend,

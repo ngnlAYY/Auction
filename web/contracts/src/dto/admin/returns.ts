@@ -244,7 +244,7 @@ export const AdminSettlementReturnDispatchResponseSchema = strictStruct({
   delivery_status: requiredNullable(v.string()),
   sending_at: requiredNullable(v.string()),
   completed_at: requiredNullable(v.string()),
-  /** 授权这次补寄的退件案件；首寄为空。 */
+  /** 授权这次补寄的退件案件；首寄与由资金占用释放授权的补寄为空。 */
   authorized_by: requiredNullable(v.string()),
 });
 

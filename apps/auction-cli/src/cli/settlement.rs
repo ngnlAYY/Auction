@@ -9,6 +9,8 @@ pub(crate) enum SettlementCommand {
     EquipmentLoss(EquipmentLossArgs),
     /// 用人工观察的 Sent 证据预览确认；--execute 才追加人工证明并恢复原履约。
     ConfirmSent(ConfirmSentArgs),
+    /// 系统已证明未开始外写的货款、退款投递：预览释放资金占用；--execute 才释放并授权换身份补寄。
+    ReleaseUnsent(ReleaseUnsentArgs),
 }
 
 #[derive(Debug, Args)]
@@ -85,6 +87,32 @@ pub(crate) struct ConfirmSentArgs {
     #[arg(long, requires = "execute")]
     pub(crate) accept_attempt_history: bool,
     /// 逐字使用本证据 preview 返回的确认短语。
+    #[arg(long, value_name = "TEXT", requires = "execute")]
+    pub(crate) confirm: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ReleaseUnsentArgs {
+    /// 待释放资金占用的投递的非零 UUID。
+    pub(crate) delivery_id: Uuid,
+    /// 显式执行；省略时只读预览。
+    #[arg(long, requires_all = [
+        "command_id", "expected_fencing_version", "actor", "reason", "confirm",
+    ])]
+    pub(crate) execute: bool,
+    /// 稳定非零命令 UUID；结果未知时保持原 ID 与全部参数。
+    #[arg(long, requires = "execute")]
+    pub(crate) command_id: Option<Uuid>,
+    /// preview 返回的投递 fencing 版本。
+    #[arg(long, requires = "execute")]
+    pub(crate) expected_fencing_version: Option<i64>,
+    /// 写入审计的操作者标识。
+    #[arg(long, requires = "execute")]
+    pub(crate) actor: Option<String>,
+    /// 释放原因及人工处置说明；1–2048 字节单行文本，不得含凭据。
+    #[arg(long, requires = "execute", value_parser = settlement_reason)]
+    pub(crate) reason: Option<String>,
+    /// 逐字使用 preview 返回的确认短语。
     #[arg(long, value_name = "TEXT", requires = "execute")]
     pub(crate) confirm: Option<String>,
 }

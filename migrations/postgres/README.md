@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000174`（`sent_confirmation_lease_expired_proof`，`breaking`：只替换人工 Sent 证明函数 `delivery_has_operator_sent_proof`，原有两支逐字保留，增加租约过期结果未知一支，不改写任何行），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000175`（`funding_unsent_release`，`breaking`：新增只追加表 `settlement_unsent_releases`，资金分录种类增加 `release`，派发历史增加第二种补寄授权来源 `authorized_by_release` 并改写其 CHECK；旧程序写不出释放授权的补寄），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

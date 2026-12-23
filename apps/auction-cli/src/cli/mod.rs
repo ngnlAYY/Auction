@@ -35,7 +35,7 @@ pub(crate) use operations::{
     MailSkipReasonArg, MailWorldArg,
 };
 pub(crate) use settlement::SettlementCommand;
-pub(crate) use settlement::{ConfirmSentArgs, EquipmentLossArgs};
+pub(crate) use settlement::{ConfirmSentArgs, EquipmentLossArgs, ReleaseUnsentArgs};
 
 #[derive(Debug, Parser)]
 #[command(

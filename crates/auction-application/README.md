@@ -49,6 +49,7 @@ COD 实收的 reconcile 位置分类以 `crates/auction-application/src/services
 | `MailProcessorService` / `MailboxMaintenanceService` | 按主题路由邮件；周期观察草稿、受控丢弃与 Sent 观察 |
 | `RealtimeRelay` / 会话服务 | 持久事件转发到 WebSocket Hub；Public/Admin 会话签发与校验 |
 | Admin 系列服务 | 凭据、用户、规则、runtime 配置、录入、世界与排期命令；通用前置条件在 `crates/auction-application/src/services/admin/envelope.rs` 的 `valid_command_envelope` |
+| `DeliveryUnsentReleasePort` | 未寄出货款、退款投递的资金占用释放 preview/release；准入快照的纯判定与阻断码闭集在端口模块内，契约见[docs/contracts/database.md#结算资金恢复与投递](../../docs/contracts/database.md#结算资金恢复与投递) |
 | `SettlementEquipmentLossPort` / `DeliverySentConfirmationPort` | 人工装备损失与人工 Sent 的 preview/confirm；冻结命令、身份与时窗，契约见[docs/contracts/database.md#结算资金恢复与投递](../../docs/contracts/database.md#结算资金恢复与投递) |
 | `DepositCommandService` / `DispositionMaintenanceService` / `QuarantineRecheckService` / `PurchaseCommandService` / `ManualRelistService` / `OrderAdminService` / `LossCaseAdminService` / `PositionLossConfirmService` / `RightsService` | 寄售 v2 收件、购买、本人重列、运营订单复核/处置、损失案件与灭失确认、受限权利与通知、Take/Return 处置维护与隔离重检；端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场) |
 

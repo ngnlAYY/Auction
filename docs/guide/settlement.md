@@ -181,6 +181,21 @@ Admin 判失败之后仍可更正的投递，Worker 会在看到对应邮件时�
 
 预览、提交和重放分别输出 `preview`、`committed`、`replayed`。结果未知时保持原命令 ID、证据和全部参数重放核对，不能换 ID 或混入最新预览版本。
 
+### 未寄出货款与退款的资金占用释放
+
+卖方货款或买方退款过发送授权时已占用资金分配。之后投递失败，分配一律记为未知占用，在 `strict_cash` 账户下还会让同账户的其他现金外发延期。其中一类可以确定没有寄出：投递 Worker 在发送围栏内写下了 `failed`，并且结果元数据里 `write_started` 与 `outcome_unknown` 都是明确的 `false`（例如发信前的本地校验或配置错误）。运维可用 `auction-cli settlement release-unsent <DELIVERY_UUID>` 只读预览，再以 `--execute`、稳定命令 ID、当前 fencing 版本、操作者、原因与逐字确认执行，参数见[apps/auction-cli/README.md#未寄出投递的资金占用释放](../../apps/auction-cli/README.md#未寄出投递的资金占用释放)。
+
+命令在同一事务内把原分配恢复为可用、把旧投递永久退役（`failed/funding_released_unsent`，fence 加一，不能再重试、对账或人工确认），并把义务的履约重置为下一派发编号。之后由履约 Worker 换新投递身份重寄给原冻结收件人，新投递重新经过资金门；命令成功不代表款项已寄出。这次补寄占用派发编号，计入该义务按派发编号冻结的补寄上限（见[docs/guide/mail-flows.md](mail-flows.md)的结算退件一节）。
+
+以下情形不在范围内，预览会列出阻断码，执行被拒绝：
+
+- 结果未知（`manual_reconcile`）或缺少上述两个键的投递：按可能已寄出处理，仍只能等邮箱维护的自动 Sent 恢复或提交人工 Sent 证明；经核实确未寄出、Sent 里也没有邮件的这类投递目前没有出口，命令不接受操作者声明。
+- 已有 Sent 观察、远端引用或退信编号，或已被退件案件、资金返还、装备损失绑定的投递。
+- 由退件案件授权的补寄（阻断码 `return_resend_dispatch`）：案件只凭它授权的那一条派发的可信寄出证明结束，退役这条派发会让案件永久停在待补寄。这类补寄确未外写而失败时目前没有出口，占用保持未知。
+- 异世界付款载体、寄售合同义务，以及不是义务当前派发的旧投递。
+
+准入条件、写入的事实与表结构见[docs/contracts/database.md#结算资金恢复与投递](../contracts/database.md#结算资金恢复与投递)的 `settlement_unsent_releases`。
+
 ### 装备损失人工处置
 
 main 已结算成交的装备在实际寄出前损失时，运维可通过 `auction-cli settlement equipment-loss <LOT_UUID>` 只读预览，再以 `--execute`、稳定命令 ID、操作者、原因、资金账户、三项预期版本、冻结卖方金额与逐字确认记录人工处置。操作步骤与完整参数见[apps/auction-cli/README.md#装备损失人工收口](../../apps/auction-cli/README.md#装备损失人工收口)。资格由结算 owner 在同一 Serializable 事务内校验：原装备 COD 必须停在库存读取失败的人工核对状态，全部尝试都明确未开始外写，且没有既有收款、活跃领取或冲突恢复/资产操作。Sent 中未找到邮件或单条 `write_started=false` 不能替代这些完整约束。
@@ -276,3 +291,4 @@ main 已结算成交的装备在实际寄出前损失时，运维可通过 `auct
 | `auction-cli funds …` | Bot 资金账户 |
 | `auction-cli settlement equipment-loss` | 装备实际寄出前损失的只读预览与受审计人工处置 |
 | `auction-cli settlement confirm-sent` | 原生 Sent 人工证据的只读预览与受审计确认 |
+| `auction-cli settlement release-unsent` | 系统已证明未开始外写的货款、退款投递：只读预览与受审计的资金占用释放、换身份补寄 |

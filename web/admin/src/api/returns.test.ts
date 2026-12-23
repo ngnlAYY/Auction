@@ -150,7 +150,13 @@ test("detail_requires_partition_order_and_dispatch_shape", () => {
     }).ok,
   ).toBe(false);
   expect(valid({ ...data, events: [firstEvent, { ...secondEvent, case_version: 1 }] })).toBe(false);
-  expect(valid({ ...data, dispatches: [{ ...data.dispatches[0], dispatch_no: 2 }] })).toBe(false);
+  // 首寄不带授权案件；补寄可以没有授权案件（由资金占用释放授权）。
+  expect(valid({ ...data, dispatches: [{ ...data.dispatches[0], authorized_by: CASE }] })).toBe(
+    false,
+  );
+  expect(
+    valid({ ...data, dispatches: [...data.dispatches, { ...data.dispatches[0], dispatch_no: 2 }] }),
+  ).toBe(true);
   expect(
     valid({
       ...data,

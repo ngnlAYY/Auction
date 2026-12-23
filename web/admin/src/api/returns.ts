@@ -520,7 +520,8 @@ function validDispatch(dispatch: AdminSettlementReturnDispatchResponse): boolean
     validOptionalTime(dispatch.sending_at) &&
     validOptionalTime(dispatch.completed_at) &&
     (dispatch.authorized_by === null || validUuid(dispatch.authorized_by)) &&
-    (dispatch.dispatch_no === 1) === (dispatch.authorized_by === null)
+    // 补寄也可能由资金占用释放授权，此时没有授权案件；只有首寄必须为空。
+    (dispatch.dispatch_no !== 1 || dispatch.authorized_by === null)
   );
 }
 

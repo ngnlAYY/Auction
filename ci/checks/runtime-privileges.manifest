@@ -201,6 +201,7 @@ settlement_return_events INSERT
 settlement_return_evidence INSERT
 settlement_return_takes INSERT
 settlement_return_verifications INSERT
+settlement_unsent_releases INSERT
 user_admin_commands INSERT,UPDATE,DELETE
 user_blacklist INSERT,UPDATE,DELETE
 user_blacklist_history INSERT

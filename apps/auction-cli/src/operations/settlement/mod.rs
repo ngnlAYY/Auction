@@ -13,11 +13,15 @@ use crate::config_dir::ConfigDir;
 use crate::support::text;
 
 mod confirm_sent;
+mod release_unsent;
 
 pub(crate) async fn run(config_dir: &ConfigDir, command: SettlementCommand) -> anyhow::Result<()> {
     let args = match command {
         SettlementCommand::EquipmentLoss(args) => args,
         SettlementCommand::ConfirmSent(args) => return confirm_sent::run(config_dir, args).await,
+        SettlementCommand::ReleaseUnsent(args) => {
+            return release_unsent::run(config_dir, args).await;
+        }
     };
     let lot_id = text::command_id(args.lot_id, "lot_id")?;
     // 错误确认或不完整执行声明在连接前拒绝；写入时不得先用新预览阻断原命令重放。
