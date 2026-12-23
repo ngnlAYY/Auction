@@ -32,8 +32,8 @@ const SIGHTING_CANDIDATES: usize = 4;
 const MAX_SWEEP_RETRIES: i64 = 2;
 
 /// 结算退件 Take 的巡检完成原因：integrations 已核对原身份、原正文前缀与领取回执。存储只接受
-/// 这一原因，“附件为空”本身不再是结算退件的完成证明。
-const RETURN_TAKE_RECEIPT_REASON: &str = "take_receipt_proven";
+/// 这一原因，“附件为空”本身不再是结算退件的完成证明。恢复收回 Take 同口径。
+pub(super) const RETURN_TAKE_RECEIPT_REASON: &str = "take_receipt_proven";
 
 impl MailboxMaintenanceService {
     /// Read Mail 独立预算观察；Worker 与 Sent/compose 维护及 Inbox intake 分别驱动。
@@ -359,6 +359,12 @@ impl MailboxMaintenanceService {
                 .recover_return_take(world_id, candidate, expectation, expected_credential)
                 .await;
         }
+        // 恢复收回 Take 领取的同样是系统退件，只认同强度的领取回执；不落入下方的弱证明分支。
+        if candidate.origin_kind == "settlement_recovery_action" {
+            return self
+                .recover_recovery_take(world_id, candidate, expectation, expected_credential)
+                .await;
+        }
         let observed =
             match self.maintenance.inbox_assets(world_id, &candidate.inbound_mail_id).await {
                 Ok(value) => value,
@@ -471,7 +477,7 @@ impl MailboxMaintenanceService {
         Ok(RecoveryStep::default())
     }
 
-    async fn bind_take(
+    pub(super) async fn bind_take(
         &self,
         candidate: &MoogleMailboxUnprovenSend,
         expectation: &DeliveryTakeExpectation,
@@ -487,7 +493,10 @@ impl MailboxMaintenanceService {
             "reason": reason,
             "attachment_count": candidate.attachment_ids.len(),
         });
-        if candidate.origin_kind == "settlement_return_action" {
+        if matches!(
+            candidate.origin_kind.as_str(),
+            "settlement_return_action" | "settlement_recovery_action"
+        ) {
             // 与成功页回执同一组预期资产字段；存储在锁内与动作冻结事实逐项比对后才记账。
             metadata["expected_credits"] = candidate.credits.into();
             metadata["expected_cod"] = candidate.cod.into();

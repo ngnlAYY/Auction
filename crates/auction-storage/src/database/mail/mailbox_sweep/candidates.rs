@@ -40,11 +40,11 @@ pub(super) struct UnprovenSendRow {
     expectation: Option<Value>,
     has_take_attempt: bool,
     take_expectation: Option<Value>,
-    /// 结算退件 Take 的原退件入站快照与证据；其他来源为空。
+    /// 结算退件 Take 与恢复 Take 的原退件入站快照与证据；其他来源为空。
     return_sender: Option<String>,
     return_subject: Option<String>,
     return_evidence: Option<Value>,
-    /// 结算退件 Take 冻结凭据的预期完整玩家名；凭据没有预期名称或不是结算退件时为空。
+    /// 上述两类 Take 冻结凭据的预期完整玩家名；凭据没有预期名称或是其他来源时为空。
     take_player_name: Option<String>,
     /// 单行载荷的类型安全投影；有任何不可解析的值就整行跳过，不阻断游标前进。
     payload_valid: bool,
@@ -141,7 +141,7 @@ pub(super) async fn unproven_sends(
                 returned.evidence AS return_evidence,
                 -- 退件在 Bot 收件箱里，领取完成证明要求详情页收件人等于执行 Take 的凭据所属账号的
                 -- 预期玩家名；只按冻结 Take 身份里的凭据 ID 找，不按当前活动凭据猜。
-                CASE WHEN d.origin_kind = 'settlement_return_action' THEN (
+                CASE WHEN d.origin_kind IN ('settlement_return_action', 'settlement_recovery_action') THEN (
                     SELECT take_credential.player_name
                     FROM public.credential_keys AS take_credential
                     WHERE take_credential.id::text
@@ -171,6 +171,18 @@ pub(super) async fn unproven_sends(
              JOIN public.settlement_return_cases AS c ON c.return_mail_id = action.return_mail_id
              JOIN public.inbound_mail AS inbound ON inbound.id = action.return_mail_id
              WHERE d.origin_kind = 'settlement_return_action' AND action.delivery_id = d.id
+             -- 恢复 Take 领取的同样是 Bot 收件箱里的一封系统退件：按动作的来源退件取入站快照与
+             -- 入站决定证据（与恢复退件消费同一证据模型）。退件必须正是这条投递要领取的那封
+             -- （同世界、同 MID），否则没有可核对的原身份。两类来源互斥，动作的投递唯一。
+             UNION ALL
+             SELECT inbound.sender, inbound.subject, inbound.decision_metadata AS evidence
+             FROM public.settlement_recovery_actions AS action
+             JOIN public.inbound_mail AS inbound ON inbound.id = action.source_mail_id
+             WHERE d.origin_kind = 'settlement_recovery_action' AND action.delivery_id = d.id
+               AND action.kind IN
+                   ('reclaim_equipment_take', 'cancel_carrier_take', 'recover_equipment_take')
+               AND inbound.world_id = COALESCE(d.payload_world, 'main')
+               AND inbound.external_mail_id = d.payload->>'external_mail_id'
          ) AS returned ON true
          )
          SELECT projection.*, sweep.last_created_at, sweep.last_delivery_id
@@ -292,8 +304,8 @@ fn recoverable_send(world_id: &str, row: UnprovenSendRow) -> Option<MoogleMailbo
             ("mail_intake", "take") => {
                 !inbound_mail_id.is_empty() && !attachment_ids.is_empty() && valid_attachment_ids
             }
-            // 结算退件 Take 只经原 Take 会话的冻结身份恢复；现金退件可以没有装备附件。
-            ("settlement_return_action", "take") => {
+            // 结算退件 Take 与恢复 Take 只经原 Take 会话的冻结身份恢复；现金退件可以没有装备附件。
+            ("settlement_return_action" | "settlement_recovery_action", "take") => {
                 take_expectation.is_some()
                     && !inbound_mail_id.is_empty()
                     && (credits > 0 || !attachment_ids.is_empty())
@@ -312,7 +324,7 @@ fn recoverable_send(world_id: &str, row: UnprovenSendRow) -> Option<MoogleMailbo
         return_evidence.as_ref().and_then(settlement_return_original_body),
     ) {
         (
-            "settlement_return_action",
+            "settlement_return_action" | "settlement_recovery_action",
             Some(sender),
             Some(subject),
             Some((returned_from, digest)),

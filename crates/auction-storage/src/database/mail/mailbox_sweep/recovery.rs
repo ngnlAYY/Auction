@@ -67,6 +67,37 @@ pub(super) async fn lock_take_observation(
     Ok(())
 }
 
+/// 恢复收回 Take 的领取回执证明必须与恢复动作冻结的预期资产逐项一致：回执携带的 Credits、COD
+/// 与附件、投递载荷里的同三项、以及领取前附件条目数（现金占一条）都等于动作的冻结事实。
+/// 不只相信调用方的比对：任何一项不符都不写入证明（不变量 6）。调用方已锁定恢复动作与父记录。
+pub(super) async fn recovery_take_assets_proven(
+    tx: &mut Transaction<'_, Postgres>,
+    delivery_id: Uuid,
+    metadata: &Value,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM public.settlement_recovery_actions AS action
+             JOIN public.deliveries AS delivery ON delivery.id=action.delivery_id
+             WHERE action.delivery_id=$1
+               AND $2::jsonb->'expected_credits'=to_jsonb(action.expected_credits)
+               AND $2::jsonb->'expected_cod'=to_jsonb(action.expected_cod)
+               AND $2::jsonb->'expected_attachment_ids'=to_jsonb(action.expected_attachment_ids)
+               AND $2::jsonb->'receipt_attachment_count'=to_jsonb(
+                   (action.expected_credits>0)::int+cardinality(action.expected_attachment_ids))
+               AND COALESCE(delivery.payload->'credits','0'::jsonb)
+                   =to_jsonb(action.expected_credits)
+               AND COALESCE(delivery.payload->'cod','0'::jsonb)=to_jsonb(action.expected_cod)
+               AND COALESCE(delivery.payload->'attachment_ids','[]'::jsonb)
+                   =to_jsonb(action.expected_attachment_ids)
+         )",
+    )
+    .bind(delivery_id)
+    .bind(metadata)
+    .fetch_one(&mut **tx)
+    .await
+}
+
 #[derive(sqlx::FromRow)]
 struct RecoveryDelivery {
     origin_kind: String,

@@ -21,8 +21,6 @@ use crate::database::recovery::scheduler::blocking::action_blocks_recovery;
 ///
 /// 不重排投递、不产生外部写入（不变量 4）；提升 fencing 让旧领取失效，父记录只在阻断正是这条
 /// 投递的未知结果时按共用口径重算，并追加审计（不变量 8）。
-// 生产调用方是邮箱巡检的恢复 Take 证明出口（同一修复系列的后续批次接入）；接入后删除本例外。
-#[cfg_attr(not(feature = "test-db"), allow(dead_code))]
 pub(crate) async fn resume_after_take_proof(
     transaction: &mut Transaction<'_, Postgres>,
     delivery_id: Uuid,
@@ -116,7 +114,7 @@ pub(crate) async fn resume_after_take_proof(
     Ok(Some(action_id))
 }
 
-/// 集成测试入口：在独立事务里调用 [`resume_after_take_proof`]，恢复成功即提交，否则回滚（与
+/// 集成测试入口：在独立事务里调用 `resume_after_take_proof`，恢复成功即提交，否则回滚（与
 /// 生产调用方“返回 `None` 时整体回滚”的约定一致）。
 #[cfg(feature = "test-db")]
 pub async fn test_resume_after_take_proof(

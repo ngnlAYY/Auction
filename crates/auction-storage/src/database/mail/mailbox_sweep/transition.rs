@@ -2,10 +2,13 @@
 //!
 //! 绑定原 Take 会话的恢复既服务入站邮件 Take，也服务结算退件 Take（`settlement_return_action`）：
 //! 后者的投递改写与案件推进（领回记账或重新排队）在同一事务提交，任何一步不成立都整体回滚。
+//! 恢复收回 Take（`settlement_recovery_action`）只接受同强度的领取回执证明：投递改写、恢复动作
+//! 解除人工核对与父恢复记录阻断重算同事务提交，动作不在预期状态时整体回滚（不变量 4、6）。
 
 use auction_application::delivery::{
     DeliverySendCredentialBinding, DeliverySendExpectation, DeliveryTakeExpectation,
 };
+use auction_application::settlement::SettlementReturnProgress;
 use auction_domain::{DeliveryId, SettlementObligationId};
 use auction_time::Timestamp;
 use serde_json::Value;
@@ -55,7 +58,8 @@ async fn persist_transition_once(
 ) -> Result<bool, RecoveryError> {
     let mut tx = pool.begin_serializable().await?;
     // 当前观测 generation→world→资金→recovery→credential→case→action→delivery；历史 generation
-    // 只作身份。world、案件与动作只在结算退件 Take 时锁定。
+    // 只作身份。world、案件与动作只在结算退件 Take 时锁定；父恢复记录与恢复动作在恢复来源
+    // （提醒 Send 与收回 Take）时锁定，与 Admin 对账重试同一顺序，二者并发只有一方成立。
     match update {
         RecoveryUpdate::Send(_, metadata, _, Some(expectation)) => {
             recovery::lock_observation(&mut tx, expectation, metadata).await?;
@@ -80,17 +84,15 @@ async fn persist_transition_once(
         RecoveryUpdate::Send(..) => None,
     };
     let account = funding::lock_funded_delivery_account(&mut tx, delivery_id).await?;
-    let recovery_send = if matches!(update, RecoveryUpdate::Send(..)) {
-        sqlx::query_scalar::<_, bool>(
-            "SELECT origin_kind='settlement_recovery_action' FROM public.deliveries WHERE id=$1",
-        )
-        .bind(delivery_id)
-        .fetch_one(&mut *tx)
-        .await?
-    } else {
-        false
-    };
-    if recovery_send {
+    let origin =
+        delivery_origin(&mut tx, delivery_id, matches!(update, RecoveryUpdate::Send(..))).await?;
+    let recovery_origin = origin == "settlement_recovery_action";
+    // 恢复 Take 不由巡检自动重排：原信仍在时的出口是 Admin 对账重试。
+    if recovery_origin && matches!(update, RecoveryUpdate::Requeue(..)) {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    if recovery_origin {
         crate::database::recovery::commands::lock_recovery_delivery_retry_scope(
             &mut tx,
             delivery_id,
@@ -113,7 +115,7 @@ async fn persist_transition_once(
     {
         return Err(RecoveryError::Rejected);
     }
-    if recovery_send {
+    if recovery_origin {
         crate::database::recovery::commands::lock_recovery_delivery_retry_actions(
             &mut tx,
             delivery_id,
@@ -131,7 +133,12 @@ async fn persist_transition_once(
         },
         None => None,
     };
-    let take_origin = if returned.is_some() { "settlement_return_action" } else { "mail_intake" };
+    // Take 的来源以读到的投递来源为准；三者之外的来源在下方按来源条件的 UPDATE 处落空。
+    let take_origin = match (returned.is_some(), recovery_origin) {
+        (true, _) => "settlement_return_action",
+        (false, true) => "settlement_recovery_action",
+        (false, false) => "mail_intake",
+    };
     sqlx::query("SELECT id FROM public.deliveries WHERE id=$1 FOR UPDATE")
         .bind(delivery_id)
         .fetch_optional(&mut *tx)
@@ -210,9 +217,17 @@ async fn persist_transition_once(
             }
             // 结算退件只认 integrations 核对过原身份、原正文前缀与领取回执的完成观察；“附件为空”
             // 或邮件整体缺失都不能证明资产进入 Bot 账号，保持结果未知。预期资产与动作冻结事实的
-            // 逐项比对由案件推进在同一事务内完成。
-            if returned.is_some()
+            // 逐项比对由案件推进在同一事务内完成。恢复收回 Take 同样只认这一完成观察，预期资产
+            // 在这里与恢复动作冻结事实逐项比对：之后恢复 Worker 的观察按同一组字段判定，不符的
+            // 证明一旦写入就会把动作再次留在人工核对且没有出口。
+            if (returned.is_some() || recovery_origin)
                 && metadata.get("reason").and_then(Value::as_str) != Some(TAKE_SWEEP_REASON)
+            {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+            if recovery_origin
+                && !recovery::recovery_take_assets_proven(&mut tx, delivery_id, metadata).await?
             {
                 tx.rollback().await?;
                 return Ok(false);
@@ -280,15 +295,72 @@ async fn persist_transition_once(
     if origin_kind == "settlement" && matches!(update, RecoveryUpdate::Send(..)) {
         resume_settlement_origin(&mut tx, &origin_id, DeliveryId::from_uuid(delivery_id)).await?;
     }
-    let resumed_action = if recovery_send {
-        crate::database::recovery::commands::resume_after_delivery_proof(&mut tx, delivery_id)
-            .await?
-    } else {
-        None
+    let resumed_action = match update {
+        _ if !recovery_origin => None,
+        RecoveryUpdate::Send(..) => {
+            crate::database::recovery::commands::resume_after_delivery_proof(&mut tx, delivery_id)
+                .await?
+        }
+        // 证明成立的同一事务把恢复动作从人工核对改回 enqueued 并重算父记录阻断；动作不在预期
+        // 状态（尚未投影为结果未知、已被改写、投递身份或回执不符）时整体回滚，投递保持人工核对，
+        // 不留下“投递已成功、动作仍阻断”的半截状态。
+        RecoveryUpdate::Action(..) | RecoveryUpdate::Requeue(..) => {
+            let Some(action_id) =
+                crate::database::recovery::commands::resume_after_take_proof(&mut tx, delivery_id)
+                    .await?
+            else {
+                tx.rollback().await?;
+                return Ok(false);
+            };
+            Some(action_id)
+        }
     };
+    append_transition_audit(
+        &mut tx,
+        delivery_id,
+        update,
+        completed_at,
+        resumed_action,
+        taking_fencing_version,
+        return_progress.as_ref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// 读取投递来源（不可变）。Send 的投递必须存在；Take 的投递不存在时按无来源处理，随后在冻结
+/// 尝试读取处落空。
+async fn delivery_origin(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    delivery_id: Uuid,
+    required: bool,
+) -> Result<String, sqlx::Error> {
+    let origin: Option<String> =
+        sqlx::query_scalar("SELECT origin_kind FROM public.deliveries WHERE id=$1")
+            .bind(delivery_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    match origin {
+        Some(origin) => Ok(origin),
+        None if required => Err(sqlx::Error::RowNotFound),
+        None => Ok(String::new()),
+    }
+}
+
+/// 受证明迁移的投递审计：与投递改写同事务追加（不变量 3、8）。
+async fn append_transition_audit(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    delivery_id: Uuid,
+    update: &RecoveryUpdate<'_>,
+    completed_at: Timestamp,
+    resumed_action: Option<Uuid>,
+    taking_fencing_version: Option<i64>,
+    return_progress: Option<&SettlementReturnProgress>,
+) -> Result<(), RecoveryError> {
     let requeued = matches!(update, RecoveryUpdate::Requeue(..));
     append_delivery_audit(
-        &mut tx,
+        tx,
         DeliveryAudit {
             occurred_at: completed_at,
             actor_type: "worker",
@@ -323,7 +395,7 @@ async fn persist_transition_once(
                     RecoveryUpdate::Send(mid, _, _, _) | RecoveryUpdate::Action(mid, _, _, _, _) => Some(*mid),
                     _ => None,
                 },
-                "settlement_return": return_progress.as_ref().map(|progress| serde_json::json!({
+                "settlement_return": return_progress.map(|progress| serde_json::json!({
                     "return_mail_id": progress.return_mail_id,
                     "status": progress.status.as_str(),
                     "case_version": progress.case_version,
@@ -332,8 +404,7 @@ async fn persist_transition_once(
         },
     )
     .await?;
-    tx.commit().await?;
-    Ok(true)
+    Ok(())
 }
 
 /// 人工对账确认已寄出的结算投递：来源标识必须是义务 UUID，否则拒绝（不变量 6），再续上结算寄送。

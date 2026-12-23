@@ -5,7 +5,8 @@
 //! 未知 Send 永不自动重试。compose 草稿仍只在精确匹配后持短时独占锁受控丢弃。
 //!
 //! 子模块分工：`sweep` 负责单轮候选轮转与预算，`sent` 负责 Sent/Take 恢复与 Read Mail
-//! 观察，`cleanup` 负责精确匹配草稿的受控丢弃，`diagnostics` 负责预算错误与远端读取警告。
+//! 观察，`recovery_take` 负责恢复收回 Take 的领取回执证明，`cleanup` 负责精确匹配草稿的受控丢弃，
+//! `diagnostics` 负责预算错误与远端读取警告。
 
 mod cleanup;
 mod diagnostics;
@@ -13,6 +14,7 @@ mod disposition;
 mod frozen_manifest;
 mod matching;
 mod quarantine_recheck;
+mod recovery_take;
 mod return_take;
 mod sent;
 mod sweep;
