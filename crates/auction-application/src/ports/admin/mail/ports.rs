@@ -17,6 +17,13 @@ use super::model::{
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{TransactionFuture, TransactionPolicy};
 
+/// 邮箱当前暂停的来源：最近一条暂停/恢复账本命令及其同事务审计记录的发起者。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminMailPauseOrigin {
+    pub command_id: CommandId,
+    pub actor_id: String,
+}
+
 /// Admin 邮件只读端口。
 pub trait AdminMailReader: Send + Sync {
     /// 读取所有邮箱轮询器的安全 dashboard 摘要，不返回同步游标。
@@ -26,6 +33,20 @@ pub trait AdminMailReader: Send + Sync {
         &self,
         request: AdminMailPollStateRequest,
     ) -> ApplicationFuture<'_, AdminMailPollState>;
+
+    /// 读取邮箱最近一条 `set_polling_paused` 账本命令：结果为暂停且存在同命令的审计记录时返回其
+    /// 来源，最近一条是恢复、或账本与审计对不上时返回 `None`。触发轮询等只递增版本的命令不参与。
+    /// 默认实现失败关闭：读不到来源时调用方不得撤销暂停。
+    fn latest_pause_origin(
+        &self,
+        _mailbox_key: String,
+    ) -> ApplicationFuture<'_, Option<AdminMailPauseOrigin>> {
+        Box::pin(async {
+            Err(crate::errors::ApplicationError::CapabilityUnavailable(
+                "未提供邮箱暂停来源读取端口",
+            ))
+        })
+    }
 
     fn list_intakes(
         &self,

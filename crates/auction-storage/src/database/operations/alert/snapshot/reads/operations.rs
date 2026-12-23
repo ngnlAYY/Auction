@@ -70,16 +70,22 @@ pub(super) async fn lifecycle_snapshot(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
     now: Timestamp,
 ) -> Result<OperationsAlertLifecycleSnapshot, ApplicationError> {
-    // 两个 owner 事实：结束时间已过的 live 场次（应进入 Final），以及到期未执行的慢速代理。
+    // 三个 owner 事实：结束时间已过的 live 场次（应进入 Final）、计划结束时间已过仍未开拍的 active
+    // 轮次（草稿或预览；预览会被拒绝、开拍必然失败，需要 Admin 取消），以及到期未执行的慢速代理。
     let row = sqlx::query(
-        "SELECT
-            (SELECT COUNT(*) FROM public.auctions
-                WHERE status = 'live' AND effective_end_at IS NOT NULL AND effective_end_at < $1)
-                ::bigint AS phase_overdue,
-            COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(effective_end_at)))::bigint
-                FROM public.auctions
-                WHERE status = 'live' AND effective_end_at IS NOT NULL
-                  AND effective_end_at < $1), 0) AS oldest_phase_age,
+        "WITH phase_overdue AS (
+            SELECT effective_end_at AS overdue_at FROM public.auctions
+                WHERE status = 'live' AND effective_end_at IS NOT NULL AND effective_end_at < $1
+            UNION ALL
+            SELECT round.scheduled_end_at FROM public.scheduled_rounds AS round
+                INNER JOIN public.auctions AS auction ON auction.id = round.auction_id
+                WHERE round.status = 'active' AND auction.status IN ('draft', 'preview')
+                  AND round.scheduled_end_at <= $1
+         )
+         SELECT
+            (SELECT COUNT(*) FROM phase_overdue)::bigint AS phase_overdue,
+            COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(overdue_at)))::bigint
+                FROM phase_overdue), 0) AS oldest_phase_age,
             (SELECT COUNT(*) FROM public.lots
                 WHERE status = 'live' AND slow_due_at IS NOT NULL AND slow_due_at < $1)
                 ::bigint AS proxy_overdue,

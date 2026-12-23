@@ -14,10 +14,13 @@ pub(crate) fn round_identity(local_week: civil::Date, slot_key: Option<&str>) ->
     slot_key.map_or_else(|| local_week.strftime("%Y-%m-%d").to_string(), str::to_owned)
 }
 
+/// 阶段命令 ID。`phase_command_key` 非空（同周或同槽位的非首个轮次）时 Preview/Open 由它派生，
+/// 为空时沿用 world/周（槽位）派生：既有轮次的命令 ID 逐字节不变（不变量 1）。
 pub(crate) fn command_id(
     create_command_id: Uuid,
     world_id: &str,
     round_identity: &str,
+    phase_command_key: Option<&str>,
     phase: ScheduledRoundPhase,
 ) -> CommandId {
     let legacy_kind = match phase {
@@ -27,9 +30,10 @@ pub(crate) fn command_id(
     };
     if let Some(kind) = legacy_kind {
         // 常规周保持旧版 world/week 命令身份；同周多场的早鸟场次改用时段键，避免命令 ID 冲突。
+        let identity = phase_command_key.unwrap_or(round_identity);
         return CommandId::from_uuid(legacy_natural_key_uuid(
             "auction-schedule",
-            &[kind.as_bytes(), world_id.as_bytes(), round_identity.as_bytes()],
+            &[kind.as_bytes(), world_id.as_bytes(), identity.as_bytes()],
         ));
     }
 

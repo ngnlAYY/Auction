@@ -50,7 +50,19 @@ pub(super) async fn load_lifecycle_context_postgres(
                 (a.policy_snapshot ->> 'final_phase_lead_seconds')::bigint
                     AS policy_final_phase_lead_seconds,
                 locked_round.local_week AS scheduled_round_local_week,
-                locked_round.schedule_snapshot
+                locked_round.schedule_snapshot,
+                (SELECT COUNT(*) FROM public.lots AS lot WHERE lot.auction_id = a.id)::bigint
+                    AS lot_count,
+                -- 不设周下界：早鸟前驱的后继可以落在它自己所在的周标签，该周已有 active 常规轮次时
+                -- 同样要顺延；多读到的更早的周对只向后找的顺延没有影响。
+                ARRAY(
+                    SELECT to_char(occupied.local_week, 'YYYY-MM-DD')
+                    FROM public.scheduled_rounds AS occupied
+                    WHERE occupied.world_id = a.world_id
+                      AND occupied.status = 'active'
+                      AND occupied.slot_key IS NULL
+                    ORDER BY occupied.local_week
+                ) AS occupied_local_weeks
              FROM public.auctions AS a
              INNER JOIN target_auction ON target_auction.id = a.id
              INNER JOIN locked_world ON locked_world.id = a.world_id
@@ -104,7 +116,18 @@ pub(super) async fn load_lifecycle_context_postgres(
         &row.try_get::<Value, _>("policy_snapshot").map_err(map_sql_error)?,
     )
     .map_err(invalid_state)?;
+    // world 行锁串行化本世界的轮次创建，这里读到的占用与 lot 数在本事务内稳定（不变量 2）。
+    let occupied_local_weeks = row
+        .try_get::<Vec<String>, _>("occupied_local_weeks")
+        .map_err(map_sql_error)?
+        .iter()
+        .map(|week| auction_time::parse_date(week).ok_or_else(|| invalid_state("轮次周标签无效")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let lot_count = u64::try_from(row.try_get::<i64, _>("lot_count").map_err(map_sql_error)?)
+        .map_err(|error| invalid_state(&format!("场次 lot 数无效：{error}")))?;
     Ok(Some(AuctionLifecycleContext {
+        occupied_local_weeks,
+        lot_count,
         schedule_source,
         auction,
         world_id: row.try_get("world_id").map_err(map_sql_error)?,

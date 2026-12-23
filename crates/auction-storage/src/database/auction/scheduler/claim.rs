@@ -22,7 +22,7 @@ pub(super) async fn postgres(
     // Preview/Open 不消费 lot 截止；只为已 Open 的 Live 轮次执行 Final 到期聚合。
     let rows = sqlx::query(
         "SELECT round.id, round.auction_id, round.create_command_id,
-                round.world_id, round.local_week, round.slot_key,
+                round.world_id, round.local_week, round.slot_key, round.phase_command_key,
                 round.preview_completed_at, round.open_completed_at, round.attempt_count,
                 round.state_version
          FROM public.scheduled_rounds AS round
@@ -84,6 +84,8 @@ pub(super) async fn postgres(
         let local_week =
             row.try_get::<jiff_sqlx::Date, _>("local_week").map_err(map_storage_error)?.to_jiff();
         let slot_key: Option<String> = row.try_get("slot_key").map_err(map_storage_error)?;
+        let phase_command_key: Option<String> =
+            row.try_get("phase_command_key").map_err(map_storage_error)?;
         let preview_completed_at: Option<Timestamp> =
             row.try_get("preview_completed_at").map_err(map_storage_error)?;
         let open_completed_at: Option<Timestamp> =
@@ -135,6 +137,7 @@ pub(super) async fn postgres(
                 create_command_id,
                 &world_id,
                 &round_identity(local_week, slot_key.as_deref()),
+                phase_command_key.as_deref(),
                 phase,
             ),
             worker_id: worker_id.to_owned(),

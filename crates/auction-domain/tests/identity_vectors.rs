@@ -22,7 +22,7 @@ fn assert_v5(derived: Uuid) {
 #[test]
 fn natural_key_uuid_matches_frozen_vectors() {
     let obligation = uuid("3d7e3f2a-4c1e-4a4c-9a02-1c9a5f0d3b21");
-    let cases: [(&str, Vec<&[u8]>, &str); 6] = [
+    let cases: [(&str, Vec<&[u8]>, &str); 10] = [
         (
             "auction-schedule",
             vec![b"round", b"world-main", b"2026-11-09"],
@@ -32,6 +32,30 @@ fn natural_key_uuid_matches_frozen_vectors() {
             "auction-schedule",
             vec![b"auction", b"world-main", b"early-bird:2026-11-09:1"],
             "3e0be2af-ce07-5401-909b-59d28915af2b",
+        ),
+        // 开拍或取消建立的后继：身份只由前驱场次 ID 派生，与目标周无关。
+        (
+            "auction-schedule",
+            vec![b"round", b"successor", obligation.as_bytes()],
+            "7bbbb3ab-78ca-57ba-97ba-27e8d1c773ad",
+        ),
+        // 同周（同槽位）非首个轮次的阶段命令：第三段是持久化的 phase_command_key（轮次 ID 文本）；
+        // 键为空的轮次沿用上面的周或槽位片段，命令 ID 不变。
+        (
+            "auction-schedule",
+            vec![b"preview-command", b"world-main", b"7e62fc37-3616-5bed-8d53-9bc77ba66941"],
+            "24ee1f1c-7fe3-535f-8cdf-5a18b51f9fa1",
+        ),
+        (
+            "auction-schedule",
+            vec![b"preview-command", b"world-main", b"2026-11-09"],
+            "8057e531-488d-55e1-8e72-7f15baadf439",
+        ),
+        // 过期空草稿让位的取消命令：由该轮次的创建命令 ID 派生。
+        (
+            "auction-schedule",
+            vec![b"stale-cancel", obligation.as_bytes()],
+            "6dfdaaf2-3f8c-56c9-9a1b-e6981967b227",
         ),
         (
             "auction.fulfillment.delivery.v1",

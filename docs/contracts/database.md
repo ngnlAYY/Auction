@@ -71,7 +71,7 @@
 | `bid_proxy_authorization_transitions` | 代理状态转换事实，只追加、序号连续 |
 | `auction_submissions` | 经邮件投稿进入场次的装备来源（邮箱、邮件 ID、卖家） |
 | `auction_intake_targets`、`auction_preview_items` | 各世界当前接收投稿的草稿场次；预览目录项 |
-| `scheduled_rounds` | 周排期与早鸟场次的轮次身份（常规周按世界+本地周唯一，早鸟按 `slot_key` 唯一；`early-bird:YYYY-MM-DD:N`，N 为 0 时是赛季前场次） |
+| `scheduled_rounds` | 周排期与早鸟场次的轮次身份（`early-bird:YYYY-MM-DD:N`，N 为 0 时是赛季前场次）。迁移 `000170`（`breaking`）起唯一性只约束 `status = 'active'` 的行：常规周按世界+本地周（`scheduled_rounds_weekly_active_key`）、早鸟按 `slot_key`（`scheduled_rounds_slot_active_key`）最多一个 active 轮次，已取消（`missed`）的轮次不再占住该周或槽位；按身份读取时 active 行优先，其次取最新一行。`phase_command_key` 只在同一周（槽位）已有轮次时于插入时写入（值为本轮次 ID），之后不可修改（触发器 `scheduled_rounds_phase_command_key_immutable`，SQLSTATE `23514`）；它非空时 Preview/Open 命令 ID 由它派生，为空的轮次（全部历史行与每周首个轮次）沿用按周或槽位的派生。开拍或取消时建立的后继，其轮次、场次与创建命令 ID 由前驱场次 ID 派生 |
 | `auction_forum_sync`、`forum_sync_admin_commands`、`auction_forum_bid_commands`、`auction_forum_catalog_pages` | 论坛主题同步状态（含租约与 fencing）、人工授权、回帖竞价命令、目录分页帖 |
 
 论坛回帖导入游标不单独建表：增量扫描以 `auction_forum_bid_commands` 中该主题 `post_number` 最高的行作为“已处理到的最大帖子 ID”，页号由楼层与每页 20 楼换算。每轮仍读取固定楼层所在页，并先核对游标页仍包含该 `post_id`；帖子被删除或楼层前移时回退完整扫描；主题仍有 `pending` 行或场次已停止接收回帖时直接完整扫描。

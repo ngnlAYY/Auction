@@ -52,6 +52,18 @@ impl ScheduledRoundStore for DatabaseStore {
         })
     }
 
+    fn unopened_rounds(
+        &self,
+        world_id: String,
+    ) -> auction_application::core::ApplicationFuture<
+        '_,
+        Vec<auction_application::scheduling::UnopenedRound>,
+    > {
+        Box::pin(async move {
+            lookup::unopened_postgres(self.pool(), &world_id).await.map_err(ApplicationError::from)
+        })
+    }
+
     fn ensure_current_round(
         &self,
         request: auction_application::scheduling::ScheduledRoundBootstrap,

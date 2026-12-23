@@ -2,7 +2,8 @@
 
 use auction_application::admin::{
     AdminMailDashboardSnapshot, AdminMailError, AdminMailIntakeDetail, AdminMailIntakeFilter,
-    AdminMailIntakePage, AdminMailPollState, AdminMailPollStateRequest, AdminMailReader,
+    AdminMailIntakePage, AdminMailPauseOrigin, AdminMailPollState, AdminMailPollStateRequest,
+    AdminMailReader,
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
@@ -26,6 +27,18 @@ impl AdminMailReader for DatabaseStore {
         Box::pin(async move {
             request.validate().map_err(ApplicationError::from)?;
             reads::get_poll_state_postgres(self, request).await
+        })
+    }
+
+    fn latest_pause_origin(
+        &self,
+        mailbox_key: String,
+    ) -> ApplicationFuture<'_, Option<AdminMailPauseOrigin>> {
+        Box::pin(async move {
+            AdminMailPollStateRequest { mailbox_key: mailbox_key.clone() }
+                .validate()
+                .map_err(ApplicationError::from)?;
+            reads::latest_pause_origin_postgres(self, &mailbox_key).await
         })
     }
 

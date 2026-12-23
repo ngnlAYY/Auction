@@ -143,11 +143,20 @@ async fn create_admin_auction_inner(
         .await
         .map_err(map_sql_error)?;
         let round_id = deterministic_uuid(command.command_id, "scheduled-round", 1);
+        // 该周已有过常规周轮次（含已取消的 missed 行）时，按周派生的 Preview/Open 命令 ID 已被占用：
+        // 写入 phase_command_key（本轮次 ID 文本）让阶段命令改由它派生（不变量 1）；该周的第一个轮次
+        // 保持 NULL。同周已有 active 轮次时由 active 部分唯一索引拒绝，映射为冲突。
         sqlx::query(
             "INSERT INTO public.scheduled_rounds
                 (id, world_id, local_week, auction_id, status, preview_due_at,
-                 open_due_at, scheduled_end_at, create_command_id, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $9)",
+                 open_due_at, scheduled_end_at, create_command_id, created_at, updated_at,
+                 phase_command_key)
+             VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $9,
+                     CASE WHEN EXISTS(
+                         SELECT 1 FROM public.scheduled_rounds AS used
+                         WHERE used.world_id = $2 AND used.local_week = $3
+                           AND used.slot_key IS NULL
+                     ) THEN $1::uuid::text END)",
         )
         .bind(round_id)
         .bind(&command.world_id)

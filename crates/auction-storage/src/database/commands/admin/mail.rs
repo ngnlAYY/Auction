@@ -5,7 +5,7 @@ use std::sync::Arc;
 use auction_application::admin::AdminMailService;
 use auction_application::admin::{
     AdminMailCommandPort, AdminMailDashboardSnapshot, AdminMailIntakeDetail, AdminMailIntakeFilter,
-    AdminMailIntakePage, AdminMailPollState, AdminMailPollStateRequest,
+    AdminMailIntakePage, AdminMailPauseOrigin, AdminMailPollState, AdminMailPollStateRequest,
     AdminMailPollTriggerCommand, AdminMailPollingCommand, AdminMailReader,
 };
 use auction_application::core::ApplicationFuture;
@@ -45,6 +45,16 @@ where
     ) -> ApplicationFuture<'_, AdminMailPollState> {
         let store = Arc::clone(&self.store);
         Box::pin(async move { AdminMailReader::poll_state(store.as_ref(), request).await })
+    }
+
+    fn latest_pause_origin(
+        &self,
+        mailbox_key: String,
+    ) -> ApplicationFuture<'_, Option<AdminMailPauseOrigin>> {
+        let store = Arc::clone(&self.store);
+        Box::pin(
+            async move { AdminMailReader::latest_pause_origin(store.as_ref(), mailbox_key).await },
+        )
     }
 
     fn list_intakes(

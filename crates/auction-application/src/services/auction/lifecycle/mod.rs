@@ -508,6 +508,8 @@ mod tests {
                 policy_final_phase_lead: Duration::minutes(10),
                 scheduled_round_local_week: None,
                 schedule_source: None,
+                occupied_local_weeks: Vec::new(),
+                lot_count: 0,
             }))
         }
 

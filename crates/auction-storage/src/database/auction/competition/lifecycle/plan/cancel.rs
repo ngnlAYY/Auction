@@ -35,7 +35,8 @@ pub(super) async fn apply_cancel_plan_postgres(
     if !matches!(previous_status.as_str(), "draft" | "preview") {
         return Err(CompetitionTransactionError::InvalidState);
     }
-    if (previous_status == "preview") != successor.is_some() {
+    // 取消 Preview 必须带后继；草稿只有“过期空草稿让位”带后继，是否为空在 lot 行锁定后核对。
+    if previous_status == "preview" && successor.is_none() {
         return Err(invalid_state("取消计划与下一期草稿计划不一致"));
     }
     let target_version =
@@ -57,6 +58,11 @@ pub(super) async fn apply_cancel_plan_postgres(
     .fetch_all(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
+    // 不变量 2、4：带后继的草稿取消不得产生退还装备的对外写入。应用层按上下文的 lot 数判定过，
+    // 这里在同一事务内再按锁定的 lot 行核对；出现任何 lot（含已撤回）即失败关闭，不写任何行。
+    if previous_status == "draft" && successor.is_some() && !lot_rows.is_empty() {
+        return Err(CompetitionTransactionError::InvalidState);
+    }
     let mut return_obligation_count = 0_u64;
     for lot in lot_rows {
         let status: String = lot.try_get("status").map_err(map_sql_error)?;
@@ -179,11 +185,12 @@ pub(super) async fn apply_cancel_plan_postgres(
                 successor,
             )
             .await?;
+            // 收件目标原子移交给后继草稿：取消 Preview 与过期空草稿让位都不留下无目标的空档。
             let moved = sqlx::query(
                 "UPDATE public.auction_intake_targets
                  SET auction_id = $1, target_status = 'draft',
                      state_version = state_version + 1, updated_at = $2
-                 WHERE world_id = $3 AND auction_id = $4 AND target_status = 'preview'
+                 WHERE world_id = $3 AND auction_id = $4 AND target_status = $6
                    AND state_version = $5",
             )
             .bind(successor.auction_id.as_uuid())
@@ -191,6 +198,7 @@ pub(super) async fn apply_cancel_plan_postgres(
             .bind(&world_id)
             .bind(auction.id.as_uuid())
             .bind(target_version)
+            .bind(&previous_status)
             .execute(&mut **transaction.transaction_mut())
             .await
             .map_err(map_sql_error)?;
