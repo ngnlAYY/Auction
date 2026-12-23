@@ -492,6 +492,23 @@ Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提�
 
 Admin 订单复核（`recheck`）只核对该订单已起写、无终局证据的派发尝试与已起写未证的 Take，绝不重发：派发项按原 attempt 冻结的 Send 身份只读查 Sent，查到即经既有证据写口补记 Sent 绑定；Take 项按既有尝试证据与系统证明收口（复核本身不读、不 Take），仍未证的 Take 需按原 attempt 人工核对。结果由存储推导：每项都有终局证据为 `bound`，仍有查不到的为 `still_unknown`，没有待核对项为 `nothing_to_check`。表结构见[数据库契约](../docs/contracts/database.md#寄售共享替换段迁移-000137)。
 
+### 寄售滞留清单
+
+`auction-cli consignment stuck-exits` 只读列出寄售状态出口上没有自动出口的存量，不改任何状态，可在服务运行时执行；输出格式见[寄售滞留清单命令](../apps/auction-cli/README.md#寄售滞留清单)。开放寄售前与每次升级后执行一次，逐项核对：
+
+| 统计项 `check` | 含义 | 期望与处理 |
+| --- | --- | --- |
+| `refund_closed_sale_pending` | 退款已封闭而挂单仍停在 `sale_pending`，按 position 状态与退款动作分组 | position 为 `season_ended` 的由季末残留收口自动关闭；其余等待对应出口，持续不降时人工核对 |
+| `carrier_hold_dispositions` | 已写入的载体腿 HOLD 处置 | 只作记录，逐案核对买家权利 |
+| `funded_sale_past_season` | 买家已付款未退款、position 已季末终结的成交，按挂单状态与收款处置分组：挂单仍 `sale_pending`（付款先于季末收口认证），或已是 `closed`（挂单被季末收口关闭之后付款才认证） | 系统不自动退款，也不产生告警：由 Admin 在订单上执行季末退款（`refund_season`）；退款后 `sale_pending` 的挂单由季末残留收口关闭 |
+| `manual_reconcile_disposition_work` | 转人工对账的处置工作，按动作与是否已起写分组 | 未起写的 isekai Take 由季末残留收口关闭；已起写的按原 attempt 人工核对，不重发 |
+| `open_cash_return_blocks` | 仍打开的现金退件阻断，附最早打开时间 | 按订单人工处置 |
+| `returned_withdrawal_in_custody` | 撤回寄还被退回过、装备仍在 Bot 的撤回合同 | 系统不自动再寄，联系卖家后逐案处理；isekai 到季末自动终结 |
+| `active_reservation_on_closed_listing` | 非待寄挂单上仍有效的寄件预约（装备占用不会自行释放） | **开放寄售前必须为 0**（输出的 `reservation_gate_clear` 为 `true`）；非零是旧版本季末关闭留下的存量，系统不自愈，须先由维护者决定清理办法 |
+| `rechecked_quarantine_still_active` | 已完成重检而隔离仍停在初始版本 | 在 Admin 隔离详情页解除或交还原 owner |
+
+季末关闭在到达冻结季末后按残留集合反复执行，直到残留为空（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“季末残留收口”）。Worker 日志 `season_close_residual`（warn，同一季窗限频）表示一轮季末关闭没有让残留集合发生任何变化：同一残留不再重复执行，直到集合变化或 Worker 重启。此时按残留集合排查：旧季仍未终态的挂单、仍停在代管类状态的 position、未起写的 Take，以及 position 已季末终结而未付款的 `sale_pending` 挂单，对照 Worker 同期的“寄售季末关闭失败”日志核对哪一行没有被关闭。已起写而结果未证的 Take 与已收款未退款的成交不在残留集合内，**不会**触发该告警，没有告警不代表没有这两类存量：它们只能用滞留清单查看（`manual_reconcile_disposition_work` 中 `write_started` 为 `true` 的 Take、`funded_sale_past_season`），前者按原 attempt 核对后经订单或隔离复核收口，后者由 Admin 执行季末退款。
+
 ### 装备数据密钥轮换
 
 1. 停止旧写入角色，把新钥设为当前写入钥，保留原钥供解密。按[密钥配置与保留期](keys/README.md#轮换步骤)更新角色配置并取可恢复的停机备份。

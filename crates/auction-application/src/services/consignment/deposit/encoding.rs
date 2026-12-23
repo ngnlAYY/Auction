@@ -529,6 +529,11 @@ fn encode_season_close_target(encoding: &mut CommandEncoding, target: SeasonClos
             encoding.text(world.as_str());
         }
         SeasonCloseTarget::Listing(id) | SeasonCloseTarget::Position(id) => encoding.uuid(id),
+        // 残留遍：kind 文本即判别，world 与 32 字节摘要都进入请求摘要与业务键。
+        SeasonCloseTarget::Residual { world, digest } => {
+            encoding.text(world.as_str());
+            encoding.bytes(&digest);
+        }
     }
 }
 
@@ -560,8 +565,8 @@ mod tests {
         canonical_decide_envelope, canonical_issue_reservation, canonical_recheck_quarantine,
         canonical_release_hold, canonical_release_quarantine, canonical_season_close,
         canonical_season_notice, canonical_set_hold, canonical_start_disposition_write,
-        canonical_withdraw, mail_key_business_key, season_notice_business_key,
-        start_write_business_key, system_command_id,
+        canonical_withdraw, mail_key_business_key, season_close_business_key,
+        season_notice_business_key, start_write_business_key, system_command_id,
     };
     use crate::ports::consignment::{
         AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
@@ -604,6 +609,15 @@ mod tests {
     const NOTICE_SHA: &str = "29cc5ca09a2720887aa2f4f35319eb2f05900867e80d1109b78895d53cc8c915";
     const CLOSE_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000c736561736f6e5f636c6f73650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e74000000000000000a323032362d31312d3031000000006ae6e37000000000000000006bd582f000000000000000006ae2eef000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000000000000300000000000000076c697374696e6700000000000000000000000000000001";
     const CLOSE_SHA: &str = "611e07b126634d2ef2a9c99a5a8d123f1c02f4a387b7ca44d83abf68c32dc4f3";
+    const CLOSE_WORLD_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000c736561736f6e5f636c6f73650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e74000000000000000a323032362d31312d3031000000006ae6e37000000000000000006bd582f000000000000000006ae2eef000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000000000030000000000000005776f726c6400000000000000066973656b6169";
+    const CLOSE_WORLD_SHA: &str =
+        "3d54f2a74fab632ad827b22eb9bcd5a4878b1d9be368ed12597b4c011aecac81";
+    const CLOSE_POSITION_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000c736561736f6e5f636c6f73650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e74000000000000000a323032362d31312d3031000000006ae6e37000000000000000006bd582f000000000000000006ae2eef000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000000000030000000000000008706f736974696f6e0000000000000000000000000000000e";
+    const CLOSE_POSITION_SHA: &str =
+        "8c762fa7c770e5997c221aa39ca3f7f449e36b597e41584fc8f67c27918b5cd0";
+    const CLOSE_RESIDUAL_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000c736561736f6e5f636c6f73650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e74000000000000000a323032362d31312d3031000000006ae6e37000000000000000006bd582f000000000000000006ae2eef000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000000000030000000000000008726573696475616c00000000000000066973656b61695c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c";
+    const CLOSE_RESIDUAL_SHA: &str =
+        "34af019bc72674debdb02a2dfc3bfca977477b30b3da2a0ed55ade2dbfc0cdbd";
 
     fn uuid(value: u128) -> Uuid {
         Uuid::from_u128(value)
@@ -963,6 +977,65 @@ mod tests {
             }),
             CLOSE_HEX,
             CLOSE_SHA,
+        );
+    }
+
+    /// 不变量 1：新增残留遍目标不改变既有三种目标的规范字节与命令 ID（已落库的季末关闭回执仍按原
+    /// command_id 回放）；残留遍有独立金样，摘要不同即不同命令。
+    #[test]
+    fn season_close_targets_have_frozen_golden_vectors() {
+        let residual = SeasonCloseTarget::Residual { world: World::Isekai, digest: [0x5c; 32] };
+        for (target, expected_hex, expected_sha, expected_id) in [
+            (
+                SeasonCloseTarget::World(World::Isekai),
+                CLOSE_WORLD_HEX,
+                CLOSE_WORLD_SHA,
+                "3aec855b-f050-5716-b529-ffd84fe8b936",
+            ),
+            (
+                SeasonCloseTarget::Listing(uuid(1)),
+                CLOSE_HEX,
+                CLOSE_SHA,
+                "d05f3cb5-77f5-58b3-a74a-3ebfa3c7db02",
+            ),
+            (
+                SeasonCloseTarget::Position(uuid(14)),
+                CLOSE_POSITION_HEX,
+                CLOSE_POSITION_SHA,
+                "1170a05e-7572-5d19-a5ef-50484e1f00c8",
+            ),
+            (
+                residual,
+                CLOSE_RESIDUAL_HEX,
+                CLOSE_RESIDUAL_SHA,
+                "1ee5b57d-6135-5e34-bf09-4e4a29124ae8",
+            ),
+        ] {
+            assert_vector(
+                canonical_season_close(&SeasonCloseCommand {
+                    command_id: CommandId::from_uuid(uuid(102)),
+                    season: season(),
+                    target,
+                    request_hash: RequestHash::new([0; 32]),
+                }),
+                expected_hex,
+                expected_sha,
+            );
+            assert_eq!(
+                system_command_id(
+                    DepositOperation::SeasonClose,
+                    &season_close_business_key("2026-11-01", target)
+                )
+                .as_uuid()
+                .to_string(),
+                expected_id
+            );
+        }
+        let other = SeasonCloseTarget::Residual { world: World::Isekai, digest: [0x5d; 32] };
+        assert_ne!(
+            season_close_business_key("2026-11-01", residual),
+            season_close_business_key("2026-11-01", other),
+            "残留集合变化必须得到新的命令"
         );
     }
 

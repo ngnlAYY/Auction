@@ -267,11 +267,15 @@ fn season_close_derives_one_command_per_season_and_target() {
     let current = season(Timestamp::UNIX_EPOCH + auction_time::Duration::hours(2));
     let next = FrozenSeason { season_id: "2026-12-01".to_owned(), ..current };
     let world = SeasonCloseTarget::World(World::Isekai);
+    let residual = |byte| SeasonCloseTarget::Residual { world: World::Isekai, digest: [byte; 32] };
     for (season, target) in [
         (&current, world),
         (&current, world),
         (&current, SeasonCloseTarget::Listing(Uuid::from_u128(LISTING))),
         (&next, world),
+        (&current, residual(1)),
+        (&current, residual(1)),
+        (&current, residual(2)),
     ] {
         let receipt = block_on(service.close_season(season.clone(), target)).expect("季末关闭");
         assert_eq!(
@@ -280,14 +284,23 @@ fn season_close_derives_one_command_per_season_and_target() {
         );
     }
     let recorded = seasons.0.lock().expect("记录锁");
-    let [first, retry, other_target, other_season] = recorded.as_slice() else {
-        panic!("应记下四条命令")
+    let [first, retry, other_target, other_season, residual, residual_retry, residual_changed] =
+        recorded.as_slice()
+    else {
+        panic!("应记下七条命令")
     };
     assert_eq!((first.command_id, first.request_hash), (retry.command_id, retry.request_hash));
-    for other in [other_target, other_season] {
+    for other in [other_target, other_season, residual] {
         assert_ne!(first.command_id, other.command_id);
         assert_ne!(first.request_hash, other.request_hash);
     }
+    // 残留遍：同一摘要落在同一条账本记录上，集合变化（摘要不同）才是新命令。
+    assert_eq!(
+        (residual.command_id, residual.request_hash),
+        (residual_retry.command_id, residual_retry.request_hash)
+    );
+    assert_ne!(residual.command_id, residual_changed.command_id);
+    assert_ne!(residual.request_hash, residual_changed.request_hash);
 }
 
 #[test]

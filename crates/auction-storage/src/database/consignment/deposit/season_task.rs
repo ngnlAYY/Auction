@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::primitives::database_now;
 use super::repository::DepositRepository;
+use super::residual_close::{residual_digest, residual_pending};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::reads::storage_error;
 use crate::database::mail::delivery::{MailDeliveryTransactionError, enqueue_in_transaction};
@@ -246,52 +247,20 @@ impl SeasonTaskStore for DepositRepository {
             if season.world != World::Isekai {
                 return Ok(false);
             }
-            let pending: bool = sqlx::query_scalar(
-                "SELECT EXISTS (
-                    SELECT 1
-                    FROM public.consignment_season_windows AS season_window
-                    WHERE season_window.world_id = 'isekai'
-                      AND season_window.season_id = $1
-                      AND season_window.end_utc <= clock_timestamp()
-                      AND (
-                          EXISTS (
-                              SELECT 1 FROM public.consignment_listings AS listing
-                              WHERE listing.world_id = season_window.world_id
-                                AND listing.created_at < season_window.end_utc
-                                AND listing.state IN (
-                                    'resolving', 'displayed', 'awaiting_deposit',
-                                    'deposit_accepted', 'available', 'held_off_market',
-                                    'withdrawal_pending')
-                          )
-                          OR EXISTS (
-                              SELECT 1 FROM public.consignment_custody_positions AS position
-                              WHERE position.season_window_id = season_window.id
-                                AND position.state IN (
-                                    'in_custody', 'committed', 'in_transit', 'reconcile')
-                          )
-                          OR EXISTS (
-                              SELECT 1
-                              FROM public.consignment_custody_positions AS position
-                              JOIN public.consignment_deposit_items AS item
-                                ON item.id = position.item_id
-                              JOIN public.mail_disposition_work AS work
-                                ON work.decision_id = item.decision_id AND work.action = 'take'
-                              JOIN public.deliveries AS delivery ON delivery.id = work.delivery_id
-                              WHERE position.season_window_id = season_window.id
-                                AND position.state = 'awaiting_take'
-                                AND delivery.status IN ('prepared', 'claimed')
-                                AND NOT EXISTS (
-                                    SELECT 1 FROM public.mail_disposition_write_starts AS started
-                                    WHERE started.work_id = work.id
-                                )
-                          )
-                      ))",
-            )
-            .bind(&season.season_id)
-            .fetch_one(self.store().pool())
-            .await
-            .map_err(storage_error)?;
-            Ok(pending)
+            // 不变量 5：是否还有可收口的行只读持久事实；集合定义与关闭事务同源。
+            residual_pending(self.store(), &season.season_id).await.map_err(storage_error)
+        })
+    }
+
+    fn season_close_residual<'a>(
+        &'a self,
+        season: &'a FrozenSeason,
+    ) -> ConsignmentFuture<'a, Option<[u8; 32]>> {
+        Box::pin(async move {
+            if season.world != World::Isekai {
+                return Ok(None);
+            }
+            residual_digest(self.store(), &season.season_id).await.map_err(storage_error)
         })
     }
 }

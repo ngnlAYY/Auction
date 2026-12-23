@@ -274,6 +274,11 @@ fn season_target(target: SeasonCloseTarget) -> Value {
         SeasonCloseTarget::Position(position_id) => {
             json!({"kind": "position", "id": position_id.to_string()})
         }
+        SeasonCloseTarget::Residual { world, digest: residual } => json!({
+            "kind": "residual",
+            "world": world.as_str(),
+            "digest": digest(residual),
+        }),
     }
 }
 
@@ -282,6 +287,7 @@ struct SeasonTargetBody {
     kind: String,
     id: Option<Uuid>,
     world: Option<String>,
+    digest: Option<Value>,
 }
 
 fn decode_season_target(value: Value) -> Result<SeasonCloseTarget, WriteError> {
@@ -293,6 +299,11 @@ fn decode_season_target(value: Value) -> Result<SeasonCloseTarget, WriteError> {
         }
         "listing" => Ok(SeasonCloseTarget::Listing(body.id.ok_or_else(corrupt)?)),
         "position" => Ok(SeasonCloseTarget::Position(body.id.ok_or_else(corrupt)?)),
+        "residual" => {
+            let world = body.world.as_deref().and_then(World::from_name).ok_or_else(corrupt)?;
+            let digest = parse_digest(body.digest.ok_or_else(corrupt)?)?;
+            Ok(SeasonCloseTarget::Residual { world, digest })
+        }
         _ => Err(corrupt()),
     }
 }
@@ -579,6 +590,12 @@ mod tests {
             "2026-11".into(),
             SeasonCloseTarget::World(World::Main),
             vec![id(60)],
+        ));
+        assert_roundtrip(SeasonCloseReceipt::closed(
+            command(61),
+            "2026-11".into(),
+            SeasonCloseTarget::Residual { world: World::Isekai, digest: [0x5c; 32] },
+            vec![id(62)],
         ));
     }
 }

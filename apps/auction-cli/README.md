@@ -56,7 +56,7 @@ cargo build --locked --release -p auction-cli
 | `settlement` | `equipment-loss <LOT_UUID>`、`confirm-sent <DELIVERY_UUID> --evidence <JSON>` | 默认只读；`--execute` 记录相应人工处置或 Sent 证明 |
 | `recovery` | `external-reconcile` | 默认只读扫描；`--apply` 把精确 Sent 匹配隔离为人工对账，见[恢复后外部核对](#恢复后外部核对) |
 | `web` | `verify`、`materialize-legacy`、`install`、`switch`、`status`、`drill-verify` | install/switch/materialize-legacy 写静态挂载根；verify、status、drill-verify 只读；都不连接数据库、不停服务，见[页面静态挂载](#页面静态挂载) |
-| `consignment` | `refresh-rights`、`refresh-order-heads` | 追加寄售权利状态版本，见[寄售权利补刷](#寄售权利补刷)；补齐或重算订单持久行，见[寄售订单持久行重算](#寄售订单持久行重算) |
+| `consignment` | `refresh-rights`、`refresh-order-heads`、`stuck-exits` | 追加寄售权利状态版本，见[寄售权利补刷](#寄售权利补刷)；补齐或重算订单持久行，见[寄售订单持久行重算](#寄售订单持久行重算)；只读列出状态出口上的滞留存量，见[寄售滞留清单](#寄售滞留清单) |
 
 ## 配置检查
 
@@ -698,6 +698,14 @@ auction-cli --config-dir /etc/auction consignment refresh-order-heads
 ```
 
 读取 Worker 角色的数据库配置，按合同 ID 分批遍历全部寄售合同（不经订单读口，不受其分页上限约束），每份合同在各自的事务里按当前订单事实与投影口径重写订单持久行。不追加订单阶段事件、不刷新权利，订单的版本与更新时间不变；与订单阶段写口在同一行上排队，可在服务运行时执行，重复执行安全。stdout 输出 JSON 字段 `contracts_total`（开始时的合同数）、`contracts_refreshed`、`heads_created`、`heads_corrected`、`failed_contract_id`、`complete`。某份合同重算失败（锁等待超时、订单事实不自洽等）时命令在该合同处停下，不跳过它：`failed_contract_id` 为它的 ID、`complete=false`，先输出 JSON 再以非零退出，失败原因只记在日志；原样重跑即可，仍停在同一合同时排查该合同的订单事实。没有失败时 `failed_contract_id` 为 `null`、`complete=true`。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，持久行语义见[docs/contracts/database.md#寄售订单持久行迁移-000156](../../docs/contracts/database.md#寄售订单持久行迁移-000156)。
+
+### 寄售滞留清单
+
+```bash
+auction-cli --config-dir /etc/auction consignment stuck-exits
+```
+
+读取 Worker 角色的数据库配置，在一个只读快照里按固定的八个统计项统计寄售状态出口上没有自动出口的存量；不加行锁、不改任何状态，可在服务运行时执行。stdout 输出 JSON：`checks` 按固定顺序列出全部统计项（计数为零的也输出），每项含 `check`（稳定代码）、`total` 与 `groups`（`detail` 分组键与 `count`）；`reservation_gate_clear` 在 `active_reservation_on_closed_listing` 为零时为 `true`。命令只报告、不按计数决定退出码。各统计项的含义、期望值与处理办法见[ops/README.md#寄售滞留清单](../../ops/README.md#寄售滞留清单)。
 
 ## 运行时开关
 

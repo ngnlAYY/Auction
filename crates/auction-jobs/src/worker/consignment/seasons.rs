@@ -1,4 +1,5 @@
-//! 寄售季任务循环：冻结季窗、排队季前通知、建立 Send 投递并在季末关闭旧季。
+//! 寄售季任务循环：冻结季窗、排队季前通知、建立 Send 投递，在季末关闭旧季并用残留遍收口之后才
+//! 进入可关闭状态的行。
 //!
 //! 所有决定都读持久季窗、通知、position 与挂单；内存定时器只负责唤醒。单轮的冻结失败
 //! 只记结构化警告并继续处理已冻结季窗，不退出 Worker。
@@ -22,14 +23,16 @@ use super::scan::{Round, run_rounds};
 
 const IDLE_POLL: Duration = Duration::from_secs(60);
 
-/// 季末关闭后仍有未收口行时，同一季同一进程两次告警的最短间隔。
+/// 残留遍零进展后，同一季同一进程两次告警的最短间隔。
 const RESIDUAL_WARN_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// 仅决定节奏与告警限速的进程内记录（不变量 5）：关闭是否发生仍由数据库谓词与
-/// command_id 幂等回执决定，进程重启丢失记录最多多一次重放。集合只增不减，每季一条。
+/// command_id 幂等回执决定，进程重启丢失记录最多多一次账本回放。每季至多一条。
 #[derive(Default)]
 struct SeasonCloseLog {
     closed: HashSet<String>,
+    /// 残留遍执行后集合未变的摘要：同一摘要的命令只会回放原回执，不再重发。
+    stalled: HashMap<String, [u8; 32]>,
     last_warned: HashMap<String, Instant>,
 }
 
@@ -42,12 +45,17 @@ impl SeasonCloseLog {
         self.closed.insert(season_id.to_owned());
     }
 
-    /// 不做 IO 的判定：已记入集合的季不得再次执行关闭（防止无间歇重放 Serializable 事务）。
-    fn next_step(&mut self, season_id: &str, now: Instant) -> CloseStep {
-        if !self.is_closed(season_id) {
-            return CloseStep::Execute;
+    fn mark_stalled(&mut self, season_id: &str, digest: [u8; 32]) {
+        self.stalled.insert(season_id.to_owned(), digest);
+    }
+
+    /// 不做 IO 的判定：摘要与上次零进展时相同就不再执行（防止无间歇回放 Serializable 事务），
+    /// 集合或版本变化得到新摘要后恢复执行。
+    fn residual_step(&mut self, season_id: &str, digest: [u8; 32], now: Instant) -> ResidualStep {
+        if self.stalled.get(season_id) == Some(&digest) {
+            return ResidualStep::Stalled { warn: self.should_warn(season_id, now) };
         }
-        CloseStep::Skip { warn: self.should_warn(season_id, now) }
+        ResidualStep::Execute
     }
 
     /// 限速：每季每个间隔至多一次告警。
@@ -62,13 +70,13 @@ impl SeasonCloseLog {
     }
 }
 
-/// 本轮对一个关闭谓词仍为真的季应做什么。
+/// 首次全服关闭之后，本轮对一个残留集合非空的季应做什么。
 #[derive(Debug, PartialEq, Eq)]
-enum CloseStep {
-    /// 本进程尚未成功关闭过：提交（或幂等重放）关闭命令。
+enum ResidualStep {
+    /// 以当前摘要提交（或幂等回放）残留遍关闭命令。
     Execute,
-    /// 本进程已关闭过：不再调用关闭命令；warn 表示本次需要输出限速告警。
-    Skip { warn: bool },
+    /// 该摘要上次执行后集合未变：不再调用关闭命令；warn 表示本次需要输出限速告警。
+    Stalled { warn: bool },
 }
 
 /// 季窗计算所需的日历与持久化时区。
@@ -201,8 +209,10 @@ impl SeasonTaskRuntime {
         Ok(worked)
     }
 
-    /// 只有本进程首次提交关闭才算有进展；同一 command_id 的重放恒返回原回执，不改写已有
-    /// 关闭事实（不变量 8），也不再空转 Serializable 事务，残余行以限速告警暴露而非静默。
+    /// 首次全服关闭照旧：本进程对每个季只提交一次（重启后的再次提交是账本回放，不改写已有
+    /// 关闭事实，不变量 1、8）。之后每轮按残留集合摘要提交残留遍：同一集合得到同一命令，集合或
+    /// 版本变化才是新命令；执行后摘要未变即零进展，记下该摘要并以限速告警暴露，不再空转。
+    /// 进程内记录只省调用，不是完成状态的来源（不变量 5）。
     async fn close_if_due(
         &self,
         season: &FrozenSeason,
@@ -212,20 +222,41 @@ impl SeasonTaskRuntime {
             return Ok(false);
         }
         let season_id = season.season_id.as_str();
-        let step =
-            log.lock().unwrap_or_else(PoisonError::into_inner).next_step(season_id, Instant::now());
-        if let CloseStep::Skip { warn } = step {
+        if !log.lock().unwrap_or_else(PoisonError::into_inner).is_closed(season_id) {
+            self.commands
+                .close_season(season.clone(), SeasonCloseTarget::World(World::Isekai))
+                .await?;
+            log.lock().unwrap_or_else(PoisonError::into_inner).mark_closed(season_id);
+            return Ok(true);
+        }
+        let Some(digest) = self.tasks.season_close_residual(season).await? else {
+            return Ok(false);
+        };
+        let step = log.lock().unwrap_or_else(PoisonError::into_inner).residual_step(
+            season_id,
+            digest,
+            Instant::now(),
+        );
+        if let ResidualStep::Stalled { warn } = step {
             if warn {
                 tracing::warn!(
                     season_id = %season_id,
                     code = "season_close_residual",
-                    "寄售季末关闭后仍有未收口的挂单或代管，已关闭命令不会重复执行，需人工核对"
+                    "寄售季末残留遍执行后仍有未收口的挂单或代管，同一集合不会重复执行，需人工核对"
                 );
             }
             return Ok(false);
         }
-        self.commands.close_season(season.clone(), SeasonCloseTarget::World(World::Isekai)).await?;
-        log.lock().unwrap_or_else(PoisonError::into_inner).mark_closed(season_id);
+        self.commands
+            .close_season(
+                season.clone(),
+                SeasonCloseTarget::Residual { world: World::Isekai, digest },
+            )
+            .await?;
+        if self.tasks.season_close_residual(season).await? == Some(digest) {
+            log.lock().unwrap_or_else(PoisonError::into_inner).mark_stalled(season_id, digest);
+            return Ok(false);
+        }
         Ok(true)
     }
 }
@@ -244,7 +275,7 @@ pub async fn run(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{CloseStep, RESIDUAL_WARN_INTERVAL, SeasonCloseLog};
+    use super::{RESIDUAL_WARN_INTERVAL, ResidualStep, SeasonCloseLog};
 
     #[test]
     fn closed_season_is_remembered_per_season() {
@@ -266,16 +297,18 @@ mod tests {
     }
 
     #[test]
-    fn closed_season_is_not_closed_again_and_failed_close_is_retried() {
+    fn residual_digest_is_not_resent_after_zero_progress_until_the_set_changes() {
         let mut log = SeasonCloseLog::default();
         let now = Instant::now();
-        // 关闭失败时不记入集合：下一轮仍执行。
-        assert_eq!(log.next_step("s1", now), CloseStep::Execute);
-        assert_eq!(log.next_step("s1", now), CloseStep::Execute);
-        // 成功后只告警（限速）不再执行，且不影响其他季。
-        log.mark_closed("s1");
-        assert_eq!(log.next_step("s1", now), CloseStep::Skip { warn: true });
-        assert_eq!(log.next_step("s1", now), CloseStep::Skip { warn: false });
-        assert_eq!(log.next_step("s2", now), CloseStep::Execute);
+        // 有进展或执行失败时不记摘要：下一轮仍执行。
+        assert_eq!(log.residual_step("s1", [1; 32], now), ResidualStep::Execute);
+        assert_eq!(log.residual_step("s1", [1; 32], now), ResidualStep::Execute);
+        // 零进展后同一摘要只告警（限速）不再执行，且不影响其他季。
+        log.mark_stalled("s1", [1; 32]);
+        assert_eq!(log.residual_step("s1", [1; 32], now), ResidualStep::Stalled { warn: true });
+        assert_eq!(log.residual_step("s1", [1; 32], now), ResidualStep::Stalled { warn: false });
+        assert_eq!(log.residual_step("s2", [1; 32], now), ResidualStep::Execute);
+        // 集合或版本变化得到新摘要：恢复执行。
+        assert_eq!(log.residual_step("s1", [2; 32], now), ResidualStep::Execute);
     }
 }

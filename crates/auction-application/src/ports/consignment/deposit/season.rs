@@ -82,6 +82,16 @@ pub enum SeasonCloseTarget {
     Listing(Uuid),
     /// 关闭指定 position 对应的挂单。
     Position(Uuid),
+    /// 季末残留遍：首次全服关闭之后才进入可关闭状态的行。
+    ///
+    /// `digest` 是提交时残留集合（行 ID、版本与成交的资金事实）的摘要，只充当幂等键（不变量 1）：集合或版本
+    /// 变化才得到新的命令；事务内处理的是锁内读到的当前集合，不与摘要比对。
+    Residual {
+        /// 残留行所在世界；目前只有 isekai 有季窗。
+        world: World,
+        /// 残留集合摘要（sha256）。
+        digest: [u8; 32],
+    },
 }
 
 impl SeasonCloseTarget {
@@ -91,13 +101,14 @@ impl SeasonCloseTarget {
             Self::World(_) => "world",
             Self::Listing(_) => "listing",
             Self::Position(_) => "position",
+            Self::Residual { .. } => "residual",
         }
     }
 
-    /// 目标 UUID；world 目标没有 UUID。
+    /// 目标 UUID；world 与 residual 目标没有 UUID。
     pub const fn id(self) -> Option<Uuid> {
         match self {
-            Self::World(_) => None,
+            Self::World(_) | Self::Residual { .. } => None,
             Self::Listing(id) | Self::Position(id) => Some(id),
         }
     }
