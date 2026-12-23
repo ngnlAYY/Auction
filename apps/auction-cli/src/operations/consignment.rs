@@ -1,4 +1,4 @@
-//! 寄售运维：存量合同的权利状态补刷与订单持久行的补齐 / 重算。
+//! 寄售运维：存量合同的权利状态补刷、订单持久行的补齐 / 重算，以及状态出口的只读滞留清单。
 //!
 //! 按合同 ID 键集分批遍历全部合同，对每个合同调用存储的 `refresh_contract_rights`；订单持久行由
 //! `refresh_order_heads` 同样分批遍历。SQL、锁与状态计算都留在存储与领域，本文件只编排遍历与输出。
@@ -7,7 +7,7 @@
 //! 键集遍历不重复；是否覆盖完整以开始时的合同总数为基线，遍历期间新建的合同不会让本轮被判成未完成。
 
 use anyhow::Context;
-use auction_storage::{DatabaseConnectionPurpose, PgRightsStore};
+use auction_storage::{DatabaseConnectionPurpose, DatabaseStore, PgRightsStore};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -18,6 +18,8 @@ const CONTRACT_BATCH: i64 = 500;
 /// position 取回权利补刷的单批条数与批数上限（每批追加后即不再被选中，上限只防异常循环）。
 const POSITION_BATCH: u32 = 200;
 const MAX_POSITION_BATCHES: u32 = 1000;
+/// 开放寄售的前置门：已关闭挂单上仍有有效预约的统计项，非零时装备强占用不会自行释放。
+const RESERVATION_GATE_CHECK: &str = "active_reservation_on_closed_listing";
 
 pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> anyhow::Result<()> {
     match command {
@@ -96,6 +98,38 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                         "订单持久行重算在 failed_contract_id 处停下；原样重跑，仍停在同一合同时排查该合同"
                     );
                     Ok(())
+                },
+            )
+            .await
+        }
+        ConsignmentCommand::StuckExits => {
+            super::with_worker_store(
+                config_dir,
+                DatabaseConnectionPurpose::CliOperations,
+                async |_, store| {
+                    let groups =
+                        store.consignment_stuck_exits().await.context("读取寄售滞留清单失败")?;
+                    // 统计项按存储给出的固定顺序全部列出，计数为零的也输出，便于逐项核对。
+                    let checks: Vec<_> = DatabaseStore::consignment_stuck_exit_checks()
+                        .map(|check| {
+                            let rows: Vec<_> =
+                                groups.iter().filter(|group| group.check == check).collect();
+                            json!({
+                                "check": check,
+                                "total": rows.iter().map(|group| group.count).sum::<i64>(),
+                                "groups": rows
+                                    .iter()
+                                    .map(|group| json!({"detail": group.detail, "count": group.count}))
+                                    .collect::<Vec<_>>(),
+                            })
+                        })
+                        .collect();
+                    let reservation_gate_clear =
+                        groups.iter().all(|group| group.check != RESERVATION_GATE_CHECK);
+                    print_json(&json!({
+                        "checks": checks,
+                        "reservation_gate_clear": reservation_gate_clear,
+                    }))
                 },
             )
             .await

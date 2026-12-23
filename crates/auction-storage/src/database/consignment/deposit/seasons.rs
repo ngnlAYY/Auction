@@ -8,19 +8,21 @@ use auction_application::consignment::{
     SeasonNoticeReceipt, SeasonStore,
 };
 use auction_domain::consignment::{FrozenSeason, ListingReason, ListingState};
-use auction_domain::{ConsignmentPositionId, World};
+use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId, World};
 use sqlx::Row;
 use uuid::Uuid;
 
 use super::outcome::{DepositStep, conflict, reject};
 use super::primitives::{database_now, transition};
 use super::repository::DepositRepository;
+use super::residual_close::{sale_pending_closable, season_close_listing_ids};
 use super::season_end::end_season_positions;
 use super::take_season_close::{close_unstarted_take_work, has_sibling_unstarted_take};
 use super::transaction::{deposit_command, no_children};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::DepositTarget;
 use crate::database::consignment::commands::{DepositWriter, close_resources};
+use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 use crate::database::consignment::listings::projection::{
     LockedListing, anonymous_seller_lock_key, lock_listings,
 };
@@ -71,9 +73,8 @@ impl DepositRepository {
         if command.command_id.as_uuid().is_nil() {
             return Err(ConsignmentError::InvalidCommandId);
         }
-        let (sellers, equipment) = close_lock_keys(self.store(), command.target)
-            .await
-            .map_err(WriteError::into_application)?;
+        let (sellers, equipment) =
+            close_lock_keys(self.store(), &command).await.map_err(WriteError::into_application)?;
         deposit_command!(
             self, command, sellers, equipment,
             actor: DepositActor::Worker,
@@ -220,9 +221,14 @@ async fn close_stage(
     };
     let mut closed = Vec::new();
     for listing in &listings {
-        // sale_pending 挂单不直接关单；仅持仓终结为 season_ended，后续由退款/退回处置收口。
-        if !listing.snapshot.state.is_active()
-            || listing.snapshot.state == ListingState::SalePending
+        if !listing.snapshot.state.is_active() {
+            continue;
+        }
+        // 不变量 2、6：sale_pending 只在锁内事实成立时关闭——本季窗的 position 已季末终结，且没有
+        // 仍持有买家付款的成交。不写任何封闭事实：迟到付款仍可被认证，再由 refund_season 退回。
+        // 已收款未退款的留在 sale_pending，等退款封闭后由下一遍残留关闭收口。
+        if listing.snapshot.state == ListingState::SalePending
+            && !sale_pending_closable(writer.connection(), listing.listing_id, window.id).await?
         {
             continue;
         }
@@ -244,6 +250,19 @@ async fn close_stage(
         ) {
             close_resources(writer.connection(), listing.listing_id, now).await?;
         }
+        // 不变量 2、3：待寄挂单关闭的同一事务里取消它仍有效的预约并释放装备强占用，否则同一装备
+        // 之后一直被判为占用中。退休事实由数据库守卫绑定到本命令回执的 closed_listing_ids（延迟到
+        // 提交时核对，回执在本阶段末尾写入）。
+        if listing.snapshot.state == ListingState::AwaitingDeposit {
+            let command_id = CommandId::from_uuid(writer.command_id());
+            cancel_active_reservations(
+                writer.connection(),
+                ConsignmentListingId::from_uuid(listing.listing_id),
+                command_id,
+                now,
+            )
+            .await?;
+        }
         closed.push(listing.listing_id);
     }
     end_season_positions(&mut writer, command, window.id, now).await?;
@@ -258,32 +277,33 @@ async fn close_stage(
     Ok(DepositStep::Done((receipt, ())))
 }
 
-async fn close_lock_keys(
+/// 关闭命令的锁键预读行：挂单 ID 与卖家、实物身份。
+type LockRow = (Uuid, Option<Uuid>, Option<String>, String, String);
+
+/// 锁外预读要锁定的挂单。`World` 与 `Residual` 目标和锁内的 [`close_targets`] 取自同一份集合
+/// 定义（不变量 2）；季窗查不到时返回空集，由关闭阶段确定拒绝。
+async fn close_lock_rows(
     store: &crate::database::DatabaseStore,
-    target: SeasonCloseTarget,
-) -> Result<(Vec<Uuid>, Vec<auction_domain::consignment::ListingEquipmentIdentity>), WriteError> {
-    let rows: Vec<(Option<Uuid>, Option<String>, String, String)> = match target {
-        SeasonCloseTarget::World(world) => {
+    command: &SeasonCloseCommand,
+) -> Result<Vec<LockRow>, WriteError> {
+    let rows = match command.target {
+        SeasonCloseTarget::World(_) | SeasonCloseTarget::Residual { .. } => {
+            let Some(window) = window_for(store.pool(), &command.season).await? else {
+                return Ok(Vec::new());
+            };
+            let listing_ids =
+                season_close_listing_ids(store.pool(), command.target, window.id).await?;
             sqlx::query_as(
-                "SELECT seller_user_id, seller_game_name, world_id, external_equipment_id
-                 FROM public.consignment_listings
-                 WHERE world_id = $1 AND (state IN (
-                     'resolving', 'displayed', 'awaiting_deposit', 'deposit_accepted',
-                     'available', 'held_off_market', 'withdrawal_pending')
-                    OR EXISTS (SELECT 1 FROM public.consignment_custody_positions position
-                               WHERE position.listing_id = consignment_listings.id
-                                 AND position.state IN (
-                                     'awaiting_take', 'in_custody', 'committed', 'in_transit',
-                                     'reconcile')))
-                 ORDER BY id",
+                "SELECT id, seller_user_id, seller_game_name, world_id, external_equipment_id
+                 FROM public.consignment_listings WHERE id = ANY($1) ORDER BY id",
             )
-            .bind(world.as_str())
+            .bind(listing_ids)
             .fetch_all(store.pool())
             .await?
         }
         SeasonCloseTarget::Listing(listing_id) => {
             sqlx::query_as(
-                "SELECT seller_user_id, seller_game_name, world_id, external_equipment_id
+                "SELECT id, seller_user_id, seller_game_name, world_id, external_equipment_id
                  FROM public.consignment_listings WHERE id = $1",
             )
             .bind(listing_id)
@@ -292,8 +312,8 @@ async fn close_lock_keys(
         }
         SeasonCloseTarget::Position(position_id) => {
             sqlx::query_as(
-                "SELECT listing.seller_user_id, listing.seller_game_name, listing.world_id,
-                        listing.external_equipment_id
+                "SELECT listing.id, listing.seller_user_id, listing.seller_game_name,
+                        listing.world_id, listing.external_equipment_id
                  FROM public.consignment_custody_positions position
                  JOIN public.consignment_listings listing ON listing.id = position.listing_id
                  WHERE position.id = $1",
@@ -303,9 +323,17 @@ async fn close_lock_keys(
             .await?
         }
     };
+    Ok(rows)
+}
+
+async fn close_lock_keys(
+    store: &crate::database::DatabaseStore,
+    command: &SeasonCloseCommand,
+) -> Result<(Vec<Uuid>, Vec<auction_domain::consignment::ListingEquipmentIdentity>), WriteError> {
     let mut sellers = Vec::new();
     let mut equipment = Vec::new();
-    for (seller_user_id, seller_game_name, world, eid) in rows {
+    for (_, seller_user_id, seller_game_name, world, eid) in close_lock_rows(store, command).await?
+    {
         sellers.push(seller_lock_key(seller_user_id, seller_game_name)?);
         equipment.push(auction_domain::consignment::ListingEquipmentIdentity::new(&world, &eid)?);
     }
@@ -327,7 +355,7 @@ fn seller_lock_key(
 
 /// 按命令里冻结的季历逐项查季窗；非 isekai 世界没有季窗。
 async fn window_for(
-    connection: &mut sqlx::PgConnection,
+    executor: impl sqlx::PgExecutor<'_>,
     season: &FrozenSeason,
 ) -> Result<Option<SeasonWindow>, WriteError> {
     if season.world != World::Isekai {
@@ -344,7 +372,7 @@ async fn window_for(
     .bind(season.start_utc)
     .bind(season.end_utc)
     .bind(season.admission_cutoff_utc)
-    .fetch_optional(connection)
+    .fetch_optional(executor)
     .await?;
     Ok(row.map(|row| SeasonWindow { id: row.get("id"), end_utc: row.get("end_utc") }))
 }
@@ -355,35 +383,14 @@ async fn close_targets(
     window: &SeasonWindow,
 ) -> Result<Vec<Uuid>, WriteError> {
     let ids: Vec<Uuid> = match command.target {
-        SeasonCloseTarget::World(world) => {
+        SeasonCloseTarget::World(world) | SeasonCloseTarget::Residual { world, .. } => {
             if world != World::Isekai {
                 return Err(conflict(DepositBusinessRejection::SourceMismatch));
             }
-            // 裁定：关上该 isekai 世界里登记时刻早于冻结季末的全部非终态挂单，并同步纳入
-            // 本季窗中仍处于五态之一的仓位所属挂单（含 sale_pending，先锁挂单再终结仓位）；
-            // 登记于季末及以后的新季挂单不受迟跑任务影响。
-            sqlx::query_scalar(
-                "SELECT id FROM public.consignment_listings
-                 WHERE world_id = 'isekai'
-                   AND (
-                       (created_at < $1
-                        AND state IN (
-                            'resolving', 'displayed', 'awaiting_deposit', 'deposit_accepted',
-                            'available', 'held_off_market', 'withdrawal_pending'))
-                       OR EXISTS (
-                           SELECT 1 FROM public.consignment_custody_positions AS position
-                           WHERE position.listing_id = consignment_listings.id
-                             AND position.season_window_id = $2
-                             AND position.state IN (
-                                 'awaiting_take', 'in_custody', 'committed', 'in_transit',
-                                 'reconcile'))
-                   )
-                 ORDER BY id",
-            )
-            .bind(window.end_utc)
-            .bind(window.id)
-            .fetch_all(&mut *connection)
-            .await?
+            // 裁定：首次全服关闭关上登记早于冻结季末的全部非终态挂单，并纳入本季窗仍有未终结仓位的
+            // 挂单；残留遍只取之后才进入可关闭状态的行。两者都以锁内读到的当前集合为准，登记于季末
+            // 及以后的新季挂单不受迟跑任务影响；残留遍命令里的摘要只是幂等键，不与当前集合比对。
+            season_close_listing_ids(&mut *connection, command.target, window.id).await?
         }
         SeasonCloseTarget::Listing(listing_id) => {
             let belongs: bool = sqlx::query_scalar(
@@ -424,6 +431,27 @@ async fn close_targets(
 
 #[cfg(feature = "test-db")]
 impl DepositRepository {
+    /// 关闭命令锁外预读的挂单与锁内目标挂单（都按 ID 升序），供测试核对两者同源。
+    pub async fn test_season_close_scope(
+        &self,
+        command: &SeasonCloseCommand,
+    ) -> Result<(Vec<Uuid>, Vec<Uuid>), ConsignmentError> {
+        let scope = async {
+            let locked = close_lock_rows(self.store(), command)
+                .await?
+                .into_iter()
+                .map(|row| row.0)
+                .collect();
+            let mut connection = self.store().pool().acquire().await?;
+            let Some(window) = window_for(&mut *connection, &command.season).await? else {
+                return Err(conflict(DepositBusinessRejection::SourceMismatch));
+            };
+            let targets = close_targets(&mut connection, command, &window).await?;
+            Ok((locked, targets))
+        };
+        scope.await.map_err(WriteError::into_application)
+    }
+
     /// 在测试事务内用固定锁后时刻关闭季，用于冻结界的等号边界。
     pub async fn test_close_season_at(
         &self,

@@ -9,7 +9,7 @@ use auction_application::consignment::{
 use auction_domain::consignment::deposit::{
     ListingDecision, ListingDecisionFacts, PositionState, decide_listing_after_custody,
 };
-use auction_domain::consignment::{HeldOffMarketReason, ListingState};
+use auction_domain::consignment::{HeldOffMarketReason, ListingReason, ListingState};
 use auction_domain::{CommandId, ConsignmentPositionId, World};
 use auction_time::Timestamp;
 use sqlx::Row;
@@ -153,12 +153,15 @@ pub(crate) async fn apply_take_custody_in_tx(
             .ok_or_else(|| rejection(DepositBusinessRejection::ListingNotActive))?;
         // Admin 止售可在 Take 前把挂单留在 held_off_market；未代管件的撤回意愿也可能已
         // 登记。这些状态仍须完成 position 推进，不能因挂单投影先行变化而丢失取得事实。
-        if !matches!(
+        // 起写于季末前、证明到达于季末关闭后的取得同理：装备实际已取入代管，挂单已是
+        // closed / season_closed。其余关闭原因仍失败关闭（不变量 6）。
+        if !(matches!(
             listing.snapshot.state,
             ListingState::DepositAccepted
                 | ListingState::HeldOffMarket
                 | ListingState::WithdrawalPending
-        ) || listing.identity.seller_user_id != position.seller_user_id
+        ) || closed_by_season(listing))
+            || listing.identity.seller_user_id != position.seller_user_id
             || listing.identity.equipment.external_equipment_id() != position.canonical_eid
             || listing.identity.equipment.world_id() != position.world_id
         {
@@ -343,12 +346,23 @@ async fn advance_position(
     Ok(())
 }
 
+/// 挂单是否已因季末关闭；只认这一种关闭原因。
+fn closed_by_season(listing: &LockedListing) -> bool {
+    listing.snapshot.state == ListingState::Closed
+        && listing.raw_reason_code.as_deref() == Some(ListingReason::SeasonClosed.as_str())
+}
+
 async fn listing_projection(
     writer: &mut DepositWriter<'_, '_, '_>,
     listing: &LockedListing,
     decision: ListingDecision,
     now: Timestamp,
 ) -> Result<(u64, ListingState, Option<HeldOffMarketReason>), WriteError> {
+    // 季末已关闭的挂单不再迁移、不恢复可售：取得只推进 position（随后由季末残留遍终结为
+    // season_ended），挂单保持 closed / season_closed 的原版本。
+    if closed_by_season(listing) {
+        return Ok((listing.snapshot.state_version.value(), ListingState::Closed, None));
+    }
     // 已下架或撤回态没有可用的后续挂单迁移；取得只推进 position 并保留原投影。
     if listing.snapshot.state == ListingState::HeldOffMarket {
         if decision == ListingDecision::WithdrawalPending {

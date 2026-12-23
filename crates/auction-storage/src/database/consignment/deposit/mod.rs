@@ -12,6 +12,7 @@ pub(crate) mod primitives;
 pub(crate) mod replay;
 pub(crate) mod repository;
 mod reservations;
+mod residual_close;
 mod season_end;
 mod season_task;
 mod seasons;

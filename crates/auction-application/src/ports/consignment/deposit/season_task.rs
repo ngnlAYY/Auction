@@ -87,8 +87,18 @@ pub trait SeasonTaskStore: Send + Sync {
         command: SeasonNoticeDeliveryCommand,
     ) -> ConsignmentFuture<'_, ()>;
 
-    /// 该冻结季窗是否仍有登记早于季末的非终态 isekai 挂单。
+    /// 该冻结季窗已到季末且残留集合非空：仍有可由季末关闭收口的挂单、代管件或未起写的取得工作。
     fn season_close_pending<'a>(&'a self, season: &'a FrozenSeason) -> ConsignmentFuture<'a, bool>;
+
+    /// 该冻结季窗当前残留集合的摘要；未到季末或集合为空时为 `None`。
+    ///
+    /// 摘要覆盖集合内挂单与 position 的 ID 和版本，以及挂单成交的收款与退款封闭事实，作为残留遍
+    /// 关闭命令的幂等键（不变量 1）：同一集合得到同一摘要，任何一行推进或资金事实变化后摘要随之
+    /// 变化。
+    fn season_close_residual<'a>(
+        &'a self,
+        season: &'a FrozenSeason,
+    ) -> ConsignmentFuture<'a, Option<[u8; 32]>>;
 }
 
 /// 投递与投递命令 ID 由 `notice_id` 派生的唯一身份。

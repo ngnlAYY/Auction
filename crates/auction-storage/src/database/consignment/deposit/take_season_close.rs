@@ -1,5 +1,5 @@
-//! 季末收口未起写的取得工作：关闭 Take work、取消其待发投递并追加 `season_closed` 处置，再把
-//! `awaiting_take` 终结为 `season_ended`。
+//! 季末收口未起写的取得工作：关闭 Take work、取消其待发（或已转人工但从未起写的）投递并追加
+//! `season_closed` 处置，再把 `awaiting_take` 终结为 `season_ended`。
 
 use auction_application::consignment::{SeasonCloseCommand, SeasonCloseTarget};
 use auction_domain::{
@@ -8,6 +8,7 @@ use auction_domain::{
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::residual_close::unstarted_take_sql;
 use super::season_end::{EndingCodes, EndingPosition, end_position};
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
@@ -22,18 +23,19 @@ const TAKE_CLOSE_CODES: EndingCodes = EndingCodes {
 /// 纳入目标的 `awaiting_take` 仓位共用同一个 `work_id`。
 ///
 /// 多件同封的 Take 工作只对应一封 `deliveries`：部分关单会取消共用投递并孤立同封其余件，
-/// 必须在修改任何挂单前确定拒绝（不变量 2、4、6）。全服关季（`World`）覆盖同封全员，恒为 `false`。
+/// 必须在修改任何挂单前确定拒绝（不变量 2、4、6）。全服关季（`World`）与残留遍（`Residual`）
+/// 覆盖同封全员，恒为 `false`。
 pub(super) async fn has_sibling_unstarted_take(
     connection: &mut PgConnection,
     command: &SeasonCloseCommand,
     window_id: Uuid,
 ) -> Result<bool, WriteError> {
     let (listing_scope, position_scope) = match command.target {
-        SeasonCloseTarget::World(_) => return Ok(false),
+        SeasonCloseTarget::World(_) | SeasonCloseTarget::Residual { .. } => return Ok(false),
         SeasonCloseTarget::Listing(listing_id) => (Some(listing_id), None),
         SeasonCloseTarget::Position(position_id) => (None, Some(position_id)),
     };
-    let has_sibling: bool = sqlx::query_scalar(
+    let has_sibling: bool = sqlx::query_scalar(concat!(
         "SELECT EXISTS (
             SELECT 1
             FROM public.consignment_custody_positions AS target_pos
@@ -49,12 +51,9 @@ pub(super) async fn has_sibling_unstarted_take(
               ON sibling_pos.item_id = sibling_item.id
             WHERE target_pos.season_window_id = $1
               AND target_pos.state = 'awaiting_take'
-              AND delivery.status IN ('prepared', 'claimed')
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.mail_disposition_write_starts AS started
-                  WHERE started.work_id = work.id
-              )
-              AND ($2::uuid IS NULL OR target_pos.listing_id = $2)
+              AND ",
+        unstarted_take_sql!("work.id"),
+        "     AND ($2::uuid IS NULL OR target_pos.listing_id = $2)
               AND ($3::uuid IS NULL OR target_pos.id = $3)
               AND sibling_pos.id <> target_pos.id
               AND sibling_pos.state = 'awaiting_take'
@@ -62,8 +61,8 @@ pub(super) async fn has_sibling_unstarted_take(
                   ($2::uuid IS NULL OR sibling_pos.listing_id = $2)
                   AND ($3::uuid IS NULL OR sibling_pos.id = $3)
               )
-        )",
-    )
+        )"
+    ))
     .bind(window_id)
     .bind(listing_scope)
     .bind(position_scope)
@@ -80,8 +79,9 @@ pub(super) async fn has_sibling_unstarted_take(
 /// 处置让这条从未外写的取消不再计入告警的未处置失败（维护者 11-24 批准，数据库守卫只放行此类投递）；
 /// 季末等号即失效，调用方已拒绝未到季末的命令，000136 触发器再按事务时钟复核季窗，并要求本事务
 /// 写入该工作与各仓位的关闭记录且该工作没有起写事实。已起写的工作（起写后外部结果未知）不匹配本查询，
-/// 保留给只读核对与对账，绝不自动终结（不变量 4）；投递不在 `prepared` / `claimed` 的（例如已转人工
-/// 对账）同样保守保留。围栏推进使任何仍持租约的 Worker 无法再起写；已终态的 position 不再匹配，
+/// 保留给只读核对与对账，绝不自动终结（不变量 4）。已转 `manual_reconcile` 的投递只在从未起写时
+/// 纳入：没有起写事实即没有任何外部写入，取消它不是对未知结果的处置；起写事实的否定条件与取消
+/// 同在一条 UPDATE 里。围栏推进使任何仍持租约的 Worker 无法再起写；已终态的 position 不再匹配，
 /// 重放不会重复关闭。
 pub(super) async fn close_unstarted_take_work(
     writer: &mut DepositWriter<'_, '_, '_>,
@@ -90,12 +90,12 @@ pub(super) async fn close_unstarted_take_work(
     now: auction_time::Timestamp,
 ) -> Result<(), WriteError> {
     let (listing_scope, position_scope) = match command.target {
-        SeasonCloseTarget::World(_) => (None, None),
+        SeasonCloseTarget::World(_) | SeasonCloseTarget::Residual { .. } => (None, None),
         SeasonCloseTarget::Listing(listing_id) => (Some(listing_id), None),
         SeasonCloseTarget::Position(position_id) => (None, Some(position_id)),
     };
     // 工作行只追加、运行账号无 UPDATE 权限，不加行锁；起写写端以投递行锁串行，这里同样锁投递。
-    let rows: Vec<(Uuid, Uuid, Uuid, i64, Uuid, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, Uuid, Uuid, i64, Uuid, i64)> = sqlx::query_as(concat!(
         "SELECT position.id, position.listing_id, work.id, position.version, work.delivery_id,
                 listing.state_version
          FROM public.consignment_custody_positions position
@@ -106,14 +106,13 @@ pub(super) async fn close_unstarted_take_work(
          JOIN public.deliveries delivery ON delivery.id = work.delivery_id
          WHERE position.season_window_id = $1
            AND position.state = 'awaiting_take'
-           AND delivery.status IN ('prepared', 'claimed')
-           AND NOT EXISTS (SELECT 1 FROM public.mail_disposition_write_starts started
-                           WHERE started.work_id = work.id)
-           AND ($2::uuid IS NULL OR position.listing_id = $2)
+           AND ",
+        unstarted_take_sql!("work.id"),
+        "  AND ($2::uuid IS NULL OR position.listing_id = $2)
            AND ($3::uuid IS NULL OR position.id = $3)
          ORDER BY work.delivery_id, position.id
-         FOR UPDATE OF position, delivery",
-    )
+         FOR UPDATE OF position, delivery"
+    ))
     .bind(window_id)
     .bind(listing_scope)
     .bind(position_scope)
@@ -143,20 +142,23 @@ pub(super) async fn close_unstarted_take_work(
             .execute(writer.connection())
             .await?;
         }
-        // 共用投递只取消一次：从未进入发送围栏，围栏加一使持租约的 Worker 无法再起写。
-        let cancelled: Option<i64> = sqlx::query_scalar(
-            "UPDATE public.deliveries
+        // 共用投递只取消一次：从未进入发送围栏，围栏加一使持租约的 Worker 无法再起写。已转人工的投递
+        // 原有的 completed_at 与 failure_code 一并覆盖为季末值。
+        let cancelled: Option<i64> = sqlx::query_scalar(concat!(
+            "UPDATE public.deliveries AS delivery
              SET status = 'failed', lease_token = NULL, lease_expires_at = NULL,
                  completed_at = GREATEST($2, created_at, claimed_at),
                  external_reference = NULL, failure_code = 'season_ended',
                  result_metadata = '{\"write_started\":false,\"outcome_unknown\":false,\"reason_code\":\"season_ended\"}'::jsonb,
                  fencing_version = fencing_version + 1,
                  updated_at = GREATEST($2, created_at, claimed_at)
-             WHERE id = $1 AND status IN ('prepared', 'claimed') AND sending_at IS NULL
-             RETURNING fencing_version",
-        )
+             WHERE delivery.id = $1 AND ",
+            unstarted_take_sql!("$3"),
+            " RETURNING delivery.fencing_version"
+        ))
         .bind(delivery_id)
         .bind(now)
+        .bind(work_id)
         .fetch_optional(writer.connection())
         .await?;
         let Some(fencing_version) = cancelled else {

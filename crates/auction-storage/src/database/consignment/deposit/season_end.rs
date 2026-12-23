@@ -3,6 +3,7 @@
 use auction_application::consignment::{SeasonCloseCommand, SeasonCloseTarget};
 use uuid::Uuid;
 
+use super::residual_close::season_open_position_sql;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::eligibility::claims::release_position_claim;
@@ -20,22 +21,23 @@ pub(super) async fn end_season_positions(
     now: auction_time::Timestamp,
 ) -> Result<(), WriteError> {
     let (listing_scope, position_scope) = match command.target {
-        SeasonCloseTarget::World(_) => (None, None),
+        SeasonCloseTarget::World(_) | SeasonCloseTarget::Residual { .. } => (None, None),
         SeasonCloseTarget::Listing(listing_id) => (Some(listing_id), None),
         SeasonCloseTarget::Position(position_id) => (None, Some(position_id)),
     };
-    let rows: Vec<(Uuid, Uuid, i64, String, i64)> = sqlx::query_as(
+    let rows: Vec<(Uuid, Uuid, i64, String, i64)> = sqlx::query_as(concat!(
         "SELECT position.id, position.listing_id, position.version, position.state,
                 listing.state_version
          FROM public.consignment_custody_positions position
          JOIN public.consignment_listings listing ON listing.id = position.listing_id
          WHERE position.season_window_id = $1
-           AND position.state IN ('in_custody', 'committed', 'in_transit', 'reconcile')
-           AND ($2::uuid IS NULL OR position.listing_id = $2)
+           AND ",
+        season_open_position_sql!(),
+        " AND ($2::uuid IS NULL OR position.listing_id = $2)
            AND ($3::uuid IS NULL OR position.id = $3)
          ORDER BY position.id
-         FOR UPDATE OF position",
-    )
+         FOR UPDATE OF position"
+    ))
     .bind(window_id)
     .bind(listing_scope)
     .bind(position_scope)
