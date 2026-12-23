@@ -222,8 +222,15 @@ pub(super) async fn diagnose_relation(
         LEFT JOIN public.settlement_obligation_fulfillments f ON f.obligation_id=o.id
         LEFT JOIN public.deliveries d ON d.id=f.delivery_id
         LEFT JOIN LATERAL (
-            SELECT max(created_at) AS created_at FROM public.settlement_funding_sources
-            WHERE uid=$4 AND kind=$5
+            SELECT max(source.created_at) AS created_at
+            FROM public.settlement_funding_sources AS source
+            WHERE source.uid=$4 AND source.kind=$5
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.settlement_funding_collection_reserves AS reserve
+                  WHERE reserve.source_id=source.id AND reserve.uid=source.uid
+                    AND reserve.payment_obligation_id=o.id AND reserve.delivery_id=d.id
+                    AND reserve.sending_at=d.sending_at
+                    AND reserve.face_amount=o.amount+o.carrier_credit)
         ) boundary ON true"#,
     )
     .bind(payment)

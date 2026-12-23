@@ -288,10 +288,10 @@ async fn postgres_funds_preview_failed_assetless_reminder_is_not_unresolved() {
     assert_eq!(delivery_blockers(&unknown.blockers, mail.id), ["outcome_unknown"]);
 }
 
-/// 已外发未入账的拍卖 COD 属于在途收款：首次开户与追加额度照常被挡（新来源会让它无法入账），
-/// 零额复核不挡，面额计入预留。付款违约后的召回在写入前确定失败（买家已付款）时，召回动作、
-/// 恢复阻断与召回投递都归入同一类，不另加预留。反例：召回投递的结果里缺少明确的“未外写”标记
-/// 时，派生项回到证明类，召回投递重新算结果未知。
+/// 已外发未入账的拍卖 COD 属于在途收款：只挡首次开户；追加额度不挡，面额计入预留并在提交时逐笔
+/// 登记；零额复核不挡。付款违约后的召回在写入前确定失败（买家已付款）时，召回动作、恢复阻断与
+/// 召回投递都归入同一类，不另加预留。反例：召回投递的结果里缺少明确的“未外写”标记时，派生项回到
+/// 证明类并重新挡住追加额度，召回投递重新算结果未知；在途收款本身仍不挡。
 #[tokio::test]
 async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_reserve() {
     let (_database, store) = TestDatabase::runtime().await;
@@ -307,12 +307,22 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
 
     let sent = preview(&store).await;
     assert_eq!(sent.blockers, std::slice::from_ref(&unclosed), "首次开户仍被在途收款挡住");
-    assert_eq!(sent.blocks.add_funds, std::slice::from_ref(&unclosed), "在途收款挡追加额度");
+    assert_eq!(sent.blocks.add_funds, Vec::<String>::new(), "在途收款不挡追加额度");
     assert_eq!(sent.blocks.reverify, Vec::<String>::new());
     assert_eq!(sent.collection_reserve, BUYER);
+    let reserved = &sent.collection_reserve_lots;
+    assert_eq!(reserved.len(), 1);
+    assert_eq!(
+        (reserved[0].lot_id, reserved[0].payment_obligation_id, reserved[0].face_amount),
+        (sale.lot_id, sale.payment_obligation, BUYER)
+    );
     assert_eq!(
         sent.facts["collection_reserve_items"],
-        json!([{"kind": "lot", "id": sale.lot_id, "amount": BUYER}])
+        json!([{
+            "kind": "lot", "id": sale.lot_id, "amount": BUYER,
+            "payment_obligation_id": sale.payment_obligation,
+            "delivery_id": reserved[0].delivery_id,
+        }])
     );
     assert_eq!((sent.cash_floor.reverify, sent.cash_floor.add_funds_base), (0, BUYER));
 
@@ -394,7 +404,7 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
     let mut expected = vec![format!("{lot}recovery_blocked"), unclosed.clone(), recall_action];
     expected.sort();
     assert_eq!(failed.blockers, expected, "召回投递本身不再算结果未知");
-    assert_eq!(failed.blocks.add_funds, expected, "派生项同属在途收款，挡追加额度");
+    assert_eq!(failed.blocks.add_funds, Vec::<String>::new(), "派生项同属在途收款，不挡追加额度");
     assert_eq!(failed.blocks.reverify, Vec::<String>::new(), "零额复核不被在途收款挡住");
     assert_eq!(failed.collection_reserve, BUYER, "派生项不另加预留");
     assert_eq!(failed.facts["verified_unwritten_recalls"], json!([recall_delivery]));
@@ -412,7 +422,8 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
     proof.push(format!("delivery:\"{recall_delivery}\":outcome_unknown"));
     proof.sort();
     assert_eq!(unproven.blockers, proof, "缺标记时召回投递重新算结果未知");
-    assert_eq!(unproven.blocks.add_funds, proof);
+    let add_funds: Vec<String> = proof.iter().filter(|item| **item != unclosed).cloned().collect();
+    assert_eq!(unproven.blocks.add_funds, add_funds, "派生项回到证明类，只有在途收款本身不挡追加");
     assert_eq!(unproven.facts["verified_unwritten_recalls"], json!([]));
 }
 

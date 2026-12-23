@@ -87,12 +87,13 @@ async fn preview(store: &DatabaseStore, uid: String) -> anyhow::Result<()> {
 }
 
 /// 追加额度所需现金的算法说明，随 `cash_floor` 一起输出。
-const CASH_FLOOR_NOTE: &str = "追加额度所需观察现金 = add_funds_base + P + C；存在已外发未入账的拍卖 COD 时追加额度仍被拒绝，见 blocks.add_funds";
+const CASH_FLOOR_NOTE: &str = "追加额度所需观察现金 = add_funds_base + P + C；add_funds_base 已含全部已外发未入账拍卖 COD 的面额（含买家尚未付款的），这些付款在提交时逐笔登记预留，见 collection_reserve_lots";
 
 /// 预览的输出形状：三种对账意图各自会被拒绝的原因并列在 `blocks` 下，与最终写入拒绝的原因一致。
 ///
-/// `open` 即 `blockers` 全集，另两项原样取自预览端口。在途收款（已外发未入账的拍卖 COD）同时出现在
-/// `add_funds` 里：新的 opening 来源会把 COD 实收的边界推到这些付款邮件之后，使它们无法入账。
+/// `open` 即 `blockers` 全集，另两项原样取自预览端口。在途收款（已外发未入账的拍卖 COD）只在 `open`
+/// 里：追加额度不被它挡住，而是按 `collection_reserve_lots` 逐笔预留面额并登记，COD 实收的寄出边界
+/// 只对登记过的付款放行。
 fn preview_projection(preview: &FundingPreview) -> serde_json::Result<serde_json::Value> {
     let mut projection = serde_json::to_value(preview)?;
     if let Some(object) = projection.as_object_mut() {
@@ -228,8 +229,11 @@ fn unknown(commit_started: bool, reason: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use auction_application::settlement::{FundingBlocks, FundingCashFloor, FundingPreview};
+    use auction_application::settlement::{
+        FundingBlocks, FundingCashFloor, FundingCollectionReserveItem, FundingPreview,
+    };
     use serde_json::json;
+    use uuid::Uuid;
 
     use super::preview_projection;
 
@@ -246,6 +250,12 @@ mod tests {
             blockers: vec!["a".to_owned(), "b".to_owned()],
             blocks: FundingBlocks { add_funds: vec!["a".to_owned()], reverify: Vec::new() },
             collection_reserve: 86,
+            collection_reserve_lots: vec![FundingCollectionReserveItem {
+                lot_id: Uuid::from_u128(1),
+                payment_obligation_id: Uuid::from_u128(2),
+                delivery_id: Uuid::from_u128(3),
+                face_amount: 86,
+            }],
             notices: vec!["n".to_owned()],
             cash_floor: FundingCashFloor { reverify: 104, add_funds_base: 190 },
             facts: json!({}),
@@ -262,9 +272,19 @@ mod tests {
         assert_eq!(projection["notices"], json!(["n"]));
         assert_eq!(projection["cash_floor"]["reverify"], json!(104));
         assert_eq!(projection["cash_floor"]["add_funds_base"], json!(190));
-        assert!(
-            projection["cash_floor"]["note"].as_str().is_some_and(|note| note.contains("P + C"))
+        assert_eq!(
+            projection["collection_reserve_lots"],
+            json!([{
+                "lot_id": Uuid::from_u128(1),
+                "payment_obligation_id": Uuid::from_u128(2),
+                "delivery_id": Uuid::from_u128(3),
+                "face_amount": 86,
+            }]),
+            "追加额度将登记预留的在途拍卖 COD"
         );
+        let note = projection["cash_floor"]["note"].as_str().expect("现金下限说明");
+        assert!(note.contains("add_funds_base + P + C") && note.contains("逐笔登记预留"), "{note}");
+        assert!(!note.contains("仍被拒绝"), "{note}");
         assert!(projection.get("digest").is_none());
     }
 }

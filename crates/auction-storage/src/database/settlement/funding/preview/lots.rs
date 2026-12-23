@@ -6,14 +6,16 @@
 
 use std::collections::HashSet;
 
-use auction_application::settlement::FundingError;
+use auction_application::settlement::{FundingCollectionReserveItem, FundingError};
 use serde_json::{Value, json};
 use sqlx::Postgres;
+use uuid::Uuid;
 
 use super::actions::ActionIndex;
 use super::blockers::{BlockerClass, Blockers};
 use super::number;
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::settlement::funding::invalid;
 
 /// 义务 `$obligation` 当前派发（履约 `$fulfillment` 的投递）上的退件案件以 `$status` 结案，且履约正是
 /// 被该处置写成 `failed` / `$code`。`held` 与 `inbox_closed` 都是终态。
@@ -79,6 +81,8 @@ pub(super) async fn query(tx: &mut Transaction<'_, Postgres>) -> Result<Value, F
                SELECT l.*,
                       p.id payment_id,
                       p.business_state payment_business,
+                      p.amount payment_amount,
+                      p.carrier_credit payment_carrier_credit,
                       pf.execution_state payment_state,
                       pf.proof_kind payment_proof,
                       pf.delivery_id payment_delivery,
@@ -178,8 +182,10 @@ pub(super) struct LotTotals {
     pub(super) liabilities: i64,
     /// 尚未收款 lot 的冻结补偿需求。
     pub(super) compensation: i64,
-    /// 在途收款 lot 的付款 COD 面额合计。
-    pub(super) collection_reserve: i64,
+    /// 在途收款 lot 的类型化预留条目；拍卖 COD 的预留合计只由它求和，追加额度按它逐条登记预留，
+    /// 所以“登记了预留却没有计入容量”不会出现（不变量 2、6）。
+    pub(super) reserve_lots: Vec<FundingCollectionReserveItem>,
+    /// 同一批条目在 `facts.collection_reserve_items` 里的投影，进入预览摘要。
     pub(super) reserve_items: Vec<Value>,
     /// 在途收款 lot 的恢复记录 ID，供恢复动作段归类召回派生项。
     pub(super) collection_recoveries: HashSet<String>,
@@ -207,9 +213,10 @@ pub(super) fn scan(
 enum Collection {
     /// 付款尚未外发、已收口，或 lot 已注资、已收款。
     None,
-    /// 已外发或关联缺失，但付款投递定位不到或 COD 面额不可读：不能当成可预留金额。
+    /// 已外发或关联缺失，但付款投递定位不到、没有寄出时刻，或 COD 面额不是与付款义务一致的正整数：
+    /// 不能当成可预留金额。
     Unproven,
-    /// 已外发未入账，COD 面额可读。
+    /// 已外发未入账，有寄出时刻，COD 面额为正且等于付款义务的 `amount + carrier_credit`。
     Face(i64),
 }
 
@@ -228,13 +235,22 @@ fn collection(lot: &Value, deliveries: &[Value], payment_closed: bool) -> Collec
         .map(|index| &deliveries[index]);
     // Main装备COD及跨世界现金carrier都可能在本地收款核对前已被领取。
     // 已外发或关联缺失时阻断opening，不能把未satisfied推断成现金尚未到账。
+    // 可预留的形态与预留表的插入守卫、实收准入的寄出边界同口径：必须有寄出时刻（否则实收以
+    // SendingTimeMissing 拒绝），面额为正且等于付款义务的 amount + carrier_credit；其余已外发形态
+    // 归证明类，照常挡住追加额度（不变量 6）。
     match payment_delivery {
         None => Collection::Unproven,
         Some(delivery)
             if delivery["status"] == "succeeded" || !delivery["sending_at"].is_null() =>
         {
+            let face = lot["payment_amount"]
+                .as_i64()
+                .zip(lot["payment_carrier_credit"].as_i64())
+                .and_then(|(amount, carrier)| amount.checked_add(carrier));
             match delivery["cod"].as_i64() {
-                Some(cod) if cod >= 0 => Collection::Face(cod),
+                Some(cod) if cod > 0 && Some(cod) == face && !delivery["sending_at"].is_null() => {
+                    Collection::Face(cod)
+                }
                 _ => Collection::Unproven,
             }
         }
@@ -332,15 +348,21 @@ fn scan_lot(
             format!("lot:{}:payment_collection_unclosed", lot["lot_id"]),
         ),
         Collection::Face(cod) => {
-            // 在途收款挡写来源的对账（开户与追加额度），零额复核不挡；面额另计入收款预留：买家是否
-            // 已付无法从本地事实区分，取上界。
+            // 在途收款挡首次开户；追加额度不挡，逐笔按面额预留并登记；零额复核不挡。买家是否已付
+            // 无法从本地事实区分，面额取上界。
             blockers.push(
                 BlockerClass::Collection,
                 format!("lot:{}:payment_collection_unclosed", lot["lot_id"]),
             );
-            totals.collection_reserve =
-                totals.collection_reserve.checked_add(cod).ok_or(FundingError::Invalid)?;
-            totals.reserve_items.push(json!({"kind": "lot", "id": lot_id, "amount": cod}));
+            let item = reserve_item(lot, lot_id, cod)?;
+            totals.reserve_items.push(json!({
+                "kind": "lot",
+                "id": lot_id,
+                "amount": cod,
+                "payment_obligation_id": item.payment_obligation_id,
+                "delivery_id": item.delivery_id,
+            }));
+            totals.reserve_lots.push(item);
             if let Some(recovery_id) = lot["recovery_id"].as_str() {
                 totals.collection_recoveries.insert(recovery_id.to_owned());
             }
@@ -349,6 +371,26 @@ fn scan_lot(
     // 确定尚未外发的contingent不是已支付责任；只列冻结补偿需求供明确授权。
     totals.compensation = totals.compensation.checked_add(c).ok_or(FundingError::Invalid)?;
     Ok(())
+}
+
+/// 在途收款 lot 的类型化预留条目；ID 取自同一行快照，解析失败按无效事实拒绝。
+fn reserve_item(
+    lot: &Value,
+    lot_id: &str,
+    face_amount: i64,
+) -> Result<FundingCollectionReserveItem, FundingError> {
+    let id = |value: &Value| {
+        value
+            .as_str()
+            .ok_or(FundingError::Storage)
+            .and_then(|text| Uuid::parse_str(text).map_err(invalid))
+    };
+    Ok(FundingCollectionReserveItem {
+        lot_id: Uuid::parse_str(lot_id).map_err(invalid)?,
+        payment_obligation_id: id(&lot["payment_id"])?,
+        delivery_id: id(&lot["payment_delivery"])?,
+        face_amount,
+    })
 }
 
 /// 未注资旧 lot 的一个现金义务（卖方货款或买方退款）的去向事实。

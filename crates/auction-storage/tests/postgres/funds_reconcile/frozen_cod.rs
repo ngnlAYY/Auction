@@ -6,6 +6,9 @@
 use std::assert_matches;
 
 use auction_application::delivery::{DeliveryTransportError, DeliveryWorkStore};
+use auction_application::mail::{
+    MailDeliveryOrigin, MailNotificationField, MailNotificationTemplate,
+};
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
     FundingCommitOutcome, FundingError, SettlementInternalCommand,
@@ -17,8 +20,8 @@ use serde_json::json;
 use super::{
     BUYER, CASH, COMPENSATION, Env, PROPRIETARY, Payment, SELLER_AMOUNT, Sale, UID, account_status,
     booking, collect, collect_command, committed, default_with_unavailable_recall, ledger,
-    long_settled, preview, reconcile, reconcile_command, reconciled_audit, seed_env, seed_sale,
-    seed_sale_at, send_payment, start_payment, submit, unclosed,
+    long_settled, pool_allocation, preview, reconcile, reconcile_command, reconciled_audit,
+    reserves, seed_env, seed_sale, seed_sale_at, send_payment, start_payment, submit, unclosed,
 };
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt};
@@ -165,7 +168,7 @@ async fn postgres_funds_reconcile_zero_reverify_thaws_after_default_with_unavail
     assert_eq!(blocked.blockers.len(), 3, "在途收款、恢复阻断、召回动作：{:?}", blocked.blockers);
     assert!(blocked.blockers.contains(&unclosed(&sale)));
     assert!(blocked.blockers.contains(&format!("lot:\"{}\":recovery_blocked", sale.lot)));
-    assert_eq!(blocked.blocks.add_funds, blocked.blockers, "在途收款及其派生项挡追加额度");
+    assert_eq!(blocked.blocks.add_funds, Vec::<String>::new(), "在途收款及其派生项不挡追加额度");
     assert_eq!(blocked.blocks.reverify, Vec::<String>::new());
     assert_eq!(blocked.collection_reserve, BUYER, "派生项不另加预留");
     assert_eq!(blocked.facts["verified_unwritten_recalls"], json!([recall_delivery]));
@@ -203,6 +206,181 @@ async fn postgres_funds_reconcile_zero_reverify_thaws_after_default_with_unavail
     let settled = preview(&store).await;
     assert_eq!(settled.blockers, Vec::<String>::new(), "入账并收口后不再有在途收款与派生项");
     assert_eq!(settled.collection_reserve, 0);
+}
+
+/// 已判付款违约、召回因买家已付款在写入前确定失败，且该 lot 的补偿额度尚未注资：在途收款、恢复
+/// 阻断与召回动作三项都不挡追加额度，追加提交并登记预留，同一实收命令入账，召回随后收口。
+/// 反例：召回转人工核对（结果未知）时派生项回到证明类，追加被拒且无写入。
+#[tokio::test]
+async fn postgres_funds_reconcile_top_up_after_default_with_unavailable_recall_books() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let env = seed_env(pool).await;
+    let opened = committed(reconcile(&store, &env, PROPRIETARY, 0, CASH).await);
+    assert_eq!(opened.account_status, "ready");
+    let settled_at = long_settled();
+    let sale = seed_sale_at(pool, Payment::Equipment, settled_at, 1).await;
+    send_payment(&store, &env, Payment::Equipment, &sale).await;
+    default_with_unavailable_recall(&store, &sale, settled_at).await;
+    let collecting = collect_command(&store, &sale).await;
+    let stuck = collect(&store, &env, Payment::Equipment, &sale, &collecting, CASH).await;
+    assert_eq!(stuck, "rolled_back(Unavailable)", "补偿额度不足，实收回滚");
+
+    let set_recall = async |state: &str| {
+        sqlx::query(
+            "UPDATE public.settlement_recovery_actions SET execution_state = $2
+             WHERE recovery_id = $1 AND kind = 'payment_recall'",
+        )
+        .bind(sale.recovery)
+        .bind(state)
+        .run(pool, "改写召回动作状态")
+        .await;
+    };
+    set_recall("manual_reconcile").await;
+    let before = ledger(pool).await;
+    let (unknown, command) = reconcile_command(&store, 0, COMPENSATION).await;
+    assert!(!unknown.blocks.add_funds.is_empty(), "召回结果未知归证明类");
+    assert!(!unknown.blocks.add_funds.contains(&unclosed(&sale)), "{:?}", unknown.blocks);
+    assert_matches!(
+        submit(&store, &env, &command, CASH).await,
+        FundingCommitOutcome::RolledBack(FundingError::Unproven)
+    );
+    assert_eq!((ledger(pool).await, reserves(pool).await.len()), (before, 0));
+
+    set_recall("failed").await;
+    let (blocked, command) = reconcile_command(&store, 0, COMPENSATION).await;
+    assert_eq!(blocked.blockers.len(), 3, "在途收款、恢复阻断、召回动作：{:?}", blocked.blockers);
+    assert_eq!(blocked.blocks.add_funds, Vec::<String>::new());
+    assert_eq!(blocked.collection_reserve, BUYER, "派生项不另加预留");
+    let floor = blocked.cash_floor.add_funds_base + COMPENSATION;
+    let funded = committed(submit(&store, &env, &command, floor).await);
+    let rows = reserves(pool).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!((Some(rows[0].0), rows[0].1, rows[0].4), (funded.source_id, sale.payment, BUYER));
+    let audit = reconciled_audit(pool, command.command_id).await;
+    assert_eq!(audit["suppressed_blockers"], json!(blocked.blockers));
+
+    let booked = collect(&store, &env, Payment::Equipment, &sale, &collecting, floor).await;
+    assert_eq!(booked, "committed", "追加后同一实收命令入账");
+    assert_eq!(booking(pool, &sale).await, ("satisfied".to_owned(), 1, SELLER_AMOUNT));
+    assert_eq!(pool_allocation(pool, "compensation").await, 0);
+    let advanced = store
+        .advance_due_case(Timestamp::now())
+        .await
+        .expect("付款成立后的推进")
+        .expect("应推进已付款的恢复记录");
+    assert!(advanced.completed);
+    assert_eq!(
+        recall_closure(pool, &sale).await,
+        (
+            "completed".to_owned(),
+            None,
+            None,
+            "satisfied".to_owned(),
+            Some("recovery_recall_payment_observed".to_owned())
+        ),
+        "召回按付款已成立收口，阻断码清空"
+    );
+    assert_eq!(preview(&store).await.blockers, Vec::<String>::new());
+}
+
+/// 已知缺口（追加不等于入账）：零资产付款提醒终态失败留下 `recovery_delivery_failed`，预览把它归为
+/// 在途收款派生项，追加照常提交并登记预留；但实收的依赖校验只放行确定未外写的违约召回，这笔付款
+/// 仍以 Conflict 回滚、账本没有入账写入。固定为已知行为，缺口修复时再反转；操作文档要求追加后确认
+/// 实收已入账。
+#[tokio::test]
+async fn postgres_funds_reconcile_top_up_does_not_unblock_a_failed_reminder_recovery() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let env = seed_env(pool).await;
+    committed(reconcile(&store, &env, PROPRIETARY, 0, CASH).await);
+    let settled_at = long_settled();
+    let sale = seed_sale_at(pool, Payment::Equipment, settled_at, 1).await;
+    send_payment(&store, &env, Payment::Equipment, &sale).await;
+    store
+        .advance_due_case(
+            settled_at + auction_time::Duration::days(7) + auction_time::Duration::minutes(1),
+        )
+        .await
+        .expect("推进逾期")
+        .expect("应推进逾期的恢复记录");
+    let reminder: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.settlement_recovery_actions
+         WHERE recovery_id = $1 AND kind = 'payment_reminder'",
+    )
+    .bind(sale.recovery)
+    .one(pool, "读取提醒动作")
+    .await;
+    // 生产由零资产通知的入队与终态失败写出的投递形状：收件人不存在，确定失败、没有资产。
+    let template = MailNotificationTemplate::ALL
+        .into_iter()
+        .find(|template| template.binding().origin == MailDeliveryOrigin::SettlementRecoveryAction)
+        .expect("恢复动作有通知模板");
+    let binding = template.binding();
+    let reminder_delivery = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status,
+             fencing_version, attempt_count, claimed_at, sending_at, completed_at, failure_code,
+             result_metadata)
+         VALUES ($1, $2, decode(repeat('77', 32), 'hex'), 'settlement_recovery_action', $3,
+                 'Gone Player', $4, 'failed', 1, 1, clock_timestamp(), clock_timestamp(),
+                 clock_timestamp(), 'recipient_not_found', $5)",
+    )
+    .bind(reminder_delivery)
+    .bind(uuid::Uuid::new_v4())
+    .bind(format!("recovery:{reminder}"))
+    .bind(json!({
+        "schema_version": 1,
+        "operation": "send",
+        "world": binding.world.unwrap_or("main"),
+        "external_mail_id": "4243",
+        "template": template.as_str(),
+        "result_code": binding.result_codes[0],
+        "body": (binding.body == MailNotificationField::Required).then_some("Frozen notice body"),
+        "user_key_user_id": (binding.user_key == MailNotificationField::Required)
+            .then(uuid::Uuid::new_v4),
+        "credits": 0,
+        "cod": 0,
+        "attachment_ids": [],
+    }))
+    .bind(json!({"outcome_unknown": false, "zero_asset_notification": true}))
+    .run(pool, "写入终态失败的提醒投递")
+    .await;
+    sqlx::query(
+        "UPDATE public.settlement_recovery_actions
+         SET execution_state = 'failed', last_error_code = 'recovery_delivery_failed',
+             delivery_id = $2, completed_at = clock_timestamp(), updated_at = clock_timestamp()
+         WHERE id = $1",
+    )
+    .bind(reminder)
+    .bind(reminder_delivery)
+    .run(pool, "提醒动作终态失败")
+    .await;
+    sqlx::query(
+        "UPDATE public.settlement_recoveries SET blocking_code = 'recovery_delivery_failed'
+         WHERE id = $1",
+    )
+    .bind(sale.recovery)
+    .run(pool, "写入提醒失败阻断")
+    .await;
+
+    let (blocked, command) = reconcile_command(&store, 0, COMPENSATION).await;
+    assert!(blocked.blockers.contains(&unclosed(&sale)), "{:?}", blocked.blockers);
+    assert!(blocked.blockers.contains(&format!("lot:\"{}\":recovery_blocked", sale.lot)));
+    assert_eq!(blocked.blocks.add_funds, Vec::<String>::new(), "{:?}", blocked.blockers);
+    let funded = committed(submit(&store, &env, &command, CASH).await);
+    let rows = reserves(pool).await;
+    assert_eq!(rows.len(), 1, "追加照常登记预留");
+    assert_eq!((Some(rows[0].0), rows[0].1), (funded.source_id, sale.payment));
+
+    let before = ledger(pool).await;
+    let collecting = collect_command(&store, &sale).await;
+    let refused = collect(&store, &env, Payment::Equipment, &sale, &collecting, CASH).await;
+    assert_eq!(refused, "rolled_back(Conflict)", "提醒失败留下的恢复阻断仍挡实收");
+    assert_eq!(booking(pool, &sale).await, ("enqueued".to_owned(), 0, 0));
+    assert_eq!(ledger(pool).await, before, "账本没有入账写入");
+    assert_eq!(pool_allocation(pool, "compensation").await, COMPENSATION);
 }
 
 /// 反例：实收的依赖校验只放行“确定未外写的违约召回”留下的阻断。账户一直 `ready`，买家已付款；

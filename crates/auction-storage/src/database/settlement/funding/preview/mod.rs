@@ -1,7 +1,8 @@
 //! 完整责任快照：旧无UID责任只隔离扣占，绝不改历史归属或生成收款事实。
 //!
 //! 阻断项在产生时带类别（`blockers`），首次开户看全集，已有账户的追加额度与零额复核各看自己的
-//! 有效集合；在途收款按面额给出预留，只提示不阻断的事项进 `notices`。预览只读，最终写在同一
+//! 有效集合；在途收款按面额给出预留（追加额度不被它挡住，提交时逐笔登记预留事实），只提示不阻断
+//! 的事项进 `notices`。预览只读，最终写在同一
 //! 事务内重算同一快照，预览列出的拒绝原因就是最终写会拒绝的原因（不变量 2、6）。
 
 use std::collections::HashSet;
@@ -231,8 +232,13 @@ pub(super) async fn snapshot(
     for blocker in consignment.attribution_blockers {
         blockers.push(BlockerClass::Attribution, blocker);
     }
-    // 预留 = 在途收款 lot 的付款 COD 面额 + 已断链寄售成交的付款面额。
-    let mut collection_reserve = lot_totals.collection_reserve;
+    // 预留 = 在途收款 lot 的付款 COD 面额 + 已断链寄售成交的付款面额。拍卖 COD 的部分只从类型化
+    // 条目求和：追加额度按同一份条目登记预留，写了预留行的面额必然已计入容量（不变量 2、6）。
+    let mut collection_reserve = 0i64;
+    for item in &lot_totals.reserve_lots {
+        collection_reserve =
+            collection_reserve.checked_add(item.face_amount).ok_or(FundingError::Invalid)?;
+    }
     for item in &consignment.reserve_items {
         collection_reserve =
             collection_reserve.checked_add(number(item, "amount")?).ok_or(FundingError::Invalid)?;
@@ -289,6 +295,7 @@ pub(super) async fn snapshot(
         blockers,
         blocks,
         collection_reserve,
+        collection_reserve_lots: lot_totals.reserve_lots,
         notices,
         cash_floor: FundingCashFloor { reverify: account.allocated, add_funds_base },
         facts,
