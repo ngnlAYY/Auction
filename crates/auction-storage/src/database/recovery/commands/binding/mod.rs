@@ -189,7 +189,8 @@ pub(super) async fn block_unattributed_recovery(
 }
 
 /// 已阻断的恢复记录经机器复核后归属成立：清除阻断码，同事务追加审计
-/// `recovery.send_attribution_released`（记录依据的规则），调用方随即在同一事务继续自动推进。
+/// `recovery.send_attribution_released`（记录依据的规则）。调用方随后在同一事务继续自动推进；原付款
+/// 已被人工判失败的记录只解除阻断即提交，留给 Admin 确认。
 /// 只解除 `send_unattributed`，不接受操作者声明（不变量 6、8）。返回新的状态版本。
 pub(super) async fn release_attributed_recovery(
     transaction: &mut Transaction<'_, Postgres>,

@@ -56,6 +56,16 @@ async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<Str
     .await
 }
 
+/// 买方退款放行时刻是否已写；只有 `equipment_recovered` 的重挂阻断才写。
+async fn refund_released(pool: &PgPool, recovery_id: Uuid) -> bool {
+    sqlx::query_scalar(
+        "SELECT refund_released_at IS NOT NULL FROM public.settlement_recoveries WHERE id=$1",
+    )
+    .bind(recovery_id)
+    .one(pool, "读取退款放行时刻")
+    .await
+}
+
 async fn recovery_command_count(pool: &PgPool, recovery_id: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_recovery_commands WHERE recovery_id=$1",
@@ -92,6 +102,7 @@ async fn postgres_confirm_entry_strong_claim_blocks_relist_without_new_lot() {
         recovery_state(pool, sale.recovery_id).await,
         ("relist_pending".to_owned(), Some("relist_equipment_held".to_owned()), 6)
     );
+    assert!(!refund_released(pool, sale.recovery_id).await, "reclaimed 没有买方退款可放行");
     assert_eq!(count_equipment_lots(pool, sale.sale.equipment_id).await, before, "不得新增 lot");
     let replayed = store.confirm_recovery(command).await.expect("重放确认");
     assert_eq!(replayed.state_version, result.state_version);
@@ -120,6 +131,7 @@ async fn postgres_scheduled_relist_strong_claim_blocks_relist_without_new_lot() 
         recovery_state(pool, recovery_id).await,
         ("relist_pending".to_owned(), Some("relist_equipment_held".to_owned()), 6)
     );
+    assert!(!refund_released(pool, recovery_id).await, "reclaimed 没有买方退款可放行");
     assert_eq!(count_equipment_lots(pool, sale.equipment_id).await, before, "不得新增 lot");
 }
 

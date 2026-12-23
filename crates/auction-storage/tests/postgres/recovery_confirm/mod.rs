@@ -1,7 +1,9 @@
 //! Admin 恢复确认的 PostgreSQL 18 用例：原付款履约收口、isekai 取消（`isekai`）、成交撤销后 Admin 投递台
 //! 的重新激活门（`admin_retry`）、退件绑定到被收回的发送（`binding`）、`equipment_recovered` 依赖收口
 //! （`recovered`）、资产对账按恢复去向计数（`reconciliation`）、funding 预览（`funding_preview`）、
-//! 发送归属阻断的机器解除（`attribution`、`attribution_report`）。
+//! 发送归属阻断的机器解除（`attribution`、`attribution_report`）、重挂被阻断时买方退款照常放行
+//! （`refund_release`）、原 COD 被判失败后又到退件的出队与队头保护（`cod_admin_failed`）、资产冲突门
+//! 对同一装备前场历史的口径（`conflict_history`）。
 //!
 //! - `reclaimed` 在确认事务内把原付款履约与不再可执行的依赖履约收口为 `failed`，追加 `cod_returned`
 //!   处置与审计；确认前领取的旧 claim 不能再推进，命令重放不重复收口。
@@ -15,12 +17,15 @@ mod admin_retry;
 mod attribution;
 mod attribution_report;
 mod binding;
+mod cod_admin_failed;
+mod conflict_history;
 pub(crate) mod fixture;
 mod funding_preview;
 mod isekai;
 mod migration;
 mod reconciliation;
 mod recovered;
+mod refund_release;
 
 use std::assert_matches;
 
@@ -623,6 +628,13 @@ async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_block
     .one(pool, "读取 relist_blocked 审计")
     .await;
     assert_eq!(blocked_audits, 1);
+    let released: bool = sqlx::query_scalar(
+        "SELECT refund_released_at IS NOT NULL FROM public.settlement_recoveries WHERE id = $1",
+    )
+    .bind(blocked_sale.recovery_id)
+    .one(pool, "读取退款放行时刻")
+    .await;
+    assert!(!released, "cancelled 的重挂阻断不写买方退款放行时刻");
 
     store.postgres_pool().close().await;
 }

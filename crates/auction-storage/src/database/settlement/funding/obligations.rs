@@ -381,7 +381,8 @@ pub async fn retain_funded_seller(
     complete(tx, account, command, "retain", seller_obligation_id).await
 }
 
-/// 仅既有EquipmentRecovered退款门激活后转移；seller与refund严格互斥。
+/// 仅既有EquipmentRecovered退款门激活后转移；seller与refund严格互斥。恢复记录是否已放行退款
+/// 与履约校验、资产冲突门共用同一谓词（不变量 2、6），本函数只在它们之后的同一事务内调用。
 ///
 /// 卖方货款必须仍未外发：要么是确认前的合法 `pending`，要么是确认事务以精确收口事实终结的
 /// `failed/recovery_sale_voided`（交付收口与恢复来源处置都成立）；任意其他 `failed` 一律拒绝。
@@ -413,9 +414,9 @@ pub async fn refund_funded_purchase(
            WHERE o.id=$1
              AND o.obligation_kind='buyer_refund'
              AND o.business_state='ready'
-             AND r.stage='refunding'
-             AND r.resolution='equipment_recovered'
-             AND r.custody_proof_digest IS NOT NULL
+             AND "#,
+        crate::database::settlement::fulfillment::recovery_refund_released!("r"),
+        r#"
              AND s.business_state='blocked'
              AND sf.delivery_id IS NULL
              AND (sf.execution_state='pending'

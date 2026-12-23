@@ -5,6 +5,10 @@
 //!   `held` 且有领回证明）：审计 `auction.recovery.refund_custody_completed`，不冒充退款已完成。
 //!   退款负债与资金用途保持不变（代管负债由对账单列，原退款分配仍是 refund 用途），之后从代管
 //!   补寄照常经退件案件执行，不受恢复记录已完成影响。
+//!
+//! 两条收口都只认 `refunding`：重挂被阻断时买方退款可以先于重挂付出（`recovery_refund_released!`），
+//! 那时恢复记录仍停在 `relist_pending`，不在这里完成；等重挂成功进入 `refunding` 后，由同一处按
+//! 已满足的退款履约收口，不再发第二笔退款。
 
 use auction_application::recovery::{RecoveryCommandError, RecoveryResolutionAdvance};
 use auction_domain::RecoveryStage;

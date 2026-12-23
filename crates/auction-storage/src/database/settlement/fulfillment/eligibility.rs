@@ -72,6 +72,41 @@ macro_rules! recovery_owns_return_sql {
 }
 pub(crate) use recovery_owns_return_sql;
 
+/// 恢复记录 `$recovery`（调用方 SQL 里的表别名）的买方退款是否已放行：履约内部校验、资金转换与
+/// 资产冲突门共用这一个谓词，调用方另以 `buyer_refund_obligation_id` 关联到退款义务。
+///
+/// 装备必须已收回并持有在库证明、没有待人工核对的投递；阶段是 `refunding`（已重挂，无阻断），或者
+/// 仍在 `relist_pending` 且带放行时刻 `refund_released_at`：重挂被赛季关闭或寄售占用阻断时，写入
+/// 阻断码的同一条 UPDATE 记下该时刻，买方退款不再等重挂。其它阻断码（投递失败、归属不明、证据
+/// 不符、COD 被判失败）与放行时刻为空的历史行一律不放行（不变量 2、6：资格在锁内判定，不满足
+/// 即失败关闭；退款义务、金额与收款人不因本谓词改变）。
+macro_rules! recovery_refund_released {
+    ($recovery:literal) => {
+        concat!(
+            "(",
+            $recovery,
+            ".resolution = 'equipment_recovered' AND ",
+            $recovery,
+            ".manual_reconcile_delivery_id IS NULL AND ",
+            $recovery,
+            ".custody_proof_digest IS NOT NULL AND ((",
+            $recovery,
+            ".stage = 'refunding' AND ",
+            $recovery,
+            ".blocking_code IS NULL) OR (",
+            $recovery,
+            ".stage = 'relist_pending' AND ",
+            $recovery,
+            ".refund_released_at IS NOT NULL AND (",
+            $recovery,
+            ".blocking_code IS NULL OR ",
+            $recovery,
+            ".blocking_code IN ('relist_season_closed', 'relist_equipment_held')))))"
+        )
+    };
+}
+pub(crate) use recovery_refund_released;
+
 /// Admin 重新激活前按参数 `$1`（义务 UUID）求值的接管谓词。
 const RECOVERY_OWNS_RETURN: &str = concat!("SELECT ", recovery_owns_return_sql!("$1"));
 

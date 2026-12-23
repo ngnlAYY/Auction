@@ -59,7 +59,8 @@ pub(in crate::database::recovery::commands) async fn defer_recovery_relist(
     state_version.try_get("state_version").map_err(map_sql_error)
 }
 
-/// 永久不能重挂（旧赛季装备）时写入阻断码并退出自动重试；阶段保持 `relist_pending`。
+/// 永久不能重挂（旧赛季装备）时写入阻断码并退出自动重试；阶段保持 `relist_pending`。装备已收回的
+/// 成交同时记下买方退款放行时刻，口径与确认事务的 `update_recovery` 相同（不变量 2、6）。
 pub(in crate::database::recovery::commands) async fn block_recovery_relist(
     transaction: &mut Transaction<'_, Postgres>,
     recovery: &RecoveryRow,
@@ -71,6 +72,10 @@ pub(in crate::database::recovery::commands) async fn block_recovery_relist(
         r#"UPDATE public.settlement_recoveries
            SET blocking_code = $1,
                next_attempt_at = NULL,
+               refund_released_at = CASE
+                   WHEN $5 = 'equipment_recovered' THEN COALESCE(refund_released_at, $2)
+                   ELSE refund_released_at
+               END,
                state_version = state_version + 1,
                updated_at = $2
            WHERE id = $3

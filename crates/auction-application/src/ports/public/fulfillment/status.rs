@@ -981,6 +981,19 @@ mod tests {
         assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::VoidedRelisted);
     }
 
+    /// 重挂被阻断时买方退款照常付出：退款完成后按阻断码公开重挂去向，退款未完成时仍是待退款。
+    #[test]
+    fn refund_paid_while_the_relist_is_blocked_reports_the_relist_outcome() {
+        let mut lot = voided_equipment_recovered();
+        recovery_mut(&mut lot).stage = RecoveryStage::RelistPending;
+        recovery_mut(&mut lot).blocking_code = Some("relist_season_closed".to_owned());
+        assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::VoidedRefundPending);
+        set(&mut lot, "buyer_refund", "ready", Some("satisfied"), Some("succeeded"));
+        assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::VoidedRelistUnavailable);
+        recovery_mut(&mut lot).blocking_code = Some("relist_equipment_held".to_owned());
+        assert_eq!(isekai_status(&lot), PublicFulfillmentStatus::VoidedOnHold);
+    }
+
     #[test]
     fn voided_sales_report_the_relist_progress() {
         let mut lot = voided_reclaimed();

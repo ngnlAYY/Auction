@@ -258,7 +258,8 @@ pub(super) async fn validate(
         }
         if action == InternalSettlementAction::Refund {
             // 原交付须仍为确认前的 enqueued，或已由确认事务以精确收口事实终结；任意其他 failed
-            // 不能放行退款。可信 Sent 证明与确认收回链、资产冲突门同一谓词。
+            // 不能放行退款。可信 Sent 证明与确认收回链、资产冲突门同一谓词。恢复记录的阶段、阻断
+            // 与在库证明由放行谓词统一判定：重挂被阻断但已放行的记录同样可以退款（不变量 2、6）。
             let recovered: bool = sqlx::query_scalar(concat!(
                 r#"SELECT EXISTS(
                        SELECT 1
@@ -271,10 +272,9 @@ pub(super) async fn validate(
                        JOIN public.settlement_recovery_actions a ON a.recovery_id=r.id
                          AND a.kind='recover_equipment_take'
                        WHERE r.buyer_refund_obligation_id=$1
-                         AND r.stage='refunding'
-                         AND r.resolution='equipment_recovered'
-                         AND r.custody_proof_digest IS NOT NULL
-                         AND r.blocking_code IS NULL
+                         AND "#,
+                crate::database::settlement::fulfillment::recovery_refund_released!("r"),
+                r#"
                          AND a.execution_state='satisfied'
                          AND a.proof_digest=r.custody_proof_digest
                          AND (h.execution_state='enqueued' OR "#,
