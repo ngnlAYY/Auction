@@ -765,6 +765,7 @@ const BROKEN_SHAPES: [Broken; 7] = [
                  WHERE id = 'c6e10000-0000-4000-8000-0000000000f1';",
     },
     // 没有 Sent 绑定的退件接管：外键指向的原信、处置、Take 与绑定都不存在，先摘掉这些外键（本库用完即弃）。
+    // external_mid 与 sent_mid 同值：c6_intake_mail_same_ck（迁移 000177）保留，不为夹具摘除。
     Broken {
         name: "多出的退件接管",
         apply: "ALTER TABLE public.consignment_return_intakes
@@ -781,7 +782,7 @@ const BROKEN_SHAPES: [Broken; 7] = [
                      take_work_id, take_delivery_id)
                 VALUES ('c6800000-0000-4000-8000-0000000000f1', '12345', 'isekai', '9990003',
                         gen_random_uuid(), '{contract}', '{handoff}', 1, '{delivery}', {first},
-                        '9990004', 'original', gen_random_uuid(), clock_timestamp(),
+                        '9990003', 'original', gen_random_uuid(), clock_timestamp(),
                         decode(repeat('e5', 32), 'hex'), gen_random_uuid(), gen_random_uuid(),
                         gen_random_uuid());",
         revert: "DELETE FROM public.consignment_return_intakes

@@ -84,6 +84,7 @@ async fn prepare(
             Instant::now() + Duration::from_secs(3),
         )
         .await
+        .map_err(|failure| failure.reason)
 }
 
 async fn refused(

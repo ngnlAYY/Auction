@@ -62,6 +62,42 @@ pub struct RtsOrigin {
     /// 原发送冻结的退件清单摘要。
     pub frozen_manifest_digest: [u8; 32],
     pub session_id: Uuid,
+    /// 存储逐项比对持久事实得出的来源证明；哪些必须为真由领域决定。
+    pub source_proof: RtsSourceProof,
+}
+
+/// “这封 RTS 就是本轮寄出的那一封”的逐项内容证明。
+///
+/// 每一项都是存储在接管事务内、对持久事实做相等比较的结果；任一事实读不出即为假。
+/// 保护不变量 6：证明强度不低于拍卖结算退件（派发引用、原收件人、原正文、主题），另加
+/// “收件人就是本世界 Bot”与“观察满足 Take 的页面前提”，使一开始就不符的信停在隔离，
+/// 而不是成为没有重排出口的 Take 工作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RtsSourceProof {
+    /// 正文末行的派发引用存在、是规范 UUID 文本且等于该轮的轮 ID。
+    pub reference_matches: bool,
+    /// 退回后缀写明的原收件人等于发送尝试冻结的收件人。
+    pub recipient_matches: bool,
+    /// 原正文摘要等于该轮冻结的正文摘要。
+    pub body_matches: bool,
+    /// 主题摘要等于“系统退件前缀 + 该轮冻结主题”的摘要。
+    pub subject_matches: bool,
+    /// 观察的收件人等于该观察所属证据会话的 Bot 显示名。
+    pub recipient_is_bot: bool,
+    /// 观察明确可 Take，列表与详情一致，且没有未知、重复或有歧义的附件。
+    pub observation_takeable: bool,
+}
+
+impl RtsSourceProof {
+    /// 全部证明项成立。
+    pub fn all(&self) -> bool {
+        self.reference_matches
+            && self.recipient_matches
+            && self.body_matches
+            && self.subject_matches
+            && self.recipient_is_bot
+            && self.observation_takeable
+    }
 }
 
 /// 同一 K 已存在的接管。
@@ -128,7 +164,7 @@ pub enum AcquireQuarantine {
 /// 进入冲突案的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcquireConflict {
-    /// 同轮同一应退腿第二个不同 MID。
+    /// 另一封不同 MID 的信主张已被接管的同一轮同一腿。
     SameLegSecondMid,
     /// 同 K 重复到达但事实不同。
     IntakeFactsDiffer,
@@ -154,7 +190,10 @@ pub enum AcquirePlan {
 /// 判定一封 RTS 是否可由寄售接管。
 ///
 /// 保护不变量 4、6：只有事实全部一致才 `Acquire`；任何矛盾都不接管，也不静默修正。
-/// 顺序：终局与 intake 自洽 → 同 K 重放 → 可信性 → 来源 → 来源自洽 → 清单 → 同腿唯一。
+/// 顺序：终局与 intake 自洽 → 同 K 重放 → 可信性 → 来源已知 → MID 等于原 Sent MID →
+/// 来源自洽（含逐项内容证明）→ 清单 → 同腿唯一。
+/// MoogleMail 退回时沿用原邮件的 MID，所以 MID 不同的信在任何情况下都不接管：同腿已被别的 K
+/// 接管时记冲突案，否则只隔离。
 /// 重放比对合同、义务、轮、attempt、Sent MID、腿与冻结清单摘要；RTS 观察 ID 每次到达都可能
 /// 不同，不属于“同一接管”的事实，不参与比对。
 pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
@@ -203,13 +242,24 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
     let Some(origin) = &facts.origin else {
         return AcquirePlan::Quarantine(AcquireQuarantine::OriginUnknown);
     };
+    let leg_taken_by_other_k =
+        facts.same_leg_other_k.as_ref().is_some_and(|other| other != &facts.k);
+    if origin.sent_mid != facts.k.external_mid() {
+        // 不是原发送那一封：永不接管。同腿已有接管时留下冲突案供核对，否则只隔离。
+        return if leg_taken_by_other_k {
+            AcquirePlan::Conflict(AcquireConflict::SameLegSecondMid)
+        } else {
+            AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+        };
+    }
     if !origin_self_consistent(origin, &facts.k, facts.rts_returned_at) {
         return AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction);
     }
     if facts.observed_manifest_digest != Some(origin.frozen_manifest_digest) {
         return AcquirePlan::Quarantine(AcquireQuarantine::ManifestMismatch);
     }
-    if facts.same_leg_other_k.as_ref().is_some_and(|other| other != &facts.k) {
+    // 同 MID 之下同腿仍被别的 K 占用只可能来自矛盾存量；防御性失败关闭（库里由同腿唯一键兜底）。
+    if leg_taken_by_other_k {
         return AcquirePlan::Conflict(AcquireConflict::SameLegSecondMid);
     }
     AcquirePlan::Acquire(Box::new(ReturnIntakeFacts {
@@ -227,17 +277,21 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
     }))
 }
 
-/// RTS 自身不能就是被退回的原信；世界、Bot 与时间先后也必须自洽。
+/// 被接管的 K 必须就是原发送那一封：MoogleMail 退回时沿用原邮件的 MID，所以 K 的 MID 等于
+/// 本轮唯一 Sent 绑定的 MID；世界、Bot 与时间先后必须自洽，内容证明逐项成立。
+///
+/// 保护不变量 4、6：任何一项不成立都不接管，也不静默修正。
 ///
 /// 列表时间仅精确到 UTC 分钟，同一分钟内发送后即时触发的系统 `[RTS]` 会携带该分钟起点，
 /// 因此把 `origin.sent_at` 向下对齐到分钟起点后再比较（与 Sent 列表匹配围栏同口径）。
 fn origin_self_consistent(origin: &RtsOrigin, k: &OriginalMailKey, returned_at: Timestamp) -> bool {
     let sent_minute = origin.sent_at.duration_trunc(Duration::minutes(1)).unwrap_or(origin.sent_at);
     origin.original_round != 0
-        && origin.sent_mid != k.external_mid()
+        && origin.sent_mid == k.external_mid()
         && origin.world == k.world()
         && origin.bot_uid == k.authenticated_bot_uid()
         && returned_at >= sent_minute
+        && origin.source_proof.all()
 }
 
 #[cfg(test)]
@@ -247,8 +301,17 @@ mod tests {
 
     use super::{
         AcquireConflict, AcquirePlan, AcquireQuarantine, AttemptKey, ExistingIntake,
-        KFinalDisposition, LockedAcquireFacts, OriginalMailKey, ReturnLeg, World,
-        decide_acquire_return,
+        KFinalDisposition, LockedAcquireFacts, OriginalMailKey, ReturnLeg, RtsOrigin,
+        RtsSourceProof, World, decide_acquire_return,
+    };
+
+    const PROVEN: RtsSourceProof = RtsSourceProof {
+        reference_matches: true,
+        recipient_matches: true,
+        body_matches: true,
+        subject_matches: true,
+        recipient_is_bot: true,
+        observation_takeable: true,
     };
 
     fn key(mid: &str) -> OriginalMailKey {
@@ -311,18 +374,19 @@ mod tests {
         let digest = [0x55; 32];
         facts.rts_returned_at = returned_at;
         facts.observed_manifest_digest = Some(digest);
-        facts.origin = Some(super::RtsOrigin {
+        facts.origin = Some(RtsOrigin {
             contract_id: Uuid::from_u128(10),
             obligation_id: Uuid::from_u128(11),
             original_round: 1,
             original_attempt: AttemptKey { delivery_id: Uuid::from_u128(12), fence: 1 },
             bot_uid: "12345".to_owned(),
             world: World::Main,
-            sent_mid: "599".to_owned(),
+            sent_mid: "600".to_owned(),
             sent_at,
             leg: ReturnLeg::CashRefund,
             frozen_manifest_digest: digest,
             session_id: Uuid::from_u128(13),
+            source_proof: PROVEN,
         });
         assert!(matches!(decide_acquire_return(&facts), AcquirePlan::Acquire(_)));
 
@@ -331,6 +395,119 @@ mod tests {
         facts.rts_returned_at = earlier;
         assert_eq!(
             decide_acquire_return(&facts),
+            AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+        );
+    }
+    fn proven_facts() -> LockedAcquireFacts {
+        let mut facts = locked(KFinalDisposition::None, None);
+        let digest = [0x55; 32];
+        facts.observed_manifest_digest = Some(digest);
+        facts.origin = Some(RtsOrigin {
+            contract_id: Uuid::from_u128(10),
+            obligation_id: Uuid::from_u128(11),
+            original_round: 1,
+            original_attempt: AttemptKey { delivery_id: Uuid::from_u128(12), fence: 1 },
+            bot_uid: "12345".to_owned(),
+            world: World::Main,
+            sent_mid: "600".to_owned(),
+            sent_at: Timestamp::UNIX_EPOCH,
+            leg: ReturnLeg::Original,
+            frozen_manifest_digest: digest,
+            session_id: Uuid::from_u128(13),
+            source_proof: PROVEN,
+        });
+        facts
+    }
+
+    /// 同 MID 且六项来源证明全真才接管；逐项置假都只隔离为来源矛盾。
+    #[test]
+    fn same_mid_with_every_source_proof_acquires_and_each_missing_proof_quarantines() {
+        let AcquirePlan::Acquire(intake) = decide_acquire_return(&proven_facts()) else {
+            panic!("同 MID 且证明全真应接管");
+        };
+        assert_eq!((intake.k.external_mid(), intake.sent_mid.as_str()), ("600", "600"));
+        let weaken: [fn(&mut RtsSourceProof); 6] = [
+            |proof| proof.reference_matches = false,
+            |proof| proof.recipient_matches = false,
+            |proof| proof.body_matches = false,
+            |proof| proof.subject_matches = false,
+            |proof| proof.recipient_is_bot = false,
+            |proof| proof.observation_takeable = false,
+        ];
+        for weaken in weaken {
+            let mut facts = proven_facts();
+            if let Some(origin) = &mut facts.origin {
+                weaken(&mut origin.source_proof);
+            }
+            assert_eq!(
+                decide_acquire_return(&facts),
+                AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+            );
+        }
+    }
+
+    /// 不同 MID 的信永不接管：同腿已被别的 K 接管时记冲突案，否则只隔离。
+    #[test]
+    fn a_different_mid_never_acquires() {
+        let mut facts = proven_facts();
+        facts.k = key("601");
+        assert_eq!(
+            decide_acquire_return(&facts),
+            AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+        );
+        facts.same_leg_other_k = Some(key("600"));
+        assert_eq!(
+            decide_acquire_return(&facts),
+            AcquirePlan::Conflict(AcquireConflict::SameLegSecondMid)
+        );
+        // 防御分支：同 MID、其余全真，但同腿被别的 K 占着。
+        let mut defended = proven_facts();
+        defended.same_leg_other_k = Some(key("601"));
+        assert_eq!(
+            decide_acquire_return(&defended),
+            AcquirePlan::Conflict(AcquireConflict::SameLegSecondMid)
+        );
+    }
+
+    /// 同 K 重放：事实相同为重放；事实不同冲突；清单不符或观察不可 Take 只隔离、不动既有行。
+    #[test]
+    fn same_k_replay_still_checks_the_new_observation() {
+        let mut facts = proven_facts();
+        let origin = facts.origin.clone().expect("来源");
+        facts.k_final = KFinalDisposition::AcquireReturn;
+        facts.existing_for_k = Some(ExistingIntake {
+            contract_id: origin.contract_id,
+            obligation_id: origin.obligation_id,
+            original_round: origin.original_round,
+            original_attempt: origin.original_attempt,
+            sent_mid: origin.sent_mid.clone(),
+            leg: origin.leg,
+            frozen_manifest_digest: origin.frozen_manifest_digest,
+        });
+        assert_eq!(decide_acquire_return(&facts), AcquirePlan::Replay);
+
+        let mut differs = facts.clone();
+        if let Some(origin) = &mut differs.origin {
+            origin.leg = ReturnLeg::CashRefund;
+        }
+        assert_eq!(
+            decide_acquire_return(&differs),
+            AcquirePlan::Conflict(AcquireConflict::IntakeFactsDiffer)
+        );
+
+        let mut manifest = facts.clone();
+        manifest.observed_manifest_digest = None;
+        assert_eq!(
+            decide_acquire_return(&manifest),
+            AcquirePlan::Quarantine(AcquireQuarantine::ManifestMismatch)
+        );
+
+        let mut taken = facts;
+        if let Some(origin) = &mut taken.origin {
+            origin.source_proof.observation_takeable = false;
+        }
+        assert_eq!(
+            decide_acquire_return(&taken),
             AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
         );
     }

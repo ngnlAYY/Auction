@@ -188,7 +188,7 @@ pub fn refund_dispatch_sql() -> String {
         + &round_sql(REFUND_ROUND, REFUND_DELIVERY, OBLIGATION_3, REFUND_ATTEMPT, "cash_refund")
 }
 
-/// 同一 K 的退件接管：n 区分不同来信（MID 556 + n），legs 取现金退款 / 付款腿。
+/// 一封退件的接管：n 区分不同来信（MID 556 + n，同时是它所指 Send 绑定的 MID），legs 取现金退款 / 付款腿。
 pub struct Intake {
     pub n: u32,
     pub leg: &'static str,
@@ -205,6 +205,15 @@ impl Intake {
 
     pub fn intake(&self) -> String {
         self.id("c68")
+    }
+
+    /// 该退件对应的那次 Send 的 fence。
+    ///
+    /// 系统退件沿用原信 MID，接管行的 MID 必须就是所指 Send 绑定的 MID（`c6_intake_mail_same_ck`），
+    /// 而一个投递的每个 fence 只绑定一个 MID；这里给每封退件在同一投递上各造一次更高 fence 的
+    /// Send 与绑定，只用于表结构层面的夹具。
+    pub fn send_fence(&self) -> u32 {
+        10 + self.n
     }
 
     pub fn decision(&self) -> String {
@@ -321,17 +330,29 @@ impl Intake {
                  delivery_id, expected_observation_id, manifest_digest, created_at)
              VALUES ('{work}', '12345', 'main', '{mid}', '{decision}', NULL, 'take',
                      '{take}', '{obs}', decode(repeat('68', 32), 'hex'), '{PURCHASED_AT}');
+             INSERT INTO public.delivery_send_attempts
+                (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
+                 expectation)
+             SELECT delivery_id, {fence}, command_id, request_digest, world_id, sending_at,
+                    expectation
+             FROM public.delivery_send_attempts
+             WHERE delivery_id = '{REFUND_DELIVERY}' AND fencing_version = 1;
+             INSERT INTO public.delivery_sent_bindings
+                (world_id, external_mail_id, delivery_id, fencing_version,
+                 expectation_fencing_version)
+             VALUES ('main', '{mid}', '{REFUND_DELIVERY}', {fence}, {fence});
              INSERT INTO public.consignment_return_intakes
                 (id, bot_uid, world_id, external_mid, decision_id, decision_kind, contract_id,
                  obligation_id, original_round, original_delivery_id, original_fence, sent_mid,
                  leg, rts_observation_id, rts_returned_at, manifest_digest, session_id,
                  take_work_id, take_delivery_id)
              VALUES ('{intake}', '12345', 'main', '{mid}', '{decision}', 'acquire_return',
-                     '{CONTRACT}', '{OBLIGATION_3}', 1, '{REFUND_DELIVERY}', 1, '{REFUND_MID}',
+                     '{CONTRACT}', '{OBLIGATION_3}', 1, '{REFUND_DELIVERY}', {fence}, '{mid}',
                      '{leg}', '{obs}', '{PURCHASED_AT}', decode(repeat('e1', 32), 'hex'),
                      '{SESSION}', '{work}', '{take}');",
             initial = self.id("c6e"),
-            take_command = self.id("c70")
+            take_command = self.id("c70"),
+            fence = self.send_fence(),
         )
     }
 

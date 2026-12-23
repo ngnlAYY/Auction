@@ -6,34 +6,45 @@
 //! 对不上正是占位主题漏网的原因。
 //!
 //! 夹具形状说明：
-//! - 接管用例沿用本目录的合成形状（RTS 的 MID 与原 Sent MID 不同）；线上形状停在隔离，由
-//!   `rt1_production_shape` 锁定，RT2 放开接管门后翻转。
+//! - 接管用例取线上形状（RTS 与原 Sent 同 MID、COD 为 0），接管门的正反例见
+//!   `rt2::production_shape`。
 //! - 隔离解除用例里“内容不同的最新观察”由夹具直接写入；生产重读器只会以相同清单摘要确认首次
 //!   收件的观察，不会追加内容不同的行。这里只验证“领取连出的是工作所引的那一行”。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};
 
 use auction_application::consignment::{
-    ConsignmentRtsLocator, DepositActor, EnvelopeReceipt, EnvelopeStore, PollEnvelopeStore,
-    PollEnvelopeWrite, PollRawObservation, ReceiptDisposition, ReleaseQuarantineCommand,
+    ConsignmentFuture, ConsignmentRtsLocator, ConsignmentSendFacts, DepositActor,
+    DepositCommandService, EnvelopeReceipt, EnvelopeStore, PollEnvelopeStore, PollEnvelopeWrite,
+    PollRawObservation, ReceiptDisposition, ReleaseQuarantineCommand,
+    build_consignment_send_intent,
 };
 use auction_application::core::RequestHash;
 use auction_application::forum::{ForumTargetProfileEvidence, ForumTargetProfileReader};
 use auction_application::mail::{
     ConsignmentMailInput, ConsignmentMailPlan, ConsignmentMailService, DispositionManifest,
-    DispositionWorkStore, MailEquipmentAttachment, MailMessage, MailPollClaim, ReturnTakeLease,
+    DispositionWorkStore, MailEquipmentAttachment, MailMessage, MailPollClaim,
+    QuarantineRecheckClaim, QuarantineRecheckReadError, QuarantineRecheckReader,
+    QuarantineRecheckRound, QuarantineRecheckService, QuarantineReobservation, ReturnTakeLease,
     ReturnTakeWorkStore,
 };
-use auction_application::settlement::InternalEvidenceFuture;
+use auction_application::settlement::{
+    ConsignmentSubjectKind, InternalEvidenceFuture, returned_mail_body_digest,
+};
 use auction_domain::consignment::OriginalMailKey;
-use auction_domain::consignment::deposit::{ReleaseKind, SenderIdentity};
-use auction_domain::{CommandId, DeliveryId, EquipmentKey, World};
+use auction_domain::consignment::deposit::{EnvelopeObservation, ReleaseKind, SenderIdentity};
+use auction_domain::{
+    CommandId, ConsignmentContractId, DeliveryId, EquipmentKey, SettlementAmount, SettlementId,
+    World,
+};
 use auction_integrations::mooglemail::{
     ConsignmentDetailObservation, ConsignmentListRow, DispositionRequest, DispositionTarget,
     FrozenMailAttachment, FrozenMailManifest, MoogleMailClient, MoogleMailClientConfig,
     MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
     MoogleMailRuntimeCredential, MoogleMailWorld, parse_consignment_detail,
+    render_consignment_send,
 };
 use auction_storage::DatabaseStore;
 use auction_test_support::mooglemail::{MailDouble, consign_fixture};
@@ -43,12 +54,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::OBLIGATION_1;
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::envelopes::repository;
+use super::super::deposit::owner_recheck::round_request;
 use super::super::deposit::support::{LISTING, POSITION, SESSION, succeeds};
 use super::super::ledger136::fixture::{
-    AVAILABLE_COMMAND, PAY_ATTEMPT, PAY_DELIVERY, PAY_MID, PAY_ROUND, PRICE, PURCHASED_AT,
-    REFUND_ROUND, round_sql, seed_purchased, send_sql,
+    AVAILABLE_COMMAND, PAY_ATTEMPT, PAY_DELIVERY, PAY_ROUND, PRICE, PURCHASED_AT, REFUND_ROUND,
+    round_sql, seed_purchased, send_sql,
 };
 use super::fixture::{
     Rts, original_facts, quarantine_of, quarantined_rts_sql, seed_main_readiness,
@@ -61,9 +73,12 @@ use crate::support::query_ext::{FetchExt, RunExt};
 const DETAIL_SINGLE: &str = include_str!(
     "../../../../../auction-integrations/tests/fixtures/mooglemail/consign-detail-main-single.html"
 );
-const BOT_NAME: &str = "FixtureBot";
+/// 网关身份的角色名：与数据库夹具证据会话的 `player_name` 一致。
+const BOT_NAME: &str = "FakeBot";
 const BOT_UID: &str = "12345";
-/// 夹具里 RTS 观察行的主题摘要（`Rts::sql` 与 `quarantined_rts_sql` 都写这一值）。
+/// 退件夹具里原件首派的轮冻结主题是 `fake subject`；`Rts::sql` 写的观察主题摘要是它的退件主题的摘要。
+const FIXTURE_RTS_SUBJECT: &str = "[RTS] fake subject";
+/// 夹具 SQL 里观察行主题摘要的兜底值（该 MID 没有 Sent 绑定时生效）。
 const FIXTURE_SUBJECT_DIGEST_SQL: &str = "decode(repeat('66', 32), 'hex')";
 
 /// 上线前只读清点 A（ops/README.md“寄售市场的停用与恢复”）：未起写、未消费的退件接管 Take。
@@ -185,12 +200,10 @@ async fn postgres_rt1_return_take_claim_carries_observation_subject_digest() {
     let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
-    seed_original_rts(pool, Rts { n: 1 }).await;
-    // 第二封 RTS 的观察带一个可辨认的主题摘要；夹具其余事实不变（能过现有接管门的合成形状）。
-    let rts = Rts { n: 2 };
-    let subject_digest =
-        sha256("[RTS] Consignment equipment handoff [0f3c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a]");
-    succeeds(pool, &with_subject_digest(&rts.sql(0, PRICE), subject_digest)).await;
+    // 线上形状的退件：与原件首派同 MID、COD 为 0；观察的主题摘要是 `[RTS] ` 加轮冻结主题的摘要。
+    let rts = Rts { n: 1 };
+    seed_original_rts(pool, rts).await;
+    let subject_digest = sha256(FIXTURE_RTS_SUBJECT);
     assert_eq!(observation_subject_digest(pool, rts.observation()).await, subject_digest);
     // 夹具里其他处置工作的观察摘要是占位字节（不是 `consign` 的 SHA-256），清点 B 只比较接管前后的增量。
     let ordinary_before = inventory_rows(pool, INVENTORY_CASE_VARIANT_WORK).await;
@@ -267,7 +280,7 @@ async fn postgres_rt1_legacy_payload_claims_without_backfill() {
             observation_subject_digest(pool, rts.observation()).await,
             "{legacy_subject:?}"
         );
-        assert_eq!(claim.work.manifest.subject_digest, [0x66; 32]);
+        assert_eq!(claim.work.manifest.subject_digest, sha256(FIXTURE_RTS_SUBJECT));
     }
 }
 
@@ -610,47 +623,98 @@ fn in_transit_sql() -> String {
     )
 }
 
-/// 跨层对接：真实解析器产出的观察经生产收件写端落库并接管，`claim_due_return_take` 领到的清单
-/// 逐字段映射后，对回环邮箱替身上的同一页面写前准备成功，重读摘要等于工作行摘要，零 POST。
+/// 重检重读器替身：内容不变，复用隔离内最新观察（生产重读器对相同清单摘要的做法）。
+struct SameReread(EnvelopeObservation);
+
+impl QuarantineRecheckReader for SameReread {
+    fn reread(
+        &self,
+        claim: &QuarantineRecheckClaim,
+        _deadline: Instant,
+    ) -> ConsignmentFuture<'_, Result<QuarantineReobservation, QuarantineRecheckReadError>> {
+        let mut observation = self.0.clone();
+        observation.observation_id = claim.previous_observation_id;
+        Box::pin(async move {
+            Ok(Ok(QuarantineReobservation {
+                remote_observation_id: "reread-same".to_owned(),
+                observed_at: Timestamp::now(),
+                observation,
+                evidence_ref: None,
+            }))
+        })
+    }
+}
+
+/// 跨层对接（线上形状，RT2）：与原件首派同 MID、COD 为 0 的系统退件，由真实解析器产出观察、经生产
+/// 收件写端落库。现行策略下首次决定只隔离；系统重检完成后 Admin 以 `AcquireReturn` 解除，接管
+/// 在锁内按持久事实复判六项来源证明与退回清单期望。`claim_due_return_take` 领到的清单逐字段映射
+/// 后，对回环邮箱替身上的同一页面写前准备成功，重读摘要等于工作行摘要，零 POST。
 ///
-/// 形状是能过现有接管门的装备退件（RTS 的 MID 与 Sent MID 不同、原发送冻结 COD 为 0、装备集合
-/// 等于页面附件、页面 COD 为 0），不是线上形状；执行到证明由集成层用例
-/// `rt1_rts_equipment_take_is_proven` 在同形页面上覆盖。
+/// 页面是派生件（基页换发件人、主题与正文），主题与正文取真实模板渲染；原发送冻结 COD 为成交价、
+/// 退件 COD 为 0。执行到证明由集成层用例 `rt1_rts_equipment_take_is_proven` 在同形页面上覆盖。
 #[tokio::test]
 async fn postgres_rt1_stored_work_prepares_against_parsed_page() {
     let (database, owner) = TestDatabase::owner().await;
     let store = Arc::new(database.store().await.expect("运行账号"));
     let pool = owner.postgres_pool();
     seed_purchased(pool).await;
-    let send = send_sql(PAY_DELIVERY, OBLIGATION_1, PAY_MID, 0)
-        .replace("'equipment_ids', '[]'::jsonb", "'equipment_ids', '[\"900001\"]'::jsonb");
-    assert!(send.contains("900001"));
-    succeeds(
-        pool,
-        &(send
-            + &round_sql(PAY_ROUND, PAY_DELIVERY, OBLIGATION_1, PAY_ATTEMPT, "original")
-            + &in_transit_sql()),
-    )
-    .await;
-    seed_main_readiness(pool).await;
-
     let rts = Rts { n: 77 };
     let mid = rts.mid();
-    assert_ne!(mid, PAY_MID, "合成形状：退件 MID 与原 Sent MID 不同");
-    let subject = format!("[RTS] Consignment equipment handoff [{OBLIGATION_1}]");
+
+    // 原件首派：真实模板渲染的主题与正文，Sent 绑定的 MID 就是之后退件的 MID。
+    let intent = build_consignment_send_intent(&ConsignmentSendFacts {
+        kind: ConsignmentSubjectKind::EquipmentCod,
+        obligation_id: SettlementId::from_uuid(Uuid::parse_str(OBLIGATION_1).expect("义务")),
+        contract_id: ConsignmentContractId::from_uuid(Uuid::parse_str(CONTRACT).expect("合同")),
+        dispatch_round_id: Uuid::parse_str(PAY_ROUND).expect("轮"),
+        item_name: "Fixture Blade",
+        amount: Some(SettlementAmount::new(PRICE).expect("金额")),
+        payment_deadline: Some(
+            Timestamp::parse_from_rfc3339("2026-11-10T12:00:00Z").expect("时刻"),
+        ),
+    })
+    .expect("发送意图");
+    let variables = intent
+        .variables
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
+        .collect::<BTreeMap<_, _>>();
+    let (sent_subject, sent_body) =
+        render_consignment_send(intent.template, &variables).expect("渲染");
+    assert!(!sent_subject.contains('\'') && !sent_subject.contains('"'), "夹具主题不含引号");
+    let send = send_sql(PAY_DELIVERY, OBLIGATION_1, &mid, PRICE)
+        .replace("'equipment_ids', '[]'::jsonb", "'equipment_ids', '[\"900001\"]'::jsonb");
+    assert!(send.contains("900001"));
+    let plain_round = round_sql(PAY_ROUND, PAY_DELIVERY, OBLIGATION_1, PAY_ATTEMPT, "original");
+    let round = plain_round.replace("'fake subject'", &format!("'{sent_subject}'")).replace(
+        "decode(repeat('d1', 32), 'hex')",
+        &format!("decode('{}', 'hex')", hex(returned_mail_body_digest(&sent_body))),
+    );
+    assert!(round.contains(&sent_subject) && !round.contains("repeat('d1'"), "夹具形状变了");
+    succeeds(pool, &(send + &round + &in_transit_sql())).await;
+    seed_main_readiness(pool).await;
+
+    // 系统退件：同一 MID，主题加 `[RTS] `，正文是原正文加退回后缀，退回方是冻结收件人。
+    let subject = format!("[RTS] {sent_subject}");
+    let returned = format!("{sent_body}\n\nThis message was returned from FakeSellerTwo, kupo!");
     let page = DETAIL_SINGLE
         .replace(r#"value="FixtureSeller""#, r#"value="MoogleMail""#)
+        // 收件人是证据会话的角色（来源证明“收件人就是 Bot”与写前身份核对都按它比较）。
+        .replace(r#"value="FixtureBot""#, &format!(r#"value="{BOT_NAME}""#))
         .replace(r#"value="consign""#, &format!(r#"value="{subject}""#))
-        .replacen(
-            "\n</textarea>",
-            "\n\n\nThis message was returned from FixtureBuyer, kupo!</textarea>",
-            1,
+        .replace(
+            "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n</textarea>",
+            &format!("{}</textarea>", returned.replace('&', "&amp;").replace('<', "&lt;")),
         );
+    assert!(page.contains("returned from FakeSellerTwo"), "正文已替换");
     let parsed = parse_received(&page, &mid, "MoogleMail", &subject);
     assert!(parsed.system_rts());
     assert_eq!((parsed.credits, parsed.cod), (Some(0), Some(0)));
     let expected_frozen = parsed.frozen_manifest().expect("收件观察可冻结");
+    let evidence = parsed.legacy_return_evidence();
+    assert_eq!(evidence.dispatch_reference.as_deref(), Some(PAY_ROUND));
 
+    // 首次决定：现行策略只隔离，零接管。
     let receipt = poll_parsed(
         &store,
         pool,
@@ -658,18 +722,76 @@ async fn postgres_rt1_stored_work_prepares_against_parsed_page() {
         &parsed,
         Some(ConsignmentRtsLocator {
             obligation_id: Uuid::parse_str(OBLIGATION_1).expect("义务"),
-            dispatch_reference: None,
+            dispatch_reference: evidence.dispatch_reference.clone(),
         }),
     )
     .await;
-    assert_eq!(receipt.disposition, ReceiptDisposition::ReturnAcquired);
-    let intake = receipt.return_intake.expect("回执带接管");
+    assert_eq!(receipt.disposition, ReceiptDisposition::Quarantined);
+    assert!(receipt.return_intake.is_none());
+    let quarantine = receipt.quarantine.expect("隔离引用");
+    assert_eq!(quarantine.version, 1);
+    assert_eq!(inventory_rows(pool, INVENTORY_RETURN_TAKES).await, 0);
+
+    // 系统重检（内容不变）收口为 done，隔离版本保持 1：Admin 解除的前提。
+    let repository = Arc::new(repository(&database).await);
+    let commands = Arc::new(DepositCommandService::new(
+        repository.clone(),
+        repository.clone(),
+        repository.clone(),
+        repository.clone(),
+        repository.clone(),
+    ));
+    let template = parsed.to_envelope_observation(
+        Uuid::new_v4(),
+        [0x33; 32],
+        SenderIdentity::Verified,
+        true,
+        None,
+    );
+    let round =
+        QuarantineRecheckService::new(commands, repository.clone(), Arc::new(SameReread(template)))
+            .run_once(round_request(pool).await)
+            .await
+            .expect("重检一轮");
+    let QuarantineRecheckRound::Appended { quarantine_version: 1, observation_id } = round else {
+        panic!("重检应以原观察收口：{round:?}")
+    };
+
+    // Admin 解除为接管：与直接接管同一写端，锁内复判来源证明与清单期望。
+    let released = repository
+        .release_quarantine(ReleaseQuarantineCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v4()),
+            actor: DepositActor::Admin("fake-admin".to_owned()),
+            quarantine_id: quarantine.quarantine_id,
+            expected_version: 1,
+            observation_id,
+            proposed_kind: ReleaseKind::AcquireReturn,
+            request_hash: RequestHash::new([0x52; 32]),
+            request_id: None,
+            auto_binding: None,
+            recheck: None,
+        })
+        .await
+        .expect("解除并接管");
+    assert_eq!(released.decision_kind, ReleaseKind::AcquireReturn);
+    let intake_id = released.return_intake_id.expect("回执带接管");
+    let (external_mid, sent_mid, leg): (String, String, String) = sqlx::query_as(
+        "SELECT external_mid, sent_mid, leg FROM public.consignment_return_intakes WHERE id = $1",
+    )
+    .bind(intake_id)
+    .one(pool, "读取接管行")
+    .await;
+    assert_eq!(
+        (external_mid.as_str(), sent_mid.as_str(), leg.as_str()),
+        (&*mid, &*mid, "original")
+    );
 
     let claim = claim_return_take(&store).await.expect("退件 Take 可领取");
-    assert_eq!(claim.intake_id, intake.return_intake_id);
-    assert_eq!(claim.work.work_id, intake.take_work_id);
+    assert_eq!(claim.intake_id, intake_id);
+    assert_eq!(Some(claim.work.work_id), released.take_work_id);
     assert!(claim.validate());
     assert_eq!(claim.work.manifest.subject_digest, sha256(&subject));
+    assert_eq!(claim.work.manifest.cod, 0, "冻结 COD 为 0");
     let frozen = integration_manifest(&claim.work.manifest);
     // 收件时刻取存储持久的首见时刻，不是列表行解析出的分钟；写前重读不从详情页复核它（详情页
     // 没有时间字段），其余字段必须与解析器对同一页面冻结的清单逐项相等。

@@ -8,7 +8,7 @@ use auction_domain::consignment::deposit::ReleaseKind;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::acquire::{AcquireOutcome, AcquireRequest, acquire_in_tx};
+use super::acquire::{AcquireOutcome, AcquireRequest, ManifestGate, acquire_in_tx};
 use super::intake::RoundLocator;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
@@ -40,6 +40,7 @@ pub(crate) async fn release_acquire(
             locator: RoundLocator::ByRoundId(round_id),
             command_id,
             write_initial_decision: false,
+            manifest_gate: ManifestGate::Enforced,
         },
     )
     .await?;

@@ -23,7 +23,7 @@ use auction_application::consignment::{
 
 use crate::DatabaseStore;
 
-pub(crate) use acquire::{AcquireOutcome, AcquireRequest, acquire_in_tx};
+pub(crate) use acquire::{AcquireOutcome, AcquireRequest, ManifestGate, acquire_in_tx};
 pub(crate) use conflicts::funding_error;
 pub(crate) use intake::RoundLocator;
 pub(crate) use locks::{LockPlan, pre_read_by_round, pre_read_by_round_id};

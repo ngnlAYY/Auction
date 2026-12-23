@@ -42,8 +42,10 @@ pub fn mutation(byte: u8) -> FundingMutation {
 }
 
 /// 退款腿的现金首派：Send、绑定 Sent MID，以及冻结金额等于 P 的轮次与尝试。
-pub fn refund_dispatch_sql() -> String {
-    send_sql(REFUND_DELIVERY, OBLIGATION_3, REFUND_MID, 0)
+///
+/// Sent MID 取 `mid`：退件夹具让它等于 RTS 的 MID（系统退件沿用原信 MID）。
+fn refund_dispatch_as(mid: &str) -> String {
+    send_sql(REFUND_DELIVERY, OBLIGATION_3, mid, 0)
         + &format!(
             "INSERT INTO public.consignment_dispatch_rounds
                 (contract_id, obligation_id, round, round_id, delivery_id, rights_holder_identity,
@@ -76,8 +78,12 @@ pub fn cash(byte: u8, phase: CashPhase, amount: i64) -> SettleCash {
 
 /// 已购成交加退款腿首派，退款分配里已有 P 可用。
 pub async fn seed_refund_ready(pool: &PgPool) {
+    seed_refund_ready_as(pool, REFUND_MID).await;
+}
+
+async fn seed_refund_ready_as(pool: &PgPool, mid: &str) {
     seed_purchased(pool).await;
-    succeeds(pool, &refund_dispatch_sql()).await;
+    succeeds(pool, &refund_dispatch_as(mid)).await;
     succeeds(
         pool,
         &format!(
@@ -92,7 +98,12 @@ pub async fn seed_refund_ready(pool: &PgPool) {
 
 /// 退款已发出：reserve → in_flight → spent（原支出），命令 ID 取 1、2、3。
 pub async fn seed_refund_spent(pool: &PgPool, store: &DatabaseStore) {
-    seed_refund_ready(pool).await;
+    seed_refund_spent_as(pool, store, REFUND_MID).await;
+}
+
+/// 同 [`seed_refund_spent`]，退款 Send 的 Sent MID 取 `mid`。
+pub async fn seed_refund_spent_as(pool: &PgPool, store: &DatabaseStore, mid: &str) {
+    seed_refund_ready_as(pool, mid).await;
     for (byte, phase) in [(1, CashPhase::Reserve), (2, CashPhase::InFlight), (3, CashPhase::Spent)]
     {
         store.test_settle_cash(cash(byte, phase, PRICE)).await.expect("现金腿状态迁移");

@@ -14,7 +14,7 @@ pub use delivery::{
     ConsignmentDispatchOutcome, ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
     ConsignmentDispatchSent, DispositionAction, DispositionOutcome, DispositionProof,
     DispositionRequest, DispositionTarget, NotSentReason, PlainNoticeMail, PlainNoticeOutcome,
-    PreparedConsignmentDispatch, SentUnprovenReason, SignedProof,
+    PrepareNotSent, PreparedConsignmentDispatch, SentUnprovenReason, SignedProof,
     execute_prepared_consignment_disposition,
 };
 pub(crate) use outcomes::*;

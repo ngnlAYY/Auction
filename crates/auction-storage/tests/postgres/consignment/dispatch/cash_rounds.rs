@@ -376,7 +376,8 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
 
     // 买家拒收：载体 1 Credit + COD P+1 原样退回 main Bot。
     switch_to_main_mail(pool).await;
-    let rts = Rts { n: 1 };
+    // 系统退件沿用原信 MID，COD 恒为 0。
+    let rts = Rts::returning(CARRIER_MID);
     // RTS 必须晚于原 Send：收件分钟取载体冻结 Send 时刻之后的下一分钟。
     let minute: String = sqlx::query_scalar(
         "SELECT to_char(date_trunc('minute', sending_at AT TIME ZONE 'UTC') + interval '1 minute',
@@ -387,7 +388,7 @@ async fn carrier_rts_take_started(seeded: &Carrier) -> (ReturnService, AcquireRe
     .one(pool, "载体 Send 时刻")
     .await;
     let rts_sql = rts
-        .sql(1, PRICE + 1)
+        .sql(1, 0)
         .replace(SESSION, MAIN_SESSION)
         .replace("2026-01-01T05:00:00Z", &format!("{minute}:00Z"))
         .replace("2026-01-01T05:00", &minute);

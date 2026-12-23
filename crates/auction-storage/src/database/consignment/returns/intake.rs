@@ -1,15 +1,18 @@
 //! 退件接管的锁内读取：原发送来源、既有接管、终局槽与同轮同腿占用。
 //!
 //! 全部读取都在调用方已持有的接管事务内执行（命令 → 买家用户 → 规范实物 → K 之后），结果只喂给
-//! 领域 `decide_acquire_return`；本模块不做业务取舍，读不出的事实一律返回空，让领域判定隔离。
+//! 领域 `decide_acquire_return`；本模块不做业务取舍：定位不到来源返回空，逐项证明只做相等比较并
+//! 如实填真假，读不出即为假，由领域判定隔离。
 
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_domain::consignment::returns::{
-    ExistingIntake, KFinalDisposition, ReturnIntakeFacts, ReturnLeg, RtsOrigin,
+    ExistingIntake, FrozenSendAssets, KFinalDisposition, ReturnIntakeFacts, ReturnLeg,
+    ReturnedAssets, RtsOrigin, RtsSourceProof, returned_manifest_matches,
 };
 use auction_time::Timestamp;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -17,6 +20,12 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::mail::originals::identity::{MailKeyColumns, parse_world};
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::mail::originals::observations::StoredObservation;
+
+/// 系统退件主题在原主题前加的前缀。
+///
+/// 依据推断：取拍卖结算退件线上样本的字面写法，寄售没有真实退件样本。解析对前缀按 ASCII
+/// 不区分大小写识别，这里按字面比对；线上写法不同时主题证明不成立、只隔离，不会误接管。
+const RETURNED_SUBJECT_PREFIX: &str = "[RTS] ";
 
 /// 如何定位被退回的那一轮。
 #[derive(Debug, Clone, Copy)]
@@ -30,7 +39,8 @@ pub(crate) enum RoundLocator {
 /// 锁内读出的来源，连同该轮冻结的 Credits（现金腿的阻断金额）。
 pub(super) struct OriginRead {
     pub(super) origin: RtsOrigin,
-    /// RTS 清单与原发送冻结身份逐项一致时才有值；它就是 Take 工作要冻结的清单摘要。
+    /// RTS 清单符合退件期望（装备集合等于原发送且非空、Credits 相等、COD 为 0）时才有值；
+    /// 它就是 Take 工作要冻结的清单摘要。
     pub(super) observed_manifest_digest: Option<[u8; 32]>,
 }
 
@@ -212,46 +222,40 @@ fn leg_of_attempt(value: &str) -> Option<ReturnLeg> {
     }
 }
 
-/// 由派发轮、唯一的 Sent 绑定与冻结尝试得出 RTS 的来源；任一环读不出或不唯一就返回空。
+/// 由派发轮、唯一的 Sent 绑定与冻结尝试得出 RTS 的来源。
+///
+/// 只在“定位不到轮”“该轮投递在 K 的世界不是恰一条 Sent 绑定”“发送尝试的腿读不出”时返回空
+/// （来源不明）；其余证明项逐项填入 [`RtsSourceProof`]，由领域决定哪些必须为真。
 ///
 /// 保护不变量 4、6：RTS 只有在原发送的合同、义务、轮、Sent MID、腿与冻结身份全部由本地持久
-/// 事实指认时才有来源；清单摘要只在 RTS 的 Credits、COD 与装备集合和冻结发送身份逐项一致时
-/// 才作为“已验证”交给领域（它同时是 Take 工作的冻结清单）。
+/// 事实指认时才有来源；清单摘要只在 RTS 清单符合退件期望时才作为“已验证”交给领域（它同时是
+/// Take 工作的冻结清单）。领取带 COD 的邮件会让 Bot 付款，COD 不为 0 的退件永远拿不到摘要。
 pub(super) async fn read_origin(
     connection: &mut PgConnection,
     locator: RoundLocator,
     key: &OriginalMailKey,
     observation: &StoredObservation,
 ) -> Result<Option<OriginRead>, WriteError> {
-    let round =
-        match locator {
-            RoundLocator::ByObligationRound { obligation_id, round } => sqlx::query(
-                "SELECT contract_id, obligation_id, round, round_id, delivery_id, bot_uid, world_id
-                 FROM public.consignment_dispatch_rounds WHERE obligation_id = $1 AND round = $2",
-            )
-            .bind(obligation_id)
-            .bind(i32::try_from(round)?)
-            .fetch_optional(&mut *connection)
-            .await?,
-            RoundLocator::ByRoundId(round_id) => sqlx::query(
-                "SELECT contract_id, obligation_id, round, round_id, delivery_id, bot_uid, world_id
-                 FROM public.consignment_dispatch_rounds WHERE round_id = $1",
-            )
-            .bind(round_id)
-            .fetch_optional(&mut *connection)
-            .await?,
-        };
+    let round = match locator {
+        RoundLocator::ByObligationRound { obligation_id, round } => sqlx::query(
+            "SELECT contract_id, obligation_id, round, round_id, delivery_id, bot_uid, world_id,
+                    subject, body_digest
+             FROM public.consignment_dispatch_rounds WHERE obligation_id = $1 AND round = $2",
+        )
+        .bind(obligation_id)
+        .bind(i32::try_from(round)?)
+        .fetch_optional(&mut *connection)
+        .await?,
+        RoundLocator::ByRoundId(round_id) => sqlx::query(
+            "SELECT contract_id, obligation_id, round, round_id, delivery_id, bot_uid, world_id,
+                    subject, body_digest
+             FROM public.consignment_dispatch_rounds WHERE round_id = $1",
+        )
+        .bind(round_id)
+        .fetch_optional(&mut *connection)
+        .await?,
+    };
     let Some(round) = round else { return Ok(None) };
-    let round_id: Uuid = round.try_get("round_id")?;
-    // 正文末行的派发引用若存在，必须就是这一轮；不符说明 RTS 指向别的发送。
-    if observation
-        .legacy_return_evidence
-        .dispatch_reference
-        .as_deref()
-        .is_some_and(|reference| reference != round_id.to_string())
-    {
-        return Ok(None);
-    }
     let delivery_id: Uuid = round.try_get("delivery_id")?;
     let bindings = sqlx::query(
         "SELECT binding.external_mail_id, binding.fencing_version, attempt.sending_at,
@@ -279,7 +283,23 @@ pub(super) async fn read_origin(
     .await?;
     let Some(leg) = leg.as_deref().and_then(leg_of_attempt) else { return Ok(None) };
     let expectation: Value = binding.try_get("expectation")?;
-    let manifest_matches = frozen_manifest_matches(&expectation, observation);
+    let session_name = session_player_name(connection, key, observation.session_id).await?;
+    let source_proof = source_proof(&round, &expectation, observation, session_name.as_deref())?;
+    let manifest_matches = returned_manifest_matches(
+        &FrozenSendAssets {
+            credits: expectation.get("credits").and_then(Value::as_i64),
+            cod: expectation.get("cod").and_then(Value::as_i64),
+            equipment_ids: expectation
+                .get("equipment_ids")
+                .and_then(Value::as_array)
+                .and_then(|ids| ids.iter().map(Value::as_str).collect::<Option<Vec<&str>>>()),
+        },
+        &ReturnedAssets {
+            credits: observation.credits,
+            cod: observation.cod,
+            item_eids: observation.items.iter().map(|item| item.canonical_eid.as_deref()).collect(),
+        },
+    );
     let world: String = round.try_get("world_id")?;
     Ok(Some(OriginRead {
         origin: RtsOrigin {
@@ -294,29 +314,62 @@ pub(super) async fn read_origin(
             leg,
             frozen_manifest_digest: observation.manifest_digest,
             session_id: observation.session_id,
+            source_proof,
         },
         observed_manifest_digest: manifest_matches.then_some(observation.manifest_digest),
     }))
 }
 
-/// RTS 的 Credits、COD 与装备集合必须与冻结的发送身份一致；任何一项读不出都不一致。
-fn frozen_manifest_matches(expectation: &Value, observation: &StoredObservation) -> bool {
-    let credits = expectation.get("credits").and_then(Value::as_i64);
-    let cod = expectation.get("cod").and_then(Value::as_i64);
-    let Some(frozen_ids) = expectation.get("equipment_ids").and_then(Value::as_array) else {
-        return false;
-    };
-    let mut frozen: Vec<&str> = frozen_ids.iter().filter_map(Value::as_str).collect();
-    let mut observed: Vec<&str> =
-        observation.items.iter().filter_map(|item| item.canonical_eid.as_deref()).collect();
-    if frozen.len() != frozen_ids.len() || observed.len() != observation.items.len() {
-        return false;
-    }
-    frozen.sort_unstable();
-    observed.sort_unstable();
-    credits.is_some()
-        && cod.is_some()
-        && credits == observation.credits
-        && cod == observation.cod
-        && frozen == observed
+/// 观察所属证据会话的 Bot 显示名；会话行必须属于 K 的 Bot 与世界，读不出为空。
+async fn session_player_name(
+    connection: &mut PgConnection,
+    key: &OriginalMailKey,
+    session_id: Uuid,
+) -> Result<Option<String>, WriteError> {
+    Ok(sqlx::query_scalar(
+        "SELECT player_name FROM public.mail_evidence_sessions
+         WHERE id = $1 AND bot_uid = $2 AND world_id = $3",
+    )
+    .bind(session_id)
+    .bind(key.authenticated_bot_uid())
+    .bind(key.world().as_str())
+    .fetch_optional(&mut *connection)
+    .await?)
+}
+
+/// 逐项比对“这封 RTS 就是本轮寄出的那一封”的内容证明；只做字节相等比较，不做归一。
+///
+/// 两边都来自同一次渲染：轮冻结的主题与正文摘要、发送尝试冻结的收件人；观察一侧是解析器从
+/// 系统退件拆出的派发引用、退回方与原正文摘要。任何一项读不出即为假（不变量 6）。
+fn source_proof(
+    round: &sqlx::postgres::PgRow,
+    expectation: &Value,
+    observation: &StoredObservation,
+    session_name: Option<&str>,
+) -> Result<RtsSourceProof, WriteError> {
+    let round_id: Uuid = round.try_get("round_id")?;
+    let subject: String = round.try_get("subject")?;
+    let body_digest: &[u8] = round.try_get("body_digest")?;
+    let evidence = &observation.legacy_return_evidence;
+    let mut expected_subject = Sha256::new();
+    expected_subject.update(RETURNED_SUBJECT_PREFIX.as_bytes());
+    expected_subject.update(subject.as_bytes());
+    let expected_subject: [u8; 32] = expected_subject.finalize().into();
+    let frozen_recipient = expectation.get("recipient").and_then(Value::as_str);
+    Ok(RtsSourceProof {
+        // `Uuid` 的文本形是规范小写连字符形；引用缺失、非规范或指向别的轮都不相等。
+        reference_matches: evidence.dispatch_reference.as_deref()
+            == Some(round_id.to_string().as_str()),
+        recipient_matches: frozen_recipient.is_some()
+            && evidence.returned_from.as_deref() == frozen_recipient,
+        body_matches: evidence.body_digest.is_some_and(|digest| digest.as_slice() == body_digest),
+        subject_matches: observation.subject_digest == expected_subject,
+        recipient_is_bot: session_name.is_some()
+            && observation.recipient.as_deref() == session_name,
+        observation_takeable: observation.takeable == Some(true)
+            && observation.list_detail_consistent
+            && !observation.unknown_attachment
+            && !observation.duplicate_raw_eid
+            && !observation.canonical_alias_ambiguous,
+    })
 }

@@ -15,7 +15,7 @@ use auction_application::core::lower_hex;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, EnvelopeItemKind, EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts,
-    QuarantineReason, TokenDigest, decide_envelope_with_origin,
+    QuarantineReason, SystemRtsFirstDecision, TokenDigest, decide_envelope_with_origin,
 };
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingVersion, OriginalMailKey, check_listing_history,
@@ -45,7 +45,10 @@ impl EnvelopeStore for DepositRepository {
         &self,
         command: DecideEnvelopeCommand,
     ) -> auction_application::consignment::ConsignmentFuture<'_, EnvelopeReceipt> {
-        Box::pin(async move { decide_envelope_port(self, command).await })
+        // 生产只有这一个策略取值，与应用层拟定同源（领域常量）。
+        Box::pin(async move {
+            decide_envelope_port(self, command, SystemRtsFirstDecision::CURRENT).await
+        })
     }
 
     fn append_quarantine_observation(
@@ -73,6 +76,7 @@ impl EnvelopeStore for DepositRepository {
 async fn decide_envelope_port(
     repository: &DepositRepository,
     command: DecideEnvelopeCommand,
+    policy: SystemRtsFirstDecision,
 ) -> Result<EnvelopeReceipt, ConsignmentError> {
     let key = command.mail_key.clone();
     let (sellers, equipment) =
@@ -110,7 +114,8 @@ async fn decide_envelope_port(
                     DepositArbitration::First(writer) => writer,
                 };
                 let now = database_now(writer.connection()).await?;
-                let receipt = decide_envelope_in_tx(&mut writer, input, now).await?;
+                let receipt =
+                    decide_envelope_under_policy_in_tx(&mut writer, input, now, policy).await?;
                 let _ = writer.finish(receipt.clone(), now).await?;
                 Ok(receipt)
             })
@@ -128,6 +133,19 @@ pub(crate) async fn decide_envelope_in_tx(
     command: &DecideEnvelopeCommand,
     now: Timestamp,
 ) -> Result<EnvelopeReceipt, WriteError> {
+    decide_envelope_under_policy_in_tx(writer, command, now, SystemRtsFirstDecision::CURRENT).await
+}
+
+/// [`decide_envelope_in_tx`] 的实现；`policy` 决定可信寄售系统退件的首判是隔离还是接管。
+///
+/// 生产调用点只传 [`SystemRtsFirstDecision::CURRENT`]（与应用层拟定同一个领域常量，两处不一致会
+/// 让拟定与锁内复判不符）；其他取值只经 `test-db` 入口到达。
+async fn decide_envelope_under_policy_in_tx(
+    writer: &mut crate::database::consignment::commands::DepositWriter<'_, '_, '_>,
+    command: &DecideEnvelopeCommand,
+    now: Timestamp,
+    policy: SystemRtsFirstDecision,
+) -> Result<EnvelopeReceipt, WriteError> {
     let key = &command.mail_key;
     let command_id = writer.command_id();
     let stored = observations::load_observation(
@@ -144,11 +162,13 @@ pub(crate) async fn decide_envelope_in_tx(
         lock_envelope_facts(writer.connection(), key, &stored, &command.facts, now).await?;
     // 可信寄售 RTS 的来源只用来定位：领域在“疑似系统 RTS”时才改走接管，来源本身由接管写端在锁内按
     // 持久的派发事实重读复判（读不出就整封隔离），不信任命令自称（不变量 6）。
+    // 策略为“首判隔离”时复算结果恒为隔离：自称接管的命令与之不等，被拒绝且零写入。
     let origin = match &command.decision {
         EnvelopeDecision::AcquireReturn(rts) => Some(*rts),
         _ => None,
     };
-    let EnvelopeRoute::Consignment(recomputed) = decide_envelope_with_origin(&locked, origin)
+    let EnvelopeRoute::Consignment(recomputed) =
+        decide_envelope_with_origin(&locked, origin, policy)
     else {
         return Err(conflict(DepositBusinessRejection::DispositionConflict));
     };
@@ -511,4 +531,19 @@ pub(super) fn linked_remote_id(quarantine_id: Uuid, remote: &[u8]) -> String {
     digest.update(b"\0");
     digest.update(remote);
     format!("q-{}", lower_hex(digest.finalize().as_slice()))
+}
+
+#[cfg(feature = "test-db")]
+impl DepositRepository {
+    /// PG 测试入口：以指定的系统退件首判策略执行整封首次决定。
+    ///
+    /// 生产固定为 [`SystemRtsFirstDecision::CURRENT`]；这个入口让“首判即接管”的存储路径
+    /// （`acquire_envelope_in_tx`）在策略翻转之前仍有数据库用例守着。
+    pub async fn test_decide_envelope_under_policy(
+        &self,
+        command: DecideEnvelopeCommand,
+        policy: SystemRtsFirstDecision,
+    ) -> Result<EnvelopeReceipt, ConsignmentError> {
+        decide_envelope_port(self, command, policy).await
+    }
 }

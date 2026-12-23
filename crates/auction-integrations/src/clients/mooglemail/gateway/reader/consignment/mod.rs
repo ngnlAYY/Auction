@@ -22,7 +22,7 @@ use crate::clients::mooglemail::parser::{
     parse_frozen_consignment_detail,
 };
 use crate::clients::mooglemail::transport::{
-    DispositionAction, DispositionRequest, NotSentReason, manifest_matches,
+    DispositionAction, DispositionRequest, NotSentReason, PrepareNotSent, manifest_matches,
 };
 
 mod prepared;
@@ -154,16 +154,20 @@ impl MoogleMailGateway {
     ///
     /// 不变量 4、5：本方法不发出 POST；调用方取得许可后只能把本值交给
     /// [`execute_prepared_consignment_disposition`](crate::clients::mooglemail::execute_prepared_consignment_disposition)。
+    ///
+    /// 失败值另带“是否页面结论”（[`PrepareNotSent::page_verdict`]）：只有页面读得出来、而它与
+    /// 冻结清单或动作前提确凿不符时为真；请求形状、截止、会话、身份证据、读取与解析失败都为假，
+    /// 调用方不得把后者当成“信变了”（不变量 6：证据不足时不下终局结论）。
     pub async fn prepare_consignment_disposition(
         self: &Arc<Self>,
         request: DispositionRequest,
         deadline: Instant,
-    ) -> Result<PreparedConsignmentDisposition, NotSentReason> {
+    ) -> Result<PreparedConsignmentDisposition, PrepareNotSent> {
         if !request.validate() {
-            return Err(NotSentReason::RequestInvalid);
+            return Err(PrepareNotSent::unread(NotSentReason::RequestInvalid));
         }
         if deadline <= Instant::now() {
-            return Err(NotSentReason::DeadlineExpired);
+            return Err(PrepareNotSent::unread(NotSentReason::DeadlineExpired));
         }
         let world = request.target().frozen.world;
         let operation = disposition_operation(request.action());
@@ -171,18 +175,26 @@ impl MoogleMailGateway {
             .credentials
             .begin_exclusive(world, operation)
             .await
-            .map_err(map_disposition_read_error)?;
+            .map_err(|error| PrepareNotSent::unread(map_disposition_read_error(error)))?;
+        // 身份证据没证明出来不等于“身份变了”：失败的是会话，不是页面。
         let binding = self
             .read_identity_in_session(&session, world, deadline)
             .await
-            .map_err(map_identity_error)?;
+            .map_err(|error| PrepareNotSent::unread(map_identity_error(error)))?;
         let (observation, _action_state, _target) =
-            read_disposition_page(self, &session, &request).await?;
+            read_disposition_page_classified(self, &session, &request).await?;
         if !manifest_matches(&request.target().frozen, &observation) {
-            return Err(NotSentReason::ManifestChanged);
+            return Err(PrepareNotSent {
+                reason: NotSentReason::ManifestChanged,
+                page_verdict: manifest_judgeable(&observation),
+            });
         }
-        preflight_action(&request, &observation, &binding)?;
-        session.check_internal_current(deadline).await.map_err(map_identity_error)?;
+        // 清单已与冻结值逐项相等，页面读得出来：收件人、世界与动作前提不符都是页面结论。
+        preflight_action(&request, &observation, &binding).map_err(PrepareNotSent::page)?;
+        session
+            .check_internal_current(deadline)
+            .await
+            .map_err(|error| PrepareNotSent::unread(map_identity_error(error)))?;
         Ok(PreparedConsignmentDisposition {
             gateway: Arc::clone(self),
             session,
@@ -194,27 +206,67 @@ impl MoogleMailGateway {
     }
 }
 
+/// 清单不符时，页面上的清单本身是否读得出来（不符才算对页面的否定结论）。
+///
+/// 不直接用 `frozen_manifest().is_some()`：主题变化会让 `list_detail_consistent` 为假，而那正是
+/// 一种确凿的不符。这里要求页面的世界声明读得出且就是本世界、动作区、收发件人与正文可读
+/// （寄售派发与系统退件的正文从不为空，读不出的正文记为空串），未判标记全清，Credits 与 COD
+/// 都有值。世界声明文案漂移、装备键脚本读不出、数量对不上之类的解析降级都落在“读不出”，
+/// 不得被当成“信变了”（不变量 6）；写前重读的列表侧世界声明由冻结清单合成，不必另查。
+fn manifest_judgeable(observation: &ConsignmentDetailObservation) -> bool {
+    observation.world_marker == Some(observation.world)
+        && observation.actions_proven
+        && !observation.sender.is_empty()
+        && !observation.recipient.is_empty()
+        && !observation.body.is_empty()
+        && !observation.unknown_attachment
+        && !observation.asset_count_unknown
+        && !observation.duplicate_raw_eid
+        && !observation.canonical_alias_ambiguous
+        && observation.credits.is_some()
+        && observation.cod.is_some()
+}
+
 async fn read_disposition_page(
     gateway: &MoogleMailGateway,
     session: &MoogleMailCredentialSession,
     request: &DispositionRequest,
 ) -> Result<(ConsignmentDetailObservation, MoogleMailActionState, MoogleMailTarget), NotSentReason>
 {
+    read_disposition_page_classified(gateway, session, request)
+        .await
+        .map_err(|not_sent| not_sent.reason)
+}
+
+/// 读取并解析处置目标页；失败值区分“没读到可解析的页面”与“页面结论”。
+async fn read_disposition_page_classified(
+    gateway: &MoogleMailGateway,
+    session: &MoogleMailCredentialSession,
+    request: &DispositionRequest,
+) -> Result<(ConsignmentDetailObservation, MoogleMailActionState, MoogleMailTarget), PrepareNotSent>
+{
     let frozen = &request.target().frozen;
     let world = frozen.world;
     let target = gateway
         .client
         .detail(world, &frozen.external_mail_id)
-        .map_err(map_disposition_read_error)?;
-    let document =
-        gateway.client.get(&target, session.cookie()).await.map_err(map_disposition_read_error)?;
+        .map_err(|error| PrepareNotSent::unread(map_disposition_read_error(error)))?;
+    let document = gateway
+        .client
+        .get(&target, session.cookie())
+        .await
+        .map_err(|error| PrepareNotSent::unread(map_disposition_read_error(error)))?;
     // 主题按观察持久的摘要精确比对；冻结清单不携带主题文本（不变量 5、6）。
     let observation = parse_frozen_consignment_detail(&document, world, frozen);
-    let action_state =
-        gateway.parser.parse_action_state(&document, world).map_err(action_unavailable)?;
+    // 动作区解析不出（含“有附件但不可领取”、系统发件人带清单外资产等被解析器直接拒绝的形状）
+    // 不是页面结论：解析器不区分“页面如此”与“格式变了”。
+    let action_state = gateway
+        .parser
+        .parse_action_state(&document, world)
+        .map_err(|error| PrepareNotSent::unread(action_unavailable(error)))?;
     // 寄售清单只含装备与 Credits；页面出现其他资产时保持既有口径，按动作不可用处理。
     if !action_state.other_assets.is_empty() {
-        return Err(NotSentReason::ActionUnavailable);
+        return Err(PrepareNotSent::page(NotSentReason::ActionUnavailable));
     }
     Ok((observation, action_state, target))
 }

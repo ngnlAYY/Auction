@@ -7,3 +7,4 @@ mod consignment_envelope;
 mod consignment_settlement_templates;
 mod forum_double;
 mod mooglemail_double;
+mod rt2_rts_shape;

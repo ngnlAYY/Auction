@@ -93,10 +93,12 @@ async fn postgres_consignment_returns_second_mid_foreign_origin_and_unmatched_ma
     assert_eq!(count(pool, "conflict").await, 1, "冲突案追加一行");
     assert_eq!((count(pool, "intake").await, count(pool, "work").await), (1, 1));
 
-    // 反例二：清单与首派冻结身份不符（Credits 不同）只隔离，零行。
+    // 反例二：该腿已被接管后，再来的不同 MID 无论清单是否相符都是第二 MID 冲突（同 MID 才可能是
+    // 退件）；清单不符只隔离的用例见 `rt2::production_shape`。
     succeeds(pool, &Rts { n: 3 }.sql(7, 0)).await;
     let unmatched = acquire(&service, Rts { n: 3 }).await.expect_err("清单不符不得接管");
-    assert_eq!(rejection(&unmatched), Some(DepositBusinessRejection::EvidenceUnproven));
+    assert_eq!(rejection(&unmatched), Some(DepositBusinessRejection::DispositionConflict));
+    assert_eq!(count(pool, "conflict").await, 2, "冲突案再追加一行");
     assert_eq!((count(pool, "intake").await, count(pool, "final").await), (1, 1));
 
     // 反例三：同一 K 以另一义务的来源再次到达（异来源）是处置冲突，不改写既有接管。

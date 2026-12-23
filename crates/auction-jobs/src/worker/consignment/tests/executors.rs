@@ -14,6 +14,7 @@ use auction_application::consignment::{
     WriteStartOutcome,
 };
 use auction_application::core::Clock;
+use auction_application::mail::ReturnTakeFailureRoute;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -23,7 +24,7 @@ use crate::worker::consignment::{
     ClaimedTake, ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchSentReader,
     DispatchTransport, DispatchWork, DispatchWorkSource, OrderRecheckRuntime, PendingRedispatch,
     PreparedDispatch, PreparedTake, RedispatchRuntime, RedispatchWorkSource, ReturnTakeRuntime,
-    ReturnTakeTransport, ReturnTakeWorkSource, SentObservation, TakeExecution,
+    ReturnTakeTransport, ReturnTakeWorkSource, SentObservation, TakeExecution, TakePreparation,
 };
 
 /// 三个来源都没有工作；只计领取 / 列出次数。
@@ -74,6 +75,14 @@ impl ReturnTakeWorkSource for Sources {
     ) -> ConsignmentFuture<'a, Option<ClaimedTake>> {
         self.takes.fetch_add(1, Ordering::Relaxed);
         Box::pin(async { Ok(None) })
+    }
+
+    fn settle_unprepared<'a>(
+        &'a self,
+        _take: &'a ClaimedTake,
+        _route: ReturnTakeFailureRoute,
+    ) -> ConsignmentFuture<'a, u32> {
+        panic!("本用例的准备不会失败，不应落库写前失败")
     }
 }
 
@@ -168,10 +177,7 @@ impl DispatchSentReader for Untouched {
 }
 
 impl ReturnTakeTransport for Untouched {
-    fn prepare<'a>(
-        &'a self,
-        _take: &'a ClaimedTake,
-    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+    fn prepare<'a>(&'a self, _take: &'a ClaimedTake) -> ConsignmentFuture<'a, TakePreparation> {
         panic!("没有领取就不应准备 Take")
     }
 
@@ -475,15 +481,20 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
                 }))
             })
         }
+
+        fn settle_unprepared<'a>(
+            &'a self,
+            _take: &'a ClaimedTake,
+            _route: ReturnTakeFailureRoute,
+        ) -> ConsignmentFuture<'a, u32> {
+            panic!("本用例的准备不会失败，不应落库写前失败")
+        }
     }
     struct FastTakeTransport(AtomicUsize);
     impl ReturnTakeTransport for FastTakeTransport {
-        fn prepare<'a>(
-            &'a self,
-            _: &'a ClaimedTake,
-        ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+        fn prepare<'a>(&'a self, _: &'a ClaimedTake) -> ConsignmentFuture<'a, TakePreparation> {
             Box::pin(async {
-                Ok(Some(PreparedTake {
+                Ok(TakePreparation::Ready(PreparedTake {
                     session_binding_digest: [0; 32],
                     expected_manifest_digest: [0; 32],
                     handle: Box::new(()),

@@ -271,7 +271,7 @@ async fn handoff_returned_after_season_end(order: &Order) -> Uuid {
     let pool = order.pool();
     let handoff = order.obligation("winner_equipment_handoff").await;
     let attempt = order.first_round(handoff).await;
-    let (bot_uid, world, sent_mid, credits, cod, equipment, minute): (
+    let (bot_uid, world, sent_mid, credits, _cod, equipment, minute): (
         String,
         String,
         String,
@@ -311,26 +311,17 @@ async fn handoff_returned_after_season_end(order: &Order) -> Uuid {
         ),
     )
     .await;
-    // 与冻结发送身份逐项一致的系统退件：同样的 Credits、COD 与唯一一件装备；收件分钟取 Send 之后的
-    // 整分钟（季窗已整体前移，这一分钟在季末之后）。
-    let rts = Rts { n: 7 };
-    let manifest = format!(
-        "'[{{\"ordinal\":1,\"kind\":\"equipment\",\"name\":\"Fake Gear\",
-            \"raw_eid\":\"{equipment}\",\"canonical_eid\":\"{equipment}\",
-            \"protected_ref\":\"83000000-0000-0000-0000-000000000001\"}}]'::jsonb"
-    );
-    let items = "\"items\":[{\"ordinal\":1,\"world\":\"isekai\",\"tradeable\":true,
-                              \"history_ok\":true}]";
-    let plain = rts.sql(credits, cod);
-    let rts_sql = plain
+    // 收件分钟取 Send 之后的整分钟（季窗已整体前移，这一分钟在季末之后）。
+    // 系统退件沿用原信 MID、COD 恒为 0；装备清单由夹具按 Sent 绑定的冻结发送身份反查。
+    assert!(!equipment.is_empty(), "原件交割轮冻结了一件装备");
+    let rts = Rts::returning(&sent_mid);
+    let rts_sql = rts
+        .sql(credits, 0)
         .replace(SESSION, HANDOFF_SESSION)
         .replace("2026-01-01T05:00:00Z", &format!("{minute}:00Z"))
         .replace("2026-01-01T05:00", &minute)
         .replace("'12345'", &format!("'{bot_uid}'"))
-        .replace("'main'", "'isekai'")
-        .replace("'[]'::jsonb", &manifest)
-        .replace("\"items\":[]", items);
-    assert!(rts_sql.contains("canonical_eid") && rts_sql.contains("history_ok"), "夹具形状变了");
+        .replace("'main'", "'isekai'");
     succeeds(pool, &rts_sql).await;
 
     let port: Arc<dyn ReturnIntakeStore> = Arc::new(order.runtime.clone());

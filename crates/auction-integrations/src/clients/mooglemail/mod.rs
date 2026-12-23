@@ -59,8 +59,8 @@ pub use transport::{
     CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
     DispositionAction, DispositionOutcome, DispositionProof, DispositionRequest, DispositionTarget,
     MoogleMailDeliveryTransport, MoogleMailNotificationTemplates, NotSentReason, PlainNoticeMail,
-    PlainNoticeOutcome, SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
-    render_consignment_send,
+    PlainNoticeOutcome, PrepareNotSent, SentUnprovenReason, SignedProof,
+    execute_prepared_consignment_disposition, render_consignment_send,
 };
 pub use transport::{
     CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION, CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION,

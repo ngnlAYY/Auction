@@ -11,8 +11,8 @@ use std::sync::Arc;
 use auction_application::consignment::{
     AutoRelistSetting, ConsignmentError, ConsumeReturnInput, CustodyControlStore,
     DepositBusinessRejection, PurchaseCommand, PurchaseStore, ResolveReceipt,
-    ReturnDispositionService, ReturnDispositionStore, ReturnIntakeStore, ReturnService,
-    StartTakeInput, WithdrawDepositCommand, WriteStart,
+    ReturnDispositionService, ReturnDispositionStore, StartTakeInput, WithdrawDepositCommand,
+    WriteStart,
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::purchase::PurchaseInput;
@@ -41,7 +41,7 @@ use super::super::deposit::support::{
 };
 use super::super::dispatch::worker_chain::Chain;
 use super::super::ledger136::fixture::PRICE;
-use super::super::returns::fixture::{MANIFEST, Rts, SIGNED_VALIDATOR};
+use super::super::returns::fixture::{MANIFEST, Rts, SIGNED_VALIDATOR, service as return_service};
 use super::season_residual::{
     WORLD, close, close_residual, frozen_season, listing_head, listing_id, position_head,
 };
@@ -238,17 +238,18 @@ async fn carrier_returned_and_consumed(order: &Order, close_at: Close) -> (Uuid,
         )
         .await;
     }
-    let rts = Rts { n: 1 };
+    // 系统退件沿用原信 MID，COD 恒为 0。
+    let rts = Rts::returning(&sent_mid);
     let rts_sql = rts
-        .sql(1, PRICE + 1)
+        .sql(1, 0)
         .replace(SESSION, MAIN_SESSION)
         .replace("2026-01-01T05:00:00Z", &format!("{minute}:00Z"))
         .replace("2026-01-01T05:00", &minute)
         .replace("'12345'", &format!("'{CARRIER_BOT}'"));
     succeeds(pool, &rts_sql).await;
 
-    let port: Arc<dyn ReturnIntakeStore> = Arc::new(order.runtime.clone());
-    let returns = ReturnService::new(port);
+    // 载体本金是现金腿：接管这一步越过清单期望（见退件夹具的 `service`）。
+    let returns = return_service(&Arc::new(order.runtime.clone()));
     let receipt = returns
         .acquire(ReturnIntakeFacts {
             k: OriginalMailKey::new(CARRIER_BOT, auction_domain::World::Main, &rts.mid())

@@ -138,6 +138,29 @@ auction_domain::closed_enum! {
     }
 }
 
+/// 处置准备阶段的写前失败；保证零 POST。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrepareNotSent {
+    pub reason: NotSentReason,
+    /// 这个失败是否是对一张已读出的原信页面作出的否定结论。
+    ///
+    /// 为假表示没有读到可判定的页面（请求形状、截止、会话、身份证据、读取或解析失败），
+    /// 调用方不得据此把工作终局化；为真表示页面本身读得出来而与冻结清单或动作前提确凿不符。
+    pub page_verdict: bool,
+}
+
+impl PrepareNotSent {
+    /// 没有读到可判定页面的失败。
+    pub(crate) const fn unread(reason: NotSentReason) -> Self {
+        Self { reason, page_verdict: false }
+    }
+
+    /// 对已读出页面的否定结论。
+    pub(crate) const fn page(reason: NotSentReason) -> Self {
+        Self { reason, page_verdict: true }
+    }
+}
+
 auction_domain::closed_enum! {
     /// 已发出但结果待证的原因。
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

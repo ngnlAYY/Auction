@@ -8,7 +8,7 @@ use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeObservation, EnvelopeRoute, LegacyAuctionOwner,
     LockedEnvelopeFacts, ProofValidatorStatus, QuarantineReason, SenderIdentity,
-    TrustedConsignmentRts, decide_envelope, decide_envelope_with_origin,
+    SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope, decide_envelope_with_origin,
 };
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchClaimFacts, DispatchRoundKey, DispatchRuleError, FrozenDispatchIdentity,
@@ -19,9 +19,9 @@ use auction_domain::consignment::returns::{
     AcquireConflict, AcquirePlan, AcquireQuarantine, ClaimFacts, ConsumeCommandRef,
     ConsumeConflict, ConsumeDecision, ConsumeFacts, ExistingConsumption, ExistingIntake,
     KFinalDisposition, LockedAcquireFacts, ReconcileReason, ReturnIntakeFacts, ReturnLeg,
-    RtsOrigin, StartedRef, TakeProofFacts, TakeStartDecision, TakeStartFacts, TakeStartRejection,
-    TakeStartRequest, decide_acquire_return, decide_consumption, decide_take_start,
-    return_intake_id, start_return_take_command_id,
+    RtsOrigin, RtsSourceProof, StartedRef, TakeProofFacts, TakeStartDecision, TakeStartFacts,
+    TakeStartRejection, TakeStartRequest, decide_acquire_return, decide_consumption,
+    decide_take_start, return_intake_id, start_return_take_command_id,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -170,12 +170,21 @@ fn origin() -> RtsOrigin {
         leg: ReturnLeg::Original,
         frozen_manifest_digest: [9; 32],
         session_id: Uuid::from_u128(5),
+        source_proof: RtsSourceProof {
+            reference_matches: true,
+            recipient_matches: true,
+            body_matches: true,
+            subject_matches: true,
+            recipient_is_bot: true,
+            observation_takeable: true,
+        },
     }
 }
 
 fn acquire_facts() -> LockedAcquireFacts {
+    // 被退回的信沿用原 MID：K 的 MID 与原 Sent MID 同为 "100"。
     LockedAcquireFacts {
-        k: key("200"),
+        k: key("100"),
         rts_observation_id: Uuid::from_u128(4),
         rts_returned_at: at(5),
         trusted_rts: true,
@@ -194,7 +203,7 @@ fn acquire_return_accepts_only_consistent_trusted_facts() {
     };
     assert_eq!(
         (plan.k.clone(), plan.original_round, plan.sent_mid.as_str()),
-        (key("200"), 1, "100")
+        (key("100"), 1, "100")
     );
 }
 
@@ -207,16 +216,35 @@ fn acquire_return_fails_closed_on_every_contradiction() {
     };
     quarantined(|f| f.trusted_rts = false, AcquireQuarantine::UntrustedRts);
     quarantined(|f| f.origin = None, AcquireQuarantine::OriginUnknown);
-    // RTS 自身就是“原信”、世界或 Bot 不符、RTS 早于原发送、轮次为零：来源自相矛盾。
-    quarantined(|f| f.k = key("100"), AcquireQuarantine::OriginContradiction);
+    // MID 不是原 Sent MID（且同腿无接管）、世界或 Bot 不符、RTS 早于原发送、轮次为零：来源自相矛盾。
+    quarantined(|f| f.k = key("200"), AcquireQuarantine::OriginContradiction);
     quarantined(
-        |f| f.k = OriginalMailKey::new("42", World::Isekai, "200").unwrap(),
+        |f| f.k = OriginalMailKey::new("42", World::Isekai, "100").unwrap(),
         AcquireQuarantine::OriginContradiction,
     );
     quarantined(
-        |f| f.k = OriginalMailKey::new("43", World::Main, "200").unwrap(),
+        |f| f.k = OriginalMailKey::new("43", World::Main, "100").unwrap(),
         AcquireQuarantine::OriginContradiction,
     );
+    // 逐项内容证明任一不成立：来源自相矛盾。
+    let proofs: [fn(&mut RtsSourceProof); 6] = [
+        |proof| proof.reference_matches = false,
+        |proof| proof.recipient_matches = false,
+        |proof| proof.body_matches = false,
+        |proof| proof.subject_matches = false,
+        |proof| proof.recipient_is_bot = false,
+        |proof| proof.observation_takeable = false,
+    ];
+    for weaken in proofs {
+        let mut facts = acquire_facts();
+        if let Some(origin) = &mut facts.origin {
+            weaken(&mut origin.source_proof);
+        }
+        assert_eq!(
+            decide_acquire_return(&facts),
+            AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+        );
+    }
     quarantined(
         |f| f.rts_returned_at = Timestamp::from_ymd_hms(2026, 10, 31, 0, 0, 0).unwrap(),
         AcquireQuarantine::OriginContradiction,
@@ -242,6 +270,15 @@ fn acquire_return_fails_closed_on_every_contradiction() {
         assert_eq!(decide_acquire_return(&facts), AcquirePlan::Conflict(reason));
     };
     conflict(|f| f.k_final = KFinalDisposition::Other, AcquireConflict::OppositeDisposition);
+    // 另一封不同 MID 的信主张已被接管的同一轮同一腿：冲突案，不接管。
+    conflict(
+        |f| {
+            f.k = key("200");
+            f.same_leg_other_k = Some(key("100"));
+        },
+        AcquireConflict::SameLegSecondMid,
+    );
+    // 防御分支：同 MID、其余全真，但同腿被别的 K 占着。
     conflict(|f| f.same_leg_other_k = Some(key("201")), AcquireConflict::SameLegSecondMid);
 }
 
@@ -259,7 +296,7 @@ fn acquire_return_replays_same_k_and_conflicts_when_facts_differ() {
     let mut facts = acquire_facts();
     facts.existing_for_k = Some(existing.clone());
     facts.k_final = KFinalDisposition::AcquireReturn;
-    facts.same_leg_other_k = Some(key("200"));
+    facts.same_leg_other_k = Some(key("100"));
     assert_eq!(decide_acquire_return(&facts), AcquirePlan::Replay);
     // 同 K 重复到达但应退腿不同：冲突，不静默改写。
     if let Some(origin) = &mut facts.origin {
@@ -303,10 +340,19 @@ fn acquire_return_replays_same_k_and_conflicts_when_facts_differ() {
         decide_acquire_return(&manifest),
         AcquirePlan::Quarantine(AcquireQuarantine::ManifestMismatch)
     );
-    let mut early = redelivered;
+    let mut early = redelivered.clone();
     early.rts_returned_at = at(1) - auction_time::Duration::seconds(1);
     assert_eq!(
         decide_acquire_return(&early),
+        AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+    );
+    // Take 之后再读到同一 K：附件已不在、观察不再可 Take，只隔离、不改既有行。
+    let mut taken = redelivered;
+    if let Some(origin) = &mut taken.origin {
+        origin.source_proof.observation_takeable = false;
+    }
+    assert_eq!(
+        decide_acquire_return(&taken),
         AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
     );
 }
@@ -631,35 +677,53 @@ fn envelope_facts(system_rts: bool) -> LockedEnvelopeFacts {
 }
 
 #[test]
-fn trusted_consignment_rts_routes_to_acquire_return_only_with_an_origin() {
+fn trusted_consignment_rts_routes_to_acquire_return_only_with_an_origin_under_the_acquire_policy() {
     let origin = TrustedConsignmentRts { obligation_id: Uuid::from_u128(2), original_round: 1 };
     let facts = envelope_facts(true);
+    let acquire = SystemRtsFirstDecision::Acquire;
+    let manual = SystemRtsFirstDecision::Quarantine;
     assert_eq!(
-        decide_envelope_with_origin(&facts, Some(origin)),
+        decide_envelope_with_origin(&facts, Some(origin), acquire),
         EnvelopeRoute::Consignment(EnvelopeDecision::AcquireReturn(origin))
     );
     // 无来源：与 decide_envelope 一致，仍隔离为疑似系统 RTS。
     let quarantined = EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(
         QuarantineReason::SuspectedSystemRts,
     ));
-    assert_eq!(decide_envelope_with_origin(&facts, None), quarantined);
+    assert_eq!(decide_envelope_with_origin(&facts, None, acquire), quarantined);
     assert_eq!(decide_envelope(&facts), quarantined);
-    // 前置门仍先于接管：已有决定、读取失败时不得接管。
-    let mut decided = envelope_facts(true);
-    decided.already_decided = true;
-    assert_eq!(decide_envelope_with_origin(&decided, Some(origin)), decide_envelope(&decided));
-    let mut failed = envelope_facts(true);
-    failed.read_failure = true;
-    assert_eq!(decide_envelope_with_origin(&failed, Some(origin)), decide_envelope(&failed));
-    // 旧拍卖 owner 先于接管：旧拍卖的系统 RTS 不被寄售接管，行为与既有判定逐字一致。
-    let mut legacy = envelope_facts(true);
-    legacy.observation.legacy_auction_owner = Some(LegacyAuctionOwner::SellerPayout);
-    let routed = decide_envelope_with_origin(&legacy, Some(origin));
-    assert_eq!(routed, decide_envelope(&legacy));
-    assert!(matches!(routed, EnvelopeRoute::LegacyAuction(_)));
-    // 不是 RTS 的整封不受来源影响。
-    let plain = envelope_facts(false);
-    assert_eq!(decide_envelope_with_origin(&plain, Some(origin)), decide_envelope(&plain));
+    // 人工触发策略：带来源的系统退件首判仍隔离，接管只经 Admin 隔离解除。
+    assert_eq!(decide_envelope_with_origin(&facts, Some(origin), manual), quarantined);
+    assert_eq!(decide_envelope_with_origin(&facts, None, manual), quarantined);
+    // 当前生效的是人工触发；翻转为自动时这条断言必须被有意修改。
+    assert_eq!(SystemRtsFirstDecision::CURRENT, SystemRtsFirstDecision::Quarantine);
+    for policy in [acquire, manual] {
+        // 前置门仍先于接管：已有决定、读取失败时不得接管。
+        let mut decided = envelope_facts(true);
+        decided.already_decided = true;
+        assert_eq!(
+            decide_envelope_with_origin(&decided, Some(origin), policy),
+            decide_envelope(&decided)
+        );
+        let mut failed = envelope_facts(true);
+        failed.read_failure = true;
+        assert_eq!(
+            decide_envelope_with_origin(&failed, Some(origin), policy),
+            decide_envelope(&failed)
+        );
+        // 旧拍卖 owner 先于接管：旧拍卖的系统 RTS 不被寄售接管，行为与既有判定逐字一致。
+        let mut legacy = envelope_facts(true);
+        legacy.observation.legacy_auction_owner = Some(LegacyAuctionOwner::SellerPayout);
+        let routed = decide_envelope_with_origin(&legacy, Some(origin), policy);
+        assert_eq!(routed, decide_envelope(&legacy));
+        assert!(matches!(routed, EnvelopeRoute::LegacyAuction(_)));
+        // 不是 RTS 的整封不受来源影响。
+        let plain = envelope_facts(false);
+        assert_eq!(
+            decide_envelope_with_origin(&plain, Some(origin), policy),
+            decide_envelope(&plain)
+        );
+    }
 }
 
 fn write_start_facts() -> WriteStartFacts {

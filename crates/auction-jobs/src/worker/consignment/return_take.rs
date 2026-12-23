@@ -11,6 +11,10 @@
 //! - Take 已证明而消费遇到暂时性失败时，凭同一份内存证明有界重试消费：消费命令由输入确定性派生，
 //!   原样重放幂等，重试只重投本地写、不再 Take。重试用尽后证明随本轮丢弃，已起写的工作不再被
 //!   领取，只留告警供按原 attempt 人工核对；现金腿阻断只随消费解除，没有旁路。
+//! - 写前准备失败（未起写、零 POST）不再整轮让出等租约过期：去向由应用层
+//!   `route_return_take_failure` 按结论来源决定，经工作来源落库——暂时性失败与读不出页面的失败带
+//!   持久化的重领时刻放回，对已读出页面的否定结论转人工核对。下一次领取时刻以持久化的重领时刻
+//!   为准，本循环的内存等待只用于唤醒（不变量 5）。
 //!
 //! 日志只记错误码与工作、投递、尝试的内部标识，不含身份、装备或凭据。
 
@@ -22,6 +26,9 @@ use std::time::Duration;
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, ConsumeReceipt, ConsumeReturnInput,
     DepositBusinessRejection, PostPermit, ReturnService, StartTakeInput, WriteStart,
+};
+use auction_application::mail::{
+    ConsignmentNotSent, ConsignmentNotSentReason, ReturnTakeFailureRoute, route_return_take_failure,
 };
 use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
@@ -61,9 +68,29 @@ pub trait ReturnTakeWorkSource: Send + Sync {
         worker_id: &'a str,
         lease: Duration,
     ) -> ConsignmentFuture<'a, Option<ClaimedTake>>;
+
+    /// 把写前准备失败的领取按 `route` 落库：放回并持久化重领时刻，或转人工核对。
+    ///
+    /// 返回落库时该领取的尝试次数（只用于日志）。已不是当前领取、租约已过或已有起写事实时返回
+    /// `LeaseLost`、不改任何行（不变量 4）。
+    fn settle_unprepared<'a>(
+        &'a self,
+        take: &'a ClaimedTake,
+        route: ReturnTakeFailureRoute,
+    ) -> ConsignmentFuture<'a, u32>;
 }
 
-/// 起写前只读准备的结果。
+/// 起写前只读准备的三态结果。
+pub enum TakePreparation {
+    /// 可以起写。
+    Ready(PreparedTake),
+    /// 本轮让出、不写库：领取已不是当前值，或本地预算在任何读取之前就已用尽。
+    Deferred,
+    /// 写前失败（零 POST）；去向由应用层按结论来源决定。
+    NotSent(ConsignmentNotSent),
+}
+
+/// 起写前只读准备成功的结果。
 pub struct PreparedTake {
     /// 证据会话绑定摘要。
     pub session_binding_digest: [u8; 32],
@@ -93,15 +120,15 @@ pub enum TakeExecution {
 
 /// 退件 Take 的外写传输；与处置执行共用同一 MoogleMail 会话与凭据独占锁。
 pub trait ReturnTakeTransport: Send + Sync {
-    /// 起写前的只读准备；`None` 表示当前不可执行，本轮不起写。
-    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, Option<PreparedTake>>;
+    /// 起写前的只读准备；只有 [`TakePreparation::Ready`] 才起写。
+    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, TakePreparation>;
 
     /// 在指定外部截止前完成只读准备，确保外层读取与清单重读受租约预算约束；默认委托 [`ReturnTakeTransport::prepare`]。
     fn prepare_until<'a>(
         &'a self,
         take: &'a ClaimedTake,
         _deadline: std::time::Instant,
-    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+    ) -> ConsignmentFuture<'a, TakePreparation> {
         self.prepare(take)
     }
 
@@ -118,8 +145,14 @@ pub trait ReturnTakeTransport: Send + Sync {
 pub enum TakeRound {
     /// 没有待执行的 Take。
     Idle,
-    /// 传输暂不可用：稍后再试，未起写。
+    /// 本轮让出：未起写、未写库，租约到期后重领。
     Deferred,
+    /// 写前暂时性失败：已带普通退避放回，未起写。
+    Retried,
+    /// 写前没有读到可判定的原信页面：已带长退避放回，未起写、不终局。
+    BackedOff,
+    /// 写前对已读出页面得到否定结论：已转人工核对，未起写。
+    Reconciled,
     /// 已有成功起写：本 executor 不再 Take。
     Closed,
     /// Take 已证明并消费。
@@ -167,8 +200,11 @@ impl ReturnTakeRuntime {
         )
         .await
         {
-            Ok(Ok(Some(prepared))) => prepared,
-            Ok(Ok(None)) => return Ok(TakeRound::Deferred),
+            Ok(Ok(TakePreparation::Ready(prepared))) => prepared,
+            Ok(Ok(TakePreparation::Deferred)) => return Ok(TakeRound::Deferred),
+            Ok(Ok(TakePreparation::NotSent(not_sent))) => {
+                return self.settle_unprepared(&take, &not_sent).await;
+            }
             Ok(Err(error)) => return Err(error),
             Err(elapsed) => {
                 tracing::warn!(
@@ -176,7 +212,13 @@ impl ReturnTakeRuntime {
                     error = %elapsed,
                     "退件 Take 写前准备达到租约预算上限，延后重试"
                 );
-                return Ok(TakeRound::Deferred);
+                // 截止已过而未起写：按暂时性失败带普通退避放回（提交余量内租约仍有效）。
+                let expired = ConsignmentNotSent {
+                    reason: ConsignmentNotSentReason::DeadlineExpired,
+                    observed_manifest_digest: None,
+                    page_verdict: false,
+                };
+                return self.settle_unprepared(&take, &expired).await;
             }
         };
         if Instant::now() >= deadline {
@@ -267,6 +309,58 @@ impl ReturnTakeRuntime {
         }
     }
 
+    /// 写前准备失败的收口：全部发生在起写之前，零外部写入（不变量 4）。
+    ///
+    /// 去向由应用层纯函数决定，这里只落库与记日志；重领时刻由工作来源按自己的时钟算出并持久化
+    /// （不变量 5）。落库时领取已失效按让出处理：租约到期后重领、重新准备，会得到同一分类。
+    async fn settle_unprepared(
+        &self,
+        take: &ClaimedTake,
+        not_sent: &ConsignmentNotSent,
+    ) -> Result<TakeRound, ConsignmentError> {
+        let route = route_return_take_failure(not_sent);
+        let attempt_count = match self.work.settle_unprepared(take, route).await {
+            Ok(attempt_count) => attempt_count,
+            Err(ConsignmentError::LeaseLost) => return Ok(TakeRound::Deferred),
+            Err(error) => return Err(error),
+        };
+        match route {
+            ReturnTakeFailureRoute::Retry => {
+                tracing::info!(
+                    code = "return_take_retry",
+                    reason = ?not_sent.reason,
+                    attempt_count,
+                    work_id = %take.work_id,
+                    delivery_id = %take.delivery_id,
+                    "退件 Take 写前暂时性失败，已退避放回"
+                );
+                Ok(TakeRound::Retried)
+            }
+            ReturnTakeFailureRoute::Backoff => {
+                tracing::warn!(
+                    code = "return_take_unreadable",
+                    reason = ?not_sent.reason,
+                    attempt_count,
+                    work_id = %take.work_id,
+                    delivery_id = %take.delivery_id,
+                    "退件 Take 写前没有读到可判定的原信页面，已长退避放回；装备仍在收件箱"
+                );
+                Ok(TakeRound::BackedOff)
+            }
+            ReturnTakeFailureRoute::Reconcile(reason) => {
+                tracing::warn!(
+                    code = "return_take_reconciled",
+                    reason = reason.as_str(),
+                    attempt_count,
+                    work_id = %take.work_id,
+                    delivery_id = %take.delivery_id,
+                    "退件 Take 写前重读的原信页面与冻结清单确凿不符，已转人工核对"
+                );
+                Ok(TakeRound::Reconciled)
+            }
+        }
+    }
+
     /// 凭同一份证明消费；存储暂不可用或提交结果未知时有界重试，其余结果原样返回。
     ///
     /// 不变量 1：消费命令 ID 与请求摘要由输入确定性派生，原样重放要么得到首次回执、要么首次
@@ -308,6 +402,11 @@ pub async fn run_with_lifecycle(
     run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
         let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
             Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
+                (WorkerResult::Success, LoopWait::Immediate)
+            }
+            // 写前失败已落库：放回的工作在持久化的重领时刻之前不会被领取查询选中，转人工核对的
+            // 不再被领取，立即领下一项不会空转。重领时刻以库为准，这里的等待只是唤醒（不变量 5）。
+            Ok(TakeRound::Retried | TakeRound::BackedOff | TakeRound::Reconciled) => {
                 (WorkerResult::Success, LoopWait::Immediate)
             }
             // 已起写或暂不可执行的项仍会被来源返回：按空闲等待，避免以查询速率空转。

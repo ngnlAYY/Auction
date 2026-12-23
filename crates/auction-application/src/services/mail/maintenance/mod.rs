@@ -37,7 +37,10 @@ pub use quarantine_recheck::{
     QuarantineRecheckReader, QuarantineRecheckRound, QuarantineRecheckService,
     QuarantineRecheckStore, QuarantineReobservation,
 };
-pub use return_take::{ReturnTakeClaim, ReturnTakeLease, ReturnTakeWorkStore};
+pub use return_take::{
+    ReturnTakeClaim, ReturnTakeFailureRoute, ReturnTakeLease, ReturnTakeWorkStore,
+    return_take_retry_at, route_return_take_failure,
+};
 pub use write_transport::{
     ConsignmentDispositionExecution, ConsignmentDispositionProof, ConsignmentDispositionTransport,
     PreparedDisposition, SignedConsignmentProof,

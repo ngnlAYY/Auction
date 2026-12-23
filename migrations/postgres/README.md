@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000176`（`funding_collection_reserves`，`compatible`：只新增只追加表 `settlement_funding_collection_reserves` 及其插入守卫与触发器，不改既有对象；旧程序不读不写该表，对已登记预留的在途 COD 仍按最近一次来源拒绝入账，失败关闭），前一版 `000175`（`funding_unsent_release`，`breaking`：新增只追加表 `settlement_unsent_releases`，资金分录种类增加 `release`，派发历史增加第二种补寄授权来源 `authorized_by_release` 并改写其 CHECK；旧程序写不出释放授权的补寄）；head 与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000177`（`consignment_return_intake_same_mid`，`breaking`：`consignment_return_intakes` 摘除 `c6_intake_mail_distinct_ck`，以 `NOT VALID` 加入 `c6_intake_mail_same_ck`（`external_mid = sent_mid`），不改写存量行；旧程序只会写退件 MID 与 Sent MID 不同的接管行，换回后这类写入被库拒绝，退件停在隔离），前一版 `000176`（`funding_collection_reserves`，`compatible`：只新增只追加表 `settlement_funding_collection_reserves` 及其插入守卫与触发器，不改既有对象；旧程序不读不写该表，对已登记预留的在途 COD 仍按最近一次来源拒绝入账，失败关闭）；head 与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

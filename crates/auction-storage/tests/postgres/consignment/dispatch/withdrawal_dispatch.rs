@@ -238,22 +238,13 @@ impl World {
     }
 }
 
-/// 撤回件的系统 RTS：Credits、COD 为零，附件就是被寄还的规范装备（与冻结发送身份一致）；接收分钟取
+/// 撤回件的系统 RTS：同一 MID、Credits、COD 为零，附件取自冻结发送身份（夹具按 Sent 绑定反查）；接收分钟取
 /// 当前时刻之后，晚于真实时钟下的 Sent。
 fn withdrawal_rts_sql(rts: Rts) -> String {
     let later = (Timestamp::now() + Duration::minutes(2))
         .to_rfc3339_opts(auction_time::SecondsFormat::Secs, true);
     let minute = &later[..16];
-    let sql = rts.sql(0, 0);
-    let with_item = sql.replace(
-        "true, true, 0, 0, NULL, '[]'::jsonb,",
-        "true, true, 0, 0, 1,
-         '[{\"ordinal\":1,\"kind\":\"equipment\",\"name\":\"Fake Gear\",
-            \"raw_eid\":\"42\",\"canonical_eid\":\"42\",
-            \"protected_ref\":\"83000000-0000-0000-0000-000000000001\"}]'::jsonb,",
-    );
-    assert_ne!(with_item, sql, "夹具应带上被寄还的装备");
-    with_item.replace("2026-01-01T05:00", minute)
+    rts.sql(0, 0).replace("2026-01-01T05:00", minute)
 }
 
 /// 两条真实撤回入口都能派发：首次起写 `FirstCommitted`、恰一次 POST 许可、position 进入 `in_transit`，
@@ -274,7 +265,7 @@ async fn postgres_withdrawal_dispatch_both_entries_reach_first_write_and_sent() 
 async fn postgres_withdrawal_dispatch_returned_original_goes_back_to_custody_without_relist() {
     let world = World::withdrawn(Entry::Direct).await;
     let dispatched = world.dispatch_to_sent().await;
-    let rts = Rts { n: 1 };
+    let rts = Rts::returning(SENT_MID);
     succeeds(&world.owner, &withdrawal_rts_sql(rts)).await;
     let store = Arc::new(world.runtime.clone());
     let returns = return_service(&store);

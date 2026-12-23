@@ -223,6 +223,12 @@ pub struct ConsignmentNotSent {
     pub reason: ConsignmentNotSentReason,
     /// 本次重读的清单摘要。
     pub observed_manifest_digest: Option<[u8; 32]>,
+    /// 这个失败是否是对一张已读出的原信页面作出的否定结论。
+    ///
+    /// 为假表示没有读到可判定的页面（请求形状、截止、会话、身份证据、读取或解析失败）；
+    /// 为真表示页面读得出来而与冻结清单或动作前提确凿不符。退件接管 Take 只在为真时
+    /// 才把写前失败终局化为人工核对；普通处置不读这个字段。
+    pub page_verdict: bool,
 }
 
 /// 处置请求；适配器负责转换到 适配器的严格 `DispositionRequest`。
