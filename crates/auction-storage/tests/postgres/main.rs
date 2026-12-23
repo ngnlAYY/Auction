@@ -33,6 +33,7 @@ mod fixed_post_write_intent;
 mod forum_reply_targets;
 mod forum_sync_preview;
 mod fulfillment;
+mod funds_legacy_lot;
 mod funds_preview;
 mod funds_reconcile;
 mod key_rotation;
