@@ -1,7 +1,10 @@
 //! 原生 Sent 人工观察的显式责任契约；它不是自动精确附件证明。
 //!
-//! 两种准入：结果未知（`manual_reconcile`/`write_unknown`）的发送，以及被 Admin 对账为失败、
-//! 但原生 Sent 证明实际已寄出的发送。后者只追加更正事实，原失败命令与审计保持不变。
+//! 两种准入：结果未知的发送（`manual_reconcile` 下已开始写出的 `write_unknown`，或发送租约
+//! 过期回收留下的 `lease_expired_outcome_unknown`），以及被 Admin 对账为失败、但原生 Sent 证明
+//! 实际已寄出的发送。后者只追加更正事实，原失败命令与审计保持不变。
+//!
+//! 资金账户为 `ready` 或 `frozen` 都可确认：确认只记录已经发生的外发，不解冻、不放行新支出。
 
 use auction_domain::{DeliveryStatus, FulfillmentExecutionState, RecoveryStage};
 use auction_time::Timestamp;
@@ -22,7 +25,10 @@ impl SentAdmissionSnapshot {
         if !self.current_admin_failure()
             || !self.delivery_blockers(true).is_empty()
             || !self.frozen_credential_matches()
-            || !matches!(self.accounts.as_slice(), [account] if account.status == "ready")
+            || !matches!(
+                self.accounts.as_slice(),
+                [account] if matches!(account.status.as_str(), "ready" | "frozen")
+            )
             || self.sending_fencing_version <= 0
             || !self.expectation.as_ref().is_some_and(DeliverySendExpectation::validate)
         {
@@ -49,10 +55,14 @@ impl SentAdmissionSnapshot {
     pub(super) fn delivery_blockers(&self, admin_failed: bool) -> Vec<SentAdmissionBlocker> {
         let delivery = &self.delivery;
         let metadata = &delivery.result_metadata;
-        // 准入一：发送结果未知且已开始写出。
+        // 准入一：发送结果未知。已开始写出的 write_unknown，或租约过期回收明确标记的结果未知；
+        // 两者都只是“可能已寄出”，是否寄出仍由冻结身份与 Sent 证据逐项核对（不变量 4、6）。
         let write_unknown = delivery.status == DeliveryStatus::ManualReconcile
-            && delivery.failure_code.as_deref() == Some("write_unknown")
-            && metadata.write_started == Some(true);
+            && match delivery.failure_code.as_deref() {
+                Some("write_unknown") => metadata.write_started == Some(true),
+                Some("lease_expired_outcome_unknown") => metadata.outcome_unknown == Some(true),
+                _ => false,
+            };
         let mut blockers = Vec::new();
         check(
             &mut blockers,

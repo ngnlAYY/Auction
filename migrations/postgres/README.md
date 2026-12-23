@@ -49,6 +49,6 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000173`（`recovery_refund_release`，`compatible`：只为 `settlement_recoveries` 新增可空列 `refund_released_at`，不回填、不改约束与权限），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000174`（`sent_confirmation_lease_expired_proof`，`breaking`：只替换人工 Sent 证明函数 `delivery_has_operator_sent_proof`，原有两支逐字保留，增加租约过期结果未知一支，不改写任何行），与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 各迁移的主题、owner 与不变量写在文件开头的中文注释里（规则 3），按编号浏览本目录即可；`000001`–`000116` 随 v0.1.8 发布，`000117` 起是寄售、审计加固与运维补充。

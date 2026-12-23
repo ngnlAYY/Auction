@@ -55,12 +55,11 @@ pub(super) async fn apply(
     // 人工观察不借用当前网络 owner；仍遵循 generation→world→funding→业务→credential→delivery 的锁序。
     lock_mail_runtime_generation_row(tx).await?;
     funding::lock_funding_worlds(tx).await?;
+    // 账户必须存在；ready 或 frozen 由下方快照准入判定。冻结账户上只记录已发生的外发：
+    // finish_funded_delivery 不要求 ready，也不解冻、不放行新支出（不变量 6）。
     let account = funding::lock_funding_account(tx, &command.evidence.sender_uid)
         .await?
         .ok_or(Error::Rejected)?;
-    if !account.ready() {
-        return Err(Error::Rejected);
-    }
     funding::lock_liabilities_before_credentials(tx).await?;
     let Some((_, Some(initial_expectation))) =
         attempts::load_current(tx, command.delivery_id, command.expected_fencing_version).await?
@@ -155,7 +154,8 @@ pub(super) async fn apply(
           AND external_reference IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL
           AND CASE WHEN $5 THEN status='failed'
                    AND result_metadata->>'resolution'='admin_reconciled_failed'
-              ELSE status='manual_reconcile' AND failure_code='write_unknown' END")
+              ELSE status='manual_reconcile'
+                   AND failure_code IN ('write_unknown','lease_expired_outcome_unknown') END")
         .bind(command.delivery_id).bind(command.expected_fencing_version)
         .bind(&result.external_reference).bind(metadata).bind(corrects_admin_failure)
         .execute(&mut **tx).await?;
@@ -254,5 +254,28 @@ pub(super) async fn apply(
         },
     )
     .await?;
+    ensure_frozen_sent_proof(tx, command.delivery_id).await?;
     Ok(result)
+}
+
+/// 确认事务提交后，投递必须被全仓共用的寄出证明谓词认可（不变量 3、6）。
+///
+/// 谓词要求确认行、Sent 绑定与确认审计都已写入，所以只能放在事务末尾。不为真即整事务回滚：
+/// 数据库的证明函数尚未认可本次准入形态（例如迁移未执行）时，确认被拒，而不是提交后让履约、
+/// 退件补寄与资金收据停在读不到证明的状态。
+async fn ensure_frozen_sent_proof(
+    tx: &mut Transaction<'_, Postgres>,
+    delivery_id: uuid::Uuid,
+) -> Result<(), Error> {
+    let proven: Option<bool> = sqlx::query_scalar(
+        "SELECT public.delivery_has_frozen_sent_proof(id, result_metadata, external_reference)
+         FROM public.deliveries WHERE id=$1",
+    )
+    .bind(delivery_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if proven != Some(true) {
+        return Err(Error::Rejected);
+    }
+    Ok(())
 }
