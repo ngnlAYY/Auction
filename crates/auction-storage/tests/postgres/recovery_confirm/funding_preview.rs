@@ -1,7 +1,8 @@
 //! funding 预览识别成交撤销的精确收口：main 收回、isekai 取消与 COD 三次退回之后，原付款、
 //! 卖方货款与 isekai 交付的 `failed` 都带着同一恢复记录在原付款投递当前 fence 上追加的
 //! `cod_returned` 处置，不再按不明责任阻断，原付款投递的外发也不再算未收口的收款。只认这套
-//! 精确事实：失败码换成普通失败、或失败码相符却没有处置的履约照常阻断。
+//! 精确事实：失败码换成普通失败、或失败码相符却没有处置的履约照常阻断。付款先被 Admin 判失败、
+//! 或原投递停在结果未知再由恢复收口的形态，以及重挂阻断的归类，见 `funding_exit_gaps`。
 
 use auction_application::recovery::{
     RecoveryCommandRepository, RecoveryConfirmationAction, RecoveryResolutionStore,

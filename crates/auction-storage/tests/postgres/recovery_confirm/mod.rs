@@ -20,6 +20,7 @@ mod binding;
 mod cod_admin_failed;
 mod conflict_history;
 pub(crate) mod fixture;
+mod funding_exit_gaps;
 mod funding_preview;
 mod isekai;
 mod migration;

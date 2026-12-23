@@ -1,4 +1,9 @@
 //! 预览的投递段：结果未知、资产不明的投递与尚未寄出的旧附件隔离额。
+//!
+//! 原付款投递停在 Admin 判失败或 `manual_reconcile`、成交已由同一恢复记录撤销收口时（查询投影的
+//! `admin_failed_recovery_closed`、`manual_reconcile_recovery_closed`，判据见
+//! `settlement/fulfillment/recovery_closure.rs`），外部结果已由被消费的退件给出、装备与 COD 的去向
+//! 由恢复处置说明，不再按结果未知或资产不明阻断。两列都进 `facts.deliveries`，由预览摘要覆盖。
 
 use std::collections::HashSet;
 
@@ -13,11 +18,12 @@ use crate::database::settlement::funding::storage;
 
 /// 投递连同本 UID 对其结算义务的用途分配覆盖，以及以它为 Take 投递的结算退件领回事实；每个义务
 /// 至多一行分配（`settlement_funding_obligation_once`），`take_delivery_id` 唯一，连接不放大行数。
+/// 两个 `*_recovery_closed` 是相关子查询的布尔投影，同样不放大行数。
 pub(super) async fn query(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
 ) -> Result<Value, FundingError> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         r#"SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]')
            FROM (
                SELECT d.id,
@@ -42,7 +48,13 @@ pub(super) async fn query(
                       o.business_state obligation_business,
                       cover.amount covered_amount,
                       rt.credits return_take_credits,
-                      rt.cod return_take_cod
+                      rt.cod return_take_cod,
+                      "#,
+        crate::database::settlement::fulfillment::admin_failed_payment_closure_sql!("d"),
+        r#" admin_failed_recovery_closed,
+                      "#,
+        crate::database::settlement::fulfillment::unknown_outcome_payment_closure_sql!("d"),
+        r#" manual_reconcile_recovery_closed
                FROM public.deliveries d
                LEFT JOIN public.settlement_funding_allocations a ON a.delivery_id=d.id
                LEFT JOIN public.settlement_obligations o
@@ -55,8 +67,8 @@ pub(super) async fn query(
                 AND cover.state='available'
                 AND cover.purpose IN ('seller','refund')
                LEFT JOIN public.settlement_return_takes rt ON rt.take_delivery_id=d.id
-           ) x"#,
-    )
+           ) x"#
+    ))
     .bind(uid)
     .fetch_one(&mut **tx)
     .await
@@ -84,7 +96,16 @@ pub(super) fn scan(
         let released = state == "failed"
             && delivery["failure_code"] == "funding_released_unsent"
             && delivery["resolution"] == "operator_released_unsent";
+        // 原付款投递被 Admin 判失败、或停在结果未知，之后由同一恢复记录撤销成交并在当前 fence 上
+        // 留下收口处置：退件已被消费、装备已取回，外部结果与资产去向都有只追加的事实说明。判据
+        // 各自绑定投递状态，状态一变（如被更正为已寄出）即失效；`sending` 从不放行（不变量 6）。
+        let admin_failed_closed =
+            state == "failed" && delivery["admin_failed_recovery_closed"] == true;
+        let unknown_closed =
+            state == "manual_reconcile" && delivery["manual_reconcile_recovery_closed"] == true;
         if !released
+            && !admin_failed_closed
+            && !unknown_closed
             && (matches!(state, "sending" | "manual_reconcile")
                 || (state == "failed" && !delivery["sending_at"].is_null()))
         {
@@ -109,7 +130,12 @@ pub(super) fn scan(
         // 收口处置说明去向），不是失败但资产不明的投递。
         let superseded =
             delivery["failure_code"] == "recovery_superseded" && delivery["sending_at"].is_null();
-        if state == "failed" && !superseded && !released && (credits != Some(0) || cod != Some(0)) {
+        if state == "failed"
+            && !superseded
+            && !released
+            && !admin_failed_closed
+            && (credits != Some(0) || cod != Some(0))
+        {
             blockers.push(
                 BlockerClass::Proof,
                 format!("delivery:{}:failed_assets_unproven", delivery["id"]),
@@ -195,6 +221,7 @@ mod tests {
             "resolution": null, "funded_uid": null, "obligation_kind": null,
             "carrier_credit": null, "obligation_business": null, "covered_amount": null,
             "return_take_credits": null, "return_take_cod": null,
+            "admin_failed_recovery_closed": false, "manual_reconcile_recovery_closed": false,
         });
         for (key, value) in fields.as_object().into_iter().flatten() {
             row[key] = value.clone();
@@ -378,5 +405,52 @@ mod tests {
             assert_eq!(liabilities, expected, "{rows:?} {account_protected}");
             assert_eq!(blockers, Vec::<String>::new());
         }
+    }
+
+    /// 原付款投递由恢复撤销收口：判据列为真且状态与之对应时不报结果未知与资产不明；列为真但
+    /// 状态不符（被更正为已寄出、仍在发送）或列为假时照报。
+    #[test]
+    fn recovery_closed_payment_delivery_is_not_unknown_only_in_its_own_state() {
+        let sent = |id: &str, status: &str, fields: Value| {
+            let mut delivery = row(
+                id,
+                json!({"status": status, "sending_at": "2026-01-01T00:00:00Z", "cod": 100}),
+            );
+            for (key, value) in fields.as_object().into_iter().flatten() {
+                delivery[key] = value.clone();
+            }
+            delivery
+        };
+        let admin = json!({"admin_failed_recovery_closed": true});
+        let unknown = json!({"manual_reconcile_recovery_closed": true});
+        let rows = [
+            sent("a_failed_closed", "failed", admin.clone()),
+            sent("b_failed_open", "failed", json!({})),
+            sent("c_failed_other_flag", "failed", unknown.clone()),
+            sent("d_manual_closed", "manual_reconcile", unknown.clone()),
+            sent("e_manual_open", "manual_reconcile", json!({})),
+            sent("f_manual_other_flag", "manual_reconcile", admin.clone()),
+            sent("g_sending_flagged", "sending", unknown),
+            sent("h_succeeded_flagged", "succeeded", admin),
+        ];
+        let (liabilities, blockers) = scanned(&rows, true);
+        assert_eq!(liabilities, 0);
+        let mut expected: Vec<String> = [
+            "b_failed_open:failed_assets_unproven",
+            "b_failed_open:outcome_unknown",
+            "c_failed_other_flag:failed_assets_unproven",
+            "c_failed_other_flag:outcome_unknown",
+            "e_manual_open:outcome_unknown",
+            "f_manual_other_flag:outcome_unknown",
+            "g_sending_flagged:outcome_unknown",
+        ]
+        .iter()
+        .map(|item| {
+            let (id, code) = item.split_once(':').expect("id:code");
+            format!("delivery:\"{id}\":{code}")
+        })
+        .collect();
+        expected.sort();
+        assert_eq!(blockers, expected);
     }
 }

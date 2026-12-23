@@ -35,7 +35,7 @@ use crate::support::fixtures::historic_policy;
 use crate::support::query_ext::{FetchExt, RunExt};
 
 /// isekai 下一场草稿接收场次；`intake_opens_at` 已到达即构成赛季边界，为空则只是普通的重挂目标。
-async fn insert_next_draft(
+pub(super) async fn insert_next_draft(
     pool: &PgPool,
     sequence: i64,
     intake_opens_at: Option<Timestamp>,
@@ -79,7 +79,10 @@ async fn insert_next_draft(
     auction
 }
 
-async fn claim_refund(store: &DatabaseStore, refund: Uuid) -> SettlementFulfillmentClaim {
+pub(super) async fn claim_refund(
+    store: &DatabaseStore,
+    refund: Uuid,
+) -> SettlementFulfillmentClaim {
     let now = Timestamp::now();
     SettlementFulfillmentStore::claim_due(
         store,
@@ -109,7 +112,7 @@ async fn refund_command(
 }
 
 /// 以同一 claim 提交一次外部退款资金转换。
-async fn attempt_refund(
+pub(super) async fn attempt_refund(
     store: &DatabaseStore,
     claim: &SettlementFulfillmentClaim,
     credential: Uuid,
@@ -119,7 +122,7 @@ async fn attempt_refund(
 }
 
 /// 断言消息里的结果标签（提交结果类型不提供 Debug）。
-fn label(outcome: &Result<SettlementInternalCommitOutcome, FundingError>) -> String {
+pub(super) fn label(outcome: &Result<SettlementInternalCommitOutcome, FundingError>) -> String {
     match outcome {
         Ok(SettlementInternalCommitOutcome::Committed) => "committed".to_owned(),
         Ok(SettlementInternalCommitOutcome::RolledBack(error)) => format!("rolled_back({error:?})"),
@@ -165,7 +168,10 @@ async fn allocations(pool: &PgPool, lot_id: Uuid) -> Vec<(String, i64)> {
 }
 
 /// 恢复记录的阶段、阻断码与放行时刻是否已写。
-async fn recovery_row(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>, bool) {
+pub(super) async fn recovery_row(
+    pool: &PgPool,
+    recovery_id: Uuid,
+) -> (String, Option<String>, bool) {
     sqlx::query_as(
         "SELECT stage, blocking_code, refund_released_at IS NOT NULL
          FROM public.settlement_recoveries WHERE id = $1",
@@ -200,7 +206,7 @@ async fn set_recovery(pool: &PgPool, recovery_id: Uuid, assignment: &'static str
 }
 
 /// 资金转换提交之后，经同一 claim 的 prepare 与 activate 把退款送进发送队列。
-async fn enqueue_refund(
+pub(super) async fn enqueue_refund(
     store: &DatabaseStore,
     claim: SettlementFulfillmentClaim,
     credential: Uuid,
