@@ -28,6 +28,8 @@ fn snapshot(action: DeliveryAdminAction) -> DeliveryAdminGuardSnapshot {
         mail_handed_over: false,
         recipient_renamed: false,
         recovery_retry_eligible: true,
+        external_quarantined: false,
+        recovery_owns_return: false,
     }
 }
 
@@ -439,4 +441,114 @@ fn handed_over_mail_intent_cannot_be_reactivated() {
     failed.settlement_eligible = None;
     failed.mail_handed_over = true;
     assert!(failed.evaluate().blockers.is_empty(), "终结动作不复活意图");
+}
+
+/// 领取类与恢复来源投递的成功只认系统证明：判成功被拒且映射为 Invalid；其余非发送投递（如入站
+/// 退回）与这些投递的判失败、对账重试不受影响。
+#[test]
+fn take_and_recovery_origin_deliveries_cannot_be_reconciled_as_succeeded() {
+    use DeliveryAdminAction::{ReconcileFailed, ReconcileRetry, ReconcileSucceeded};
+
+    let blocked = [
+        ("mail_intake", "take"),
+        ("settlement_recovery_action", "take"),
+        ("settlement_recovery_action", "return"),
+    ];
+    for (origin_kind, operation) in blocked {
+        let mut guard = snapshot(ReconcileSucceeded);
+        guard.origin_kind = origin_kind.to_owned();
+        guard.payload_operation = Some(operation.to_owned());
+        guard.settlement_eligible = None;
+        assert_eq!(
+            guard.evaluate().blockers,
+            vec![DeliveryAdminGuardBlocker::ReconcileSucceededRequiresProof],
+            "{origin_kind}/{operation}"
+        );
+        assert_eq!(guard.evaluate().result_metadata, serde_json::json!({}));
+        for action in [ReconcileFailed, ReconcileRetry] {
+            assert_eq!(guard.projected_blocker(action), None, "{origin_kind}/{operation}");
+        }
+    }
+    assert_eq!(
+        DeliveryAdminGuardBlocker::ReconcileSucceededRequiresProof.error(),
+        DeliveryAdminError::Invalid
+    );
+
+    // 恢复来源的发送沿用原有的发送阻断项，不重复给出第二个原因。
+    let mut guard = snapshot(ReconcileSucceeded);
+    guard.origin_kind = "settlement_recovery_action".to_owned();
+    assert_eq!(
+        guard.evaluate().blockers,
+        vec![DeliveryAdminGuardBlocker::ReconcileSucceededForSend]
+    );
+
+    let mut guard = snapshot(ReconcileSucceeded);
+    guard.origin_kind = "mail_intake".to_owned();
+    guard.payload_operation = Some("return".to_owned());
+    guard.settlement_eligible = None;
+    assert!(guard.evaluate().blockers.is_empty(), "入站退回仍可判成功");
+}
+
+/// 外部恢复核对凭 Sent 匹配隔离的投递：重试、对账重试与判失败都按 Sent 目击失败关闭，不限来源；
+/// 释放与判成功不读取该事实。
+#[test]
+fn externally_quarantined_delivery_blocks_retry_and_failure() {
+    use DeliveryAdminAction::{
+        ReconcileFailed, ReconcileRetry, ReconcileSucceeded, Release, RetryFailed,
+    };
+
+    for origin_kind in ["settlement", "consignment_notice"] {
+        for action in [RetryFailed, ReconcileRetry, ReconcileFailed] {
+            let mut guard = snapshot(action);
+            guard.origin_kind = origin_kind.to_owned();
+            assert_eq!(guard.projected_blocker(action), None, "{origin_kind}/{action:?}");
+            guard.external_quarantined = true;
+            assert_eq!(
+                guard.evaluate().blockers,
+                vec![DeliveryAdminGuardBlocker::SentSighted],
+                "{origin_kind}/{action:?}"
+            );
+        }
+    }
+    let mut guard = snapshot(Release);
+    guard.external_quarantined = true;
+    assert_eq!(guard.projected_blocker(Release), None);
+    let mut guard = snapshot(ReconcileSucceeded);
+    guard.external_quarantined = true;
+    assert_eq!(
+        guard.projected_blocker(ReconcileSucceeded),
+        Some(DeliveryAdminGuardBlocker::ReconcileSucceededForSend)
+    );
+}
+
+/// 恢复流程接管退件后原结算投递不能再被判失败，且先于 Sent 目击给出业务错误；其余动作不读取
+/// 该事实（重新激活由结算资格谓词单独拦截）。
+#[test]
+fn recovery_owned_return_blocks_reconcile_failed_first() {
+    use DeliveryAdminAction::{ReconcileFailed, ReconcileRetry, ReconcileSucceeded, RetryFailed};
+
+    let mut guard = snapshot(ReconcileFailed);
+    assert!(guard.evaluate().blockers.is_empty());
+    guard.recovery_owns_return = true;
+    guard.sent_reference_sighted = true;
+    let decision = guard.evaluate();
+    assert_eq!(
+        decision.blockers,
+        vec![
+            DeliveryAdminGuardBlocker::SettlementIneligible,
+            DeliveryAdminGuardBlocker::SentSighted
+        ]
+    );
+    assert_eq!(decision.blockers[0].error(), DeliveryAdminError::SettlementIneligible);
+    assert_eq!(decision.result_metadata, serde_json::json!({}));
+
+    for action in [RetryFailed, ReconcileRetry] {
+        let mut guard = snapshot(action);
+        guard.recovery_owns_return = true;
+        assert_eq!(guard.projected_blocker(action), None, "{action:?}");
+    }
+    let mut guard = snapshot(ReconcileSucceeded);
+    guard.recovery_owns_return = true;
+    guard.payload_operation = Some("return".to_owned());
+    assert_eq!(guard.projected_blocker(ReconcileSucceeded), None);
 }

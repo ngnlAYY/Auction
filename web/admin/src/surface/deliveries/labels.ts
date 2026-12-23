@@ -27,6 +27,8 @@ export function actionBlockerLabel(reason: AdminDeliveryActionBlocker): string {
       return t("delivery-action-blocked-sent-sighted");
     case "reconcile_succeeded_for_send":
       return t("delivery-reconcile-send-proof-required");
+    case "reconcile_succeeded_requires_proof":
+      return t("delivery-action-blocked-reconcile-proof-required");
     case "delivery_not_eligible":
       return t("delivery-action-blocked-ineligible");
     case "status_mismatch":

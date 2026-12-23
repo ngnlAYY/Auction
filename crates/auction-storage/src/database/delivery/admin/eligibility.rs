@@ -11,6 +11,8 @@ use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use crate::database::EXTERNAL_RECOVERY_PAYLOAD_QUARANTINE_FAILURE_CODE;
+use crate::database::EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE;
 use crate::database::RowField;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::delivery::scheduler::recipient::{binding_matches, key_reply_user};
@@ -109,8 +111,97 @@ pub(super) async fn read_guard(
         recovery_retry_eligible: reset_after_delivery_retry(transaction, delivery.id)
             .await?
             .eligible(),
+        external_quarantined: external_quarantined(transaction, delivery).await?,
+        recovery_owns_return: match settlement_obligation_id(
+            &delivery.origin_kind,
+            &delivery.origin_id,
+        ) {
+            Some(obligation_id) => recovery_owns_return(transaction, obligation_id).await?,
+            None => false,
+        },
     };
     Ok((guard, acknowledge))
+}
+
+/// 外部恢复核对凭 Sent 中的匹配邮件隔离的投递：失败码是两个隔离码之一，且存在同事务写入的隔离
+/// 事实。未找到唯一匹配的 `external_recovery_unresolved_send` 不写隔离事实，不在此列。
+///
+/// 隔离写入把失败码、`manual_reconcile` 与隔离事实放在同一事务；任何使投递离开该状态的动作都会
+/// 改写失败码，所以失败码仍在即表示当前 fence 仍是隔离结论。调用方在提交路径上已持有投递行锁。
+pub(super) async fn external_quarantined(
+    transaction: &mut Transaction<'_, Postgres>,
+    delivery: &DeliveryAdminSnapshot,
+) -> Result<bool, sqlx::Error> {
+    if !matches!(
+        delivery.failure_code.as_deref(),
+        Some(
+            EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE
+                | EXTERNAL_RECOVERY_PAYLOAD_QUARANTINE_FAILURE_CODE
+        )
+    ) {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public.delivery_external_quarantines WHERE delivery_id = $1)",
+    )
+    .bind(delivery.id)
+    .fetch_one(&mut **transaction)
+    .await
+}
+
+/// 结算来源投递的规范义务 UUID；其它来源或无法解析的来源没有可归属的恢复记录。
+fn settlement_obligation_id(origin_kind: &str, origin_id: &str) -> Option<Uuid> {
+    if origin_kind != "settlement" {
+        return None;
+    }
+    Uuid::parse_str(origin_id)
+        .ok()
+        .filter(|id| !id.is_nil() && id.hyphenated().to_string() == origin_id)
+}
+
+async fn recovery_owns_return(
+    transaction: &mut Transaction<'_, Postgres>,
+    obligation_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT ", recovery_owns_return_sql!("$1")))
+        .bind(obligation_id)
+        .fetch_one(&mut **transaction)
+        .await
+}
+
+/// Admin 判失败之前，在恢复记录行锁内判断恢复流程是否已接管本结算投递的义务被退回的邮件。
+///
+/// 保护不变量 2：退件入账（消费退件、置 `reclaiming`）与收回证明的写入方都先锁同一恢复记录，
+/// 所以判失败与退件入账在该行上串行；入账先提交时本事务因并发更新重试并读到接管事实，判失败先
+/// 提交时退件按“已判失败”的组合由恢复流程处理。调用方已取得资金锁前缀、尚未锁投递行，锁序与
+/// `lock_settlement_delivery_eligibility` 一致（恢复记录按 UUID 序，先于投递与履约）。非结算来源、
+/// 无法解析的来源或不存在的投递不加锁并返回假。
+pub(super) async fn lock_recovery_owned_return(
+    transaction: &mut Transaction<'_, Postgres>,
+    delivery_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let origin: Option<(String, String)> =
+        sqlx::query_as("SELECT origin_kind, origin_id FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .fetch_optional(&mut **transaction)
+            .await?;
+    let Some(obligation_id) = origin
+        .and_then(|(origin_kind, origin_id)| settlement_obligation_id(&origin_kind, &origin_id))
+    else {
+        return Ok(false);
+    };
+    sqlx::query(
+        r#"SELECT id
+           FROM public.settlement_recoveries
+           WHERE $1 IN (payment_obligation_id, equipment_obligation_id,
+                        seller_payout_obligation_id, buyer_refund_obligation_id)
+           ORDER BY id
+           FOR UPDATE"#,
+    )
+    .bind(obligation_id)
+    .execute(&mut **transaction)
+    .await?;
+    recovery_owns_return(transaction, obligation_id).await
 }
 
 async fn settlement_eligible(
@@ -135,11 +226,7 @@ async fn settlement_eligible(
     .bind(obligation_id)
     .fetch_optional(&mut **transaction)
     .await?;
-    let recovery_owns_return: bool =
-        sqlx::query_scalar(concat!("SELECT ", recovery_owns_return_sql!("$1")))
-            .bind(obligation_id)
-            .fetch_one(&mut **transaction)
-            .await?;
+    let recovery_owns_return = recovery_owns_return(transaction, obligation_id).await?;
     Ok(Some(current.is_none_or(|current| current == Some(delivery.id)) && !recovery_owns_return))
 }
 

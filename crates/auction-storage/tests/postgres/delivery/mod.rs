@@ -1,7 +1,7 @@
 //! 投递 outbox、载荷列、发送类别投影、Admin 列表的缺省与扩展投影、出站分类开关、玩家通知预检
 //! 退役、资产冲突排除（含结算正文变量形状）、发送围栏收口、现金围栏对证据拒绝原因的分类、围栏结论
 //! 经真实 Worker 运行时收口的贯通用例、邮件投稿 take 与回执并存时的闭合用例、提交后唤醒与
-//! 投递台对不存在投递的 NotFound 分类的 PostgreSQL 18 用例。
+//! 投递台对不存在投递的 NotFound 分类，以及投递台人工动作在恢复与领取边界上的守卫的 PostgreSQL 18 用例。
 
 mod account_notices;
 mod admin_not_found;
@@ -12,6 +12,7 @@ mod disposition_work;
 mod evidence_rejections;
 mod expired_metrics;
 mod fence;
+mod guard_recovery;
 mod intake_closure;
 mod mail_commit_wakeup;
 mod notice_conflicts;

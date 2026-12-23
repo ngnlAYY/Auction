@@ -3,8 +3,9 @@
 import { expect, test } from "bun:test";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 
-import { installAdminTranslation } from "../admin-locale-fixture";
+import { adminFtl, installAdminTranslation } from "../admin-locale-fixture";
 import {
+  actionBlockerLabel,
   DELIVERY_STATUS_VALUES,
   deliveryStatusBadgeClass,
   deliveryStatusLabel,
@@ -30,4 +31,18 @@ test("每个投递状态都有语气，失败为 danger、成功为 ok、待对�
   expect(deliveryStatusTone("sending")).toBe("info");
   expect(deliveryStatusTone("constructor")).toBe("neutral");
   expect(deliveryStatusBadgeClass("failed")).toBe("ui-badge ui-badge--danger");
+});
+
+test("领取类与恢复类判成功的阻断原因有独立文案键，五种语言齐全", () => {
+  cleanupAfterTest(installAdminTranslation((id) => `译:${id}`));
+  const key = "delivery-action-blocked-reconcile-proof-required";
+  expect(actionBlockerLabel("reconcile_succeeded_requires_proof")).toBe(`译:${key}`);
+  expect(actionBlockerLabel("reconcile_succeeded_for_send")).not.toBe(`译:${key}`);
+  for (const locale of ["en", "zh-CN", "zh-TW", "ja", "ko"]) {
+    const lines = adminFtl(locale).split("\n");
+    expect(
+      lines.some((line) => line.startsWith(`${key} = `)),
+      locale,
+    ).toBe(true);
+  }
 });

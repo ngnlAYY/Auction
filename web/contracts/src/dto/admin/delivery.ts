@@ -177,6 +177,7 @@ export const AdminDeliveryActionBlockerSchema = v.picklist([
   "stale_fencing_version",
   "sent_sighted",
   "reconcile_succeeded_for_send",
+  "reconcile_succeeded_requires_proof",
   "delivery_not_eligible",
   "status_mismatch",
   "quarantined_mail_action_not_allowed",

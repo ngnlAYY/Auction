@@ -750,7 +750,15 @@ auction-cli --config-dir /etc/auction db migrate --owner-secrets /etc/auction/ow
 
    `--apply` 在单事务内重新锁定投递并核对 fence：唯一匹配与无法唯一归属的投递都改为 `manual_reconcile`，分别追加 `delivery_external_quarantines` 与审计；不重发、不领取、不改写资金/结算。同 `scan_id` 重放幂等。
 
-4. 工具不能自动完成的部分人工核对：备份后已收取的附件与 COD 收款（读恢复库、诊断证据与游戏内领取记录）；缺失的已读入站邮件（按 MID、发件人、标题与时间核对投稿/回执/换绑）；缺失论坛楼层（按 `thread_id`/`post_id` 与 `forum recovery`、`pm list` 核对竞价、notify 与私信）。任何未知 Send 保持 `manual_reconcile`，只有原 Sent 详情精确证明或 `settlement confirm-sent` 才能收口，绝不自动重发。
+4. 工具不能自动完成的部分人工核对：备份后已收取的附件与 COD 收款（读恢复库、诊断证据与游戏内领取记录）；缺失的已读入站邮件（按 MID、发件人、标题与时间核对投稿/回执/换绑）；缺失论坛楼层（按 `thread_id`/`post_id` 与 `forum recovery`、`pm list` 核对竞价、notify 与私信）。任何未知 Send 保持 `manual_reconcile`，绝不自动重发。已进入发送阶段、结果未知的结算 Send（备份点已处于 `sending` 或写入未知，不会被步骤 3 隔离）仍只由原 Sent 详情精确证明或 `settlement confirm-sent` 收口。被步骤 3 凭 Sent 匹配隔离的投递（失败码 `external_recovery_sent_match`、`external_recovery_payload_match`）除外，它们目前没有系统出口：`settlement confirm-sent` 不接受这类行（它们没有发送围栏与写入未知事实），Admin“投递队列”也拒绝对它们重试或判失败（Sent 里已有匹配的邮件，重试会重复寄出）；保持人工核对状态，按回执与下面的查询列入清单，在游戏内核对后等待后续版本提供的确认出口，不要直接改数据库。无法唯一归属的投递（`external_recovery_unresolved_send`）在游戏内确认确实未寄出后，仍可在“投递队列”对账重试。
+
+   ```sql
+   SELECT d.id, d.failure_code, d.payload_world
+   FROM public.deliveries d
+   WHERE d.status = 'manual_reconcile'
+     AND d.failure_code IN ('external_recovery_sent_match', 'external_recovery_payload_match');
+   ```
+
 5. 确定恢复后先解除暂停（或等待到期），再启动对应 unit；通过 Admin“投递队列”“结算报表”复核，核对完成后才恢复之前停用的外部功能。
 
 ## 演练

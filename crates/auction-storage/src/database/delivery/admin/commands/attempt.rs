@@ -8,7 +8,8 @@ use auction_application::delivery::{
 use sqlx::{Postgres, Row};
 
 use super::super::eligibility::{
-    key_recipient_renamed, permanently_retired, settlement_fulfillment_state,
+    external_quarantined, key_recipient_renamed, lock_recovery_owned_return, permanently_retired,
+    settlement_fulfillment_state,
 };
 use super::super::mapping::{legacy_result_payload, stored_snapshot};
 use super::super::transaction::{DeliveryAdminTransactionError, PostgresDeliveryAdminTransaction};
@@ -88,6 +89,15 @@ pub(super) async fn execute_transaction(
     } else {
         None
     };
+    // 判失败在同一位置先锁恢复记录再读接管事实：恢复已接管退件时不写任何状态，错误与预览同为
+    // 结算资格不满足（不变量 2、4）。
+    let recovery_owns_return = command.action == DeliveryAdminAction::ReconcileFailed
+        && lock_recovery_owned_return(transaction.transaction_mut(), command.delivery_id)
+            .await
+            .map_err(DeliveryAdminTransactionError::Sqlx)?;
+    if recovery_owns_return {
+        return Err(DeliveryAdminError::SettlementIneligible.into());
+    }
     if funded.is_some() {
         return Err(DeliveryAdminError::Invalid.into());
     }
@@ -215,6 +225,10 @@ pub(super) async fn execute_transaction(
         mail_handed_over,
         recipient_renamed,
         recovery_retry_eligible,
+        external_quarantined: external_quarantined(transaction.transaction_mut(), &current)
+            .await
+            .map_err(DeliveryAdminTransactionError::Sqlx)?,
+        recovery_owns_return,
     };
     let decision = guard.evaluate();
     if let Some(blocker) = decision.blockers.first() {
@@ -296,6 +310,17 @@ pub(super) async fn execute_transaction(
         transaction.rollback().await?;
         return committed_command(pool, command).await;
     }
+    append_command_facts(&mut transaction, command, &result).await?;
+    transaction.commit().await?;
+    Ok(result)
+}
+
+/// 命令的审计与处置事实，与投递、履约和命令账本的改写同事务追加（不变量 3、8）。
+async fn append_command_facts(
+    transaction: &mut PostgresDeliveryAdminTransaction,
+    command: &DeliveryAdminCommand,
+    result: &DeliveryAdminResult,
+) -> Result<(), DeliveryAdminTransactionError> {
     let (audit_action, admin_action) = match command.action {
         DeliveryAdminAction::Release => (ADMIN_RELEASE, "release"),
         DeliveryAdminAction::RetryFailed => (ADMIN_RETRY_FAILED, "retry_failed"),
@@ -351,6 +376,5 @@ pub(super) async fn execute_transaction(
         .await
         .map_err(DeliveryAdminTransactionError::Sqlx)?;
     }
-    transaction.commit().await?;
-    Ok(result)
+    Ok(())
 }
