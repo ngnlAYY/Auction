@@ -149,7 +149,8 @@ pub(in crate::database::consignment::recovery) async fn current_generation(
 ///
 /// 覆盖同合同下的全部腿（原件、载体、`buyer_refund` 的 cash_refund、`seller_payout` 的 cash_payout）：
 /// 已起写（有 `delivery_send_attempts`）却没有 Sent MID 绑定，或投递已进入 `manual_reconcile`，都算未知。
-/// 已绑定 Sent MID 的派发结果已证，不算未知。
+/// 已绑定 Sent MID 的派发结果已证，不算未知。已作废的起写只换来重发资格，仍算未知，直到同一投递在
+/// 更高 fence 上取得 Sent 绑定（重发得证）才收口；作废而未重发、或重发仍未得证，都继续算未知。
 pub(in crate::database::consignment::recovery) async fn unknown_dispatch_open(
     connection: &mut PgConnection,
     position_id: Uuid,
@@ -165,10 +166,19 @@ pub(in crate::database::consignment::recovery) async fn unknown_dispatch_open(
                ON send_attempt.delivery_id = delivery.id
              WHERE contract.position_id = $1
                AND (delivery.status = 'manual_reconcile'
-                    OR (send_attempt.delivery_id IS NOT NULL AND NOT EXISTS (
-                        SELECT 1 FROM public.delivery_sent_bindings AS sent
-                        WHERE sent.delivery_id = send_attempt.delivery_id
-                          AND sent.fencing_version = send_attempt.fencing_version))))",
+                    OR (send_attempt.delivery_id IS NOT NULL
+                        AND NOT EXISTS (
+                            SELECT 1 FROM public.delivery_sent_bindings AS sent
+                            WHERE sent.delivery_id = send_attempt.delivery_id
+                              AND sent.fencing_version = send_attempt.fencing_version)
+                        AND NOT (EXISTS (
+                                SELECT 1 FROM public.consignment_dispatch_voids AS void
+                                WHERE void.delivery_id = send_attempt.delivery_id
+                                  AND void.fence = send_attempt.fencing_version)
+                            AND EXISTS (
+                                SELECT 1 FROM public.delivery_sent_bindings AS later
+                                WHERE later.delivery_id = send_attempt.delivery_id
+                                  AND later.fencing_version > send_attempt.fencing_version)))))",
     )
     .bind(position_id)
     .fetch_one(connection)
@@ -296,4 +306,22 @@ async fn bind_withdrawal_inner(
     // 锁序：调用方已持命令、卖家、实物与挂单锁，入口其后才取它自己的锁；刚登记的权利状态未变，不追加新版本。
     record_order_stage_change_in_tx(tx, contract_id.as_uuid(), input.now).await?;
     Ok(contract_id.as_uuid())
+}
+
+#[cfg(feature = "test-db")]
+impl crate::database::DatabaseStore {
+    /// “未知派发”判据的测试视图：给定 position 的任一合同下是否仍有结果未知的派发。
+    pub async fn test_unknown_dispatch_open(
+        &self,
+        position_id: Uuid,
+    ) -> Result<bool, auction_application::consignment::ConsignmentError> {
+        let mut connection = self
+            .postgres_pool()
+            .acquire()
+            .await
+            .map_err(|error| WriteError::from(error).into_application())?;
+        unknown_dispatch_open(&mut connection, position_id)
+            .await
+            .map_err(WriteError::into_application)
+    }
 }

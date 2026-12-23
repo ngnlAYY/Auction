@@ -16,7 +16,11 @@ use auction_application::consignment::{
 };
 use auction_application::core::ApplicationFuture;
 use auction_application::delivery::DeliverySendCredentialBinding;
-use auction_application::settlement::MailRuntimeBinding;
+use auction_application::settlement::{
+    InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
+    SettlementInternalEvidenceSnapshot,
+};
+use auction_domain::World;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use auction_time::Timestamp;
@@ -149,6 +153,32 @@ async fn prepared_cash(
     prepared
 }
 
+/// 形状任意的资金证据快照：只用来证明“执行阶段仍持有证据”这一分支零写。
+fn cash_snapshot() -> SettlementInternalEvidenceSnapshot {
+    let observed_at = Timestamp::UNIX_EPOCH;
+    SettlementInternalEvidenceSnapshot {
+        operation_id: Uuid::from_u128(0xe1),
+        purpose: InternalEvidencePurpose::ConsignmentCollection { delivery_id: DELIVERY, fence: 1 },
+        identity: MailAccountEvidenceBinding {
+            credential_id: Uuid::from_u128(0xc1),
+            credential_version: 1,
+            runtime: MailRuntimeBinding { generation: 1 },
+            authenticated_uid: "7001".to_owned(),
+            player_name: "FakeBot".to_owned(),
+            world: World::Main,
+            observed_at,
+            protocol_version: "fixture",
+            digest: [0; 32],
+        },
+        equipment: None,
+        main_cash: None,
+        sent_collection: None,
+        observed_from: observed_at,
+        expires_at: observed_at,
+        digest: [0; 32],
+    }
+}
+
 /// 让 3125364 成为写后才出现的新 Sent 邮件（列表里比它新的只有 3125366），并回放附 Credits 的 compose 暂存。
 fn reveal_cash_sent_on_write(server: &MailDouble) {
     server.set_fault(Some(Fault::WriteSucceeded));
@@ -268,8 +298,148 @@ async fn permit_for_another_delivery_writes_nothing() {
     let outcome =
         transport.execute_consignment_dispatch(prepared, permit(OTHER_DELIVERY, 1).await).await;
 
-    assert_eq!(outcome, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("permit_mismatch"));
     assert_eq!(server.write_requests(), 0, "许可不符零写入");
+}
+
+/// 不变量 4、6：能证明没有任何写信页请求发出的分支才是“未写信”，原因码是固定词，零 POST。
+#[tokio::test]
+async fn failures_before_any_compose_write_are_not_written() {
+    let server = MailDouble::start().await.expect("loopback server");
+    let transport = transport(&server, Duration::from_secs(5));
+
+    // 许可凭据与准备会话不符（配置 Cookie 没有持久凭据身份）。
+    let prepared = transport.prepare_consignment_dispatch(captured_mail()).await.expect("准备");
+    let service = DispatchService::new(Arc::new(FirstStart));
+    let attempt = AttemptKey { delivery_id: DELIVERY, fence: 1 };
+    let bound = Some(DeliverySendCredentialBinding {
+        credential_id: Uuid::from_u128(0xc1),
+        credential_version: 1,
+        runtime_generation: 1,
+    });
+    let WriteStart::FirstCommitted { permit: foreign, .. } =
+        service.mark_write_started(attempt, Uuid::new_v4(), bound).await.expect("夹具起写")
+    else {
+        panic!("夹具必须给出首次许可");
+    };
+    let outcome = transport.execute_consignment_dispatch(prepared, foreign).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("permit_credential_mismatch"));
+
+    // 现金证据没有交给起写核对。
+    let mut prepared = prepared_cash(&transport, 49_000).await;
+    prepared.cash_evidence = Some(cash_snapshot());
+    let outcome = transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("cash_evidence_not_consumed"));
+
+    // 账号忙：写信页读取命中战斗页，请求没有越过发出边界。
+    let prepared = transport.prepare_consignment_dispatch(captured_mail()).await.expect("准备");
+    server.set_fault(Some(Fault::AccountBusy));
+    let outcome = transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("account_busy"));
+
+    assert_eq!(server.write_requests(), 0, "以上分支都不得发出任何写请求");
+
+    // 初始写信页不可解析：预检未通过，发生在装备准备与任何 POST 之前（账号忙之后换一个替身，避开冷却）。
+    let server = MailDouble::start().await.expect("loopback server");
+    let transport = self::transport(&server, Duration::from_secs(5));
+    let prepared = transport.prepare_consignment_dispatch(captured_mail()).await.expect("准备");
+    server.set_fault(Some(Fault::ProtocolDrift));
+    let outcome = transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("compose_preflight_unproven"));
+
+    assert_eq!(server.write_requests(), 0);
+
+    // 装备准备阶段失败（替身没有该装备的库存页）：写信页零写。取出仓库 / 解锁 POST 发出后的失败
+    // （`armory_phase_failed`）需要库存页语料，回环替身没有获准的语料，只由下面的守卫单测覆盖。
+    let server = MailDouble::start().await.expect("loopback server");
+    let transport = self::transport(&server, Duration::from_secs(5));
+    let with_equipment =
+        ConsignmentDispatchMail { equipment_ids: vec!["42".to_owned()], ..captured_mail() };
+    let prepared = transport.prepare_consignment_dispatch(with_equipment).await.expect("准备");
+    server.set_fault(Some(Fault::WriteSucceeded));
+    let before = server.requests().len();
+    let outcome = transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    // 替身没有库存页语料：Armory 库存读取得到 501，失败发生在装备准备阶段、任何 POST 之前。
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("remote_temporary"));
+    let requests = server.requests();
+    assert!(
+        requests[before..].iter().any(|request| request.contains("ss=am&screen=organize")),
+        "必须走到装备准备阶段的库存读取：{:?}",
+        &requests[before..]
+    );
+    assert!(requests[before..].iter().all(|request| request.starts_with("GET ")), "{requests:?}");
+
+    assert_eq!(server.write_requests(), 0, "装备准备失败不得发出任何写请求");
+}
+
+/// 反例（不变量 4）：写请求一旦发出，或远端明确拒绝收件人，都不是零写证明。
+#[tokio::test]
+async fn failures_after_a_compose_write_stay_unknown() {
+    // 附件暂存 POST 超时。
+    let server = MailDouble::start().await.expect("loopback server");
+    let slow = transport(&server, Duration::from_millis(500));
+    let prepared = prepared_cash(&slow, 49_000).await;
+    server.set_fault(Some(Fault::SlowWriteSucceeded(Duration::from_secs(2))));
+    server.stage_credits_on_attach();
+    let outcome = slow.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(server.write_requests(), 1, "暂存超时后不再写");
+
+    // 收件人不存在：拒绝提示出现在发送 POST 的回应里。
+    let server = MailDouble::start().await.expect("loopback server");
+    let transport = transport(&server, Duration::from_secs(5));
+    let prepared = transport.prepare_consignment_dispatch(captured_mail()).await.expect("准备");
+    server.set_fault(Some(Fault::MissingRecipient));
+    let outcome = transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(server.write_requests(), 1);
+}
+
+/// 守卫：零写判定只认“没有越过发出边界”与装备准备阶段的三种操作；其余已起写的错误一律不是零写。
+#[test]
+fn only_unsent_requests_and_the_armory_phase_count_as_not_written() {
+    use crate::clients::mooglemail::{
+        MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation,
+    };
+
+    let world = MoogleMailWorld::Main;
+    let unknown = MoogleMailErrorCategory::WriteUnknown;
+    for operation in [
+        MoogleMailOperation::Inventory,
+        MoogleMailOperation::EquipmentUnstore,
+        MoogleMailOperation::EquipmentUnlock,
+    ] {
+        let error = MoogleMailError::after_write(operation, world, unknown);
+        assert_eq!(super::not_written_code(&error), Some("armory_phase_failed"));
+    }
+    // 反例取操作闭集里其余全部操作：刷新写信页（Compose）、暂存（AttachAdd、AttachCod）、发送与发后
+    // Sent 证明等一旦越过发出边界都不是零写；闭集新增操作时默认落在这一侧。
+    let armory = [
+        MoogleMailOperation::Inventory,
+        MoogleMailOperation::EquipmentUnstore,
+        MoogleMailOperation::EquipmentUnlock,
+    ];
+    for operation in MoogleMailOperation::ALL {
+        if armory.contains(&operation) {
+            continue;
+        }
+        let error = MoogleMailError::after_write(operation, world, unknown);
+        assert_eq!(super::not_written_code(&error), None, "{operation:?}");
+        // 同一操作在发出之前失败：原因码取错误分类。
+        let unsent =
+            MoogleMailError::transient(operation, world, MoogleMailErrorCategory::AccountBusy);
+        assert_eq!(super::not_written_code(&unsent), Some("account_busy"));
+    }
+    for operation in [
+        MoogleMailOperation::Compose,
+        MoogleMailOperation::AttachAdd,
+        MoogleMailOperation::AttachCod,
+        MoogleMailOperation::Send,
+        MoogleMailOperation::Sent,
+        MoogleMailOperation::SentDetail,
+    ] {
+        assert!(!armory.contains(&operation), "{operation:?} 不属于装备准备阶段");
+    }
 }
 
 #[test]
@@ -425,7 +595,7 @@ async fn dispatch_budgets_stay_below_60s_lease_and_deadline_bounds_prepare_and_s
     );
     assert_eq!(server.write_requests(), 0);
 
-    // 反例 2：准备完成但发送前截止已到期，持许可也不写入并按 Unknown 收口。
+    // 反例 2：准备完成但发送前截止已到期，持许可也不写入，按“未写信”收口。
     let expire_before_send = Instant::now() + Duration::from_millis(800);
     let prepared = mail_transport
         .prepare_consignment_dispatch_until(captured_mail(), expire_before_send)
@@ -434,7 +604,7 @@ async fn dispatch_budgets_stay_below_60s_lease_and_deadline_bounds_prepare_and_s
     tokio::time::sleep_until(expire_before_send + Duration::from_millis(20)).await;
     let outcome =
         mail_transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
-    assert_eq!(outcome, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(outcome, ConsignmentDispatchOutcome::NotWritten("send_deadline_expired"));
     assert_eq!(server.write_requests(), 0, "截止已过不再发起 POST");
 
     // 反例 3：发送超时按 Unknown 收口且只写一次。

@@ -1,7 +1,8 @@
 //! 撤回与重列的“未知派发”判据：只有已起写（有 `delivery_send_attempts`）而没有 Sent 绑定的派发才算未知。
 //!
 //! 保护的不变量：4（外部结果未知不放行相反外写）、6（失败关闭）。确定没有起写的失败派发
-//! 一定没有发出，不阻断撤回与重列。
+//! 一定没有发出，不阻断撤回与重列。已起写后被作废（系统证明未写信）而尚未重发的原件派发只换来重发资格，
+//! 不算原件在库，同样阻断。
 
 use auction_application::consignment::{
     ConsignmentError, CustodyControlStore, CustodyRelistStore, DepositBusinessRejection,
@@ -10,12 +11,14 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_domain::consignment::ListingVersion;
 
-use super::super::super::contracts::fixture::OBLIGATION_3;
+use super::super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_3};
 use super::super::super::deposit::support::{LISTING, succeeds};
 use super::super::super::ledger136::fixture::{
-    PURCHASED_AT, REFUND_ATTEMPT, REFUND_DELIVERY, REFUND_ROUND, round_sql,
+    PAY_ATTEMPT, PAY_DELIVERY, PAY_ROUND, PURCHASED_AT, REFUND_ATTEMPT, REFUND_DELIVERY,
+    REFUND_ROUND, round_sql,
 };
-use super::{Closure, World, command_id, id, seller, unknown_refund_sql};
+use super::{Closure, World, closure_sql, command_id, id, seller, unknown_refund_sql};
+use crate::support::query_ext::FetchExt;
 
 /// 买家退款腿：投递已失败、从未起写（没有 `delivery_send_attempts` 与资产腿尝试），也没有 Sent 绑定。
 fn failed_unstarted_refund_sql() -> String {
@@ -110,4 +113,84 @@ async fn postgres_failed_started_dispatch_without_evidence_still_blocks_withdraw
     );
     assert_eq!((relisting.position().await, relisting.listing().await), before);
     assert_eq!(relisting.generations().await.len(), 1);
+}
+
+/// 原件腿的首派已起写、随后被系统作废（零写证明）、尚未重发：与生产写序同形——投递在该 fence 的 `sending`
+/// 上插入作废事实（库内守卫要求），再退回 `pending`。
+fn voided_original_sql() -> String {
+    let command = format!("c71{}", &PAY_DELIVERY[3..]);
+    format!(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+             status, fencing_version, attempt_count, lease_token, lease_expires_at, claimed_at,
+             created_at, updated_at)
+         VALUES ('{PAY_DELIVERY}', '{command}', decode(repeat('c1', 32), 'hex'), 'settlement',
+                 '{OBLIGATION_1}', 'FakeSellerTwo', '{{}}'::jsonb, 'sending', 1, 1,
+                 gen_random_uuid(), clock_timestamp() + interval '5 minutes', '{PURCHASED_AT}',
+                 '{PURCHASED_AT}', '{PURCHASED_AT}');
+         INSERT INTO public.delivery_send_attempts
+            (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
+             expectation)
+         VALUES ('{PAY_DELIVERY}', 1, '{command}', decode(repeat('c2', 32), 'hex'), 'main',
+                 '{PURCHASED_AT}',
+                 jsonb_build_object('world_id', 'main', 'recipient', 'FakeSellerTwo',
+                     'subject', 'fake', 'body_digest',
+                     (SELECT jsonb_agg(0) FROM generate_series(1, 32)), 'credits', 0,
+                     'cod', 0, 'equipment_ids', '[]'::jsonb, 'credential', 'null'::jsonb));"
+    ) + &round_sql(PAY_ROUND, PAY_DELIVERY, OBLIGATION_1, PAY_ATTEMPT, "original")
+        + &format!(
+            "INSERT INTO public.consignment_dispatch_voids
+                (attempt_id, delivery_id, fence, basis, basis_code, actor_type, actor_id, reason,
+                 command_id, request_digest, voided_at)
+             VALUES ('{PAY_ATTEMPT}', '{PAY_DELIVERY}', 1, 'executor_no_write',
+                     'compose_preflight_unproven', 'worker', 'consignment-dispatch', NULL,
+                     gen_random_uuid(), decode(repeat('ab', 32), 'hex'), '{PURCHASED_AT}');
+             UPDATE public.deliveries
+             SET status = 'pending', lease_token = NULL, lease_expires_at = NULL
+             WHERE id = '{PAY_DELIVERY}';"
+        )
+}
+
+/// 反例（不变量 4、6）：原件腿的起写被作废而尚未重发，只换来同一封信的重发资格——库内“原件在库”判定仍为
+/// 假，Sale 即使随后封闭，撤回与重列仍被拒，零痕迹。作废不是“原件在库”的证明。
+#[tokio::test]
+async fn postgres_voided_unresent_original_dispatch_still_blocks_withdrawal_and_relist() {
+    for relisting in [false, true] {
+        let world = World::sold(Closure::None).await;
+        // 原件派发在封闭之前发生：已封闭的 Sale 不得再登记原件尝试。
+        succeeds(&world.owner, &voided_original_sql()).await;
+        succeeds(&world.owner, &closure_sql("cancelled_unpaid")).await;
+        let (voids, original_back): (i64, bool) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM public.consignment_dispatch_voids),
+                    public.c7_sale_original_back($1)",
+        )
+        .bind(id(CONTRACT))
+        .one(&world.owner, "作废与原件在库判定")
+        .await;
+        assert_eq!((voids, original_back), (1, false));
+
+        let before = (world.position().await, world.listing().await);
+        // 两条命令都停在“当前代的 Sale 原件不在库”：没有可再售的上代，也不能追加撤回代。
+        if relisting {
+            let refused = world.deposit.relist(relist(6, 0x66)).await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
+                ),
+                "{refused:?}"
+            );
+        } else {
+            let refused = world.deposit.request_withdrawal(withdraw(5, 0x65)).await;
+            assert!(
+                matches!(
+                    refused,
+                    Err(ConsignmentError::Deposit(DepositBusinessRejection::EquipmentCommitted))
+                ),
+                "{refused:?}"
+            );
+        }
+        assert_eq!((world.position().await, world.listing().await), before);
+        assert_eq!(world.generations().await.len(), 1);
+    }
 }

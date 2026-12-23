@@ -33,6 +33,21 @@ impl DispatchWorkSource for Claimed {
     fn lease_round<'a>(&'a self, work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
         Box::pin(lease_round(&self.store, work))
     }
+
+    fn defer<'a>(
+        &'a self,
+        work: &'a DispatchWork,
+        code: &'static str,
+        penalize: bool,
+    ) -> ConsignmentFuture<'a, bool> {
+        Box::pin(self.store.defer_dispatch_obligation(
+            work.obligation_id,
+            work.claim_token,
+            work.claim_fencing,
+            code,
+            penalize,
+        ))
+    }
 }
 
 fn executor(

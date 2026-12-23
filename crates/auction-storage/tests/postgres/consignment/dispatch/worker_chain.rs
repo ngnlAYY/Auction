@@ -58,6 +58,21 @@ impl DispatchWorkSource for Chain {
     fn lease_round<'a>(&'a self, work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
         Box::pin(lease_round(&self.store, work))
     }
+
+    fn defer<'a>(
+        &'a self,
+        work: &'a DispatchWork,
+        code: &'static str,
+        penalize: bool,
+    ) -> ConsignmentFuture<'a, bool> {
+        Box::pin(self.store.defer_dispatch_obligation(
+            work.obligation_id,
+            work.claim_token,
+            work.claim_fencing,
+            code,
+            penalize,
+        ))
+    }
 }
 
 /// 与 Worker 装配根同一委托：未备好的补寄按处置的轮 ID 交存储备好。

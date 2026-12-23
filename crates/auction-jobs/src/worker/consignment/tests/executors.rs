@@ -44,6 +44,15 @@ impl DispatchWorkSource for Sources {
     fn lease_round<'a>(&'a self, _work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
         panic!("没有领取就不应衔接")
     }
+
+    fn defer<'a>(
+        &'a self,
+        _work: &'a DispatchWork,
+        _code: &'static str,
+        _penalize: bool,
+    ) -> ConsignmentFuture<'a, bool> {
+        panic!("没有领取就不应退避")
+    }
 }
 
 impl RedispatchWorkSource for Sources {
@@ -278,8 +287,19 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         }
     }
 
-    struct OneDispatchSource;
+    /// 记下每次释放与退避的 `(原因码, 是否计退避)`。
+    struct OneDispatchSource(Arc<Mutex<Vec<(&'static str, bool)>>>);
     impl DispatchWorkSource for OneDispatchSource {
+        fn defer<'a>(
+            &'a self,
+            _: &'a DispatchWork,
+            code: &'static str,
+            penalize: bool,
+        ) -> ConsignmentFuture<'a, bool> {
+            self.0.lock().expect("锁").push((code, penalize));
+            Box::pin(async { Ok(true) })
+        }
+
         fn claim_next(&self, _: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
             Box::pin(async {
                 Ok(Some(DispatchWork {
@@ -396,8 +416,9 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         prepare_delay: Duration::from_millis(80),
         execute_calls: AtomicUsize::new(0),
     });
+    let defers = Arc::new(Mutex::new(Vec::new()));
     let dispatch_rt = ConsignmentDispatchRuntime {
-        work: Arc::new(OneDispatchSource),
+        work: Arc::new(OneDispatchSource(defers.clone())),
         service: Arc::new(DispatchService::new(Arc::new(FirstDispatchStore))),
         transport: slow_transport.clone(),
         lease_duration: Duration::from_millis(40),
@@ -406,6 +427,8 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
     let round = dispatch_rt.run_once_with_lifecycle(&lifecycle).await.expect("ok");
     assert_eq!(round, crate::worker::consignment::DispatchRound::Deferred);
     assert_eq!(slow_transport.execute_calls.load(Ordering::SeqCst), 0);
+    // 起写前的失败释放履约 claim 并计退避。
+    assert_eq!(*defers.lock().expect("锁"), [("dispatch_not_ready", true)]);
 
     // 2. 派发在停机 enter_critical 返回 false 时不进围栏；放行后进入关键写并在结束时 complete。
     let fast_transport = Arc::new(SlowDispatchTransport {
@@ -420,6 +443,8 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
     let gated = dispatch_fast.run_once_with_lifecycle(&lifecycle).await.expect("ok");
     assert_eq!(gated, crate::worker::consignment::DispatchRound::Deferred);
     assert_eq!(fast_transport.execute_calls.load(Ordering::SeqCst), 0);
+    // 停机让出只释放，不计退避。
+    assert_eq!(defers.lock().expect("锁").last(), Some(&("dispatch_shutdown", false)));
 
     port.allow.store(true, Ordering::SeqCst);
     let sent = dispatch_fast.run_once_with_lifecycle(&lifecycle).await.expect("ok");
@@ -427,6 +452,8 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
     assert_eq!(fast_transport.execute_calls.load(Ordering::SeqCst), 1);
     assert_eq!(port.entered.load(Ordering::SeqCst), 1);
     assert_eq!(port.completed.load(Ordering::SeqCst), 1);
+    // 反例：起写已提交之后（结果未知）不释放、不退避。
+    assert_eq!(defers.lock().expect("锁").len(), 2);
 
     // 3. ReturnTake 同理受 enter_critical 与租约扣余量约束。
     struct OneTakeSource;

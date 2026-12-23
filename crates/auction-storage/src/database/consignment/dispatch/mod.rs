@@ -1,6 +1,7 @@
 //! 寄售派发轮次、尝试、证据与首派的存储适配。
 //!
-//! 实现 `auction_application::consignment::DispatchStore` 的五个写操作（含买家确领原件 `prove_handoff`），以及 [`DispatchWorkRepository`] 对
+//! 实现 `auction_application::consignment::DispatchStore` 的写操作（含买家确领原件 `prove_handoff` 与
+//! 系统证明未写信的起写作废 `void_attempt`），以及 [`DispatchWorkRepository`] 对
 //! `DispatchWorkStore` 的派发 / 补寄工作来源（领取、发送请求读口、补寄待办读口、补寄新轮投递备好），
 //! 并提供购买事务内的首轮原语
 //! [`create_first_round_in_tx`]。尝试与 Sent MID 绑定复用拍卖的 `delivery_send_attempts` /
@@ -28,13 +29,14 @@ mod send_request;
 mod sent_binding;
 #[cfg(feature = "test-db")]
 mod test_access;
+mod void;
 mod withdrawal_round;
 mod work_repository;
 
 use auction_application::consignment::{
     AttemptReceipt, AuthorizeDispatch, ConsignmentFuture, DispatchStore, EvidenceReceipt,
     HandoffReceipt, MarkWriteStarted, ProveHandoff, RecordEvidence, RoundReceipt, StartAttempt,
-    WriteStartOutcome,
+    VoidAttempt, VoidReceipt, WriteStartOutcome,
 };
 use auction_application::settlement::SettlementInternalEvidenceSnapshot;
 
@@ -44,6 +46,13 @@ pub use downstream_round::{
     PreparedDownstreamRound,
 };
 pub(crate) use first_dispatch::create_first_round_in_tx;
+#[expect(
+    unused_imports,
+    reason = "存量闸门常量、草稿丢弃作废入口及其结论类型的调用方（只读补证、邮箱维护）在同一发布的后续批次接入"
+)]
+pub(crate) use void::{
+    ComposeDiscardRecord, DISPATCH_VOID_SCHEMA_VERSION, void_after_compose_discard,
+};
 pub(crate) use withdrawal_round::create_withdrawal_round_in_tx;
 pub use work_repository::DispatchWorkRepository;
 
@@ -129,6 +138,10 @@ impl DispatchStore for DatabaseStore {
             .map_err(WriteError::into_application)?
             .into_result()
         })
+    }
+
+    fn void_attempt(&self, command: VoidAttempt) -> ConsignmentFuture<'_, VoidReceipt> {
+        Box::pin(void::void_attempt(self, command))
     }
 }
 

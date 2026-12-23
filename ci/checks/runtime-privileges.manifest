@@ -38,6 +38,7 @@ consignment_deposit_reservations INSERT,UPDATE(last_command_id|reason|retired_at
 consignment_dispatch_attempts INSERT
 consignment_dispatch_evidence INSERT
 consignment_dispatch_rounds INSERT
+consignment_dispatch_voids INSERT
 consignment_disposition_generations INSERT
 consignment_equipment_claims INSERT,UPDATE(changed_at|last_fact_id|position_id|reservation_id|revision)
 consignment_equipment_handoffs INSERT

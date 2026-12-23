@@ -13,7 +13,7 @@ use auction_domain::consignment::dispatch::{
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    CertifyCodFacts, CollectedEvidence, DepositActor, DispatchOperation,
+    CertifyCodFacts, CollectedEvidence, DepositActor, DispatchOperation, VoidBasis,
 };
 use crate::ports::core::RequestHash;
 use crate::ports::delivery::DeliverySendCredentialBinding;
@@ -198,4 +198,26 @@ pub(super) fn certify_cod(
     let mut key = facts.payment_obligation_id.as_bytes().to_vec();
     key.extend_from_slice(facts.original_delivery_id.as_bytes());
     (named_system_command_id(CERTIFY_COD, &key), encoding.request_hash())
+}
+
+/// 作废的操作名。不在 `DispatchOperation` 闭集内、也不进寄售命令账本：幂等由作废表自带的
+/// `command_id` 唯一与 `request_digest` 承担。
+const VOID_DISPATCH_ATTEMPT: &str = "void_dispatch_attempt";
+
+/// `void_attempt`：业务键为尝试键（投递加 fence）加依据的稳定名；目标为尝试 ID，摘要含尝试 ID、依据与
+/// 原因码。租约 token 只是准入条件，不进摘要：提交结果未知后的同 ID 重试必须是同一请求（不变量 1）。
+pub(super) fn void_attempt(
+    attempt: &AttemptKey,
+    basis: VoidBasis,
+    basis_code: &str,
+) -> (CommandId, RequestHash) {
+    let attempt_id = dispatch_attempt_id(attempt);
+    let mut encoding =
+        CommandEncoding::service(VOID_DISPATCH_ATTEMPT, DepositActor::Worker.kind(), attempt_id);
+    encoding.uuid(attempt_id);
+    encoding.text(basis.as_str());
+    encoding.text(basis_code);
+    let mut key = attempt_key_bytes(attempt);
+    write_text(&mut key, basis.as_str());
+    (named_system_command_id(VOID_DISPATCH_ATTEMPT, &key), encoding.request_hash())
 }

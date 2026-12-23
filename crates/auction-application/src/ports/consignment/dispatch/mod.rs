@@ -14,8 +14,10 @@ pub use collection::{
     PendingCollection,
 };
 pub use commands::{
-    AttemptReceipt, AuthorizeDispatch, DispatchOperation, EvidenceReceipt, HandoffReceipt,
-    MarkWriteStarted, ProveHandoff, RecordEvidence, RoundReceipt, StartAttempt,
+    AttemptReceipt, AuthorizeDispatch, COMPOSE_DISCARD_VOID_GRACE_SECONDS, DispatchOperation,
+    EvidenceReceipt, HandoffReceipt, MarkWriteStarted, ProveHandoff, RecordEvidence, RoundReceipt,
+    StartAttempt, VOID_ESCALATION_COUNT, VOID_RETRY_FLOOR_SECONDS, VoidAttempt, VoidBasis,
+    VoidReceipt,
 };
 pub use content::{
     DownstreamDispatchContentSource, DownstreamDispatchRequest, FirstDispatchContent,

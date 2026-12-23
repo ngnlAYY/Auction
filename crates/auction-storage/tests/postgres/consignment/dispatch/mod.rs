@@ -4,6 +4,7 @@
 pub(in crate::consignment) mod carrier_funding;
 mod cash_gate;
 pub(in crate::consignment) mod cash_rounds;
+mod defer;
 mod evidence;
 mod executor;
 mod expired_sweep;
@@ -19,6 +20,7 @@ mod redispatch;
 mod redispatch_source;
 mod round_lease;
 mod sent_close;
+mod void;
 mod withdrawal_dispatch;
 mod work_claim;
 pub(in crate::consignment) mod worker_chain;
