@@ -16,6 +16,7 @@ use super::super::recovery::sale_recovery::refund_call::{
     PAYOUT_ATTEMPT, PAYOUT_DELIVERY, PAYOUT_MID, PAYOUT_ROUND, allocation, closures, funded_sale,
 };
 use super::super::recovery::{PROOF, command_ids, proof_sql};
+use super::super::state_exits::refund_gate::original_return_intake_sql;
 use super::{command, count, ledger_of, rejection, resolve_input, service};
 
 pub(super) fn contract() -> Uuid {
@@ -26,10 +27,12 @@ pub(super) fn proof() -> Uuid {
     Uuid::parse_str(PROOF).expect("证据")
 }
 
-/// 已收款成交加一份属于该合同 position 的灭失证据；返回库、维护池与运行账号门面。
+/// 已收款成交、原件已被退回并接管（未取回），加一份属于该合同 position 的灭失证据；返回库、维护池与
+/// 运行账号门面。没有退件接管记录的已寄出原件过不了原件腿门，见 `state_exits::refund_gate`。
 pub(super) async fn paid_sale_with_loss_proof()
 -> (crate::support::TestDatabase, PgPool, DatabaseStore) {
     let (database, pool, store) = funded_sale().await;
+    succeeds(&pool, &original_return_intake_sql()).await;
     let commands = command_ids(&pool, 1).await;
     succeeds(&pool, &proof_sql(PROOF, "fake-observation-1", &commands[0])).await;
     drop(store);

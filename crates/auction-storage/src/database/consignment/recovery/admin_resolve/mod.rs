@@ -4,11 +4,14 @@
 //! 共用资金写端（`refund` / `entitlement`），`cancel_unpaid` 调未付取消的封闭写端（`unpaid`），补寄只排队新轮
 //! （`redispatch`）。资金类动作的核证据、资金写入、封闭事实、处置记录、订单阶段事件与回执在**同一个**顶层事务里
 //! 完成（不变量 3）；资金原语的确定性失败只回滚到保存点再把拒绝写入账本，暂时性失败整笔回滚。
+//! 退款类动作先过原件腿门（`original_gate`）；`refund_returned` 还在同一事务把挂单转为
+//! `held_off_market/paid_returned`。
 //! 每个写操作先取命令锁与卖家 / 规范实物会话锁，再开 Serializable 顶层事务；序列化冲突有界重试，
 //! 提交结果未知时以同一命令 ID 重放读取原回执。
 
 mod entitlement;
 mod ledger;
+mod original_gate;
 mod recheck;
 mod redispatch;
 mod refund;
@@ -81,6 +84,7 @@ async fn record_resolution(
 }
 
 /// 把成功回执正文还原为应用回执；形状错误说明账本被改坏，失败关闭。
+/// 只读必有字段：`refund_returned` 回执多出的 `listing_change` 不影响解析，旧回执照旧回放。
 fn resolve_receipt(command_id: Uuid, body: &Value) -> Result<OrderResolveReceipt, WriteError> {
     let command_id = CommandId::from_uuid(command_id);
     let contract_id = body_uuid(body, "contract_id")?;
@@ -160,12 +164,19 @@ async fn gate(
     })
 }
 
-/// 资金类动作的落账尾段：订单阶段事件（读到同事务内已写的资金事实）、处置记录与成功回执。
-async fn finish(
+/// 资金类动作已记账的处置：订单阶段事件之后的合同版本、处置记录 ID 与记账时刻。
+struct Recorded {
+    version: u64,
+    resolution_id: Uuid,
+    now: Timestamp,
+}
+
+/// 落账第一步：订单阶段事件（读到同事务内已写的资金事实）与处置记录。
+async fn record(
     connection: &mut PgConnection,
     ledger: &OrderLedger<'_>,
     command: &ResolveOrderCommand,
-) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
+) -> Result<Recorded, WriteError> {
     let now = database_now(connection).await?;
     // 阶段变了：事件、权利刷新与处置同事务（不变量 3），两者读到的都是本事务已写的事实。
     record_order_stage_change_in_tx(connection, command.contract_id, now).await?;
@@ -179,19 +190,38 @@ async fn finish(
         now,
     )
     .await?;
-    let body = insert_success(
-        connection,
-        ledger,
-        200,
-        "resolution_recorded",
-        json!({
-            "contract_version": version,
-            "action": command.action.as_str(),
-            "resolution_id": resolution_id,
-        }),
-    )
-    .await?;
-    Ok(DepositStep::Done(resolve_receipt(ledger.command_id, &body)?))
+    Ok(Recorded { version, resolution_id, now })
+}
+
+/// 落账第二步：成功回执。`listing_change` 只在本命令随后还要改挂单时给出（`refund_returned`）：
+/// 挂单事件对命令行的外键不可延迟，回执必须先于事件；提交前的事件核对按它绑定挂单的新版本。
+async fn write_receipt(
+    connection: &mut PgConnection,
+    ledger: &OrderLedger<'_>,
+    command: &ResolveOrderCommand,
+    recorded: &Recorded,
+    listing_change: Option<Value>,
+) -> Result<OrderResolveReceipt, WriteError> {
+    let mut fields = json!({
+        "contract_version": recorded.version,
+        "action": command.action.as_str(),
+        "resolution_id": recorded.resolution_id,
+    });
+    if let Some(change) = listing_change {
+        fields["listing_change"] = change;
+    }
+    let body = insert_success(connection, ledger, 200, "resolution_recorded", fields).await?;
+    resolve_receipt(ledger.command_id, &body)
+}
+
+/// 资金类动作的落账尾段：订单阶段事件、处置记录与成功回执。
+async fn finish(
+    connection: &mut PgConnection,
+    ledger: &OrderLedger<'_>,
+    command: &ResolveOrderCommand,
+) -> Result<DepositStep<OrderResolveReceipt>, WriteError> {
+    let recorded = record(connection, ledger, command).await?;
+    Ok(DepositStep::Done(write_receipt(connection, ledger, command, &recorded, None).await?))
 }
 
 /// 保存点：资金原语的确定性失败（冲突、证据不足）只回滚到这里，再把拒绝写入账本。
@@ -199,6 +229,15 @@ const FUNDING_SAVEPOINT: &str = "order_resolve_funding";
 
 async fn savepoint(connection: &mut PgConnection) -> Result<(), WriteError> {
     sqlx::query(sqlx::AssertSqlSafe(format!("SAVEPOINT {FUNDING_SAVEPOINT}")))
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// 资金写入成功后释放保存点：之后写入的封闭事实、处置、回执与挂单事件回到顶层事务号。
+/// 数据库守卫的“同事务”按顶层事务号比较，保存点内写入的行不满足（见迁移 000171 的说明）。
+async fn release_savepoint(connection: &mut PgConnection) -> Result<(), WriteError> {
+    sqlx::query(sqlx::AssertSqlSafe(format!("RELEASE SAVEPOINT {FUNDING_SAVEPOINT}")))
         .execute(connection)
         .await?;
     Ok(())

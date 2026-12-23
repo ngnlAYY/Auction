@@ -9,7 +9,8 @@
 //!   “转退款”（`refund_p`）同事务调用资金写端 `convert_refund_in_tx`（锁内复验相反付款），转换后追加
 //!   `refund_closed` 封闭事实与订单阶段事件。它的前置（原款在账）当前没有可读事实，矩阵恒留案，读口就绪前
 //!   实际走不到这里；相反付款未决时整笔回滚、不留任何资金或处置痕迹。转已付退回下架（`held_paid_returned`）
-//!   的挂单边当前没有 owner，失败关闭为证据冲突、不改任何行。
+//!   的挂单边不由退回处置写：它的 owner 是 Admin 的 `refund_returned`（见 `admin_resolve::refund`，
+//!   复用本模块的 [`hold_listing`]）；矩阵给出该效果时这里仍失败关闭为证据冲突、不改任何行。
 //!
 //! 事实先在 [`plan`] 里全部核对（零写入），核对不通过返回确定拒绝，之后 [`apply`] 只写。
 
@@ -131,7 +132,14 @@ pub(super) async fn apply(
         .map_err(funding_error)?;
     }
     if let Some(listing) = &plan.hold {
-        hold_listing(tx.connection(), command_id.as_uuid(), listing, now).await?;
+        hold_listing(
+            tx.connection(),
+            command_id.as_uuid(),
+            listing,
+            SaleHold::UNPAID_RECOVERED,
+            now,
+        )
+        .await?;
     }
     if let Some(convert) = &plan.refund {
         // 不变量 4：相反付款（卖款可能已发）在 UID 账户锁内复验；未决时整笔回滚，禁止双派。
@@ -156,11 +164,34 @@ pub(super) async fn apply(
     Ok(())
 }
 
-/// `sale_pending → held_off_market(unpaid_recovered)`：同版本 `hold_set` 事件先于挂单更新写入。
-async fn hold_listing(
+/// 已成交待履约的挂单转下架的两种来由；actor 与原因成对出现（`consignment_event_edge` 同口径）。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SaleHold {
+    actor_kind: &'static str,
+    reason_code: &'static str,
+}
+
+impl SaleHold {
+    /// 退回处置（Worker）：未付收回。
+    const UNPAID_RECOVERED: Self = Self { actor_kind: "worker", reason_code: "unpaid_recovered" };
+    /// Admin 的 `refund_returned`：已付款成交退款，原件已回到代管。
+    pub(super) const PAID_RETURNED: Self =
+        Self { actor_kind: "admin", reason_code: "paid_returned" };
+
+    pub(super) const fn reason_code(self) -> &'static str {
+        self.reason_code
+    }
+}
+
+/// `sale_pending → held_off_market`：同版本 `hold_set` 事件先于挂单更新写入。
+///
+/// 不变量 2、3：调用方已锁住挂单行，并已在同一顶层事务写入命令回执与守卫要求的事实（未付收回是处置行
+/// 与未付取消封闭，退款退回是退款封闭与 `refund_returned` 处置）；版本按读到的值做 CAS。
+pub(super) async fn hold_listing(
     connection: &mut PgConnection,
     command_id: Uuid,
     listing: &LockedListing,
+    hold: SaleHold,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     let current = listing.snapshot.state_version.value();
@@ -171,11 +202,11 @@ async fn hold_listing(
             listing_id: listing.listing_id,
             state_version: version.cast_signed(),
             command_id,
-            actor_kind: "worker",
+            actor_kind: hold.actor_kind,
             event_kind: "hold_set",
             from_state: Some("sale_pending"),
             to_state: "held_off_market",
-            reason_code: Some("unpaid_recovered"),
+            reason_code: Some(hold.reason_code),
             price: listing.snapshot.price.value(),
             occurred_at: now,
         },
@@ -183,14 +214,14 @@ async fn hold_listing(
     .await?;
     let moved = sqlx::query(
         "UPDATE public.consignment_listings
-         SET state = 'held_off_market', state_version = $3, reason_code = 'unpaid_recovered',
-             updated_at = $4
+         SET state = 'held_off_market', state_version = $3, reason_code = $5, updated_at = $4
          WHERE id = $1 AND state_version = $2 AND state = 'sale_pending'",
     )
     .bind(listing.listing_id)
     .bind(current.cast_signed())
     .bind(version.cast_signed())
     .bind(now)
+    .bind(hold.reason_code)
     .execute(connection)
     .await?;
     if moved.rows_affected() != 1 {

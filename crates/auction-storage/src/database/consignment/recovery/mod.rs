@@ -2,6 +2,7 @@
 
 mod admin_resolve;
 mod auto_relist_facts;
+mod carrier_facts;
 mod cycle_reset;
 mod ledger;
 pub(crate) mod loss;

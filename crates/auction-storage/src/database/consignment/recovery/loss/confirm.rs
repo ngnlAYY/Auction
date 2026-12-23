@@ -2,7 +2,8 @@
 //!
 //! 保护不变量 2、3、6、8：调用方已持有命令、卖家与实物锁并完成账本仲裁；本函数在锁内复验 position
 //! 版本、状态与挂单状态，交 `route_position_loss` 分流。只有“当前代既无有效买方交割权也无资金责任”才写：
-//! 唯一损失事实、`lost` 事件、position 迁移、占用释放、人工案与卖家回执、挂单 `closed/loss_confirmed`、
+//! 唯一损失事实、`lost` 事件、position 迁移、占用释放、人工案与卖家回执、挂单 `closed/loss_confirmed`
+//! （可售、已下架，或已按 `refund_lost` 退款封闭的已成交待履约挂单）、
 //! 原身份通知与回执同一事务提交。处分代指针始终留在确认时的当前代（不新增代、不动旧 Sale、不动旧
 //! 买家资金，零退款零赔款）；当前代仍有买方权责拒绝并改走原 Sale resolve；无法查清则整事务回滚，
 //! 保留占用与买卖双方责任，不做任何状态迁移：按确定拒绝 `evidence_conflict` 记账本与审计，并同事务写一条
@@ -26,7 +27,9 @@ use uuid::Uuid;
 
 use super::case::{LossFactRef, OpenedLossCase, open_loss_case};
 use super::reconcile::{raise_reconcile_signal, record_reconcile};
-use super::routing::{LossPosition, lock_loss_position, proof_complete, routing_facts};
+use super::routing::{
+    LossPosition, current_sale_refunded_as_lost, lock_loss_position, proof_complete, routing_facts,
+};
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::outcome::{DepositStep, reject};
@@ -69,11 +72,18 @@ pub(super) async fn confirm_stage(
     if position.version.cast_unsigned() != command.expected_version {
         return reject(writer, DepositBusinessRejection::StaleVersion, now).await;
     }
-    // 不变量 6：挂单只有可售或已下架两态才有 `loss_confirmed` 的关闭边；其余态（待寄、已售待履约、
-    // 撤回中）没有定义灭失的去向，失败关闭。
-    if !loss_allowed(position.state)
-        || !matches!(current.snapshot.state, ListingState::Available | ListingState::HeldOffMarket)
-    {
+    // 不变量 6：挂单只有可售、已下架，以及“已成交待履约且该成交已按 refund_lost 退款封闭”才有
+    // `loss_confirmed` 的关闭边；其余态（待寄、买家权利未了结的已售待履约、撤回中）没有定义灭失的
+    // 去向，失败关闭。已退款的成交仍须运营执行本命令才关闭，不自动确认灭失；原件已被取回或其退件 Take
+    // 尚未终止时由 `routing_facts` 判为无法查清，保留占用。
+    let listing_closable = match current.snapshot.state {
+        ListingState::Available | ListingState::HeldOffMarket => true,
+        ListingState::SalePending => {
+            current_sale_refunded_as_lost(writer.connection(), &position).await?
+        }
+        _ => false,
+    };
+    if !loss_allowed(position.state) || !listing_closable {
         return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
     }
 

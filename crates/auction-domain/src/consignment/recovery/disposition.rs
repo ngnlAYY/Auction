@@ -2,7 +2,8 @@
 //!
 //! “计拒收”与“处罚”不在本函数：前者归 `return_fact`，后者归处罚阈值判定。
 //! 不变量 6、10：矛盾、证据冲突、可交付性不明、相反付款可能已发，一律 `HoldForCase`，
-//! 不自动取消、不退款、不再售；本函数只读事实，不修正输入。
+//! 不自动取消、不退款、不再售；本函数只读事实，不修正输入。例外是 isekai 未付载体腿：处置行一经写入
+//! 不可更改，季内不能定论时留案会永久封死出口，所以返回“尚不能定论”的错误，由调用方不落库地跳过。
 
 use crate::World;
 use crate::consignment::recovery::errors::RecoveryDomainError;
@@ -41,6 +42,9 @@ pub struct ReturnDispositionFacts {
     pub closure: DeliveryClosure,
     /// 原件已精确 Take 消费。
     pub original_exactly_taken: bool,
+    /// 原件仍在 Bot 代管且可再售：position 为 committed 并处于合同所在代，原件腿每次已起写的寄出都已
+    /// 精确收回，且没有结果未知的寄出。只有 isekai 未付载体腿读取：它的原件从未离库，没有消费事实可证。
+    pub original_in_custody: bool,
     /// 载体本金 1 已精确 Take 消费。
     pub principal_exactly_taken: bool,
     /// main：本单有效未付轮数已达冻结上限。
@@ -151,7 +155,8 @@ impl ReturnDispositionDecision {
     };
 }
 
-/// 计算处置；事实矛盾或未知时留案而不是猜测。
+/// 计算处置；事实矛盾或未知时留案而不是猜测。isekai 未付载体腿在季内尚不能定论时返回
+/// [`RecoveryDomainError::CarrierOutcomePending`]：调用方不得落库，待事实补齐后重新判定。
 pub fn decide_return_disposition(
     facts: &ReturnDispositionFacts,
 ) -> Result<ReturnDispositionDecision, RecoveryDomainError> {
@@ -165,7 +170,7 @@ pub fn decide_return_disposition(
             Ok(passive_leg(RefundEffect::None))
         }
         ReturnedLeg::MainUnpaidOriginal => Ok(main_unpaid_original(facts)),
-        ReturnedLeg::IsekaiUnpaidCarrier => Ok(isekai_unpaid_carrier(facts)),
+        ReturnedLeg::IsekaiUnpaidCarrier => isekai_unpaid_carrier(facts),
         ReturnedLeg::IsekaiPaidHandoff => Ok(isekai_paid_handoff(facts)),
     }
 }
@@ -229,14 +234,16 @@ fn main_unpaid_original(facts: &ReturnDispositionFacts) -> ReturnDispositionDeci
     }
 }
 
-fn isekai_unpaid_carrier(facts: &ReturnDispositionFacts) -> ReturnDispositionDecision {
+fn isekai_unpaid_carrier(
+    facts: &ReturnDispositionFacts,
+) -> Result<ReturnDispositionDecision, RecoveryDomainError> {
     if facts.opposite_payment_open {
-        return ReturnDispositionDecision::HOLD;
+        return Ok(ReturnDispositionDecision::HOLD);
     }
-    match facts.closure {
-        DeliveryClosure::Unclear => ReturnDispositionDecision::HOLD,
-        // 旧季交割已关：只封载体腿，本金精确收回后才核销，旧季禁止重列。
-        DeliveryClosure::ClosedBeforeRts => ReturnDispositionDecision {
+    // 旧季交割已关，或处置时已过季（装备已随换季清空，可交付性不再有意义）：只封载体腿，
+    // 本金精确收回后才核销，旧季禁止重列；挂单由季末残留收口关闭。
+    if facts.closure == DeliveryClosure::ClosedBeforeRts || facts.season_ended {
+        return Ok(ReturnDispositionDecision {
             buyer_right: BuyerRightEffect::TerminateCarrierLegOnly,
             refund: RefundEffect::None,
             principal: if facts.principal_exactly_taken {
@@ -246,35 +253,24 @@ fn isekai_unpaid_carrier(facts: &ReturnDispositionFacts) -> ReturnDispositionDec
             },
             listing: ListingEffect::Unchanged,
             relist: RelistEligibility::Forbidden,
-        },
-        DeliveryClosure::StillDeliverable => {
-            // 换季清空与“仍可交付”互相矛盾，留案。
-            if facts.season_ended {
-                return ReturnDispositionDecision::HOLD;
-            }
-            // 本金与原物分别验证；两者都精确收回才放行挂单与再售。
-            let both = facts.original_exactly_taken && facts.principal_exactly_taken;
-            ReturnDispositionDecision {
-                buyer_right: BuyerRightEffect::TerminateUnpaid,
-                refund: RefundEffect::None,
-                principal: if facts.principal_exactly_taken {
-                    PrincipalEffect::RestoreOriginalCarrier
-                } else {
-                    PrincipalEffect::None
-                },
-                listing: if both {
-                    ListingEffect::HeldUnpaidRecovered
-                } else {
-                    ListingEffect::Unchanged
-                },
-                relist: if both {
-                    RelistEligibility::ManualOrAuto
-                } else {
-                    RelistEligibility::Forbidden
-                },
-            }
-        }
+        });
     }
+    // 季内：退回分钟横跨季界、原件不在代管或本金尚未精确收回，都还不能定论。处置行一经写入不可更改
+    // （不变量 8），所以这里不落库、不留案，由调用方按确定拒绝跳过，事实补齐或过季后重新判定。
+    if facts.closure == DeliveryClosure::Unclear
+        || !facts.original_in_custody
+        || !facts.principal_exactly_taken
+    {
+        return Err(RecoveryDomainError::CarrierOutcomePending);
+    }
+    // 仍可交付、原件在代管、本金已收回：终止未付购买，挂单转未付收回下架并放行再售。
+    Ok(ReturnDispositionDecision {
+        buyer_right: BuyerRightEffect::TerminateUnpaid,
+        refund: RefundEffect::None,
+        principal: PrincipalEffect::RestoreOriginalCarrier,
+        listing: ListingEffect::HeldUnpaidRecovered,
+        relist: RelistEligibility::ManualOrAuto,
+    })
 }
 
 fn isekai_paid_handoff(facts: &ReturnDispositionFacts) -> ReturnDispositionDecision {

@@ -139,6 +139,14 @@ struct ContractRow {
     kind: String,
     closed: bool,
     original_back: bool,
+    /// 已按 `refund_lost` 退款封闭：买家权利与资金责任都已由原 Sale 了结。
+    refunded_as_lost: bool,
+    /// 原件腿已有退件消费：原件被精确取回过。
+    original_consumed: bool,
+    /// 原件腿有退件接管而它的 Take 尚未确定终止（仍可领取、执行中，或已起写）。
+    /// “已终止”把未起写的 `manual_reconcile` 投递算在内，因为今天没有代码把它放回待执行；若以后让
+    /// 未起写的 `manual_reconcile` Take 重新排队（inc-m02-requeue），此判据须同步收紧。
+    original_take_open: bool,
     funded_disposition: Option<String>,
 }
 
@@ -147,7 +155,9 @@ struct ContractRow {
 /// 不变量 4、6：
 /// - 当前代没有合同（从未成交，或前代已封闭而新代未售）→ 两项都明确为否；
 /// - 当前代是已封闭且原件已收回的 Sale → 两项都明确为否（该 Sale 的退款或取消已由原 owner 完成，
-///   旧买家资金不在这里动）；已封闭但原件是否在库未证 → 买方权利无法查清；
+///   旧买家资金不在这里动）；已按 `refund_lost` 退款封闭的 Sale 只有在原件确实收不回时才两项为否：
+///   退款的原件腿门只要求退件已被接管，接管建立的 Take 不随退款停止，所以原件已被取回（position 回到
+///   committed）或该 Take 尚未确定终止时无法查清；其余已封闭但原件是否在库未证 → 买方权利无法查清；
 /// - 当前代 Sale 未封闭 → 买方交割权仍有效，已收款（funded 投影在）则另有资金责任；
 /// - 其他代出现未封闭的合同、当前代是 Withdrawal、投影处于无法对上的组合，一律无法查清。
 pub(super) async fn routing_facts(
@@ -161,6 +171,28 @@ pub(super) async fn routing_facts(
         "SELECT contract.generation, contract.kind,
                 closure.contract_id IS NOT NULL AS closed,
                 public.c7_sale_original_back(contract.contract_id) AS original_back,
+                (closure.closure_kind IS NOT DISTINCT FROM 'refund_closed'
+                 AND EXISTS (
+                     SELECT 1 FROM public.consignment_order_resolutions AS resolution
+                     WHERE resolution.contract_id = contract.contract_id
+                       AND resolution.action = 'refund_lost')) AS refunded_as_lost,
+                EXISTS (
+                    SELECT 1 FROM public.consignment_return_consumptions AS consumption
+                    WHERE consumption.contract_id = contract.contract_id
+                      AND consumption.leg = 'original') AS original_consumed,
+                EXISTS (
+                    SELECT 1 FROM public.consignment_return_intakes AS intake
+                    JOIN public.deliveries AS take_delivery
+                      ON take_delivery.id = intake.take_delivery_id
+                    WHERE intake.contract_id = contract.contract_id AND intake.leg = 'original'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM public.consignment_return_consumptions AS consumption
+                          WHERE consumption.intake_id = intake.id)
+                      AND (take_delivery.status NOT IN ('failed', 'manual_reconcile')
+                           OR EXISTS (
+                               SELECT 1 FROM public.mail_disposition_write_starts AS started
+                               WHERE started.work_id = intake.take_work_id))
+                ) AS original_take_open,
                 funded.disposition AS funded_disposition
          FROM public.consignment_contracts AS contract
          LEFT JOIN public.consignment_sale_closures AS closure
@@ -180,6 +212,9 @@ pub(super) async fn routing_facts(
                 kind: row.try_get("kind")?,
                 closed: row.try_get("closed")?,
                 original_back: row.try_get("original_back")?,
+                refunded_as_lost: row.try_get("refunded_as_lost")?,
+                original_consumed: row.try_get("original_consumed")?,
+                original_take_open: row.try_get("original_take_open")?,
                 funded_disposition: row.try_get("funded_disposition")?,
             })
         })
@@ -191,6 +226,32 @@ pub(super) async fn routing_facts(
         current_generation_funding_liability: funding_liability,
         opposite_unknown_write,
     })
+}
+
+/// 当前处分代的 Sale 是否已按 `refund_lost` 退款封闭（与 000171 的挂单守卫同一判据）。
+///
+/// 已成交待履约的挂单只有在这之后才有 `loss_confirmed` 的关闭边：买家权利先由原 Sale 了结，
+/// 灭失确认才能办结 position 并关闭挂单（不变量 4、6）。
+pub(super) async fn current_sale_refunded_as_lost(
+    connection: &mut PgConnection,
+    position: &LossPosition,
+) -> Result<bool, WriteError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM public.consignment_contracts AS contract
+             JOIN public.consignment_sale_closures AS closure
+               ON closure.contract_id = contract.contract_id
+             JOIN public.consignment_order_resolutions AS resolution
+               ON resolution.contract_id = contract.contract_id
+             WHERE contract.position_id = $1 AND contract.kind = 'sale'
+               AND contract.generation = $2
+               AND closure.closure_kind = 'refund_closed'
+               AND resolution.action = 'refund_lost')",
+    )
+    .bind(position.position_id)
+    .bind(position.generation)
+    .fetch_one(connection)
+    .await?)
 }
 
 /// 把合同行折成 (有效买方交割权, 资金责任)；`None` 表示无法查清。
@@ -213,6 +274,22 @@ fn current_generation_rights(
         return (None, None);
     }
     match (current.closed, current.funded_disposition.as_deref()) {
+        // 已按灭失退款封闭：买家权利与资金责任已由退款了结，但原件未必收不回（不变量 4、6）。
+        // 原件腿的退件 Take 仍可领取、执行中或已起写而未消费时，原件可能随后回库，此时办结为 lost
+        // 会让之后的消费无法回位；原件已被取回且 position 回到 committed 时装备就在 Bot 手里。
+        // 两种情形都无法查清，保留占用；只有从未寄出，或接管的 Take 未起写且已终止，才办结。
+        (true, _) if current.refunded_as_lost => {
+            // 原件已领回在库的形态在 `refund_lost` 一侧已被拒（`admin_resolve::refund` 读同一组事实），
+            // 这里拦的是退款之后才被取回的情形。
+            let back_in_custody =
+                current.original_consumed && position.state == PositionState::Committed;
+            if current.original_take_open || back_in_custody {
+                (None, Some(false))
+            } else {
+                (Some(false), Some(false))
+            }
+        }
+        // 已封闭且原件已收回：买卖双方权责都已了结。
         (true, _) if current.original_back => (Some(false), Some(false)),
         (true, _) => (None, Some(false)),
         (false, None) => (Some(true), Some(false)),

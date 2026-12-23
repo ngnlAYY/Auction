@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::carrier_facts::carrier_facts;
 use super::ledger::{Arbitration, LedgerCommand, Rejection, Step, arbitrate, insert_success};
 use super::resolve_effects::{apply, plan};
 use crate::DatabaseStore;
@@ -146,6 +147,12 @@ async fn resolve_in_tx(
     }
     let decision = match decide(&loaded.facts) {
         Ok(decision) => decision,
+        // 未付载体退件季内尚不能定论：不写处置行（写下即不可更改，不变量 8），也不占命令 ID；
+        // 待办仍在库里，事实补齐或过季后由下一轮扫描重新判定。
+        Err(RecoveryDomainError::CarrierOutcomePending) => {
+            tracing::debug!("未付载体退件尚不能定论，不落库");
+            return Ok(Step::Rejected(Rejection::EvidenceUnproven));
+        }
         Err(error) => {
             tracing::warn!(%error, "退回处置事实不成立，失败关闭");
             return Ok(Step::Rejected(Rejection::EvidenceConflict));
@@ -244,6 +251,12 @@ async fn load(
     let returned_leg = returned_leg(&kind, world, leg);
     let (closure, opposite_by_verdict, evidence_conflict) =
         verdict_facts(connection, command.intake_id, returned_leg).await?;
+    // 未付载体腿的裁决恒为待判，可交付性与原件在库改读持久事实（见 `carrier_facts`）。
+    let carrier = if returned_leg == ReturnedLeg::IsekaiUnpaidCarrier {
+        Some(carrier_facts(connection, command.intake_id, contract_id).await?)
+    } else {
+        None
+    };
     let funded: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_funded_sales WHERE contract_id = $1)",
     )
@@ -271,8 +284,9 @@ async fn load(
     let facts = ReturnDispositionFacts {
         leg: returned_leg,
         world,
-        closure,
+        closure: carrier.as_ref().map_or(closure, |carrier| carrier.closure),
         original_exactly_taken: original_taken,
+        original_in_custody: carrier.is_some_and(|carrier| carrier.original_in_custody),
         principal_exactly_taken: principal_taken,
         unpaid_returns_reached_limit: cod_return_limit
             .is_some_and(|limit| original_returns >= i64::from(limit)),
