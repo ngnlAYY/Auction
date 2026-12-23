@@ -1,12 +1,15 @@
 //! 资金预览的寄售段：本 UID 的现金退件阻断只归本 UID，异 UID 仍走原对账门；全局存在 record_only 时预览标拒绝，
-//! 现金 opening 写端同样拒绝；账户模式两个方向都不可互换。
+//! 现金 opening 写端同样拒绝；账户模式两个方向都不可互换。未认证的寄售成交：边界链完整的阻断写来源
+//! 的对账，已断链的只提示并按付款面额预留。
 
 use auction_application::settlement::{
     FundingCommitOutcome, FundingError, FundingReconciliationReader,
 };
 use sqlx::PgPool;
 
-use super::cod_fixture::{Shape, seed};
+use super::super::contracts::fixture::CONTRACT;
+use super::certify::Env;
+use super::cod_fixture::{GROSS, Shape, certify, seed};
 use super::fixture::{UID, ledger_counts, reconcile_with, seed_unconsumed_cash_return_block};
 use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
@@ -166,4 +169,69 @@ async fn postgres_consignment_funding_policy_mode_cannot_be_switched_either_way(
     )
     .await;
     assert_eq!(account_snapshot(pool).await, before, "原模式、版本与余额不变");
+}
+
+/// 边界链完整的未认证成交：写入 opening 来源会让它永远无法认证，所以挡住首次开户与追加额度，
+/// 不挡零额复核；不计入预留。认证之后阻断消失。
+///
+/// 不变量 2、6：预览与认证复验共用同一边界链判定式。
+#[tokio::test]
+async fn postgres_consignment_funding_preview_blocks_source_writes_for_uncertified_intact_sale() {
+    let env = Env::new(Shape::STRICT).await;
+    let uncertified = format!("consignment_sale:{CONTRACT}:uncertified");
+
+    let before = env.store.preview_funding(UID.to_owned()).await.expect("资金预览");
+    assert!(before.blockers.contains(&uncertified), "{:?}", before.blockers);
+    assert!(before.blocks.add_funds.contains(&uncertified), "{:?}", before.blocks);
+    assert!(!before.blocks.reverify.contains(&uncertified), "零额复核不写来源，不被它挡住");
+    assert_eq!(before.notices, Vec::<String>::new());
+    assert_eq!(before.collection_reserve, 0, "完整链靠阻断，不靠预留");
+    assert_eq!(
+        before.facts["consignment"]["uncertified_sales"],
+        serde_json::json!([{
+            "contract_id": CONTRACT, "chain_intact": true, "payment_face": GROSS,
+        }])
+    );
+
+    env.store.test_certify_cod(certify(2, None)).await.expect("认证 COD");
+    let after = env.store.preview_funding(UID.to_owned()).await.expect("资金预览");
+    assert!(!after.blockers.contains(&uncertified), "已认证的成交放行：{:?}", after.blockers);
+    assert_eq!(after.facts["consignment"]["uncertified_sales"], serde_json::json!([]));
+}
+
+/// 已断链的未认证成交（边界之后已有另一次 opening 来源）永远不能认证：不再阻断，只提示，并把
+/// 付款面额计入预留，已付现金不会被当成可授权额度。认证入口对它的结论同为边界链冲突。
+#[tokio::test]
+async fn postgres_consignment_funding_preview_reserves_face_of_boundary_broken_sale() {
+    let env = Env::new(Shape::STRICT).await;
+    let pool = env.pool();
+    sqlx::query(
+        "INSERT INTO public.settlement_funding_sources
+            (id, uid, kind, source_key, amount, proof_digest, created_at)
+         VALUES ($1, $2, 'reconciliation', $1, 0, decode(repeat('02', 32), 'hex'),
+                 clock_timestamp())",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(UID)
+    .run(pool, "边界之后的另一次 opening 来源")
+    .await;
+
+    let preview = env.store.preview_funding(UID.to_owned()).await.expect("资金预览");
+    let prefix = format!("consignment_sale:{CONTRACT}:");
+    assert!(
+        !preview.blockers.iter().any(|blocker| blocker.starts_with(&prefix)),
+        "已断链的成交不阻断：{:?}",
+        preview.blockers
+    );
+    assert_eq!(preview.notices, [format!("{prefix}boundary_broken")]);
+    assert_eq!(preview.collection_reserve, GROSS);
+    assert_eq!(
+        preview.facts["collection_reserve_items"],
+        serde_json::json!([{"kind": "consignment_sale", "id": CONTRACT, "amount": GROSS}])
+    );
+    assert_eq!(
+        preview.cash_floor.add_funds_base,
+        preview.allocated_local + preview.isolated_liabilities + GROSS
+    );
+    env.assert_rejected(certify(2, None), |error| matches!(error, FundingError::Conflict)).await;
 }

@@ -18,7 +18,9 @@ mod persistence;
 mod transaction;
 mod validation;
 
-pub(crate) use conflicts::{assetless_mail_notification, exclude_equipment_loss_conflicts};
+pub(crate) use conflicts::{
+    assetless_mail_notification, assetless_send_notification, exclude_equipment_loss_conflicts,
+};
 #[cfg(feature = "test-db")]
 pub use locks::fulfillment_lock_statements;
 

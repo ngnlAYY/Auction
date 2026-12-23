@@ -1,4 +1,4 @@
-//! 对账只读分类例外：永久修复事实或已严格解码的无资产通知，不改旧投递结果。
+//! 对账只读分类例外：永久修复事实、已严格解码的无资产通知与确定未外写的召回，不改旧投递结果。
 
 use std::{collections::HashSet, sync::LazyLock};
 
@@ -68,6 +68,69 @@ pub(super) async fn assetless_notifications(
         }
     }
     Ok(ids)
+}
+
+/// 已确定失败的零资产 Send 通知：邮件不带现金、COD 与附件，终态 `failed` 之后不会再外发，
+/// 无论那一次是否发出都没有资产去向需要证明。`sending` 与 `manual_reconcile` 不在此列。
+///
+/// 不变量 6：SQL 只按必填字段预筛，逐行仍由附件 owner 的闭集解码确认；缺字段或闭集外来源的行
+/// 不排除，继续阻断。
+pub(super) async fn assetless_terminal_failures(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<Vec<Uuid>, FundingError> {
+    let mut rows = sqlx::query(
+        r#"SELECT id,
+                  origin_kind,
+                  origin_id,
+                  command_id,
+                  payload
+           FROM public.deliveries
+           WHERE status='failed'
+             AND payload_operation='send'
+             AND payload->'credits'='0'::jsonb
+             AND payload->'cod'='0'::jsonb
+             AND payload->'attachment_ids'='[]'::jsonb
+           ORDER BY id"#,
+    )
+    .fetch(&mut **tx);
+    let mut ids = Vec::new();
+    while let Some(row) = rows.try_next().await.map_err(storage)? {
+        if crate::database::settlement::fulfillment::assetless_send_notification(
+            &row.try_get::<serde_json::Value, _>("payload").map_err(storage)?,
+            row.try_get::<&str, _>("origin_kind").map_err(storage)?,
+            row.try_get::<&str, _>("origin_id").map_err(storage)?,
+            row.try_get("command_id").map_err(storage)?,
+        ) {
+            ids.push(row.try_get("id").map_err(storage)?);
+        }
+    }
+    Ok(ids)
+}
+
+/// 确定没有外写的付款召回投递：写入前即失败（`recall_unavailable`），没有远端引用，结果里
+/// `write_started` 与 `outcome_unknown` 都是明确的 JSON `false`（缺键不算）。与恢复改绑、
+/// 退件 Take 的“确定未外写”同一谓词；它没有移动任何资产，不是结果未知。
+pub(super) async fn unwritten_recalls(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<Vec<Uuid>, FundingError> {
+    sqlx::query_scalar(
+        r#"SELECT d.id
+           FROM public.deliveries d
+           JOIN public.settlement_recovery_actions a
+             ON a.delivery_id=d.id AND a.kind='payment_recall'
+           WHERE d.origin_kind='settlement_recovery_action'
+             AND d.payload_operation='return'
+             AND d.status='failed'
+             AND d.failure_code='recall_unavailable'
+             AND d.external_reference IS NULL
+             AND COALESCE(
+                 d.result_metadata @> '{"write_started": false, "outcome_unknown": false}'::jsonb,
+                 false)
+           ORDER BY d.id"#,
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)
 }
 
 pub(super) fn ids(values: &[Uuid]) -> HashSet<String> {
