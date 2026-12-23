@@ -2,10 +2,11 @@
 
 use auction_application::admin::{
     AdminMailDashboardSnapshot, AdminMailError, AdminMailIntakeDetail, AdminMailIntakeFilter,
-    AdminMailIntakePage, AdminMailPollState, AdminMailPollStateRequest, AdminMailPollerSnapshot,
-    AdminMailTransactionError, MAX_ADMIN_MAIL_POLLER_COUNT,
+    AdminMailIntakePage, AdminMailPauseOrigin, AdminMailPollState, AdminMailPollStateRequest,
+    AdminMailPollerSnapshot, AdminMailTransactionError, MAX_ADMIN_MAIL_POLLER_COUNT,
 };
 use auction_application::core::ApplicationError;
+use auction_domain::CommandId;
 use auction_time::Timestamp;
 use serde_json::Value;
 use sqlx::types::Json;
@@ -37,6 +38,46 @@ pub(super) async fn get_poll_state_postgres(
     } else {
         Err(ApplicationError::AdminMail(AdminMailError::InvalidProjection))
     }
+}
+
+/// 邮箱最近一条暂停/恢复账本命令的来源。账本与审计在同一事务写入（`mail.set_polling_paused`），
+/// 所以来源不依赖任何进程内状态；最近一条是恢复，或找不到同命令的审计时返回 `None`，调用方
+/// 不得据此撤销暂停（失败关闭）。只递增版本的触发轮询命令种类不同，不参与。
+pub(super) async fn latest_pause_origin_postgres(
+    store: &crate::database::DatabaseStore,
+    mailbox_key: &str,
+) -> Result<Option<AdminMailPauseOrigin>, ApplicationError> {
+    let row = sqlx::query(
+        "SELECT command.command_id,
+                command.result_payload -> 'paused' = 'true'::jsonb AS paused,
+                (SELECT audit.actor_id FROM public.audit_records AS audit
+                 WHERE audit.entity_type = 'mail_poll_state'
+                   AND audit.entity_id = command.mailbox_key
+                   AND audit.action = 'mail.set_polling_paused'
+                   AND audit.metadata ->> 'command_id' = command.command_id::text
+                 ORDER BY audit.occurred_at DESC, audit.id DESC
+                 LIMIT 1) AS actor_id
+         FROM public.mail_admin_commands AS command
+         WHERE command.mailbox_key = $1 AND command.command_kind = 'set_polling_paused'
+         ORDER BY command.created_at DESC, command.command_id DESC
+         LIMIT 1",
+    )
+    .bind(mailbox_key)
+    .fetch_optional(store.pool())
+    .await
+    .sql_context("读取 PostgreSQL 邮件轮询暂停来源失败")?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let paused: Option<bool> = row.field("paused", "读取邮件轮询暂停命令结果失败")?;
+    let actor_id: Option<String> = row.field("actor_id", "读取邮件轮询暂停审计失败")?;
+    let command_id: Uuid = row.field("command_id", "读取邮件轮询暂停命令失败")?;
+    Ok(match (paused, actor_id) {
+        (Some(true), Some(actor_id)) => {
+            Some(AdminMailPauseOrigin { command_id: CommandId::from_uuid(command_id), actor_id })
+        }
+        _ => None,
+    })
 }
 
 /// 轮询器上限 + 1 的哨兵行数（SQL bigint）；编译期确认可无损表示。

@@ -56,6 +56,7 @@ mod retention_dry_run;
 mod retention_purge;
 mod runtime_privileges;
 mod runtime_switches;
+mod schedule_rounds;
 mod settlement;
 mod settlement_fulfillment_codes;
 mod settlement_returns;

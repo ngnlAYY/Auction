@@ -58,6 +58,11 @@ where
             if !admin_action && now < context.preview_scheduled_at {
                 return Err(CompetitionTransactionError::InvalidState.into());
             }
+            // 不变量 6：计划结束时间已过的场次开拍必然被领域拒绝，预览只会产生无法兑现的公开
+            // 目录与外发。Admin 与 Worker 同一规则，失败关闭且不写任何行；轮次保持 active。
+            if context.policy_scheduled_end_at <= now {
+                return Err(CompetitionTransactionError::InvalidState.into());
+            }
             auction.preview(now)?;
             AuctionLifecycleEffect::Preview { manual: admin_action }
         }
@@ -85,7 +90,20 @@ where
                 .reason
                 .clone()
                 .unwrap_or_else(|| "Worker lifecycle cancellation".to_owned());
-            let successor = (auction.status == auction_domain::AuctionStatus::Preview)
+            // 非 Admin 发起的取消只用于“过期空草稿让位”：必须是草稿、计划结束时间已过且名下
+            // 没有任何 lot。判定与取消在同一把场次锁内（不变量 2、6），所以取消不产生退还装备的
+            // 对外写入；任一条件不成立即失败关闭，有装备的过期场次留给告警与 Admin 取消。
+            let stale_empty_draft = !admin_action;
+            if stale_empty_draft
+                && (auction.status != auction_domain::AuctionStatus::Draft
+                    || context.policy_scheduled_end_at > now
+                    || context.lot_count != 0)
+            {
+                return Err(CompetitionTransactionError::InvalidState.into());
+            }
+            // 让位与取消 Preview 一样同事务建下一期草稿并移交收件目标，世界不会出现无目标的空档。
+            let successor = (stale_empty_draft
+                || auction.status == auction_domain::AuctionStatus::Preview)
                 .then(|| successor_plan(context, successor_policy, calendar, now))
                 .transpose()?;
             auction.cancel_before_open_with_metadata(

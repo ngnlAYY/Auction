@@ -6,5 +6,5 @@ pub(crate) mod worker;
 pub use recurring::RecurringSchedule;
 pub use worker::{
     ScheduledRoundBootstrap, ScheduledRoundClaim, ScheduledRoundPhase, ScheduledRoundSnapshot,
-    ScheduledRoundStore,
+    ScheduledRoundStore, UnopenedRound,
 };

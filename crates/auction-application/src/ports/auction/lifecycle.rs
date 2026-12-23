@@ -161,6 +161,12 @@ pub struct AuctionLifecycleContext {
     pub scheduled_round_local_week: Option<civil::Date>,
     /// 旧轮次没有来源时保留历史 UTC 七天规则，不推测时区或重写既定时间。
     pub schedule_source: Option<auction_domain::AuctionScheduleSource>,
+    /// 同一锁内读取的、本世界全部 active 常规周轮次的周标签（升序，含本场次自己的周）。
+    /// 不能设“晚于本场次所在周”的下界：早鸟前驱的常规周后继可能落在前驱自己的周标签。
+    /// 后继的周标签据此顺延到未占用的周；时间仍以计划时间为准。
+    pub occupied_local_weeks: Vec<civil::Date>,
+    /// 本场次名下任何状态的 lot 数；过期空草稿让位在同一把场次锁内据此判定。
+    pub lot_count: u64,
 }
 
 /// 当前拍卖结束接收装备时建立的下一期草稿与持久化周轮次。
@@ -198,7 +204,7 @@ pub enum AuctionLifecycleEffect {
     Preview { manual: bool },
     /// 激活全部 pending lot、冻结结束时间，并把录入目标切换到下一期草稿。
     Open { manual_override: bool, successor: AuctionPreviewSuccessorPlan },
-    /// 取消尚未开拍的拍卖并撤回 pending lot；取消 Preview 时同时建立下一期草稿。
+    /// 取消尚未开拍的拍卖并撤回 pending lot；取消 Preview 或过期空草稿让位时同时建立下一期草稿。
     Cancel { successor: Option<AuctionPreviewSuccessorPlan> },
     /// 进入最终阶段，并原子提交代理转换；人工动作还会把有效截止时间收紧到最终窗口。
     FinalPhase { proxy_plans: Vec<AuctionFinalProxyPlan>, effective_end_at: Option<Timestamp> },

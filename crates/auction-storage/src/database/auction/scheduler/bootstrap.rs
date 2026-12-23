@@ -75,7 +75,8 @@ async fn ensure_postgres_once(
         .fetch_one(&mut *transaction)
         .await
         .map_err(PostgresBootstrapError::Storage)?;
-    // 分开两种身份谓词，让预处理通用计划也能识别 000065 的部分索引条件。
+    // 分开两种身份谓词，让预处理通用计划也能用上各自的查找索引。同一周（槽位）可以并存已取消的
+    // missed 行与一个 active 行：固定取 active 优先、其次最新的一行，结果确定。
     let existing = if let Some(slot_key) = request.slot_key.as_deref() {
         sqlx::query(
             "SELECT id, world_id, local_week, slot_key, auction_id, status, preview_due_at,
@@ -83,6 +84,8 @@ async fn ensure_postgres_once(
                     open_completed_at, schedule_snapshot
              FROM public.scheduled_rounds
              WHERE world_id = $1 AND slot_key = $2
+             ORDER BY (status = 'active') DESC, created_at DESC, id DESC
+             LIMIT 1
              FOR UPDATE",
         )
         .bind(&request.world_id)
@@ -94,6 +97,8 @@ async fn ensure_postgres_once(
                     open_completed_at, schedule_snapshot
              FROM public.scheduled_rounds
              WHERE world_id = $1 AND local_week = $2 AND slot_key IS NULL
+             ORDER BY (status = 'active') DESC, created_at DESC, id DESC
+             LIMIT 1
              FOR UPDATE",
         )
         .bind(&request.world_id)
@@ -103,12 +108,20 @@ async fn ensure_postgres_once(
         existing.fetch_optional(&mut *transaction).await.map_err(PostgresBootstrapError::Storage)?
     {
         let result = snapshot_postgres(&row)?;
+        // 该周（槽位）只剩别的身份留下的 missed 行（场次已取消，或后继、Admin 建的轮次被取消）：
+        // 本周已被判定错过或取消，不新建也不按 bootstrap 身份校验它；同周再排只能由 Admin 手工创建。
+        // 本请求按周派生的 round_id 若再插入，会让同一周出现第二个自动轮次。
+        if !result.active && result.round_id != request.round_id {
+            transaction.commit().await.map_err(PostgresBootstrapError::Storage)?;
+            return Ok(result);
+        }
         verify_existing(&result, request)?;
         let command = sqlx::query(
             "SELECT command_kind, aggregate_id, request_hash, result_code
              FROM public.auction_commands WHERE command_id = $1",
         )
-        .bind(request.create_command_id.as_uuid())
+        // 账本按读到的这一行自己的创建命令核对，不用请求里重新派生的 ID。
+        .bind(result.create_command_id)
         .fetch_optional(&mut *transaction)
         .await
         .map_err(PostgresBootstrapError::Storage)?
@@ -204,6 +217,7 @@ async fn ensure_postgres_once(
         .map_err(PostgresBootstrapError::Storage)?;
     }
     insert_command_postgres(&mut transaction, request, missed, db_now).await?;
+    // 走到这里说明该周（槽位）还没有任何轮次：phase_command_key 保持 NULL，阶段命令沿用周派生。
     sqlx::query(
         "INSERT INTO public.scheduled_rounds
             (id, world_id, local_week, auction_id, status, preview_due_at, open_due_at,

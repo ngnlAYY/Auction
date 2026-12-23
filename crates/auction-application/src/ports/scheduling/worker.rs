@@ -43,7 +43,7 @@ pub struct ScheduledRoundClaim {
 
 /// 当前本地周或早鸟场次应存在的持久化轮次及其冻结策略。
 /// `round_id`、`auction_id` 和 `create_command_id` 必须由 world/local_week（早鸟场次为
-/// world/slot_key）的旧版稳定算法派生；数据库适配器负责在一个事务内幂等建立拍卖、
+/// world/slot_key）的旧版稳定算法派生（开拍或取消建立的后继改由前驱场次派生，不经本结构）；数据库适配器负责在一个事务内幂等建立拍卖、
 /// intake target、命令账本和轮次事实。
 #[derive(Debug, Clone)]
 pub struct ScheduledRoundBootstrap {
@@ -83,6 +83,14 @@ pub struct ScheduledRoundSnapshot {
     pub open_completed_at: Option<Timestamp>,
 }
 
+/// 尚未开拍的 active 轮次及其场次名下的 lot 数（任何状态）；周计划据此处理过期草稿、
+/// 抑制重复 bootstrap 并决定邮箱暂停期望。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnopenedRound {
+    pub round: ScheduledRoundSnapshot,
+    pub lot_count: u64,
+}
+
 /// `claim_due` 的返回值必须来自数据库条件更新/锁定；内存中的 interval 只能唤醒 Worker，
 /// 不能成为 due、租约、完成或失败状态的权威来源。
 pub trait ScheduledRoundStore: Send + Sync {
@@ -102,6 +110,14 @@ pub trait ScheduledRoundStore: Send + Sync {
         world_id: String,
         slot_key: String,
     ) -> ApplicationFuture<'_, Option<ScheduledRoundSnapshot>>;
+
+    /// 只读列出该世界全部 active 且场次仍是草稿或预览的轮次（不论周标签或早鸟槽位），按开拍计划
+    /// 时间排序。默认实现失败关闭：读不到事实时调用方不得据此新建轮次或改变邮箱状态。
+    fn unopened_rounds(&self, _world_id: String) -> ApplicationFuture<'_, Vec<UnopenedRound>> {
+        Box::pin(async {
+            Err(crate::errors::ApplicationError::CapabilityUnavailable("未提供未开拍轮次读取端口"))
+        })
+    }
 
     /// 幂等确保当前本地周轮次；若窗口已结束则只建立 missed 轮次，不创建过期拍卖。
     fn ensure_current_round(

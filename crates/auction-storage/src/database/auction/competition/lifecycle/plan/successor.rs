@@ -24,6 +24,35 @@ pub(super) async fn insert_successor_postgres(
     if !matches!(current_status, "live" | "cancelled") {
         return Err(invalid_state("下一期草稿的前驱状态无效"));
     }
+    let slot_key = successor
+        .schedule_source
+        .as_ref()
+        .and_then(|source| source.early_bird)
+        .map(|slot| slot.key());
+    // 一个世界一个周（早鸟为一个槽位）最多一个 active 轮次：应用层已按锁内占用顺延常规周标签，
+    // 早鸟槽位是日历事实不顺延。这里在写入前再核对一次，占用即失败关闭；并发插入由 active 部分
+    // 唯一索引兜底。前驱自己的轮次在取消时已先置为 missed，开拍时则位于更早的周或它自己的早鸟槽位。
+    let occupied = if let Some(slot_key) = slot_key.as_deref() {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM public.scheduled_rounds
+             WHERE world_id = $1 AND slot_key = $2 AND status = 'active')",
+        )
+        .bind(world_id)
+        .bind(slot_key)
+    } else {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM public.scheduled_rounds
+             WHERE world_id = $1 AND local_week = $2 AND slot_key IS NULL AND status = 'active')",
+        )
+        .bind(world_id)
+        .bind(successor.local_week.to_sqlx())
+    }
+    .fetch_one(&mut **transaction.transaction_mut())
+    .await
+    .map_err(map_sql_error)?;
+    if occupied {
+        return Err(CompetitionTransactionError::InvalidState);
+    }
     // SQL 列与 JSON 必须来自同一新模板，不能从前驱复制旧经济规则。
     let rules = successor.policy.auction_rules().map_err(|_| invalid_state("后继拍卖策略无效"))?;
     let successor_row = sqlx::query(
@@ -90,12 +119,21 @@ pub(super) async fn insert_successor_postgres(
         return Ok(());
     }
 
+    // 同一周（同一槽位）已有过轮次（含 missed）时，按周或槽位派生的 Preview/Open 命令 ID 已被
+    // 占用：把本轮次 ID 文本写入 phase_command_key，阶段命令改由它派生（不变量 1）。该身份的第一个
+    // 轮次保持 NULL，命令 ID 与既有派生逐字节相同。
     sqlx::query(
         "INSERT INTO public.scheduled_rounds
             (id, world_id, local_week, auction_id, status, preview_due_at,
              open_due_at, scheduled_end_at, create_command_id, created_at, updated_at, schedule_snapshot,
-             slot_key)
-         VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $9, $10, $11)",
+             slot_key, phase_command_key)
+         VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $9, $10, $11,
+                 CASE WHEN EXISTS(
+                     SELECT 1 FROM public.scheduled_rounds AS used
+                     WHERE used.world_id = $2
+                       AND (($11::text IS NULL AND used.slot_key IS NULL AND used.local_week = $3)
+                            OR used.slot_key = $11::text)
+                 ) THEN $1::uuid::text END)",
     )
     .bind(successor.round_id)
     .bind(world_id)
@@ -108,13 +146,7 @@ pub(super) async fn insert_successor_postgres(
     .bind(auction.updated_at)
     .bind(successor.schedule_source.as_ref().map(serde_json::to_value).transpose().map_err(|_| invalid_record())?)
     // 早鸟场次以时段键唯一；常规周保持 NULL，继续受 world/local_week 唯一约束。
-    .bind(
-        successor
-            .schedule_source
-            .as_ref()
-            .and_then(|source| source.early_bird)
-            .map(|slot| slot.key()),
-    )
+    .bind(slot_key)
     .execute(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?;
