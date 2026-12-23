@@ -6,16 +6,20 @@ use std::{
 use auction_application::operations::MigrationCompatibilityMode;
 use auction_config::Role;
 use auction_time::Timestamp;
+use clap::Parser;
 use uuid::Uuid;
 
 use super::guidance::{install_failed, stopped_before_install};
 use super::identity::{kept_cli_identity, reverse_identity, rollback_deploy_record};
 use super::installed_retained_artifacts;
 use super::preconditions::{
-    COMPATIBLE_READINESS_SINCE, require_cli_matches_database, require_compatible_readiness,
-    require_installed_matches, require_known_schema_across_migrations,
-    require_rollbackable_receipt, require_target_differs,
+    COMPATIBLE_READINESS_SINCE, consignment_blocks_rollback, require_cli_matches_database,
+    require_compatible_readiness, require_installed_matches,
+    require_known_schema_across_migrations, require_rollbackable_receipt, require_target_differs,
 };
+use super::run_for_build;
+use crate::cli::{Cli, Command, RollbackArgs};
+use crate::config_dir::ConfigDir;
 use crate::deploy::artifact::{Artifact, REQUIRED_BINARIES};
 use crate::deploy::install::{
     FORMAT, InstallArtifactFailure, InstallRecoveryOutcome, ROLE_BINARIES, RetainRequest,
@@ -24,6 +28,7 @@ use crate::deploy::install::{
 };
 use crate::deploy::receipts::{FailedReceipt, installed_identity};
 use crate::deploy::role_binary;
+use crate::deploy::tests::Site as EntrySite;
 use crate::deploy::tests::artifact_fixture;
 use crate::deploy::verification::installed_artifacts;
 use crate::receipt::{
@@ -922,4 +927,234 @@ fn startup_failure_after_install_still_rolls_back_to_a_different_target() {
         assert_eq!(back.retained_roles, RoleIdentity::default(), "B 的角色身份未经证明");
         site.assert_identities_match_bytes();
     }
+}
+
+/// rollback 入口现场：首次设置生成的三角色配置（寄售关闭）、systemctl 替身与安装目录，状态目录里
+/// 预置一条 deploy 回滚记录（四个程序）与一条较新的反向记录（三个角色）；两条都没有部署回执，
+/// 寄售门禁之后的第一道读取因此确定失败，用例不会走到数据库。
+struct EntryRollback {
+    site: EntrySite,
+    forward: Uuid,
+    reverse: Uuid,
+}
+
+impl EntryRollback {
+    fn new() -> Self {
+        let site = EntrySite::new();
+        let install = site.path("bin");
+        let state = PrivateDirectory::open_trusted(&site.path("state"), true)
+            .expect("固定状态目录")
+            .expect("状态目录存在");
+        let retain_programs = |programs: &[&'static str]| {
+            let id = Uuid::new_v4();
+            let request = RetainRequest {
+                deploy_receipt_id: id,
+                install_dir: &install,
+                programs,
+                observed_database_version: 1,
+                installed_role_schema_version: Some(1),
+            };
+            retain(&state, &request, |binaries| Ok(installed_identity(&state, binaries)))
+                .expect("保留程序");
+            id
+        };
+        let forward = retain_programs(&REQUIRED_BINARIES);
+        // 省略 --receipt-id 时按 created_at 取最新一条：让反向记录确定晚于 deploy 记录。
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let reverse = retain_programs(&ROLE_BINARIES);
+        Self { site, forward, reverse }
+    }
+
+    fn config_dir(&self) -> ConfigDir {
+        ConfigDir::new(&self.site.path("config")).expect("配置目录")
+    }
+
+    /// 把 `<name>` 公共配置里的寄售开关改为开启。
+    fn enable_consignment(&self, name: &str) {
+        let path = self.site.path(&format!("config/{name}"));
+        let text = fs::read_to_string(&path).expect("读取公共配置");
+        // 生成的 TOML 按键名排序，开关不紧跟表头：只改 [consignment] 表内的那一行。
+        let (head, section) = text.split_once("[consignment]\n").expect("公共配置带寄售表");
+        let switched = section.replacen("\nenabled = false\n", "\nenabled = true\n", 1);
+        assert_ne!(switched, section, "首次设置生成的公共配置应带关闭的寄售开关");
+        let enabled = format!("{head}[consignment]\n{switched}");
+        fs::write(&path, enabled).expect("写入公共配置");
+    }
+
+    /// 与运维命令相同的参数解析；只把路径换成本现场。
+    fn args(&self, receipt_id: Option<Uuid>, dry_run: bool) -> RollbackArgs {
+        let text = |relative: &str| self.site.path(relative).display().to_string();
+        let mut arguments = vec![
+            "auction-cli".to_owned(),
+            "rollback".to_owned(),
+            "--install-dir".to_owned(),
+            text("bin"),
+            "--systemctl".to_owned(),
+            text("systemctl"),
+            "--state-dir".to_owned(),
+            text("state"),
+            "--actor".to_owned(),
+            "operator".to_owned(),
+        ];
+        if let Some(id) = receipt_id {
+            arguments.extend(["--receipt-id".to_owned(), id.to_string()]);
+        }
+        if dry_run {
+            arguments.push("--dry-run".to_owned());
+        }
+        let Command::Rollback(args) = Cli::try_parse_from(arguments).expect("参数可以解析").command
+        else {
+            panic!("应解析为 rollback")
+        };
+        args
+    }
+
+    /// 发布构型（非预览）下执行 rollback 入口并返回错误全文。
+    async fn refused(&self, receipt_id: Option<Uuid>, dry_run: bool) -> String {
+        let error = run_for_build(&self.config_dir(), self.args(receipt_id, dry_run), false, true)
+            .await
+            .expect_err("本现场的 rollback 不可能成功");
+        format!("{error:#}")
+    }
+
+    /// 四个安装程序的内容与状态目录下的回滚记录目录名（已排序）。
+    fn footprint(&self) -> (Vec<String>, Vec<String>) {
+        let programs = REQUIRED_BINARIES
+            .into_iter()
+            .map(|name| {
+                fs::read_to_string(self.site.path(&format!("bin/{name}"))).expect("读取安装程序")
+            })
+            .collect();
+        let mut records = fs::read_dir(self.site.path("state/rollback"))
+            .expect("回滚记录目录")
+            .map(|entry| entry.expect("目录项").file_name().into_string().expect("名称"))
+            .collect::<Vec<_>>();
+        records.sort();
+        (programs, records)
+    }
+
+    /// 停机前拒绝的痕迹：systemctl 替身一次都没有被调用（更没有停止前的超时查询、stop 或 start），
+    /// 安装目录与回滚记录原样，没有写出任何回执。
+    fn assert_untouched(&self, before: &(Vec<String>, Vec<String>), case: &str) {
+        assert!(
+            !self.site.path("systemctl.log").exists(),
+            "{case}：寄售门禁先于任何 systemctl 调用"
+        );
+        assert_eq!(&self.footprint(), before, "{case}：安装程序与回滚记录不变");
+        assert!(!self.site.path("state/receipts").exists(), "{case}：停机前拒绝不写回执");
+    }
+}
+
+/// M09：三份角色配置（共用 common.toml）开启寄售时，rollback 与 --dry-run、省略 --receipt-id、
+/// 指向 deploy 记录、指向反向记录（重新前进）全部在停机前被拒，错误写明未做改动与三条出路；
+/// 假 systemctl 未被调用，安装程序不变，没有新的回滚记录与回执。
+#[tokio::test]
+async fn rollback_is_refused_before_any_stop_while_consignment_is_enabled() {
+    let entry = EntryRollback::new();
+    entry.enable_consignment("common.toml");
+    let before = entry.footprint();
+    assert_eq!(before.1.len(), 2);
+
+    for receipt_id in [None, Some(entry.forward), Some(entry.reverse)] {
+        for dry_run in [false, true] {
+            let case = format!("receipt_id={receipt_id:?} dry_run={dry_run}");
+            let text = entry.refused(receipt_id, dry_run).await;
+            assert!(
+                text.contains("已开启一口价挂单，本次 rollback 在停机前拒绝"),
+                "{case}：{text}"
+            );
+            assert!(text.contains("没有停止任何服务，没有替换任何文件"), "{case}：{text}");
+            for way_out in [
+                "用发布包重新 deploy",
+                "《寄售市场的停用与恢复》",
+                "《寄售开启时的回退》把页面入口指针切回回滚目标版本",
+                "恢复停机备份",
+            ] {
+                assert!(text.contains(way_out), "{case} 缺少出路 {way_out}：{text}");
+            }
+            assert!(!text.contains("换回旧"), "{case}：措辞须对重新前进同样成立：{text}");
+            entry.assert_untouched(&before, &case);
+        }
+    }
+}
+
+/// 只有一个角色的配置开启寄售（Worker 引用另一份公共配置）同样拒绝：门禁逐角色判定，不依赖
+/// 之后 `config check` 的“三角色共用同一份 common_file”。
+#[tokio::test]
+async fn rollback_is_refused_when_a_single_role_enables_consignment() {
+    let entry = EntryRollback::new();
+    let config = entry.site.path("config");
+    fs::copy(config.join("common.toml"), config.join("common-worker.toml")).expect("复制公共配置");
+    entry.enable_consignment("common-worker.toml");
+    let worker = fs::read_to_string(config.join("worker.toml")).expect("读取 Worker 配置");
+    let rebound =
+        worker.replacen("common_file = \"common.toml\"", "common_file = \"common-worker.toml\"", 1);
+    assert_ne!(rebound, worker, "Worker 配置应引用 common.toml");
+    fs::write(config.join("worker.toml"), rebound).expect("写入 Worker 配置");
+    let before = entry.footprint();
+
+    for dry_run in [false, true] {
+        let text = entry.refused(None, dry_run).await;
+        assert!(text.contains("已开启一口价挂单，本次 rollback 在停机前拒绝"), "{text}");
+        entry.assert_untouched(&before, "单角色开启");
+    }
+}
+
+/// 某份角色配置读不出时无法确认寄售是否开启：失败关闭，同样在任何 systemctl 调用之前拒绝，
+/// 错误点名该角色并保留读取失败的原因。
+#[tokio::test]
+async fn rollback_is_refused_when_a_role_config_cannot_be_read() {
+    let entry = EntryRollback::new();
+    fs::write(entry.site.path("config/admin.toml"), "common_file = [").expect("破坏 Admin 配置");
+    let before = entry.footprint();
+
+    for dry_run in [false, true] {
+        let text = entry.refused(Some(entry.forward), dry_run).await;
+        assert!(text.contains("无法确认 admin 配置是否开启一口价挂单"), "{text}");
+        assert!(
+            text.contains("没有停止任何服务") && text.contains("加载 admin 配置失败"),
+            "{text}"
+        );
+        entry.assert_untouched(&before, "配置读不出");
+    }
+}
+
+/// 寄售关闭时门禁放行：入口照旧走到配置预检与 unit 状态查询（systemctl 替身只收到状态查询），
+/// 随后才因本现场没有部署回执而停下，错误与寄售无关。
+#[tokio::test]
+async fn rollback_gate_passes_when_consignment_is_disabled() {
+    let entry = EntryRollback::new();
+    let before = entry.footprint();
+
+    for (receipt_id, dry_run) in [(None, true), (Some(entry.forward), false)] {
+        let text = entry.refused(receipt_id, dry_run).await;
+        assert!(text.contains("读取回滚记录对应的部署回执失败"), "{text}");
+        assert!(!text.contains("一口价挂单"), "{text}");
+        let calls = fs::read_to_string(entry.site.path("systemctl.log")).expect("调用记录");
+        assert!(
+            !calls.is_empty()
+                && calls.lines().all(|line| line.starts_with("show --property LoadState,")),
+            "门禁放行后只做状态查询：{calls}"
+        );
+        assert_eq!(entry.footprint(), before);
+        assert!(!entry.site.path("state/receipts").exists(), "停机前失败不写回执");
+    }
+}
+
+/// 逐角色判定的四事实：寄售关闭从不挡回退；开启时只有本地调试预览（预览与调试同时为真，且本
+/// 程序确是调试构建——该构型不核对回执）不挡，其余组合一律挡住。
+#[test]
+fn consignment_blocks_rollback_except_in_the_local_debug_preview() {
+    for (preview, debug) in [(false, false), (false, true), (true, false), (true, true)] {
+        let disabled = consignment_blocks_rollback(false, preview, debug).expect("判定");
+        assert!(!disabled, "寄售关闭不挡回退：preview={preview} debug={debug}");
+        let blocked = consignment_blocks_rollback(true, preview, debug).expect("判定");
+        let exempt = preview && debug && cfg!(debug_assertions);
+        assert_eq!(blocked, !exempt, "preview={preview} debug={debug}");
+    }
+    // 发布构建里即使调用方传入 true/true 也不放行；调试构建下这一组合才是唯一例外。
+    assert_eq!(
+        consignment_blocks_rollback(true, true, true).expect("判定"),
+        !cfg!(debug_assertions)
+    );
 }

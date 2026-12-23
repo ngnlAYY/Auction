@@ -34,13 +34,13 @@ printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nMainPID=0\nInvoca
 
 /// deploy 入口的本地现场：首次设置向导生成的三角色配置、owner 凭据、安装目录（标准 0755）、停机
 /// 备份目录与 systemctl 替身；部署状态目录由部署锁按生产口径创建。数据库指向回环 9 号端口，只有
-/// 入口越过安装目录门禁后的时段门禁才会尝试连接；不启动任何真实服务。
-struct Site {
+/// 入口越过安装目录门禁后的时段门禁才会尝试连接；不启动任何真实服务。rollback 入口用例共用。
+pub(super) struct Site {
     root: TempRoot,
 }
 
 impl Site {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let site = Self { root: TempRoot::new("deploy-entry", 0o755) };
         first_run().write_to(&site.path("config")).expect("生成三角色配置");
         write_file(
@@ -61,7 +61,7 @@ impl Site {
         site
     }
 
-    fn path(&self, relative: &str) -> PathBuf {
+    pub(super) fn path(&self, relative: &str) -> PathBuf {
         self.root.join(relative)
     }
 

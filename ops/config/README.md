@@ -119,7 +119,7 @@
 
 `[web]` 整节可省略，三角色与 CLI 从同一份 `common.toml` 读取。唯一字段 `mount_root` 是不含 `..`、不是根目录的绝对路径，省略时 Public 与 Admin 只用程序内嵌的页面，响应与未支持挂载的程序逐字节一致。目录内容由 `auction-cli web install / switch` 写出（布局见[apps/auction-cli/README.md](../../apps/auction-cli/README.md)），页面栈回执固定为 `<mount_root>/RECEIPT.v1`。
 
-- Public 与 Admin 启动时一次性加载并逐文件核对各自的 `<mount_root>/<surface>`，清单、入口指针或摘要任何不一致都拒绝启动，不退回内嵌页面；没有热重载，`web switch` 换入口指针后须重启 Public 与 Admin。首次设置页始终使用内嵌页面。
+- Public 与 Admin 启动时一次性加载并逐文件核对各自的 `<mount_root>/<surface>`，清单、入口指针或摘要任何不一致都拒绝启动，不退回内嵌页面；没有热重载，`web switch` 换入口指针后须重启 Public 与 Admin（升级前切到新版本页面时例外：不要重启旧角色，紧接着执行 `deploy`，见[ops/README.md#升级](../README.md#升级)）。首次设置页始终使用内嵌页面。
 - `[consignment].enabled = true` 时，Public、Admin、Worker（启动时）与 CLI 的 `config check`、`keys status`、`keys reencrypt` 都读取回执：回执须登记双端 Solid、与本程序相同的构建号，以及本程序文件（`/proc/self/exe`）的 SHA-256；缺 `mount_root`、缺回执或任一项不符都拒绝启动或拒绝执行。关闭寄售时不读回执；同时启用 `consignment-dev-preview` 的本地调试构建不要求回执（这种构建不可能是发布制品）。`auction-server` 在派生子进程前以自身程序摘要走同一校验器；回执目前不登记 `auction-server` 的摘要，所以合并部署开启寄售会在启动时被拒绝。
 
 ### 定时备份策略

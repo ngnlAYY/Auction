@@ -16,7 +16,7 @@ use super::artifact::REQUIRED_BINARIES;
 use super::install::RetainRequest;
 use super::receipts::{FailedReceipt, Failure, installed_identity};
 use super::verification::{install_dir_artifacts, installed_artifacts, verify_running_artifacts};
-use super::{artifact, gates, install};
+use super::{ROLLBACK_CONSIGNMENT_NOTE, artifact, gates, install};
 use crate::app::progress;
 use crate::cli::UnitArgs;
 use crate::config_dir::{ConfigDir, Deployment};
@@ -156,7 +156,8 @@ pub(super) async fn deploy_locked(
                  下方回滚结果为准。迁移已完成时用安装目录的 \
                  auction-cli rollback --receipt-id {deploy_receipt_id} 回退；迁移未完成时 rollback \
                  会拒绝，修复原因后用安装目录的 CLI 执行 service start 完成升级，或按 \
-                 ops/deploy/RECOVERY.md 的“安装中途失败的手工换回”用本次回滚记录整体换回"
+                 ops/deploy/RECOVERY.md 的“安装中途失败的手工换回”用本次回滚记录整体换回。\
+                 {ROLLBACK_CONSIGNMENT_NOTE}"
             ));
             // 没有可核对的运行进程：失败回执的 artifacts 来自已安装制品摘要，不伪造运行进程。
             return Err(failed.publish(failure, None, installed_artifacts(artifact)));
@@ -168,7 +169,7 @@ pub(super) async fn deploy_locked(
         Err(error) => {
             let failure = error.context(format!(
                 "新程序已启动但运行程序核对失败；回退指引见 \
-                 auction-cli rollback --receipt-id {deploy_receipt_id}"
+                 auction-cli rollback --receipt-id {deploy_receipt_id}。{ROLLBACK_CONSIGNMENT_NOTE}"
             ));
             return Err(failed.publish(failure, migration, installed_artifacts(artifact)));
         }

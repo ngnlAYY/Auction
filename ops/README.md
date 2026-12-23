@@ -170,7 +170,7 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
 
 - 停机前失败不停止、不安装、不写回执。安装目录属主或写权限不可信时按[重建安装目录信任](deploy/RECOVERY.md#重建安装目录信任)从已验证的 Release 重装，不要只改属主；只缺执行位时补回标准 0755；部署状态目录或其父目录不可信时按[目录与账号](#目录与账号)处理。
 - 停机备份、双 CLI 校验、保留旧程序或安装中途失败时，恢复旧版只用安装目录中的 CLI 执行 `service start --owner-secrets …`，**不要用制品 CLI**；含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)处理，安装目录恢复一致之前不要重跑 `deploy`。回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动。
-- 启动或运行核对失败（新程序已安装、迁移可能已提交）：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …` 完成升级（数据库已是该版本时迁移为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份。
+- 启动或运行核对失败（新程序已安装、迁移可能已提交）：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …` 完成升级（数据库已是该版本时迁移为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份；已开启一口价挂单时 `rollback` 在停机前拒绝，出路见下文“回退”。
 
 **容量**：CLI 不自动清理回滚记录与停机备份，规划与人工清理步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
 
@@ -198,13 +198,13 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 建议此后每次升级都执行一次 `refresh-order-heads` 作为漂移核对：命令幂等，可在服务运行时执行，与订单阶段写口在同一持久行上排队；每份合同都会改写一次持久行，合同多时耗时较长。上面三种情形（首次补齐、递增投影口径版本、旧程序在新库上运行过）之外仍报出 `heads_corrected > 0`，说明有写入绕过了订单阶段入口，或改动投影口径时漏了递增版本，应排查：过期的持久行会让订单从按订单态的筛选里漏掉（金额与资格不受影响），Admin 靠 `state=reconcile` 找待人工订单时尤其要留意。error 级日志“订单持久行与即时投影不一致，按订单态筛选失败关闭”（带 `contract_id`）表示筛选页内遇到了过期持久行，可作告警条件。
 
-配置或修改 `[web].mount_root`，以及每次 `auction-cli web install` / `web switch` 之后，都要重启 Public 与 Admin：两者只在启动时加载挂载与 `RECEIPT.v1`，内容不符即拒绝启动、不退回内嵌页面。字段见[寄售服务配置](config/README.md#寄售服务)，命令见[页面静态挂载](../apps/auction-cli/README.md#页面静态挂载)。
+配置或修改 `[web].mount_root`，以及平时执行 `auction-cli web switch` 或用**当前运行版本**的发布包重装页面（`web install`）之后，都要重启 Public 与 Admin：两者只在启动时加载挂载与 `RECEIPT.v1`，内容不符即拒绝启动、不退回内嵌页面。**升级前用新版本发布包执行 `web install` / `web switch` 之后不要重启旧角色**：一份回执只登记一个 build 与一套程序摘要，此时登记的是新版本，开启一口价挂单的旧角色一旦被重启（或崩溃后被拉起）就会因回执不符而拒绝启动，这是有意的失败关闭；把这一步与随后的 `deploy` 连续执行，由 `deploy` 换上与回执一致的程序。字段见[寄售服务配置](config/README.md#寄售服务)，命令见[页面静态挂载](../apps/auction-cli/README.md#页面静态挂载)。
 
 周排期（迁移 `000170`，`breaking`）：周轮次的唯一性收窄到 active 行，被取消的轮次不再占住该周，开拍与取消预览时建后继不再因目标周留有已取消轮次而整笔回滚；目标周已有 active 轮次时后继的周标签顺延，计划时间不变。同一版本起有三处行为变化，发布说明须写明：**人工暂停的邮箱不再被 Worker 自动恢复**——Worker 只恢复最近一条暂停命令由它自己（`auction-worker`）发出的邮箱，管理员暂停的收件轮询须在 Admin 手动恢复，升级时处于暂停且最近一条暂停命令不是 Worker 发出的邮箱同样保持暂停；开拍前的收件暂停改按轮次事实判定（已预览、未开拍、已到计划开拍前 2 小时），判据随改期后的开拍时间变化——改期到 2 小时窗口之外时 Worker 先恢复它自己的暂停，到新开拍时间前 2 小时再暂停，取消后也恢复；读不到某个世界的轮次事实时该周期不对其邮箱发任何暂停或恢复命令；**计划结束时间已过的空草稿会被 Worker 自动取消并在同一事务建下一期草稿**、移交收件目标（只在启用周排期且世界在排期范围内时发生，并要求该草稿从未有过任何 lot，已撤回的也算），名下有过装备的过期草稿不自动处理、只计入 `auction_phase_overdue`（见[告警处置手册](#告警处置手册)），计划结束时间已过的场次不能再进入预览（Admin 手动预览同样被拒，先改期）。回退：旧程序按世界+本地周取单行且不读 `phase_command_key`，一旦同一周（槽位）出现多行就不能直接换回旧程序，须恢复升级前备份；执行迁移前停止全部旧 Worker 与 Admin。
 
 同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`），口径见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
 
-**回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序（CLI 不变、不执行迁移；跨迁移时三角色须先显式设 `migration_compatibility_mode = "compatible"`），门禁、中途失败的处置与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。
+**回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序（CLI 不变、不执行迁移；跨迁移时三角色须先显式设 `migration_compatibility_mode = "compatible"`），门禁、中途失败的处置与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。**已开启一口价挂单（任一角色的有效配置 `[consignment] enabled = true`）时 `rollback` 在停机前拒绝**，`--dry-run` 与 `--receipt-id` 指向反向记录的重新前进同样被拒，不停止任何服务、不替换任何文件：页面栈回执只能登记一套程序，保留的 CLI 与换上的角色无法同时与它相符，换上的角色会拒绝启动。部署失败、服务已停止时同样适用。出路只有三条：修复后继续向前（`service start`，或用发布包重新 `deploy`）；先按[寄售市场的停用与恢复](#寄售市场的停用与恢复)停用寄售再回退（当前在售挂单立即失效；执行 `rollback` 前还须把页面入口指针切回回滚目标版本，否则旧角色继续提供新版本页面，步骤见[寄售开启时的回退](deploy/RECOVERY.md#寄售开启时的回退)）；按[恢复流程](deploy/RECOVERY.md#恢复流程)恢复停机备份。开启寄售的主机目前没有就地回退。
 
 ## 反向代理
 
@@ -454,7 +454,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 | 轮换装备数据密钥 | 停机窗口内演练、重封并核对三处来源，见[装备数据密钥轮换](#装备数据密钥轮换) |
 | 停用或恢复寄售市场 | 停止旧写入角色，调整共用配置后按顺序重启，见[寄售市场的停用与恢复](#寄售市场的停用与恢复) |
 | 暂停/恢复收件 | Admin 仪表盘或“收件审核”页；恢复轮询不绕过场次冻结的赛季收件门禁，见[docs/business-rules.md#赛季早鸟期auctionscheduleearly_bird](../docs/business-rules.md#赛季早鸟期auctionscheduleearly_bird) |
-| 结果未知的投递 | Admin “投递队列”按动作与证据人工对账；主动 Send 禁止仅凭外部引用人工确认成功，须由冻结的精确 Sent 证明恢复。未找到 Sent 不证明未发送 |
+| 结果未知的投递 | Admin “投递队列”按动作与证据人工对账；主动 Send 禁止仅凭外部引用人工确认成功，须由冻结的精确 Sent 证明恢复。未找到 Sent 不证明未发送。寄售派发轮见[寄售派发结果未知的收口](#寄售派发结果未知的收口) |
 | 恢复确认 | Admin “结算报表”中确认 `reclaimed` / `cancelled` / `equipment_recovered`；付款截止与跨赛季重列限制见[4 恢复付款超时与拒收](../docs/guide/settlement.md#4-恢复付款超时与拒收)。确认返回 `recovery_send_unattributed`，或 Worker 自动重寄/退回卖家以报表阻断码 `recovery_evidence_mismatch` 停下且有审计 `recovery.send_attribution_blocked`，表示退件不能唯一归属到原投递的一次发送（可能有另一封邮件仍在对方手里）：报表的证据列显示具体原因（`send_attribution_blocker`）。Worker 每 10 分钟按持久事实复核一次，Sent 恢复为每一次可能外达的发送补上远端 MID、且与已消费的退件一一对应时自动解除（审计 `recovery.send_attribution_released`，`rule=sent_mid`）并继续推进；仍不成立时按投递详情的冻结发送尝试与 Sent 人工核对，系统不提供绕过的确认入口。原付款投递在退件之前被重新排队而停在待发时不再阻断，收口时由恢复流程终结为 `failed/recovery_superseded`（投递台只在扩展投影中列出）或由自动重寄接替 |
 | 结算退件 | Admin “结算退件”页（`/settlement-returns`，侧栏显示未结案待办数）按案件处理，动作只在详情页按服务端给出的允许动作确认后提交，处理流程见[结算退件处理](#结算退件处理)；代管与留箱结案的资产用[结算退件代管查询](#结算退件代管查询)只读核对，偿付报告单列代管负债 |
 | 论坛写入未知与私信对账 | `auction-cli forum recovery` 查看，必要时 `forum authorize-retry`；私信用 `pm list` / `pm reconcile`，核对只看论坛 Sent 最新 8 页，对账完成前不要清空 Sent |
@@ -560,13 +560,103 @@ WHERE o.quarantine_id IS NOT NULL
 
 凭据域数据密钥轮换后，轮换前签发、仍在 10 分钟有效期内的权利挑战会验证失败（挑战 MAC 使用当前凭据数据钥），持有人重新申请即可。凭据域的 `keys reencrypt --domain credential` 同时重封权利通知 outbox 中仍带密文的行（已发出或结果未知的通知同样重封，不会因此重发），`keys status` 把这些行计入旧钥引用，见[凭据域密钥轮换](keys/README.md)。
 
-寄售派发与补寄只用数据库里 active 的持久邮件凭据起写。只配置敏感 TOML `mooglemail_cookie` 的会话没有持久凭据绑定，派发在准备阶段就不起写（日志 `dispatch_credential_unbound`），订单停在“已领取、未起写”，零 POST。开启寄售前须在 Admin“Cookie 池”页录入并启用对应世界的 `mail_cookie` 凭据。
+权利找回的验证码额度是每个世界的每个角色 10 分钟一封，按角色名找回与按定位符发码共用，不区分发起方（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“权利找回的验证码额度”）。角色名是公开的，第三方可以抢先占掉窗口，权利人在该窗口内的请求得到同样的受理响应但不发信。排查玩家反馈“收不到验证码”时看 Public 的日志码 `right_notice_throttled`（info，只带 `world`，不含角色名、挑战与浏览器信息）：它只在目标权利真实存在而额度已被占用时记录。零星出现是权利人自己重复提交；某个世界连续多个 10 分钟窗口都出现、同时有玩家反馈收不到邮件，说明可能有人被持续占位。日志不指明是哪个角色（日志在事务提交前写出，冲突重试时可能多记，只用来看频次），系统也不提供解除入口：请玩家登录后在本人页办理，无法登录的由运营人工核实身份后处理，并把时间段登记给维护者。
 
-冻结身份带 Credits 的现金轮（isekai 付款载体 1 Credit + COD P+1、卖款 S、退款 P）与原件轮走同一派发路径。发信前三道门都在许可与 POST 之前：同一 MoogleMail 会话取得新鲜现金观察（绑定本次尝试与投递租约）、发信会话的认证 UID 必须等于成交冻结的资金 UID、余额在起写事务的账户锁下由拍卖通用现金门核对。现金缺口与拍卖同口径：账户转为冻结、不发许可、零 POST、不写起写回执，按既有流程补足并解冻后同一命令可重试。Sent 中剩余 Credits 与冻结值一致才算发出，不一致或无法证明按结果未知转人工、绝不重发。同一资金 UID 只要有一笔现金占用处于在途或结果未知，全部现金外发（含拍卖）都会暂停，直到核清。
+挂单转为非活跃态时同一事务取消它的待决砍价；含本项修复的版本起，季末关闭、灭失确认与清退失效的旧占用挂单三处也是如此。升级前这三条路径留下的待决砍价不回填，到期（至多 72 小时）后按期限失效，不需要人工处理。同一版本起灭失确认不再写入权利通知 outbox 的 `loss_receipt` 行（这类行从来没有投递方），卖家经本人页的损失案件查看结果；已有的历史行原样保留、永不发送。
+
+寄售派发与补寄只用数据库里 active 的持久邮件凭据起写。只配置敏感 TOML `mooglemail_cookie` 的会话没有持久凭据绑定，派发在准备阶段就不起写（日志 `dispatch_credential_unbound`），释放领取并按 15 秒起、封顶 15 分钟退避重试，零 POST；录入并启用凭据后自动继续。开启寄售前须在 Admin“Cookie 池”页录入并启用对应世界的 `mail_cookie` 凭据。
+
+冻结身份带 Credits 的现金轮（isekai 付款载体 1 Credit + COD P+1、卖款 S、退款 P）与原件轮走同一派发路径。发信前三道门都在许可与 POST 之前：同一 MoogleMail 会话取得新鲜现金观察（绑定本次尝试与投递租约）、发信会话的认证 UID 必须等于成交冻结的资金 UID、余额在起写事务的账户锁下由拍卖通用现金门核对。现金缺口与拍卖同口径：账户转为冻结、不发许可、零 POST、不写起写回执，按既有流程补足并解冻后同一命令可重试。Sent 中剩余 Credits 与冻结值一致才算发出，不一致或无法证明按结果未知转人工、绝不重发。同一资金 UID 只要有一笔现金占用处于在途或结果未知，全部现金外发（含拍卖）都会暂停，直到核清。装备交割等非现金派发不受影响，起写前的失败项按 15 秒起、封顶 15 分钟退避。
 
 卖款、退款与 isekai 原件交割没有购买事务可随之建轮，由 Worker 的下游首轮循环建立首轮：isekai 原件交割在实收认证时放行；卖款在实收认证且买家确领原件（`prove_handoff`）之后放行；退款在退款转换的同一事务里激活。循环只为已放行、尚未建轮的义务备好首轮投递并授权，起写与 POST 仍只经派发 executor；起写前再核义务已放行（交割腿另须尚未转退款），不就绪即确定拒绝、零 POST。原件确领、载体付款与现金确领验证器（`consignment_dispatch_collected_v2`）已签收：收款确领推进循环按 300 秒周期只读观察 Sent 详情并在领取成立后自动推进付款认证、确领原件、放行卖款与标记 `claimed`；遇到未领取、未签收旧观察或证据不足时继续等待或人工核对。main 订单的 COD 实收即买家已领原件，认证后买方权利已结束，此后若转出退款，派发会在收件人授权处保留、不寄出，P 留在退款用途，转人工处置。
 
 Admin 订单复核（`recheck`）只核对该订单已起写、无终局证据的派发尝试与已起写未证的 Take，绝不重发：派发项按原 attempt 冻结的 Send 身份只读查 Sent，查到即经既有证据写口补记 Sent 绑定；Take 项按既有尝试证据与系统证明收口（复核本身不读、不 Take），仍未证的 Take 需按原 attempt 人工核对。结果由存储推导：每项都有终局证据为 `bound`，仍有查不到的为 `still_unknown`，没有待核对项为 `nothing_to_check`。表结构见[数据库契约](../docs/contracts/database.md#寄售共享替换段迁移-000137)。
+
+### 寄售派发结果未知的收口
+
+寄售派发轮（原件交割、isekai 付款载体、卖款、退款）起写之后结果无法证明时，投递停在 `sending`、订单显示未知派发，系统绝不重发。含迁移 `000172` 的版本起有三条系统路径，细则见[Worker 装配](../apps/auction-worker/README.md#寄售市场)与[邮箱维护](../docs/guide/mail-flows.md#邮箱维护)，表结构见[数据库契约](../docs/contracts/database.md#寄售市场)的“派发作废”：
+
+- **零写作废（只限原件腿）**：发信传输能证明本次许可没有发出任何写信页请求（许可或凭据不符、达到截止、写信页预检未通过、请求没有越过发出边界、装备准备阶段失败）时，executor 作废这次起写（依据 `executor_no_write`），投递回到待领取，至少 120 秒后以新 fence 重新起写同一封信；超时不算证明。
+- **残留草稿丢弃**：邮箱维护丢弃写到一半留下的草稿，原件腿随之作废重发（依据 `compose_discarded`），见[写信页残留草稿](#写信页残留草稿)。
+- **自动只读补证**：订单复核循环在没有待领取的复核工作时（空闲约 30 秒一轮），按起写时刻轮转“投递 `sending`、租约已过、未作废、无 Sent 绑定”的当前尝试，每轮取 16 条、至多 4 次远端读取；同一尝试首次立即读，之后从 5 分钟起翻倍、封顶 1 小时。读取按原 attempt 冻结的 Send 身份只读查 Sent，查到即补记 Sent 绑定（现金腿的资金占用随之由在途记为已支出），查不到的原样停在未知。游标与节拍只在 Worker 内存里，重启后从头再读一遍。
+
+自动补证与 Admin 订单复核（`recheck`）共用一条独立的只读 Sent 枚举：从最新页读到早于该尝试起写所在分钟的行或真实末页，不读取也不推进邮箱维护的 Sent 扫描水位与每日完整校验，同账号之后的发信与巡检不影响它能否查到。`[worker.mooglemail]` 的 `maximum_pages` 页或 `fetch_timeout_seconds` 时间预算内没有读到起写所在分钟之前、或列表顺序与分页异常时，本次读取按“无法确定”处理，不补记、不重发，自动补证按上面的节拍重读；起写很早、在 Sent 列表里已排到页数上限之后的尝试每次都无法确定，只能在游戏内人工核对。两者都只要求当前会话是起写时同一凭据的同一版本，Worker 重启后照常可用；凭据已换成另一条或另一版本时不读 Sent，保持待确认。
+
+**修复后仍没有系统出口的情形**（都停在原状，等待维护者决定；不要直接改数据库，也不要在游戏内重寄）：
+
+1. 现金腿（载体本金、卖款、退款，轮 Credits 大于 0）除 Sent 得证外没有任何出口，包括 executor 已确定零写、以及维护已确认丢弃其草稿的情形；该资金 UID 的全部现金外发（含拍卖）继续暂停，直到人工处理。
+2. 原件腿的下列情形停在 `sending`，只有补证“已发出”一个出口：起写事务已提交、首个写请求发出前进程崩溃；executor 判定零写后作废提交在有界重试内始终失败（零写证明只在进程内存里，随之丢失）；暂存或发送请求已发出而结果丢失，且写信页没有可匹配的草稿；丢弃草稿的请求自身结果未知；丢弃已确认但记录在有界重试内始终失败。
+3. 原件腿被作废后重试始终失败（如装备不在库）：同一投递累计第 5 次作废时履约转 `manual_reconcile`（失败码 `consignment_dispatch_void_limit`），不再自动重试。此后以及任何“已作废、尚未重发成功”的时刻，该实物的重新上架、撤回、灭失路由与 Admin 订单处置仍按“存在未知派发”拒绝。
+4. 含迁移 `000172` 的版本上线前已停在 `sending` 的存量寄售轮不参加自动补证与草稿丢弃（补证查到 Sent 会改变资金占用状态，丢弃草稿是真实外写且之后会重发，都不对存量行自动执行）。
+
+Worker 日志码（都不含收件人、角色名、装备与链接）：
+
+| 日志码 | 级别 | 含义与处理 |
+| --- | --- | --- |
+| `dispatch_attempt_voided` | warn | 一次起写被零写作废（`basis_code` 为原因）；`escalated=true` 表示这是该投递累计第 5 次，已转人工 |
+| `dispatch_void_unconfirmed` | error | 零写作废在有界重试（同一命令至多 5 次）内没有得到结论，按结果未知收口：属于上面第 2 类，等自动补证或人工核对 |
+| `dispatch_void_cash_leg` | warn | 现金腿已确定零写、或其残留草稿已确认丢弃，但现金腿不作废：属于上面第 1 类，按订单逐笔人工核对 |
+| `dispatch_sent_after_void` | error | 已作废的尝试收到迟到证据（作废与“已发出”互相矛盾）：证据不绑定，投递尚未重新起写时履约转 `manual_reconcile`（`consignment_dispatch_sent_after_void`）；立即登记给维护者，核对游戏内 Sent 与收件人实际收到的邮件 |
+| `dispatch_legacy_unbound` | info | Worker 启动后首个空闲轮报告一次：早于迁移 `000172` 登记时刻起写、不参加自动补证的存量尝试条数（`count`）；非零时按下面的清单处理 |
+| `compose_discard_deferred`、`compose_discard_voided`、`compose_discard_record_rejected`、`compose_discard_record_failed` | info / info / warn / error | 见[写信页残留草稿](#写信页残留草稿) |
+
+停在 `sending`、没有 Sent 绑定的寄售派发尝试清单（只读；`legacy` 为真的是上面第 4 类存量，`voided` 是同一投递累计作废次数）。升级到含迁移 `000172` 的版本后执行一次并记录，开放寄售前预期为空：
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+SELECT attempt.attempt_id, attempt.contract_id, attempt.leg, attempt.started_at,
+       delivery.id AS delivery_id, delivery.payload_world, delivery.fencing_version,
+       delivery.lease_expires_at,
+       (attempt.started_at < (SELECT recorded_at FROM public.schema_migration_compatibility
+                              WHERE version = 172)) AS legacy,
+       (SELECT count(*) FROM public.consignment_dispatch_voids AS void
+        WHERE void.delivery_id = delivery.id) AS voided
+FROM public.consignment_dispatch_attempts AS attempt
+JOIN public.deliveries AS delivery ON delivery.id = attempt.delivery_id
+WHERE delivery.status = 'sending' AND delivery.fencing_version = attempt.fence
+  AND NOT EXISTS (SELECT 1 FROM public.delivery_sent_bindings AS sent
+                  WHERE sent.delivery_id = attempt.delivery_id
+                    AND sent.fencing_version = attempt.fence)
+ORDER BY attempt.started_at;
+ROLLBACK;
+```
+
+清单里的订单由维护者逐单核对后，在 Admin 发起订单复核（`POST /admin/consignment/orders/{contract_id}/recheck`，人工触发，只读查 Sent、查到才补记，绝不重发）；存量行只有这一条路径。某一投递的作废记录用下面的只读查询查看（表只追加，`basis` 为 `executor_no_write` 或 `compose_discarded`）：
+
+```sql
+SELECT void.attempt_id, void.fence, void.basis, void.basis_code, void.voided_at
+FROM public.consignment_dispatch_voids AS void
+WHERE void.delivery_id = '<投递 UUID>'
+ORDER BY void.fence;
+```
+
+### 写信页残留草稿
+
+发信在写信页暂存资产之后中断（超时、崩溃、远端拒绝）会把草稿留在该世界账号的写信页。此后该账号的每一次发送都在起写之前的预检处停下：通用投递记失败码 `compose_not_clean`（确定未写、稍后重试，诊断只带暂存的 Credits、COD 与附件计数），寄售派发不起写、释放领取并按 15 秒起、封顶 15 分钟退避后重试。影响面是这个世界账号的全部外发（拍卖结算、通知与寄售），直到草稿被清掉；不重发、不丢资产。
+
+邮箱维护自动清理的条件与步骤见[邮箱维护](../docs/guide/mail-flows.md#邮箱维护)。对寄售派发轮，只在下列条件同时成立时丢弃一次草稿：
+
+- 投递停在 `sending` 且租约已过期 420 秒以上（旧写请求最长在途 300 秒，另留余量；`[worker.mooglemail].request_timeout_seconds` 的校验上限是 300，但它必须小于同为上限 300 的 `fetch_timeout_seconds` 与 `item_timeout_seconds`，实际能配出的最大值是 299）；
+- 当前 fence 没有 Sent 绑定、未作废，起写不早于迁移 `000172` 的登记时刻（存量轮不自动处理）；
+- 草稿与起写冻结的身份唯一匹配：凭据 ID 与版本、收件人、主题、正文摘要相等，已暂存的资产是冻结身份按暂存顺序的非空前缀，附件条数吻合，全库没有同身份的其他未绑定、未作废尝试；
+- 每个 fence 只授权一次丢弃，授权在丢弃请求之前持久提交，之后的超时、取消或崩溃都不重新授权。
+
+只有本次请求确认丢弃才记录结果：原件腿同一事务作废这次起写，至少 120 秒后以新 fence 自动重发（info 日志 `compose_discard_voided`，累计第 5 次作废转人工）；**现金腿只清草稿**（warn 日志 `dispatch_void_cash_leg`），该轮仍停在 `sending`、资金占用仍在途，只有 Sent 得证一个出口，属于[寄售派发结果未知的收口](#寄售派发结果未知的收口)的第 1 类。相关日志：
+
+| 日志码 | 级别 | 含义与处理 |
+| --- | --- | --- |
+| `compose_discard_deferred` | info | 本轮维护的剩余时间不足总预算（`fetch_timeout_seconds`）的三分之一，不读取寄售候选、不取授权，留给下一轮（只带 `world`）。偶发属正常；长期出现说明 Sent 扫描与恢复占满了维护预算，寄售草稿持续被推迟、该世界账号持续被 `compose_not_clean` 挡住，应调大 `fetch_timeout_seconds` 或排查 Sent 读取为何变慢 |
+| `compose_discard_record_rejected` | warn | 丢弃已确认，但一次记录尝试没有写入（`reason` 为存储给出的原因，带投递 ID 与 fence）；进程内按下一行的次数原样重试，单独出现而没有下一行的日志时说明后续重试已成功 |
+| `compose_discard_record_failed` | error | 草稿已确认丢弃，但“已丢弃”的记录没有写成（带投递 ID 与 fence）：记录在进程内原样重试至多 5 次（间隔 200 毫秒、1 秒、2 秒、4 秒）后耗尽，或记录任务在得出结论前被中断。记录是独立任务，不随本轮维护的截止时间取消；Worker 停机时在关键段预算（`critical_write_timeout_seconds`）内等它结束，即使 Worker 主任务已先结束。中断只发生在关键段预算耗尽、第二次终止信号、该预算设为 0 时的停机、Worker 主任务未经停机流程自行结束，或进程被杀。此后草稿已清、该轮停在 `sending`，本 fence 不会再丢弃、也不会重发：属于上节第 2 类，等自动补证或人工核对 |
+
+自动清理不了时（无可匹配草稿、匹配不唯一、存量轮、丢弃请求结果未知、围栏已消费）账号会一直被挡住，按下面的步骤人工处理：
+
+1. 用上节的清单找出该世界停在 `sending` 的寄售轮，连同“投递队列”里 `manual_reconcile` 的投递，作为草稿可能的归属。
+2. 在游戏内打开该 Bot 账号的写信页，核对草稿的收件人、主题与附件确实属于其中某一条；对不上归属时不要清空，登记给维护者。
+3. 确认归属后在游戏内清空草稿，并核对草稿里的资产已回到 Bot 账号。之后该账号的其他发送自行恢复。
+4. 被清掉草稿的那一轮仍停在 `sending`：系统没有“人工证明未寄出”的入口，它只有补证“已发出”一个出口，不能人工重发，按上节第 1、2 类登记等待维护者决定。
 
 ### 寄售滞留清单
 
@@ -678,6 +768,9 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | `deploy` 报“制品内嵌 schema 版本低于数据库” | 这是回退方向：不要用 `deploy` 覆盖新版库；按[程序回退](deploy/RECOVERY.md#程序回退)核对 `(E,D]` 区间，含 `breaking` 时恢复升级前备份 |
 | `deploy` 报“迁移演练回执核对失败” | 逐项核对回执：7 天内、提交/包名/CLI 摘要与本次制品一致、备份 schema 等于当前库、迁移区间恰好为当前→候选、readiness 全 200 且 `consistency_check.work_item=W11.4`、`conclusion=passed`、无 `anomalies`、停机时间线落在演练起止之内且停机恢复就绪时刻不早于最近一次 readiness 探测、窗口不低于三倍实测；不符就重做演练，不改回执 |
 | `service restart` 报“数据库连接预算”相关错误 | 按[数据库连接预算与启用顺序](#数据库连接预算与启用顺序)核对三角色 `[database_pool]`、并行 CLI 与外部预留，不要只调大单角色池 |
+| `rollback` 报“已开启一口价挂单，本次 rollback 在停机前拒绝” | 没有停止任何服务。开启寄售的主机没有就地回退，按[升级](#升级)“回退”一段的三条出路处理 |
+| 某个世界的投递反复以 `compose_not_clean` 延后，寄售派发一直不起写 | 该账号写信页有残留草稿，见[写信页残留草稿](#写信页残留草稿) |
+| 寄售订单长时间显示未知派发，投递停在 `sending` | 见[寄售派发结果未知的收口](#寄售派发结果未知的收口)；不要重寄 |
 
 ### Panic 排障
 
