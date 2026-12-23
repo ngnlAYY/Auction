@@ -31,6 +31,7 @@ use super::super::recovery::{
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
 };
+use super::refund_gate::original_return_intake_sql;
 use crate::support::TestDatabase;
 use crate::support::query_ext::FetchExt;
 
@@ -40,6 +41,7 @@ const SEASON_ID: &str = "2026-isekai-1";
 const SEASON_CLOSE: &str = "5e171000-0000-5000-8000-000000000001";
 const EARLIER_SEASON_CLOSE: &str = "5e171000-0000-5000-8000-000000000002";
 const RESOLVE: &str = "5e171000-0000-4000-8000-000000000003";
+const LATER_RESOLVE: &str = "5e171000-0000-4000-8000-000000000007";
 const RESOLUTION: &str = "5e171000-0000-4000-8000-000000000004";
 const CONFIRM_LOSS: &str = "5e171000-0000-4000-8000-000000000005";
 const SELLER_RECEIPT: &str = "5e171000-0000-4000-8000-000000000006";
@@ -372,26 +374,16 @@ async fn postgres_consignment_sale_pending_refund_returned_hold_needs_the_origin
 #[tokio::test]
 async fn postgres_consignment_sale_pending_refund_returned_hold_refuses_facts_of_an_earlier_transaction()
  {
-    let (database, pool, consumption) = paid_sale_with_original_back().await;
-    order_service(database.store().await.expect("运行账号"))
-        .resolve(resolve_input(
-            1,
-            contract(),
-            order_version(&pool).await,
-            OrderResolveAction::RefundReturned,
-            consumption,
-        ))
-        .await
-        .expect("退款");
+    let (database, pool, _consumption) = paid_sale_with_original_back().await;
+    convert_refund(&pool, &database.store().await.expect("运行账号")).await;
+    // 生产写端现在把挂单迁移与退款同事务提交，不再留下这种形态；存量用修复前的写序构造：
+    // 封闭事实、处置与不带 listing_change 的回执先行提交。
+    succeeds(&pool, &(refund_returned_facts() + &resolve_command(None))).await;
     let version = next_version(&pool).await;
 
-    fails(
-        &pool,
-        &(resolve_command(Some(version)) + &paid_returned_listing(version, "admin")),
-        "23514",
-        TRANSITION,
-    )
-    .await;
+    let later = (resolve_command(Some(version)) + &paid_returned_listing(version, "admin"))
+        .replace(RESOLVE, LATER_RESOLVE);
+    fails(&pool, &later, "23514", TRANSITION).await;
 }
 
 /// 已退款成交的灭失确认写序：命令、损失事实与案件、position lost、lost 事件、占用释放、挂单关闭。
@@ -437,6 +429,8 @@ async fn postgres_consignment_sale_pending_loss_close_needs_the_refund_lost_clos
     let (database, pool, _store) = funded_sale().await;
     let commands = command_ids(&pool, 1).await;
     succeeds(&pool, &proof_sql(LOSS_PROOF, "fake-observation-1", &commands[0])).await;
+    // 已寄出的原件要有退件接管记录，退款才过得了原件腿门（见 `refund_gate`）。
+    succeeds(&pool, &original_return_intake_sql()).await;
     let version = next_version(&pool).await;
 
     fails(&pool, &confirm_loss_sql(&pool, version).await, "23514", TRANSITION).await;

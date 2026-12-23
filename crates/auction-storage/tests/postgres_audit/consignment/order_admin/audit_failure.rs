@@ -5,8 +5,11 @@
 use auction_application::consignment::{OrderResolveAction, OrderResolveReceipt};
 use uuid::Uuid;
 
-use super::super::contracts::fixture::CONTRACT;
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_3};
 use super::super::deposit::support::succeeds;
+use super::super::ledger136::fixture::{
+    Intake, PAY_DELIVERY, PAY_MID, REFUND_DELIVERY, REFUND_MID,
+};
 use super::super::recovery::sale_recovery::refund_call::funded_sale;
 use super::super::recovery::{PROOF, command_ids, proof_sql};
 use super::fixture::{resolve_input, service};
@@ -18,6 +21,13 @@ async fn postgres_consignment_order_resolve_audit_failure_rolls_back_the_refund_
     drop(store);
     let commands = command_ids(&pool, 1).await;
     succeeds(&pool, &proof_sql(PROOF, "fake-observation-1", &commands[0])).await;
+    // 已寄出的原件要有退件接管记录，退款才过得了原件腿门：沿用接管夹具，换成原件义务与原件首派。
+    let original_intake = Intake { n: 41, leg: "original" }
+        .sql()
+        .replace(OBLIGATION_3, OBLIGATION_1)
+        .replace(REFUND_DELIVERY, PAY_DELIVERY)
+        .replace(&format!("'{REFUND_MID}'"), &format!("'{PAY_MID}'"));
+    succeeds(&pool, &original_intake).await;
     let service = service(database.store().await.expect("运行账号"));
     let contract = Uuid::parse_str(CONTRACT).expect("合同");
     let proof = Uuid::parse_str(PROOF).expect("证据");

@@ -19,6 +19,7 @@ fn facts(leg: ReturnedLeg, world: World) -> ReturnDispositionFacts {
         world,
         closure: DeliveryClosure::StillDeliverable,
         original_exactly_taken: true,
+        original_in_custody: true,
         principal_exactly_taken: true,
         unpaid_returns_reached_limit: false,
         opposite_payment_open: false,
@@ -61,18 +62,30 @@ fn main_unpaid_at_limit_relists_only_after_exact_take() {
     assert_eq!(d.relist, RelistEligibility::Forbidden);
 }
 
+/// 季内仍可交付：原件从未离库（没有原件消费事实），只要它仍在代管且本金已收回，就终止未付购买并转
+/// 未付收回下架；原件不在代管、本金未收回或退回分钟横跨季界时不落库，等事实补齐。
 #[test]
-fn isekai_unpaid_carrier_needs_both_takes_for_relist() {
+fn isekai_unpaid_carrier_in_season_holds_the_listing_only_with_the_original_in_custody() {
     let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
+    // 载体退件没有原件消费事实；放行不得依赖它。
+    f.original_exactly_taken = false;
     let d = decide_return_disposition(&f).unwrap();
     assert_eq!(d.buyer_right, BuyerRightEffect::TerminateUnpaid);
+    assert_eq!(d.refund, RefundEffect::None);
     assert_eq!(d.principal, PrincipalEffect::RestoreOriginalCarrier);
+    assert_eq!(d.listing, ListingEffect::HeldUnpaidRecovered);
     assert_eq!(d.relist, RelistEligibility::ManualOrAuto);
-    f.principal_exactly_taken = false;
-    let d = decide_return_disposition(&f).unwrap();
-    assert_eq!(d.principal, PrincipalEffect::None);
-    assert_eq!(d.listing, ListingEffect::Unchanged);
-    assert_eq!(d.relist, RelistEligibility::Forbidden);
+
+    let pending = Err(RecoveryDomainError::CarrierOutcomePending);
+    let mut away = f;
+    away.original_in_custody = false;
+    assert_eq!(decide_return_disposition(&away), pending);
+    let mut unpaid_back = f;
+    unpaid_back.principal_exactly_taken = false;
+    assert_eq!(decide_return_disposition(&unpaid_back), pending);
+    let mut straddling = f;
+    straddling.closure = DeliveryClosure::Unclear;
+    assert_eq!(decide_return_disposition(&straddling), pending);
 }
 
 #[test]
@@ -133,11 +146,27 @@ fn main_unclear_closure_never_relists_even_at_limit() {
     assert!(is_hold(&f));
 }
 
+/// 处置时已过季：无论退回时是否仍可交付、是否横跨季界、原件是否在代管，都只封载体腿，
+/// 不写未付取消、不改挂单、禁止再售（挂单由季末残留收口关闭）。
 #[test]
-fn carrier_still_deliverable_with_season_ended_holds_for_case() {
-    let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
-    f.season_ended = true;
-    assert!(is_hold(&f));
+fn carrier_resolved_after_season_end_only_terminates_the_carrier_leg() {
+    for closure in [
+        DeliveryClosure::StillDeliverable,
+        DeliveryClosure::Unclear,
+        DeliveryClosure::ClosedBeforeRts,
+    ] {
+        for original_in_custody in [true, false] {
+            let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
+            f.season_ended = true;
+            f.closure = closure;
+            f.original_in_custody = original_in_custody;
+            let d = decide_return_disposition(&f).unwrap();
+            assert_eq!(d.buyer_right, BuyerRightEffect::TerminateCarrierLegOnly, "{closure:?}");
+            assert_eq!(d.principal, PrincipalEffect::WriteOffOnly);
+            assert_eq!(d.listing, ListingEffect::Unchanged);
+            assert_eq!(d.relist, RelistEligibility::Forbidden);
+        }
+    }
 }
 
 #[test]
@@ -196,6 +225,9 @@ fn passive_legs_never_relist_and_only_refund_restores_purpose() {
 fn unclear_or_conflicting_evidence_holds_for_case() {
     let mut f = facts(ReturnedLeg::IsekaiUnpaidCarrier, World::Isekai);
     f.closure = DeliveryClosure::Unclear;
+    // 未付载体腿季内不明：不留案（处置行不可更改），返回尚不能定论；证据冲突仍留案。
+    assert_eq!(decide_return_disposition(&f), Err(RecoveryDomainError::CarrierOutcomePending));
+    f.evidence_conflict = true;
     assert!(is_hold(&f));
     let mut g = facts(ReturnedLeg::BuyerRefund, World::Main);
     g.evidence_conflict = true;
