@@ -43,10 +43,10 @@ use crate::support::TestDatabase;
 use crate::support::query_ext::{FetchExt, RunExt};
 
 /// 一条结果未知、尚未收到退件的原 COD 成交。
-struct Case {
-    sale: CodSale,
-    recovery_id: Uuid,
-    delivery_id: Uuid,
+pub(super) struct Case {
+    pub(super) sale: CodSale,
+    pub(super) recovery_id: Uuid,
+    pub(super) delivery_id: Uuid,
     mid: String,
 }
 
@@ -70,7 +70,7 @@ async fn claim_fulfillment(
 
 /// 经履约与投递生产端口发出原 COD，以结果未知收尾，并由履约领取观察把付款履约收口为
 /// `manual_reconcile`。
-async fn send_cod_with_unknown_outcome(store: &DatabaseStore, sequence: i64) -> Case {
+pub(super) async fn send_cod_with_unknown_outcome(store: &DatabaseStore, sequence: i64) -> Case {
     let pool = store.postgres_pool();
     let (_, settled_at) = settlement_minute();
     let sale = insert_sale(pool, sequence, settled_at, 1).await;
@@ -193,7 +193,7 @@ async fn send_cod_with_unknown_outcome(store: &DatabaseStore, sequence: i64) -> 
 }
 
 /// 买家退回原 COD：系统退件入站（外部事实），由生产退件记账接管。
-async fn record_return(store: &DatabaseStore, case: &Case) {
+pub(super) async fn record_return(store: &DatabaseStore, case: &Case) {
     let pool = store.postgres_pool();
     let received_at = Timestamp::now().duration_trunc(Duration::minutes(1)).expect("按分钟取整");
     insert_return_mail(pool, &case.sale, &case.mid, received_at).await;
@@ -263,7 +263,7 @@ async fn finish_reclaim(store: &DatabaseStore, case: &Case, claim: RecoveryActio
 }
 
 /// 按给定顺序收口各恢复单的取回动作；顺序决定 `updated_at` 的先后。
-async fn reclaim_in_order(store: &DatabaseStore, cases: &[&Case]) {
+pub(super) async fn reclaim_in_order(store: &DatabaseStore, cases: &[&Case]) {
     let mut claims = Vec::new();
     for _ in cases {
         let now = Timestamp::now();
@@ -339,7 +339,7 @@ async fn audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> Vec<serde_jso
     .await
 }
 
-async fn reconcile_failed(store: &DatabaseStore, delivery_id: Uuid, failure_code: &str) {
+pub(super) async fn reconcile_failed(store: &DatabaseStore, delivery_id: Uuid, failure_code: &str) {
     let fence: i64 =
         sqlx::query_scalar("SELECT fencing_version FROM public.deliveries WHERE id = $1")
             .bind(delivery_id)
@@ -372,7 +372,7 @@ async fn reconcile_failed(store: &DatabaseStore, delivery_id: Uuid, failure_code
 
 /// 把夹具的原付款投递与履约写成 Admin 判失败后的终态。守卫已禁止在恢复接管退件之后再判失败，
 /// 这类夹具无法走生产端口。
-async fn mark_payment_admin_failed(pool: &PgPool, sale: &Sale) {
+pub(super) async fn mark_payment_admin_failed(pool: &PgPool, sale: &Sale) {
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'failed', failure_code = 'verified_not_sent',

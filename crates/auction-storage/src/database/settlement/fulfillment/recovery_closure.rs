@@ -6,6 +6,10 @@
 //! 上。任意 `failed` 或缺少处置的失败一律不算收口（宁可继续阻断或计入，也不静默放行）。判定只
 //! 用于准入与报告，不授权任何资金或资产动作。各宏的别名参数分别是 `settlement_recoveries`、
 //! `settlement_obligations`、`settlement_obligation_fulfillments` 与 `deliveries` 的别名。
+//!
+//! 原付款投递另有两条以投递为锚的判定（`admin_failed_payment_closure_sql!`、
+//! `unknown_outcome_payment_closure_sql!`），只供 funding 预览识别“投递自身停在人工判失败或结果
+//! 未知、成交已由同一恢复记录撤销收口”的形态；它们同样只读，不改写人工判定。
 
 /// `$recovery` 的 `equipment_recovered` 收口精确成立：resolution 为 `equipment_recovered`，其 isekai
 /// 交付履约已收口为 `failed/recovery_equipment_recovered`，且交付投递当前 fence 上有来源为该恢复
@@ -137,3 +141,101 @@ macro_rules! recovery_disposed_delivery_sql {
     };
 }
 pub(crate) use recovery_disposed_delivery_sql;
+
+/// 原付款投递 `$delivery` 被 Admin 判失败之后，由同一恢复记录的 Admin 确认（收回/取消）收口。
+/// 确认事务对已经 `failed` 的付款履约不改失败码（不改写人工判定，不变量 8），所以
+/// `recovery_closed_fulfillment_sql!` 不认这一形态；这里按确认事务写下的只追加事实判定：
+///
+/// - 投递当前为 `failed`，当前 fence 上有 `admin_failed` 处置（人工判定的事实）；
+/// - 以它为投递的履约是 `failed`，失败码与投递的失败码相同（判失败时两处同事务写入同一个码，
+///   可同为空）；
+/// - 该履约正是某条恢复记录的付款义务，当前 fence 上有来源为这条恢复记录的 `cod_returned` 处置；
+/// - resolution 与处置原因一一对应，且限于撤销成交的两种（`reclaimed`↔`recovery_reclaimed`、
+///   `cancelled`↔`recovery_cancelled`）。
+///
+/// 任一项不成立即为假（不变量 6）：任意 `failed`、只判失败未确认、判失败后又被重新排队（fence
+/// 推进）或被更正为已寄出的投递都不算收口。
+macro_rules! admin_failed_payment_closure_sql {
+    ($delivery:literal) => {
+        concat!(
+            "(",
+            $delivery,
+            ".status = 'failed' AND EXISTS (
+                SELECT 1
+                FROM public.delivery_dispositions AS judged
+                WHERE judged.delivery_id = ",
+            $delivery,
+            ".id
+                  AND judged.fencing_version = ",
+            $delivery,
+            ".fencing_version
+                  AND judged.kind = 'admin_failed')
+              AND EXISTS (
+                SELECT 1
+                FROM public.settlement_obligation_fulfillments AS judged_fulfillment
+                JOIN public.settlement_recoveries AS closing
+                  ON closing.payment_obligation_id = judged_fulfillment.obligation_id
+                JOIN public.delivery_dispositions AS closure
+                  ON closure.delivery_id = judged_fulfillment.delivery_id
+                 AND closure.kind = 'cod_returned'
+                 AND closure.settlement_recovery_id = closing.id
+                WHERE judged_fulfillment.delivery_id = ",
+            $delivery,
+            ".id
+                  AND closure.fencing_version = ",
+            $delivery,
+            ".fencing_version
+                  AND judged_fulfillment.execution_state = 'failed'
+                  AND judged_fulfillment.last_error_code IS NOT DISTINCT FROM ",
+            $delivery,
+            ".failure_code
+                  AND ((closing.resolution = 'reclaimed'
+                        AND closure.reason_code = 'recovery_reclaimed')
+                    OR (closing.resolution = 'cancelled'
+                        AND closure.reason_code = 'recovery_cancelled'))))"
+        )
+    };
+}
+pub(crate) use admin_failed_payment_closure_sql;
+
+/// 原付款投递 `$delivery` 停在 `manual_reconcile`（没有人判失败），成交已由同一恢复记录撤销
+/// 收口：以它为投递的履约是 `failed`，正是某条恢复记录的付款义务，失败码等于当前 fence 上来源为
+/// 这条恢复记录的 `cod_returned` 处置的原因码，且 resolution 与原因码一一对应
+/// （`reclaimed`↔`recovery_reclaimed`、`cancelled`↔`recovery_cancelled`、
+/// `returned_after_three_cod_returns`↔`cod_returned_three_times`）。
+///
+/// 收口不改投递状态，此后也没有命令能再改这一行（履约已 `failed`，000130 冻结 fence 与来源）；
+/// 外部结果已由被消费的退件给出。只认 `manual_reconcile`：`sending` 的投递仍可能正在外写，
+/// 不在此列；没有处置、处置来源或原因码不符的照常按结果未知阻断（不变量 6）。
+macro_rules! unknown_outcome_payment_closure_sql {
+    ($delivery:literal) => {
+        concat!(
+            "(",
+            $delivery,
+            ".status = 'manual_reconcile' AND EXISTS (
+                SELECT 1
+                FROM public.settlement_obligation_fulfillments AS closed_payment
+                JOIN public.settlement_recoveries AS closing
+                  ON closing.payment_obligation_id = closed_payment.obligation_id
+                JOIN public.delivery_dispositions AS closure
+                  ON closure.delivery_id = closed_payment.delivery_id
+                 AND closure.kind = 'cod_returned'
+                 AND closure.settlement_recovery_id = closing.id
+                WHERE closed_payment.delivery_id = ",
+            $delivery,
+            ".id
+                  AND closure.fencing_version = ",
+            $delivery,
+            ".fencing_version
+                  AND closed_payment.execution_state = 'failed'
+                  AND closed_payment.last_error_code = closure.reason_code
+                  AND ((closing.resolution = 'reclaimed'
+                        AND closure.reason_code = 'recovery_reclaimed')
+                    OR (closing.resolution = 'cancelled'
+                        AND closure.reason_code = 'recovery_cancelled')
+                    OR (closing.resolution = 'returned_after_three_cod_returns'
+                        AND closure.reason_code = 'cod_returned_three_times'))))"
+        )
+    };
+}
+pub(crate) use unknown_outcome_payment_closure_sql;

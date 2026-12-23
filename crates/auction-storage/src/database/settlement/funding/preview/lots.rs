@@ -3,6 +3,10 @@
 //! 未注资旧 lot（付款已收、没有资金记录）的阻断与金额用同一组事实判定：货款或退款是否已经离开
 //! Bot，只认履约 `satisfied`、退件留箱结案与全仓共用的寄出证明（`delivery_has_frozen_sent_proof`）。
 //! 只是状态为 `succeeded` 而没有证明的投递既不算结清，也不减金额（不变量 6）。
+//!
+//! 已走完正式出口的两类终态记录不再按证明类阻断：重挂被阻断、资金事实已全部了结的恢复记录只给
+//! notice（`relist_block_settled`）；原付款被 Admin 判失败、之后由同一恢复记录确认撤销的成交按付款
+//! 已收口处理（`payment_admin_failed_closed`）。两者只读确认事务写下的事实，不成立即回到阻断。
 
 use std::collections::HashSet;
 
@@ -105,6 +109,7 @@ pub(super) async fn query(tx: &mut Transaction<'_, Postgres>) -> Result<Value, F
                       r.manual_reconcile_delivery_id,
                       r.custody_proof_kind,
                       r.custody_proof_digest,
+                      r.refund_released_at,
                       COALESCE("#,
             crate::database::settlement::fulfillment::equipment_recovered_closure_sql!("r"),
             r#", false) equipment_recovered_closed,
@@ -117,6 +122,10 @@ pub(super) async fn query(tx: &mut Transaction<'_, Postgres>) -> Result<Value, F
                       COALESCE("#,
             crate::database::settlement::fulfillment::recovery_closed_fulfillment_sql!("h", "hf"),
             r#", false) handoff_recovery_closed,
+                      COALESCE((SELECT "#,
+            crate::database::settlement::fulfillment::admin_failed_payment_closure_sql!("pd"),
+            r#" FROM public.deliveries pd WHERE pd.id=pf.delivery_id), false)
+                          payment_admin_failed_closed,
                       "#,
             return_closed_sql!("s", "sf", "held", "settlement_return_held"),
             r#" seller_return_held,
@@ -279,8 +288,10 @@ fn scan_lot(
             && lot["seller_error"] == "recovery_sale_voided"
             && lot["seller_delivery"].is_null());
     // 原付款被撤销成交收口：COD 已被退回并由恢复收回，从未收款，原付款投递的外发不再是
-    // 未收口的收款。
-    let payment_closed = lot["payment_recovery_closed"] == true;
+    // 未收口的收款。Admin 先判失败、再由同一恢复记录确认撤销的付款保留人工失败码（确认不改写人工
+    // 判定），按投递当前 fence 上的两条处置事实认收口；只判失败、未确认的不成立（不变量 6）。
+    let payment_closed = lot["payment_recovery_closed"] == true
+        || (lot["payment_state"] == "failed" && lot["payment_admin_failed_closed"] == true);
     if !handoff_closed
         && (matches!(lot["handoff_state"].as_str(), Some("failed" | "manual_reconcile"))
             || (!lot["handoff_id"].is_null() && lot["handoff_state"].is_null()))
@@ -326,7 +337,15 @@ fn scan_lot(
         }
     }
     let collection = collection(lot, context.deliveries, payment_closed);
-    if !lot["blocking_code"].is_null() {
+    let closed = Closed {
+        recovered: recovered_closed,
+        handoff: handoff_closed,
+        seller: seller_closed,
+        payment: payment_closed,
+    };
+    if relist_block_settled(lot, &closed) {
+        totals.notices.push(format!("lot:{}:relist_blocked_settled", lot["lot_id"]));
+    } else if !lot["blocking_code"].is_null() {
         let derived = matches!(collection, Collection::Face(_))
             && context.actions.blocked_by_collection_only(lot);
         blockers.push(
@@ -371,6 +390,57 @@ fn scan_lot(
     // 确定尚未外发的contingent不是已支付责任；只列冻结补偿需求供明确授权。
     totals.compensation = totals.compensation.checked_add(c).ok_or(FundingError::Invalid)?;
     Ok(())
+}
+
+/// `scan_lot` 已算出的四个收口事实。
+struct Closed {
+    /// `equipment_recovered` 的精确收口（交付处置与失败码）。
+    recovered: bool,
+    handoff: bool,
+    seller: bool,
+    payment: bool,
+}
+
+/// 恢复记录只因“装备不能再卖”停在重挂阻断，且这笔成交的资金事实已全部了结：不再有会让现金
+/// 进出 Bot 的未决事实，不按证明类阻断，只给 notice。
+///
+/// 不变量 6：全部条件是确认事务与退款放行写下的事实的合取，任何一项缺失都回到阻断。退款未
+/// 付清、没有放行时刻的升级前存量、未注资旧成交、带人工核对指针、没有在库证明、其他阻断码的
+/// 记录都不在此列；留箱结案不算退款完成（与退件台拒绝对这类记录留箱结案的口径一致）。
+fn relist_block_settled(lot: &Value, closed: &Closed) -> bool {
+    // 两个重挂码只由重挂步骤在 resolution 落定之后、`relist_pending` 阶段写入。
+    if !matches!(
+        lot["blocking_code"].as_str(),
+        Some("relist_season_closed" | "relist_equipment_held")
+    ) || lot["recovery_stage"] != "relist_pending"
+        || !lot["manual_reconcile_delivery_id"].is_null()
+        || lot["custody_proof_digest"].is_null()
+    {
+        return false;
+    }
+    match lot["resolution"].as_str() {
+        // 买家已付款、装备已收回：钱在本账本的分配里，退款已离开 Bot 或退件已代管（分配已恢复）。
+        Some("equipment_recovered") => {
+            !lot["funded_uid"].is_null()
+                && !lot["refund_released_at"].is_null()
+                && lot["payment_state"] == "satisfied"
+                && closed.recovered
+                && closed.handoff
+                && closed.seller
+                && (lot["refund_state"] == "satisfied" || lot["refund_return_held"] == true)
+        }
+        // 成交已撤销、从未收款：付款、卖方货款与 isekai 交付由恢复处置收口，退款从未激活。
+        Some("reclaimed" | "cancelled") => {
+            lot["funded_uid"].is_null()
+                && closed.payment
+                && closed.seller
+                && (lot["handoff_id"].is_null() || closed.handoff)
+                && lot["refund_business"] == "contingent"
+                && lot["refund_state"] == "pending"
+                && lot["refund_delivery"].is_null()
+        }
+        _ => false,
+    }
 }
 
 /// 在途收款 lot 的类型化预留条目；ID 取自同一行快照，解析失败按无效事实拒绝。
@@ -515,4 +585,183 @@ fn legacy_collected_lot(
         }));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use serde_json::{Value, json};
+
+    use super::{LotContext, scan};
+    use crate::database::settlement::funding::preview::actions::ActionIndex;
+    use crate::database::settlement::funding::preview::blockers::Blockers;
+
+    const SETTLED: &str = "lot:\"lot\":relist_blocked_settled";
+    const BLOCKED: &str = "lot:\"lot\":recovery_blocked";
+
+    /// lot 查询投影出的一行；未给出的列为 SQL NULL，`fields` 覆盖模板。
+    fn row(base: &Value, fields: Value) -> Value {
+        let mut row = base.clone();
+        for (key, value) in fields.as_object().into_iter().flatten() {
+            row[key] = value.clone();
+        }
+        row
+    }
+
+    /// 形态 A：已注资、付款已满足、`equipment_recovered` 精确收口、退款已放行并付清，重挂被赛季
+    /// 边界阻断。
+    fn recovered() -> Value {
+        json!({
+            "lot_id": "lot", "buyer_amount": 100, "compensation_amount": 0, "seller_amount": 100,
+            "tax_amount": 0, "payment_id": "payment", "payment_state": "satisfied",
+            "payment_delivery": "payment_delivery", "seller_state": "failed",
+            "seller_error": "recovery_sale_voided", "seller_delivery": null,
+            "handoff_id": "handoff", "handoff_state": "failed",
+            "handoff_error": "recovery_equipment_recovered", "refund_business": "ready",
+            "refund_state": "satisfied", "refund_delivery": "refund_delivery",
+            "recovery_id": "recovery", "recovery_stage": "relist_pending",
+            "resolution": "equipment_recovered", "blocking_code": "relist_season_closed",
+            "manual_reconcile_delivery_id": null, "custody_proof_digest": "\\x2a",
+            "refund_released_at": "2026-12-01T00:00:00Z", "equipment_recovered_closed": true,
+            "funded_uid": "7003",
+        })
+    }
+
+    /// 形态 B：isekai 成交已取消、从未收款，付款、交付与卖方货款由恢复处置收口，退款从未激活。
+    fn voided() -> Value {
+        json!({
+            "lot_id": "lot", "buyer_amount": 100, "compensation_amount": 0, "seller_amount": 100,
+            "tax_amount": 0, "payment_id": "payment", "payment_state": "failed",
+            "payment_delivery": "payment_delivery", "payment_recovery_closed": true,
+            "seller_state": "failed", "seller_recovery_closed": true, "handoff_id": "handoff",
+            "handoff_state": "failed", "handoff_recovery_closed": true,
+            "refund_business": "contingent", "refund_state": "pending", "refund_delivery": null,
+            "recovery_id": "recovery", "recovery_stage": "relist_pending",
+            "resolution": "cancelled", "blocking_code": "relist_season_closed",
+            "manual_reconcile_delivery_id": null, "custody_proof_digest": "\\x2a",
+            "refund_released_at": null, "funded_uid": null,
+        })
+    }
+
+    /// 扫描单个 lot，返回（追加额度的有效阻断，notices）。
+    fn scanned(lot: Value) -> (Vec<String>, Vec<String>) {
+        let none = HashSet::new();
+        let actions = ActionIndex::new(&[], &none, &none);
+        let context = LotContext {
+            deliveries: &[],
+            loss_lots: &none,
+            actions: &actions,
+            account_exists: true,
+        };
+        let mut blockers = Blockers::default();
+        let totals = scan(&[lot], &context, &mut blockers).expect("扫描 lot");
+        (blockers.finish().1.add_funds, totals.notices)
+    }
+
+    /// 正例：两种形态，以及各自允许的变体，都只给 notice、不留任何挡追加额度的阻断。
+    #[test]
+    fn settled_relist_block_is_a_notice() {
+        let (a, b) = (recovered(), voided());
+        let cases = [
+            ("A 退款付清", row(&a, json!({}))),
+            ("A 寄售占用阻断", row(&a, json!({"blocking_code": "relist_equipment_held"}))),
+            (
+                "A 退款退件已代管",
+                row(&a, json!({"refund_state": "failed", "refund_return_held": true})),
+            ),
+            ("B isekai 取消", row(&b, json!({}))),
+            (
+                "B main 收回（无交付义务）",
+                row(
+                    &b,
+                    json!({
+                        "resolution": "reclaimed", "handoff_id": null, "handoff_state": null,
+                        "handoff_recovery_closed": null,
+                    }),
+                ),
+            ),
+            (
+                "B 付款先被 Admin 判失败",
+                row(
+                    &b,
+                    json!({"payment_recovery_closed": false, "payment_admin_failed_closed": true}),
+                ),
+            ),
+        ];
+        for (name, lot) in cases {
+            let (add_funds, notices) = scanned(lot);
+            assert_eq!(add_funds, Vec::<String>::new(), "{name}");
+            assert_eq!(notices, vec![SETTLED.to_owned()], "{name}");
+        }
+    }
+
+    /// 反例（R-N1 至 R-N10）：任一条件不成立，`recovery_blocked` 仍归证明类并挡追加额度，不给
+    /// notice。
+    #[test]
+    fn unsettled_relist_block_stays_a_proof_blocker() {
+        let (a, b) = (recovered(), voided());
+        let cases = [
+            ("R-N1 退款待发", row(&a, json!({"refund_state": "pending"}))),
+            ("R-N1 退款已入队", row(&a, json!({"refund_state": "enqueued"}))),
+            ("R-N2 没有放行时刻", row(&a, json!({"refund_released_at": null}))),
+            ("R-N3 恢复投递失败", row(&a, json!({"blocking_code": "recovery_delivery_failed"}))),
+            ("R-N3 归属不明", row(&a, json!({"blocking_code": "send_unattributed"}))),
+            ("R-N3 证据不符", row(&a, json!({"blocking_code": "evidence_mismatch"}))),
+            ("R-N3 COD 被判失败", row(&a, json!({"blocking_code": "cod_delivery_admin_failed"}))),
+            ("R-N4 人工核对指针", row(&a, json!({"manual_reconcile_delivery_id": "take"}))),
+            ("R-N5 没有在库证明", row(&a, json!({"custody_proof_digest": null}))),
+            ("R-N6 阶段已完成", row(&a, json!({"recovery_stage": "completed"}))),
+            ("R-N6 阶段在退款", row(&a, json!({"recovery_stage": "refunding"}))),
+            ("R-N7 未注资", row(&a, json!({"funded_uid": null}))),
+            ("R-N8 退款普通失败", row(&a, json!({"refund_state": "failed"}))),
+            ("R-N8 退款转人工", row(&a, json!({"refund_state": "manual_reconcile"}))),
+            (
+                "R-N8 退款退件留箱结案",
+                row(&a, json!({"refund_state": "failed", "refund_return_inbox": true})),
+            ),
+            ("R-N9 收口处置不成立", row(&a, json!({"equipment_recovered_closed": false}))),
+            ("R-N9 交付普通失败", row(&a, json!({"handoff_error": "send_rejected"}))),
+            ("R-N9 卖方货款普通失败", row(&a, json!({"seller_error": "send_rejected"}))),
+            ("R-N9 卖方货款已有投递", row(&a, json!({"seller_delivery": "payout"}))),
+            ("A 付款未满足", row(&a, json!({"payment_state": "enqueued"}))),
+            ("R-N10 付款未收口", row(&b, json!({"payment_recovery_closed": false}))),
+            (
+                "R-N10 只判失败的标记而付款不是 failed",
+                row(
+                    &b,
+                    json!({
+                        "payment_recovery_closed": false, "payment_admin_failed_closed": true,
+                        "payment_state": "manual_reconcile",
+                    }),
+                ),
+            ),
+            ("R-N10 退款义务已就绪", row(&b, json!({"refund_business": "ready"}))),
+            ("R-N10 退款已有投递", row(&b, json!({"refund_delivery": "refund_delivery"}))),
+            ("R-N10 退款履约已入队", row(&b, json!({"refund_state": "enqueued"}))),
+            ("R-N10 已注资", row(&b, json!({"funded_uid": "7003"}))),
+            ("R-N10 交付未收口", row(&b, json!({"handoff_recovery_closed": false}))),
+            ("R-N10 卖方货款未收口", row(&b, json!({"seller_recovery_closed": false}))),
+            ("B 带人工核对指针", row(&b, json!({"manual_reconcile_delivery_id": "take"}))),
+            ("B 没有在库证明", row(&b, json!({"custody_proof_digest": null}))),
+            ("B 其他阻断码", row(&b, json!({"blocking_code": "send_unattributed"}))),
+            ("其他 resolution", row(&b, json!({"resolution": "returned_after_three_cod_returns"}))),
+            ("没有 resolution", row(&b, json!({"resolution": null}))),
+        ];
+        for (name, lot) in cases {
+            let (add_funds, notices) = scanned(lot);
+            assert!(add_funds.iter().any(|item| item == BLOCKED), "{name}：{add_funds:?}");
+            assert!(!notices.iter().any(|item| item == SETTLED), "{name}：{notices:?}");
+        }
+    }
+
+    /// 没有阻断码的记录既不阻断也不给 notice。
+    #[test]
+    fn unblocked_recovery_reports_nothing() {
+        for base in [recovered(), voided()] {
+            let (add_funds, notices) = scanned(row(&base, json!({"blocking_code": null})));
+            assert_eq!(add_funds, Vec::<String>::new());
+            assert_eq!(notices, Vec::<String>::new());
+        }
+    }
 }

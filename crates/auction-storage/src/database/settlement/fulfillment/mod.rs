@@ -40,8 +40,9 @@ mod redispatch;
 pub(crate) use redispatch::reset_for_redispatch;
 mod recovery_closure;
 pub(crate) use recovery_closure::{
-    equipment_recovered_closure_sql, recovered_handoff_sent_proof_sql,
-    recovery_closed_fulfillment_sql, recovery_disposed_delivery_sql,
+    admin_failed_payment_closure_sql, equipment_recovered_closure_sql,
+    recovered_handoff_sent_proof_sql, recovery_closed_fulfillment_sql,
+    recovery_disposed_delivery_sql, unknown_outcome_payment_closure_sql,
 };
 mod return_case_intake;
 mod returns;
