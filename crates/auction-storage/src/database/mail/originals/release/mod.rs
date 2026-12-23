@@ -27,6 +27,7 @@ use crate::database::recovery::scheduler::handoff_recovery_return_in_tx;
 
 mod guard;
 mod handoff;
+mod recheck_gate;
 pub(super) use guard::release_kind_from_db;
 use guard::{release_db_kind, same_equipment_set, same_user_set};
 pub(crate) use handoff::handoff_return_case_in_tx;
@@ -155,16 +156,15 @@ pub(crate) async fn release_quarantine_port(
                 {
                     return Err(ConsignmentError::Unavailable.into());
                 }
-                let linked: Option<i64> = sqlx::query_scalar(
-                    "SELECT quarantine_version FROM public.mail_envelope_observations
-                     WHERE id = $1 AND quarantine_id = $2",
+                // 管理员解除没有领取围栏（上面已核对）；只有它可以凭已完成的重检解除版本 1。
+                let admin_initiated = input.recheck.is_none() && input.auto_binding.is_none();
+                if !recheck_gate::release_observation_confirmed(
+                    writer.connection(),
+                    &quarantine,
+                    input.observation_id,
+                    admin_initiated,
                 )
-                .bind(input.observation_id)
-                .bind(input.quarantine_id)
-                .fetch_optional(writer.connection())
-                .await?;
-                if linked.and_then(|value| u64::try_from(value).ok()) != Some(quarantine.version)
-                    || quarantine.version <= 1
+                .await?
                 {
                     return Err(conflict(DepositBusinessRejection::EvidenceUnproven));
                 }

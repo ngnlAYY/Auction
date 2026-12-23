@@ -18,7 +18,7 @@ use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::identity::{MailKeyColumns, StoredQuarantine, StoredRelease};
+use super::identity::{MailKeyColumns, StoredQuarantine, StoredRelease, readiness_capabilities};
 use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
 use super::quarantine::token_digest_from_db;
@@ -77,9 +77,9 @@ pub(crate) async fn release_facts(
         matched.len() == observation.items.len()
             && codes.matches_exactly(matched.iter().map(|(_, _, digest)| *digest))
     });
-    let readiness = readiness_row(connection, quarantine.mail_key.world(), now).await?;
-    let return_safe = observation.returnable == Some(true)
-        && readiness.as_ref().is_some_and(|(_, return_ready)| *return_ready);
+    // 与首判读同一份世界能力：没有有效就绪行时退回与取得都不授权。
+    let capabilities = readiness_capabilities(connection, quarantine.mail_key.world(), now).await?;
+    let return_safe = observation.returnable == Some(true) && capabilities.safe_original_return;
     let archive_empty_proven = observation.asset_count == Some(0)
         && observation.items.is_empty()
         && observation.credits == Some(0)
@@ -109,6 +109,16 @@ pub(crate) async fn release_facts(
             .is_some_and(|recipient| !recipient.is_empty()),
         matched_items: matched.into_iter().map(|(item, _, _)| item).collect(),
         reservation_codes_matched,
+        observed_credits: observation.credits,
+        observed_cod: observation.cod,
+        observed_takeable: observation.takeable,
+        take_ready: capabilities.take_ready,
+        observed_asset_count: observation.asset_count,
+        observed_item_eids: observation
+            .items
+            .iter()
+            .map(|item| item.canonical_eid.clone())
+            .collect(),
         return_manifest: Some(ReturnManifest {
             items: observation
                 .items
@@ -268,23 +278,6 @@ async fn sender_allowlisted(
     };
     let allowed: Vec<String> = row.try_get("allowed_senders")?;
     Ok(allowed.iter().any(|value| value == sender))
-}
-
-async fn readiness_row(
-    connection: &mut PgConnection,
-    world: World,
-    now: Timestamp,
-) -> Result<Option<(Uuid, bool)>, WriteError> {
-    let row = sqlx::query(
-        "SELECT session_id, return_ready
-         FROM public.consignment_mail_readiness
-         WHERE world_id = $1 AND valid_until > $2",
-    )
-    .bind(world.as_str())
-    .bind(now)
-    .fetch_optional(connection)
-    .await?;
-    row.map(|row| Ok((row.try_get("session_id")?, row.try_get("return_ready")?))).transpose()
 }
 
 async fn season_acceptance_open(

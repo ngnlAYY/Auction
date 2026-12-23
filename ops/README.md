@@ -494,6 +494,10 @@ WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_lots f WHERE f.lot_id 
 
 Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提供隔离观察、重检、解除隔离与交给原 owner 的入口；运营止售与解除在挂单详情。
 
+隔离解除只接受最新一条观察。仍停在初始版本的隔离要有一次已完成的重检才能解除：列入滞留清单 `rechecked_quarantine_still_active` 的隔离已经具备，没有排队或执行中的重检时可直接解除，不必再发起重检（再排一次反而要等它完成）；从未完成过重检、或重检被取消的初始版本隔离，先在详情页发起重检并等它完成。没有已完成的重检、或仍有排队/执行中的重检时，解除返回“证据未证明”，等重检结束后重试即可。解除为接受另要求原信 Credits 与 COD 均为 0、可领取且 Take 能力就绪，不满足时同样返回“证据未证明”，改按退回或交还原 owner 解除。
+
+寄售退件的现金腿（只含 Credits 的卖款或退款邮件被系统退回）目前不会自动领回：观察清单里的 Credits 项使接管时的清单比对判为不符，原信进入隔离，不建立接管、Take 工作或 attempt，也不出现在 `open_cash_return_blocks` 里，应在 Admin 隔离详情页逐封核对。纯现金 Take 证明的验证器 `mooglemail-consignment-cash-take-v1` 尚未签收，是后续放开这类形状时的安全边界：未签收的证明在消费时被拒绝，系统不会据此自动收口。
+
 跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
 
 异常旧数据中，若卖家已拉黑但缺少登记后的拉黑流水，挂单在读取时仍有效关闭，补扫缺少可验证的证据，运营可在 Admin 下架收口。

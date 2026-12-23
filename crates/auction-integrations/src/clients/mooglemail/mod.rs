@@ -56,6 +56,13 @@ pub use sender::{
     MoogleMailSentObservation,
 };
 pub use transport::{
+    CONSIGNMENT_CASH_TAKE_VALIDATOR_VERSION, CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+    DispositionAction, DispositionOutcome, DispositionProof, DispositionRequest, DispositionTarget,
+    MoogleMailDeliveryTransport, MoogleMailNotificationTemplates, NotSentReason, PlainNoticeMail,
+    PlainNoticeOutcome, SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
+    render_consignment_send,
+};
+pub use transport::{
     CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION, CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION,
     ConsignmentCollection, ConsignmentCollectionTarget, ConsignmentDispatchMail,
     ConsignmentDispatchOutcome, ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
@@ -63,13 +70,6 @@ pub use transport::{
     FrozenFirstDispatchContent, PreparedConsignmentDispatch, RenderedDispatchMail,
     WithdrawalDispatchFacts, render_downstream_dispatch, render_first_dispatch,
     render_frozen_dispatch, render_withdrawal_dispatch,
-};
-pub use transport::{
-    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, DispositionAction, DispositionOutcome,
-    DispositionProof, DispositionRequest, DispositionTarget, MoogleMailDeliveryTransport,
-    MoogleMailNotificationTemplates, NotSentReason, PlainNoticeMail, PlainNoticeOutcome,
-    SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
-    render_consignment_send,
 };
 pub use writer::{MoogleMailComposeState, MoogleMailSendResponseFailure};
 

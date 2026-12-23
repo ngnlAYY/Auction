@@ -2,8 +2,10 @@
 //! 隔离解除的收口路径。各文件按出口划分，夹具复用既有目录的真实写序。
 
 mod carrier_unpaid;
+mod cash_proof;
 mod disposition_recovery;
 mod late_take;
+mod quarantine_release;
 mod refund_exits;
 pub(in crate::consignment) mod refund_gate;
 mod reservation_release;
