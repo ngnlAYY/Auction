@@ -18,7 +18,8 @@ pub(super) enum BlockerClass {
     Proof,
     /// 写来源会打破其归属证明的在途成交（边界链完整的未认证寄售成交）。
     Attribution,
-    /// 已外发未入账的拍卖 COD 及其召回派生项：追加额度时改为按面额预留。
+    /// 已外发未入账的拍卖 COD 及其召回派生项：不挡零额复核；写来源的对账仍被挡住，面额另计入
+    /// 预留。
     Collection,
     /// 只在首次开户时成立的旧责任前提。
     Opening,
@@ -26,8 +27,12 @@ pub(super) enum BlockerClass {
 
 impl BlockerClass {
     /// 已有账户追加额度是否被这一类阻断。
+    ///
+    /// 在途收款同样挡：COD 实收以本 UID 最近一次 opening 来源为边界，付款邮件不晚于边界寄出的
+    /// 实收一律拒绝入账；追加额度写入新来源会让已外发的 COD 永远无法入账（不变量 6），只按面额
+    /// 预留不够。
     pub(super) fn blocks_add_funds(self) -> bool {
-        matches!(self, Self::Structural | Self::Proof | Self::Attribution)
+        matches!(self, Self::Structural | Self::Proof | Self::Attribution | Self::Collection)
     }
 
     /// 已有账户零额复核是否被这一类阻断：正向清单，只有结构类。
@@ -71,7 +76,7 @@ impl Blockers {
 mod tests {
     use super::{BlockerClass, Blockers};
 
-    /// 类别 × 三种意图的有效集合：首次开户全挡；追加额度不挡 collection 与 opening；
+    /// 类别 × 三种意图的有效集合：首次开户全挡；追加额度只不挡 opening；
     /// 零额复核只挡 structural。
     #[test]
     fn effective_sets_follow_the_class_table() {
@@ -79,7 +84,7 @@ mod tests {
             (BlockerClass::Structural, "funding_outcome_unknown", true, true),
             (BlockerClass::Proof, "delivery:\"d1\":outcome_unknown", true, false),
             (BlockerClass::Attribution, "consignment_sale:c1:uncertified", true, false),
-            (BlockerClass::Collection, "lot:\"l1\":payment_collection_unclosed", false, false),
+            (BlockerClass::Collection, "lot:\"l1\":payment_collection_unclosed", true, false),
             (BlockerClass::Opening, "lot:\"l2\":legacy_seller_unsettled", false, false),
         ];
         let mut blockers = Blockers::default();

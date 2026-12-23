@@ -645,6 +645,7 @@ Bot 内部履约（买卖双方之一是 Bot 自己时不经邮件外发）需�
 
 - `preview` 只读数据库，输出账户版本、责任投影、阻断项、`preview_digest`、能否开 record_only 账户，以及两种写入的确认短语模板；不访问远端，不代表任何可用额度。
 - `open-record-only`：全局尚无资金账户时，建立只记账（`record_only`）账户——系统记录结算责任与真实收款，不读取余额、不以 Bot 现金限制个人消费。已有账户不能用此命令切换模式。
+- `preview` 的对账相关字段：`blocks` 按意图列出阻断项（`open` 为全部阻断项；`add_funds` 不含只在开户时成立的旧责任前提，仍含已外发未入账的 COD；`reverify` 只含结构性阻断项），`collection_reserve` 是为已外发未入账收款预留的额度，`notices` 是只提示不阻断的事项，`cash_floor` 给出零额复核所需观察现金（`reverify`）与追加额度的基数（`add_funds_base`，实际所需为基数加 `P + C`，`note` 字段附说明）。三种对账模式见[docs/guide/settlement.md#对账模式与解冻](../../docs/guide/settlement.md#对账模式与解冻)。
 - `reconcile`：为 `strict_cash` 账户做现金对账，声明本次授权的自有额度与补偿额度；须声明 `--dedicated-account`（专用账号、无并发人工资金写入、无未登记外部负债、全部程序同版）。对账后账户状态不是 `ready`（账实缺口，新增支出冻结）时以 5 退出。
 - 写入都先按原命令 ID 重放；之后在 30 秒共享预算内取得与 Worker 相同的邮件/论坛凭据 owner，用 Main 世界唯一的 active 邮件凭据与论坛凭据完成联合身份、干净草稿（以及 strict 模式的现金）观察，再在同一 opaque guard 内提交。因此**必须先停止 Worker**，并启用 `[worker.forum]` 与 `credential_data_key`。
 - 输出 `committed`/`replayed` 才算完成；`rolled_back` 为确定回滚；`evidence_unavailable` 表示提交前证据未通过；`outcome_unknown` 表示提交阶段结果未知——保留原命令 ID 与全部参数重新执行，以重放核对，不要换 ID 重试。

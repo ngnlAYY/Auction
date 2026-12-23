@@ -466,6 +466,26 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 | 人工跳过卡住收件的单封邮件 | `auction-cli mail poll-status` 定位，再 `mail skip-message`，步骤见[邮件收件整页卡住](#邮件收件整页卡住单封邮件) |
 | 数据保留与清理 | `auction-cli db inventory` 只统计不授权删除；`db retention-dry-run` 按政策 v2 写 run id 回执；执行用 `db retention-purge --dry-run-receipt <回执> --approve <family>=<token> --execute --confirm 'PURGE <库名>' --receipt <回执>`，只删运行态族、逐族令牌绑定演练计数并追加 `auction.retention.purge` 审计，审计/资金/业务事实与有效会话永不删除 |
 
+### Bot 资金账户解冻前清点
+
+冻结的 `strict_cash` 账户用零额 `funds reconcile` 解冻（模式与阻断范围见[docs/guide/settlement.md#对账模式与解冻](../docs/guide/settlement.md#对账模式与解冻)）。解冻是显式命令，之后 Worker 会把已外发、买家已付的 COD 入账并寄出卖方货款；执行前在只读事务里清点已外发未入账的拍卖 COD 及其恢复状态：
+
+```sql
+SELECT l.lot_id, p.id AS payment_obligation, pf.execution_state, d.status, d.payload->'cod' AS cod,
+       r.stage, r.payment_default_at, r.blocking_code,
+       (SELECT a.execution_state FROM public.settlement_recovery_actions a
+         WHERE a.recovery_id = r.id AND a.kind = 'payment_recall') AS recall_state
+FROM public.lot_settlements l
+JOIN public.settlement_obligations p ON p.lot_id = l.lot_id
+     AND p.obligation_kind IN ('winner_equipment_cod','winner_payment_carrier_cod')
+JOIN public.settlement_obligation_fulfillments pf ON pf.obligation_id = p.id AND pf.execution_state <> 'satisfied'
+JOIN public.deliveries d ON d.id = pf.delivery_id AND (d.status = 'succeeded' OR d.sending_at IS NOT NULL)
+LEFT JOIN public.settlement_recoveries r ON r.payment_obligation_id = p.id
+WHERE NOT EXISTS (SELECT 1 FROM public.settlement_funding_lots f WHERE f.lot_id = l.lot_id);
+```
+
+步骤：补足 Bot 现金 → 停止 Worker → `auction-cli funds preview` 取新的版本、摘要与 `cash_floor.reverify` → `funds reconcile --proprietary-credits 0 --compensation-credits 0` → 输出 `committed` 且账户 `ready`（退出码 0）后启动 Worker。清单里有行时追加额度（`P > 0` 或 `C > 0`）会被拒绝，只能零额复核；`blocking_code` 为 `recovery_delivery_failed`、`recall_state` 为 `failed` 且召回投递是 `failed/recall_unavailable` 的行（买家在召回前已付款）解冻后照常入账并由恢复推进收口召回；其他非空 `blocking_code`（召回结果未知、证据不符等）解冻后仍挡实收，先按恢复流程收口。升级到含对账模式的版本后，此前取得的预览摘要与确认短语须在新版本上重新生成。
+
 ### 寄售市场的停用与恢复
 
 1. 停止旧 Public、Admin、Worker 写入角色，合并部署则停止 `auction-server`。在三角色共用的 `common.toml` 设置 `[consignment] enabled = false`。保持原数据库目标，分体部署先启动 Worker 并确认就绪，再启动 Admin 与 Public。

@@ -45,7 +45,15 @@ async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_f
 
     // 1) 正常对账：审计失败整笔回滚，撤掉触发器后提交成功且审计同步落库。
     let preview = store.preview_funding(UID.to_owned()).await.expect("资金预览");
-    assert!(preview.blockers.is_empty(), "{:?}", preview.blockers);
+    // 在途的未认证寄售成交（边界链完整）只挡写来源的对账；零额复核看 reverify 集合。
+    assert!(
+        preview.blockers.iter().all(|blocker| {
+            blocker.starts_with("consignment_sale:") && blocker.ends_with(":uncertified")
+        }),
+        "{:?}",
+        preview.blockers
+    );
+    assert!(preview.blocks.reverify.is_empty(), "{:?}", preview.blocks.reverify);
     let before = facts(pool).await;
     let audits = audit_rows(pool).await;
     reject_audits(pool).await;
