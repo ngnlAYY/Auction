@@ -1,9 +1,14 @@
 //! 寄售处置执行：领取持久 Take / Return 工作，只对首次起写提交执行一次 POST。
 //!
-//! 重放、`AlreadyCommitted`、起写失败与写后待证都只追加本地证据或保持核对；只有
-//! `ConsignmentDispositionProof::into_signed()` 返回 `Some` 时才调用证明写端。
+//! 领取之后先按持久事实裁决（[`DispositionDecisionProgress`]）：已有起写的工作不再准备、不再
+//! 执行——证明已落库的直接收口，其余保持人工核对。起写确定未提交的暂时性失败释放后重试；
+//! 写后待证只追加本地证据或保持核对。只有 `ConsignmentDispositionProof::into_signed()` 返回
+//! `Some` 时才调用证明写端。
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 use std::time::Instant;
 
 use auction_time::Timestamp;
@@ -14,16 +19,38 @@ use super::frozen_manifest::{
     DispositionWorkClaim, disposition_retry_at,
 };
 use super::write_transport::{
-    ConsignmentDispositionExecution, ConsignmentDispositionTransport, PreparedDisposition,
-    SignedConsignmentProof,
+    ConsignmentDispositionExecution, ConsignmentDispositionProof, ConsignmentDispositionTransport,
+    PreparedDisposition, SignedConsignmentProof,
 };
 use crate::ports::consignment::deposit::{
     MailProofKind, ReceiptDisposition, StartReceipt, WriteStart,
 };
-use crate::ports::consignment::{ConsignmentError, ConsignmentFuture, DispositionAction};
+use crate::ports::consignment::{
+    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, DispositionAction,
+};
 use crate::services::consignment::{
     ApplyMailProofInput, DepositCommandService, StartDispositionWriteInput,
 };
+
+/// 证明应用遇到暂时性失败时，凭同一份内存证明最多尝试的次数（含首次）。
+const APPLY_PROOF_ATTEMPTS: u32 = 3;
+/// 首次重试前的等待，逐次翻倍；等待会越过本轮截止时不再重试。
+const APPLY_PROOF_RETRY_INITIAL: Duration = Duration::from_secs(1);
+
+/// 轮内重试之间的等待；应用层不依赖运行时，计时器由装配根注入。
+type RetryWait = Arc<dyn Fn(Duration) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// 已领取工作按持久事实得到的处置进度；只由存储读取起写行与证明行得出（不变量 5）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispositionDecisionProgress {
+    /// 没有起写事实：从未取得过 POST 许可，可以走完整流程。
+    NotStarted,
+    /// 已有起写，但没有与它同 attempt、同 fence 的结论性证明：外部写可能已经发生，
+    /// 不得再准备或执行（不变量 4）。
+    StartedUnproven,
+    /// 已有与起写同 attempt、同 fence 的结论性证明：处分已落账，只差收口投递。
+    Proven,
+}
 
 /// 处置工作仓储；实现方必须在数据库内核对 claim/fence/lease 后才允许完成或追加证据。
 pub trait DispositionWorkStore: Send + Sync {
@@ -38,10 +65,17 @@ pub trait DispositionWorkStore: Send + Sync {
     /// 只读核对当前 claim/fence 仍有效；不写业务事实。
     fn check_current(&self, claim: &DispositionWorkClaim) -> ConsignmentFuture<'_, ()>;
 
+    /// 只读裁决本工作的处置进度；只看持久的起写行与证明行，不看本次领取的 fence。
+    fn decision_progress(
+        &self,
+        claim: &DispositionWorkClaim,
+    ) -> ConsignmentFuture<'_, DispositionDecisionProgress>;
+
     /// 写前安全释放给下一次领取；仍以原 token/fence 条件更新。
     ///
     /// `retry_at` 是持久到期时间，内存定时器只负责唤醒（不变量 5）；实现必须持久化它，
-    /// 并在早于该时刻时不让 `claim_due` 返回本项。
+    /// 并在早于该时刻时不让 `claim_due` 返回本项。该工作已有起写事实时实现必须拒绝释放并
+    /// 返回 `LeaseLost`：已起写的工作不得回到可执行状态（不变量 4）。
     fn release_for_retry(
         &self,
         claim: &DispositionWorkClaim,
@@ -70,6 +104,12 @@ pub trait DispositionWorkStore: Send + Sync {
         claim: &DispositionWorkClaim,
         proof: &SignedConsignmentProof,
     ) -> ConsignmentFuture<'_, ()>;
+
+    /// 凭已落库的证明收口工作：证明属于更早的领取（fence 不同于本次）时使用。
+    ///
+    /// 实现必须在同一事务内核对本次领取仍持有租约，并核对证明与起写行同 attempt、同 fence、
+    /// 结论与工作动作一致；任一不成立都不得收口。
+    fn complete_recovered(&self, claim: &DispositionWorkClaim) -> ConsignmentFuture<'_, ()>;
 }
 
 /// 单轮处置请求。
@@ -98,22 +138,29 @@ pub struct DispositionMaintenanceService {
     commands: Arc<DepositCommandService>,
     work: Arc<dyn DispositionWorkStore>,
     transport: Arc<dyn ConsignmentDispositionTransport>,
+    retry_wait: RetryWait,
 }
 
 impl DispositionMaintenanceService {
-    /// 注入写用例、工作仓储与 处置适配器。
-    pub fn new(
+    /// 注入写用例、工作仓储、处置适配器与轮内重试的等待（装配根传入运行时的计时器）。
+    pub fn new<W, Fut>(
         commands: Arc<DepositCommandService>,
         work: Arc<dyn DispositionWorkStore>,
         transport: Arc<dyn ConsignmentDispositionTransport>,
-    ) -> Self {
-        Self { commands, work, transport }
+        retry_wait: W,
+    ) -> Self
+    where
+        W: Fn(Duration) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let retry_wait: RetryWait = Arc::new(move |delay| Box::pin(retry_wait(delay)));
+        Self { commands, work, transport, retry_wait }
     }
 
     /// 领取并处理一条工作；最多一次 POST。
     ///
-    /// 不变量 4、5：只有首次起写提交能产生一次性许可；重放、旧 fence、提交未知和写后待证都
-    /// 不会再发 POST，只追加证据并保持核对。
+    /// 不变量 4、5：领取后先按持久事实裁决。已有起写的工作不再准备、不再执行；只有首次起写
+    /// 提交能产生一次性许可，重放、旧 fence、提交未知和写后待证都不会再发 POST。
     pub async fn run_once(
         &self,
         request: DispositionRoundRequest,
@@ -131,20 +178,57 @@ impl DispositionMaintenanceService {
         if !lease_held(self.work.check_current(&claim).await)? {
             return Ok(DispositionRound::LeaseLost);
         }
+        // 崩溃或提交结果未知之后重新领取的工作，内存里没有上一轮的任何状态：是否起写、是否
+        // 已证只能读持久事实。裁决先于准备，已起写的工作连只读准备也不做。
+        match self.work.decision_progress(&claim).await? {
+            DispositionDecisionProgress::NotStarted => self.run_unstarted(&claim, &request).await,
+            started => self.settle_started(&claim, started).await,
+        }
+    }
+
+    /// 收口一条已有起写事实的工作；不准备、不执行（不变量 4）。
+    ///
+    /// `NotStarted` 只在起写端答复“已提交”而裁决却读不到起写行时到达：两份持久事实矛盾，
+    /// 与已起写未证一样失败关闭，转人工核对。
+    async fn settle_started(
+        &self,
+        claim: &DispositionWorkClaim,
+        progress: DispositionDecisionProgress,
+    ) -> Result<DispositionRound, ConsignmentError> {
+        match progress {
+            DispositionDecisionProgress::Proven => {
+                if !lease_held(self.work.complete_recovered(claim).await)? {
+                    return Ok(DispositionRound::LeaseLost);
+                }
+                Ok(DispositionRound::Applied)
+            }
+            DispositionDecisionProgress::StartedUnproven
+            | DispositionDecisionProgress::NotStarted => {
+                self.reconciled(claim, DispositionReconcileReason::AlreadyCommitted, None).await
+            }
+        }
+    }
+
+    /// 尚无起写事实的工作：准备 → 起写 → 持许可执行一次 → 应用证明 → 收口。
+    async fn run_unstarted(
+        &self,
+        claim: &DispositionWorkClaim,
+        request: &DispositionRoundRequest,
+    ) -> Result<DispositionRound, ConsignmentError> {
         let prepared =
-            match self.transport.prepare(disposition_request(&claim), request.deadline).await? {
+            match self.transport.prepare(disposition_request(claim), request.deadline).await? {
                 Ok(prepared) => prepared,
                 Err(not_sent) => {
-                    return self.handle_prepare_failure(&claim, not_sent, request.now).await;
+                    return self.handle_prepare_failure(claim, not_sent, request.now).await;
                 }
             };
         let observed = evidence_from_prepared(prepared.as_ref());
         if observed.manifest_digest != claim.manifest.manifest_digest {
             let reason = DispositionReconcileReason::ManifestChanged;
-            return self.reconciled(&claim, reason, Some(observed)).await;
+            return self.reconciled(claim, reason, Some(observed)).await;
         }
         // 写前再核对一次租约；只有明确的 LeaseLost 才结束本轮。
-        if !lease_held(self.work.check_current(&claim).await)? {
+        if !lease_held(self.work.check_current(claim).await)? {
             return Ok(DispositionRound::LeaseLost);
         }
         let session_binding_digest = observed.session_binding_digest;
@@ -162,30 +246,24 @@ impl DispositionMaintenanceService {
                 expected_manifest_digest: claim.manifest.manifest_digest,
             })
             .await;
-        // 起写结果归一为“取得许可”或核对原因；租约丢失直接结束本轮。
-        let gate = match start {
+        let permit = match start {
             Ok(WriteStart::FirstCommitted { receipt, permit })
-                if receipt_matches(&receipt, &claim) =>
+                if receipt_matches(&receipt, claim) =>
             {
-                Ok(permit)
+                permit
             }
-            Ok(WriteStart::FirstCommitted { .. }) => Err(DispositionReconcileReason::StartRejected),
-            // 同 K 已有首决定：本轮不写第二份终局；下一轮由已有决定恢复。
+            Ok(WriteStart::FirstCommitted { .. }) => {
+                let reason = DispositionReconcileReason::StartRejected;
+                return self.reconciled(claim, reason, Some(observed)).await;
+            }
+            // 同 K 已有首决定：本轮拿不到许可，按持久事实重新裁决，不写第二份终局。
             Ok(WriteStart::AlreadyCommitted(_)) => {
-                Err(DispositionReconcileReason::AlreadyCommitted)
-            }
-            Err(ConsignmentError::LeaseLost) => return Ok(DispositionRound::LeaseLost),
-            Err(ConsignmentError::OutcomeUnknown | ConsignmentError::Unavailable) => {
-                Err(DispositionReconcileReason::StartOutcomeUnknown)
+                let progress = self.work.decision_progress(claim).await?;
+                return self.settle_started(claim, progress).await;
             }
             Err(error) => {
-                tracing::debug!(code = api_code(&error), "寄售处置起写被确定拒绝");
-                Err(DispositionReconcileReason::StartRejected)
+                return self.handle_start_failure(claim, error, observed, request.now).await;
             }
-        };
-        let permit = match gate {
-            Ok(permit) => permit,
-            Err(reason) => return self.reconciled(&claim, reason, Some(observed)).await,
         };
         // 许可已提交给适配器后，执行错误等同于“已起写但结果未知”：不得重发，
         // 必须留下核对证据而不是把 work 停在无记录的租约态。
@@ -194,7 +272,7 @@ impl DispositionMaintenanceService {
             Err(error) => {
                 tracing::debug!(code = api_code(&error), "寄售处置执行结果未知，转为人工核对");
                 let reason = DispositionReconcileReason::WriteUnknown;
-                return self.reconciled(&claim, reason, None).await;
+                return self.reconciled(claim, reason, None).await;
             }
         };
         match execution {
@@ -207,66 +285,117 @@ impl DispositionMaintenanceService {
                         session_binding_digest,
                     }
                 });
-                self.reconciled(&claim, reason.reconcile_reason(), evidence).await
+                self.reconciled(claim, reason.reconcile_reason(), evidence).await
             }
             ConsignmentDispositionExecution::SentUnproven { reason } => {
-                self.reconciled(&claim, reason.reconcile_reason(), None).await
+                self.reconciled(claim, reason.reconcile_reason(), None).await
             }
             ConsignmentDispositionExecution::Proven(proof) => {
-                let evidence = DispositionObservationEvidence {
-                    observation_id: proof.observation_id(),
-                    manifest_digest: claim.manifest.manifest_digest,
-                    session_binding_digest,
-                };
-                let Some(signed) = proof.into_signed() else {
-                    if let Err(error) = self.work.record_observation(&claim, evidence).await {
-                        tracing::warn!(
-                            code = api_code(&error),
-                            "记录未签收处置观察失败，继续转人工核对"
-                        );
-                    }
-                    let reason = DispositionReconcileReason::ProofUnsigned;
-                    return self.reconciled(&claim, reason, None).await;
-                };
-                if signed.action() != claim.action {
-                    if let Err(error) = self.work.record_observation(&claim, evidence).await {
-                        tracing::warn!(
-                            code = api_code(&error),
-                            "记录动作不符处置观察失败，继续转人工核对"
-                        );
-                    }
-                    let reason = DispositionReconcileReason::ProofUnproven;
-                    return self.reconciled(&claim, reason, None).await;
+                self.apply_proof(claim, proof, session_binding_digest, request.deadline).await
+            }
+        }
+    }
+
+    /// 起写没有拿到许可时的出口；本轮一律零 POST。
+    ///
+    /// 不变量 4、5：暂时性失败与提交结果未知先尝试写前释放。释放由存储在锁内复核“该工作没有
+    /// 起写事实”，所以起写其实已提交时释放被拒绝（`LeaseLost`），工作留在 claimed，租约过期后
+    /// 重新领取由 `decision_progress` 裁决为已起写未证并转人工核对；内存不记任何结论。
+    async fn handle_start_failure(
+        &self,
+        claim: &DispositionWorkClaim,
+        error: ConsignmentError,
+        observed: DispositionObservationEvidence,
+        now: Timestamp,
+    ) -> Result<DispositionRound, ConsignmentError> {
+        match start_failure(error) {
+            StartFailure::LeaseLost => Ok(DispositionRound::LeaseLost),
+            StartFailure::Release => {
+                tracing::debug!(code = api_code(&error), "寄售处置起写未确认提交，释放后重试");
+                // 重试原因闭集没有“季窗已结束”，存储也不持久化原因：统一记为未取得许可。
+                let reason = DispositionRetryReason::StorageUnavailable;
+                let retry_at = disposition_retry_at(now, claim.attempt_count);
+                if !lease_held(self.work.release_for_retry(claim, reason, retry_at).await)? {
+                    return Ok(DispositionRound::LeaseLost);
                 }
-                let receipt = self
-                    .commands
-                    .apply_mail_proof(ApplyMailProofInput {
-                        original_attempt_id: claim.attempt_id,
-                        proof_kind: proof_kind(claim.action),
-                        final_decision_id: claim.final_decision_id,
-                        action: claim.action,
-                        delivery_id: claim.delivery_id,
-                        fence: claim.fence,
-                        observation_id: signed.observation_id(),
-                        validator_version: signed.validator_version().to_owned(),
-                        proof_digest: signed.proof_digest(),
-                        signature_key_id: signed.signature_key_id().unwrap_or_default().to_owned(),
-                        signature: signed.signature().copied().unwrap_or([0; 32]),
-                    })
-                    .await;
-                match receipt {
-                    Ok(receipt) if proof_matches(claim.action, receipt.disposition) => {
-                        self.work.complete(&claim, &signed).await?;
-                        Ok(DispositionRound::Applied)
-                    }
-                    other => {
-                        if let Err(error) = other {
-                            tracing::debug!(code = api_code(&error), "寄售处置证明未被确认");
-                        }
-                        let reason = DispositionReconcileReason::EvidenceConflict;
-                        self.reconciled(&claim, reason, Some(evidence)).await
-                    }
+                Ok(DispositionRound::Retried)
+            }
+            StartFailure::Reject => {
+                tracing::debug!(code = api_code(&error), "寄售处置起写被确定拒绝");
+                let reason = DispositionReconcileReason::StartRejected;
+                self.reconciled(claim, reason, Some(observed)).await
+            }
+        }
+    }
+
+    /// 应用适配器返回的证明并收口；未签收或动作不符只追加观察并转人工核对。
+    async fn apply_proof(
+        &self,
+        claim: &DispositionWorkClaim,
+        proof: ConsignmentDispositionProof,
+        session_binding_digest: [u8; 32],
+        deadline: Instant,
+    ) -> Result<DispositionRound, ConsignmentError> {
+        let evidence = DispositionObservationEvidence {
+            observation_id: proof.observation_id(),
+            manifest_digest: claim.manifest.manifest_digest,
+            session_binding_digest,
+        };
+        let Some(signed) = proof.into_signed() else {
+            if let Err(error) = self.work.record_observation(claim, evidence).await {
+                tracing::warn!(code = api_code(&error), "记录未签收处置观察失败，继续转人工核对");
+            }
+            let reason = DispositionReconcileReason::ProofUnsigned;
+            return self.reconciled(claim, reason, None).await;
+        };
+        if signed.action() != claim.action {
+            if let Err(error) = self.work.record_observation(claim, evidence).await {
+                tracing::warn!(code = api_code(&error), "记录动作不符处置观察失败，继续转人工核对");
+            }
+            let reason = DispositionReconcileReason::ProofUnproven;
+            return self.reconciled(claim, reason, None).await;
+        }
+        let input = ApplyMailProofInput {
+            original_attempt_id: claim.attempt_id,
+            proof_kind: proof_kind(claim.action),
+            final_decision_id: claim.final_decision_id,
+            action: claim.action,
+            delivery_id: claim.delivery_id,
+            fence: claim.fence,
+            observation_id: signed.observation_id(),
+            validator_version: signed.validator_version().to_owned(),
+            proof_digest: signed.proof_digest(),
+            signature_key_id: signed.signature_key_id().unwrap_or_default().to_owned(),
+            signature: signed.signature().copied().unwrap_or([0; 32]),
+        };
+        // 不变量 1、4：证明命令 ID 由 (attempt, 证明种类) 派生，同一份证明原样重放幂等；外部写
+        // 已经发生且已证明，暂时性失败只重投本地写，不触碰远端。
+        let receipt = retry_transient(APPLY_PROOF_ATTEMPTS, &self.retry_wait, deadline, || {
+            self.commands.apply_mail_proof(input.clone())
+        })
+        .await;
+        match receipt {
+            Ok(receipt) if proof_matches(claim.action, receipt.disposition) => {
+                self.work.complete(claim, &signed).await?;
+                Ok(DispositionRound::Applied)
+            }
+            // 重试用尽仍是暂时性失败：证明可能已落库也可能没有，不能凭内存下结论。不转人工
+            // 核对，保留 claimed 让租约过期；下次领取按持久事实落到“已证”或“已起写未证”。
+            Err(error) if is_transient(error) => {
+                tracing::warn!(
+                    code = api_code(&error),
+                    work_id = %claim.work_id,
+                    delivery_id = %claim.delivery_id,
+                    "寄售处置证明应用未确认，保留租约，待下次领取按持久事实裁决"
+                );
+                Err(error)
+            }
+            other => {
+                if let Err(error) = other {
+                    tracing::debug!(code = api_code(&error), "寄售处置证明未被确认");
                 }
+                let reason = DispositionReconcileReason::EvidenceConflict;
+                self.reconciled(claim, reason, Some(evidence)).await
             }
         }
     }
@@ -318,6 +447,71 @@ pub(super) fn lease_held(checked: Result<(), ConsignmentError>) -> Result<bool, 
         Ok(()) => Ok(true),
         Err(ConsignmentError::LeaseLost) => Ok(false),
         Err(error) => Err(error),
+    }
+}
+
+/// 起写失败的出口分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartFailure {
+    /// 租约或 fence 已不属于本次领取：结束本轮，不写任何结论。
+    LeaseLost,
+    /// 起写没有确认提交（存储暂不可用、提交结果未知、季窗已结束）：写前释放，稍后重试。
+    Release,
+    /// 起写前证据被确定拒绝：保持人工核对。
+    Reject,
+}
+
+fn start_failure(error: ConsignmentError) -> StartFailure {
+    match error {
+        ConsignmentError::LeaseLost
+        | ConsignmentError::Deposit(DepositBusinessRejection::FenceMismatch) => {
+            StartFailure::LeaseLost
+        }
+        // 季窗已结束的 Take 不会再起写：释放回待领取，由季末收口终结这条未起写的工作。
+        ConsignmentError::Unavailable
+        | ConsignmentError::OutcomeUnknown
+        | ConsignmentError::Deposit(DepositBusinessRejection::SeasonClosed) => {
+            StartFailure::Release
+        }
+        _ => StartFailure::Reject,
+    }
+}
+
+/// 存储暂不可用或提交结果未知：同一命令原样重放是安全的。
+const fn is_transient(error: ConsignmentError) -> bool {
+    matches!(error, ConsignmentError::Unavailable | ConsignmentError::OutcomeUnknown)
+}
+
+/// 对幂等的本地写做有界重试：只重试暂时性失败，最多 `attempts` 次（含首次），重试前等待并逐次
+/// 翻倍；次数用尽或等待会越过 `deadline` 时原样返回最后一次的错误。业务拒绝与成功立即返回。
+async fn retry_transient<T, F, Fut>(
+    attempts: u32,
+    wait: &RetryWait,
+    deadline: Instant,
+    mut operation: F,
+) -> Result<T, ConsignmentError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, ConsignmentError>>,
+{
+    let mut remaining = attempts;
+    let mut delay = APPLY_PROOF_RETRY_INITIAL;
+    loop {
+        match operation().await {
+            Err(error)
+                if is_transient(error)
+                    && remaining > 1
+                    && Instant::now()
+                        .checked_add(delay)
+                        .is_some_and(|resume| resume < deadline) =>
+            {
+                remaining -= 1;
+                tracing::debug!(code = api_code(&error), remaining, "寄售处置本地写暂时失败，重试");
+                wait(delay).await;
+                delay = delay.saturating_mul(2);
+            }
+            other => return other,
+        }
     }
 }
 
@@ -398,13 +592,15 @@ mod tests {
         ConsignmentDispositionTransport, PreparedDisposition,
     };
     use super::{
-        DispositionMaintenanceService, DispositionRound, DispositionRoundRequest,
-        DispositionWorkStore,
+        DispositionDecisionProgress, DispositionMaintenanceService, DispositionRound,
+        DispositionRoundRequest, DispositionWorkStore, RetryWait, StartFailure, retry_transient,
+        start_failure,
     };
-    use crate::ports::consignment::deposit::test_support::FakeDepositStore;
+    use crate::ports::consignment::deposit::ReceiptDisposition;
+    use crate::ports::consignment::deposit::test_support::{FakeDepositStore, LedgerReceipt};
     use crate::ports::consignment::{
-        ConsignmentError, ConsignmentFuture, DispositionAction, ObservationReceipt, PostPermit,
-        ProofDisposition,
+        ConsignmentError, ConsignmentFuture, DepositBusinessRejection, DispositionAction,
+        ObservationReceipt, PostPermit, ProofDisposition,
     };
     use crate::ports::test_support::block_on;
     use crate::services::consignment::DepositCommandService;
@@ -512,6 +708,10 @@ mod tests {
         queue: VecDeque<(C, Option<Timestamp>)>,
         current: Option<LeaseRecord>,
         counts: WorkCounts,
+        /// 起写与证明的持久事实来源；未接上时裁决恒为“未起写”、释放不设起写守卫。
+        facts: Option<Arc<FakeDepositStore>>,
+        /// 下一次 `complete` 以存储不可用失败且不改状态（模拟证明落库后、收口前崩溃）。
+        fail_next_complete: bool,
     }
 
     /// 持久工作队列的内存替身：领取写租约，之后每次写都必须仍持有该租约，否则 `LeaseLost`。
@@ -530,6 +730,8 @@ mod tests {
                     queue,
                     current: None,
                     counts: WorkCounts::default(),
+                    facts: None,
+                    fail_next_complete: false,
                 }),
             }
         }
@@ -549,6 +751,14 @@ mod tests {
 
         fn counts(&self) -> WorkCounts {
             self.state.lock().expect("工作锁").counts
+        }
+
+        fn attach_facts(&self, facts: Arc<FakeDepositStore>) {
+            self.state.lock().expect("工作锁").facts = Some(facts);
+        }
+
+        fn fail_next_complete(&self) {
+            self.state.lock().expect("工作锁").fail_next_complete = true;
         }
 
         /// （完成, 核对, 重试）三元组。
@@ -619,13 +829,35 @@ mod tests {
             self.with_lease(claim, |_| {})
         }
 
+        fn decision_progress(
+            &self,
+            claim: &DispositionWorkClaim,
+        ) -> ConsignmentFuture<'_, DispositionDecisionProgress> {
+            let progress = self.progress_of(claim);
+            Box::pin(async move { Ok(progress) })
+        }
+
         fn release_for_retry(
             &self,
             claim: &DispositionWorkClaim,
             _reason: DispositionRetryReason,
             retry_at: Timestamp,
         ) -> ConsignmentFuture<'_, ()> {
+            // 与存储一致：已有起写事实的工作不得释放回可执行状态。
+            if self.progress_of(claim) != DispositionDecisionProgress::NotStarted {
+                return Box::pin(async { Err(ConsignmentError::LeaseLost) });
+            }
             LeaseQueue::release_for_retry(self, claim, retry_at)
+        }
+
+        fn complete_recovered(&self, claim: &DispositionWorkClaim) -> ConsignmentFuture<'_, ()> {
+            if self.progress_of(claim) != DispositionDecisionProgress::Proven {
+                return Box::pin(async { Err(ConsignmentError::Unavailable) });
+            }
+            self.with_lease(claim, |state| {
+                state.current = None;
+                state.counts.completed += 1;
+            })
         }
 
         fn record_observation(
@@ -657,10 +889,42 @@ mod tests {
             claim: &DispositionWorkClaim,
             _proof: &super::super::write_transport::SignedConsignmentProof,
         ) -> ConsignmentFuture<'_, ()> {
+            if std::mem::take(&mut self.state.lock().expect("工作锁").fail_next_complete) {
+                return Box::pin(async { Err(ConsignmentError::Unavailable) });
+            }
             self.with_lease(claim, |state| {
                 state.current = None;
                 state.counts.completed += 1;
             })
+        }
+    }
+
+    impl TestWorkStore {
+        /// 按假存储的起写记录与证明回执裁决，口径同存储：有起写才可能已证。
+        fn progress_of(&self, claim: &DispositionWorkClaim) -> DispositionDecisionProgress {
+            let Some(facts) = self.state.lock().expect("工作锁").facts.clone() else {
+                return DispositionDecisionProgress::NotStarted;
+            };
+            let snapshot = facts.snapshot();
+            if !snapshot.writes.contains_key(&claim.work_id) {
+                return DispositionDecisionProgress::NotStarted;
+            }
+            let proven = snapshot.ledger.values().any(|record| {
+                matches!(
+                    &record.receipt,
+                    LedgerReceipt::Proof(receipt)
+                        if receipt.decision_id == claim.final_decision_id
+                            && matches!(
+                                receipt.disposition,
+                                ReceiptDisposition::TakeProven | ReceiptDisposition::ReturnProven
+                            )
+                )
+            });
+            if proven {
+                DispositionDecisionProgress::Proven
+            } else {
+                DispositionDecisionProgress::StartedUnproven
+            }
         }
     }
 
@@ -703,6 +967,8 @@ mod tests {
         execute_calls: AtomicUsize,
         posts: AtomicUsize,
         takeover_on_prepare: Mutex<Option<Arc<TestWorkStore>>>,
+        /// 执行返回前触发一次的故障注入（起写已提交之后、证明应用之前）。
+        after_execute: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl TestTransport {
@@ -716,6 +982,10 @@ mod tests {
 
         fn set_takeover(&self, store: Arc<TestWorkStore>) {
             *self.takeover_on_prepare.lock().expect("接管锁") = Some(store);
+        }
+
+        fn set_after_execute(&self, hook: impl FnOnce() + Send + 'static) {
+            *self.after_execute.lock().expect("执行钩子") = Some(Box::new(hook));
         }
     }
 
@@ -752,6 +1022,9 @@ mod tests {
         ) -> ConsignmentFuture<'_, ConsignmentDispositionExecution> {
             self.execute_calls.fetch_add(1, Ordering::Relaxed);
             let reply = self.execute.lock().expect("执行队列").pop_front().expect("执行结果");
+            if let Some(hook) = self.after_execute.lock().expect("执行钩子").take() {
+                hook();
+            }
             let result = match reply {
                 ExecuteReply::NotSent(not_sent) => ConsignmentDispositionExecution::NotSent {
                     reason: not_sent.reason,
@@ -795,12 +1068,45 @@ mod tests {
         Arc<TestTransport>,
         DispositionMaintenanceService,
     ) {
+        let (fake, work, transport, service) = setup_detached(claims);
+        work.attach_facts(fake.clone());
+        (fake, work, transport, service)
+    }
+
+    /// 工作仓储读不到起写与证明事实的装配：裁决恒为“未起写”，只用于钉住起写端答复
+    /// “已提交”而裁决不一致时的失败关闭。
+    fn setup_detached(
+        claims: Vec<DispositionWorkClaim>,
+    ) -> (
+        Arc<FakeDepositStore>,
+        Arc<TestWorkStore>,
+        Arc<TestTransport>,
+        DispositionMaintenanceService,
+    ) {
         let fake = Arc::new(FakeDepositStore::new());
         let commands = Arc::new(DepositCommandService::from_repository(fake.clone()));
         let work = Arc::new(TestWorkStore::new(claims));
         let transport = Arc::new(TestTransport::default());
-        let service = DispositionMaintenanceService::new(commands, work.clone(), transport.clone());
+        let service = DispositionMaintenanceService::new(
+            commands,
+            work.clone(),
+            transport.clone(),
+            |_delay| async {},
+        );
         (fake, work, transport, service)
+    }
+
+    /// 不真正等待的重试等待：记录每次请求的时长，并在等待期间执行一次故障注入。
+    fn recording_wait(
+        delays: Arc<Mutex<Vec<StdDuration>>>,
+        on_wait: impl Fn(usize) + Send + Sync + 'static,
+    ) -> impl Fn(StdDuration) -> std::future::Ready<()> + Send + Sync + 'static {
+        move |delay| {
+            let mut delays = delays.lock().expect("等待记录");
+            delays.push(delay);
+            on_wait(delays.len());
+            std::future::ready(())
+        }
     }
 
     #[test]
@@ -827,37 +1133,68 @@ mod tests {
     }
 
     #[test]
-    fn replay_already_committed_never_posts_again() {
+    fn proven_work_reclaimed_after_a_crash_completes_without_prepare_or_post() {
+        // 证明已落库、收口前崩溃：重新领取（新 fence、新 token）只按持久事实收口。
         let (fake, work, transport, service) =
             setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
         transport.push_prepare(prepared(20));
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
+        work.fail_next_complete();
         assert_eq!(
-            block_on(service.run_once(request())).expect("首次执行"),
-            DispositionRound::Applied
+            block_on(service.run_once(request())).expect_err("收口前崩溃"),
+            ConsignmentError::Unavailable
         );
+        assert_eq!(work.totals(), (0, 0, 0), "证明已落库但投递尚未收口，也没有转人工核对");
+        assert_eq!(fake.snapshot().ledger.len(), 2);
 
         work.push(claim(Uuid::from_u128(1), 8, Uuid::from_u128(3)));
-        transport.push_prepare(prepared(21));
-        transport
-            .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
-        assert_eq!(
-            block_on(service.run_once(request())).expect("重放",),
-            DispositionRound::Reconciled
-        );
+        assert_eq!(block_on(service.run_once(request())).expect("重领"), DispositionRound::Applied);
+        assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1, "已起写的工作不再准备");
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
-        assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
+        assert_eq!(transport.posts.load(Ordering::Relaxed), 1, "外部写恰好一次");
         assert_eq!(fake.counters().permits_issued, 1);
-        assert_eq!(work.counts().completed, 1);
-        assert_eq!(work.counts().reconciled, 1);
+        assert_eq!(fake.snapshot().ledger.len(), 2, "收口不再写证明");
+        assert_eq!(work.totals(), (1, 0, 0));
     }
 
     #[test]
-    fn exact_already_committed_replay_has_zero_new_permit_and_post() {
+    fn started_unproven_work_reclaimed_is_reconciled_without_prepare_or_post() {
+        // 起写后、证明前崩溃：POST 可能已发出，重领只转人工核对，绝不重发（不变量 4）。
+        let (fake, work, transport, service) =
+            setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
+        transport.push_prepare(prepared(20));
+        transport.push_execute(ExecuteReply::Unproven(ConsignmentSentUnprovenReason::WriteUnknown));
+        // 核对写入也没落库（进程在执行期间崩溃）：用接管模拟上一轮什么都没留下。
+        transport.set_after_execute({
+            let work = work.clone();
+            move || work.takeover()
+        });
+        assert_eq!(
+            block_on(service.run_once(request())).expect_err("核对未落库"),
+            ConsignmentError::LeaseLost
+        );
+        assert_eq!(work.totals(), (0, 0, 0));
+        assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
+
+        work.push(claim(Uuid::from_u128(1), 8, Uuid::from_u128(3)));
+        assert_eq!(
+            block_on(service.run_once(request())).expect("重领"),
+            DispositionRound::Reconciled
+        );
+        assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1, "已起写的工作不再准备");
+        assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(transport.posts.load(Ordering::Relaxed), 1, "不得重发");
+        assert_eq!(fake.counters().permits_issued, 1);
+        assert_eq!(work.totals(), (0, 1, 0));
+    }
+
+    #[test]
+    fn already_committed_start_with_inconsistent_progress_fails_closed() {
+        // 起写端答复“已提交”，裁决却读不到起写行：两份持久事实矛盾时零许可、零 POST 并转核对。
         let replay = claim(Uuid::from_u128(1), 7, Uuid::from_u128(2));
-        let (fake, work, transport, service) = setup(vec![replay.clone()]);
+        let (fake, work, transport, service) = setup_detached(vec![replay.clone()]);
         transport.push_prepare(prepared(20));
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
@@ -870,68 +1207,259 @@ mod tests {
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
 
-        work.push(replay);
-        transport.push_prepare(prepared(21));
-        assert_eq!(
-            block_on(service.run_once(request())).expect("同 fence 精确重放"),
-            DispositionRound::Reconciled
-        );
+        for (fence, token) in [(7, 2), (8, 3)] {
+            let mut again = replay.clone();
+            again.fence = fence;
+            again.claim_token = Uuid::from_u128(token);
+            work.push(again);
+            transport.push_prepare(prepared(21));
+            assert_eq!(
+                block_on(service.run_once(request())).expect("重放"),
+                DispositionRound::Reconciled
+            );
+        }
         assert_eq!(fake.counters().permits_issued, 1);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
         assert_eq!(fake.snapshot().writes.len(), 1);
         assert_eq!(work.counts().completed, 1);
-        assert_eq!(work.counts().reconciled, 1);
+        assert_eq!(work.counts().reconciled, 2);
     }
 
     #[test]
-    fn start_outcome_unknown_never_posts_and_replay_is_already_committed() {
+    fn start_outcome_unknown_never_posts_and_reclaim_is_reconciled() {
         let (fake, work, transport, service) =
             setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
         fake.lose_next_response();
         transport.push_prepare(prepared(20));
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
+        // 起写其实已提交：释放被“已有起写”守卫拒绝，本轮既不重试也不转核对。
         assert_eq!(
             block_on(service.run_once(request())).expect("起写未知",),
-            DispositionRound::Reconciled
+            DispositionRound::LeaseLost
         );
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 0);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 0);
         assert_eq!(fake.counters().permits_issued, 1);
+        assert_eq!(work.totals(), (0, 0, 0));
+        assert_eq!(work.queued(), 0, "已起写的工作没有回到可执行队列");
 
+        // 租约过期后重领：按持久事实裁决为已起写未证，不准备、不执行。
         work.push(claim(Uuid::from_u128(1), 8, Uuid::from_u128(3)));
-        transport.push_prepare(prepared(21));
-        transport
-            .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         assert_eq!(
-            block_on(service.run_once(request())).expect("重试"),
+            block_on(service.run_once(request())).expect("重领"),
             DispositionRound::Reconciled
         );
+        assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 0);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 0);
         assert_eq!(fake.counters().permits_issued, 1);
-        assert_eq!(work.counts().reconciled, 2);
+        assert_eq!(work.totals(), (0, 1, 0));
     }
 
     #[test]
-    fn start_store_failure_is_reconciled_without_post() {
+    fn uncommitted_start_failure_releases_the_work_and_posts_exactly_once_on_retry() {
         let (fake, work, transport, service) =
             setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
+        // 起写命令在提交点失败：返回 Unavailable 且整笔回滚。
         fake.fail_next_commit();
         transport.push_prepare(prepared(20));
-        transport
-            .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         assert_eq!(
-            block_on(service.run_once(request())).expect("起写失败"),
-            DispositionRound::Reconciled
+            block_on(service.run_once(request())).expect("起写瞬时失败"),
+            DispositionRound::Retried
         );
-        assert!(fake.snapshot().writes.is_empty());
+        assert!(fake.snapshot().writes.is_empty(), "起写事实没有提交");
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 0);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 0);
-        assert_eq!(work.counts().reconciled, 1);
-        assert_eq!(work.counts().evidence, 1);
+        assert_eq!(work.totals(), (0, 0, 1), "释放重试而不是转人工核对");
+        assert_eq!(work.queued(), 1);
+
+        assert_eq!(
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
+                .expect("未到重试时刻"),
+            DispositionRound::Idle
+        );
+        assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1);
+
+        transport.push_prepare(prepared(21));
+        transport
+            .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
+        fake.set_next_proof_disposition(ProofDisposition::TakeProven);
+        assert_eq!(
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
+                .expect("重试到期"),
+            DispositionRound::Applied
+        );
+        assert_eq!(fake.counters().permits_issued, 1);
+        assert_eq!(transport.posts.load(Ordering::Relaxed), 1, "外部写恰好一次");
+        assert_eq!(work.totals(), (1, 0, 1));
+    }
+
+    #[test]
+    fn start_failures_are_classified_without_granting_a_post() {
+        let deposit = |rejection| ConsignmentError::Deposit(rejection);
+        for error in [
+            ConsignmentError::Unavailable,
+            ConsignmentError::OutcomeUnknown,
+            deposit(DepositBusinessRejection::SeasonClosed),
+        ] {
+            assert_eq!(start_failure(error), StartFailure::Release, "{error:?}");
+        }
+        for error in [ConsignmentError::LeaseLost, deposit(DepositBusinessRejection::FenceMismatch)]
+        {
+            assert_eq!(start_failure(error), StartFailure::LeaseLost, "{error:?}");
+        }
+        // 起写前证据冲突是确定拒绝：保持人工核对，不释放重试。
+        for error in [
+            deposit(DepositBusinessRejection::EvidenceUnproven),
+            deposit(DepositBusinessRejection::ActionNotAllowed),
+            ConsignmentError::CommandIdConflict,
+        ] {
+            assert_eq!(start_failure(error), StartFailure::Reject, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn transient_proof_apply_failure_is_retried_with_the_same_proof() {
+        for lost_response in [false, true] {
+            let (fake, work, transport, service) =
+                setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
+            transport.push_prepare(prepared(20));
+            transport.push_execute(ExecuteReply::Proven {
+                action: DispositionAction::Take,
+                signed: true,
+            });
+            fake.set_next_proof_disposition(ProofDisposition::TakeProven);
+            // 起写提交之后再注入：首次证明应用回滚（或已提交但回应丢失），重投同一命令成功。
+            transport.set_after_execute({
+                let fake = fake.clone();
+                move || {
+                    if lost_response {
+                        fake.lose_next_response();
+                    } else {
+                        fake.fail_next_commit();
+                    }
+                }
+            });
+            assert_eq!(
+                block_on(service.run_once(request())).expect("证明应用重试"),
+                DispositionRound::Applied
+            );
+            assert_eq!(transport.posts.load(Ordering::Relaxed), 1, "只重投本地写");
+            assert_eq!(fake.counters().permits_issued, 1);
+            assert_eq!(fake.snapshot().ledger.len(), 2, "同一证明命令只入账一次");
+            assert_eq!(work.totals(), (1, 0, 0));
+        }
+    }
+
+    #[test]
+    fn exhausted_proof_apply_retries_keep_the_lease_and_reclaim_follows_durable_facts() {
+        // 证明应用连续暂时失败直到用尽：不转人工核对、不重发，保留租约；重领按持久事实裁决——
+        // 证明始终没落库的转人工核对，最后一次其实已提交（回应丢失）的直接收口。
+        for (last_attempt_committed, error, reclaimed, totals) in [
+            (false, ConsignmentError::Unavailable, DispositionRound::Reconciled, (0, 1, 0)),
+            (true, ConsignmentError::OutcomeUnknown, DispositionRound::Applied, (1, 0, 0)),
+        ] {
+            let fake = Arc::new(FakeDepositStore::new());
+            let commands = Arc::new(DepositCommandService::from_repository(fake.clone()));
+            let work = Arc::new(TestWorkStore::new(vec![claim(
+                Uuid::from_u128(1),
+                7,
+                Uuid::from_u128(2),
+            )]));
+            work.attach_facts(fake.clone());
+            let transport = Arc::new(TestTransport::default());
+            let delays = Arc::new(Mutex::new(Vec::new()));
+            // 每次等待期间为下一次尝试再注入一次失败；最后一次按用例选择回滚或提交后丢回应。
+            let wait = recording_wait(delays.clone(), {
+                let fake = fake.clone();
+                move |waits| {
+                    if last_attempt_committed && waits == 2 {
+                        fake.lose_next_response();
+                    } else {
+                        fake.fail_next_commit();
+                    }
+                }
+            });
+            let service =
+                DispositionMaintenanceService::new(commands, work.clone(), transport.clone(), wait);
+            transport.push_prepare(prepared(20));
+            transport.push_execute(ExecuteReply::Proven {
+                action: DispositionAction::Take,
+                signed: true,
+            });
+            fake.set_next_proof_disposition(ProofDisposition::TakeProven);
+            transport.set_after_execute({
+                let fake = fake.clone();
+                move || fake.fail_next_commit()
+            });
+            assert_eq!(block_on(service.run_once(request())).expect_err("重试用尽"), error);
+            assert_eq!(
+                *delays.lock().expect("等待记录"),
+                [StdDuration::from_secs(1), StdDuration::from_secs(2)],
+                "三次尝试之间退避等待两次"
+            );
+            assert_eq!(work.totals(), (0, 0, 0), "用尽后不转人工核对、不收口、不释放");
+            assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
+            assert_eq!(fake.snapshot().ledger.len(), 1 + usize::from(last_attempt_committed));
+
+            work.push(claim(Uuid::from_u128(1), 8, Uuid::from_u128(3)));
+            assert_eq!(block_on(service.run_once(request())).expect("重领"), reclaimed);
+            assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1, "已起写的工作不再准备");
+            assert_eq!(transport.posts.load(Ordering::Relaxed), 1, "外部写恰好一次");
+            assert_eq!(fake.counters().permits_issued, 1);
+            assert_eq!(work.totals(), totals);
+        }
+    }
+
+    #[test]
+    fn transient_retry_is_bounded_and_never_retries_a_business_rejection() {
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let wait: RetryWait = {
+            let wait = recording_wait(delays.clone(), |_| {});
+            Arc::new(move |delay| Box::pin(wait(delay)))
+        };
+        let deadline = Instant::now() + StdDuration::from_secs(30);
+        let calls = AtomicUsize::default();
+        let exhausted: Result<(), _> = block_on(retry_transient(3, &wait, deadline, || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err(ConsignmentError::Unavailable) }
+        }));
+        assert_eq!(exhausted, Err(ConsignmentError::Unavailable));
+        assert_eq!(calls.load(Ordering::Relaxed), 3, "用尽后原样返回最后一次错误");
+        assert_eq!(delays.lock().expect("等待记录").len(), 2);
+
+        // 等待会越过本轮截止：不等待、不重试，原样返回。
+        let calls = AtomicUsize::default();
+        let near = Instant::now() + StdDuration::from_millis(500);
+        let past_deadline: Result<(), _> = block_on(retry_transient(3, &wait, near, || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err(ConsignmentError::Unavailable) }
+        }));
+        assert_eq!(past_deadline, Err(ConsignmentError::Unavailable));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(delays.lock().expect("等待记录").len(), 2, "截止前等不完就不再等待");
+
+        let calls = AtomicUsize::default();
+        let rejected: Result<(), _> = block_on(retry_transient(3, &wait, deadline, || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err(DepositBusinessRejection::EvidenceConflict.into()) }
+        }));
+        assert_eq!(
+            rejected,
+            Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceConflict))
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 1, "业务拒绝不重试");
+
+        let calls = AtomicUsize::default();
+        let recovered = block_on(retry_transient(3, &wait, deadline, || {
+            let attempt = calls.fetch_add(1, Ordering::Relaxed);
+            async move { if attempt == 0 { Err(ConsignmentError::OutcomeUnknown) } else { Ok(7) } }
+        }));
+        assert_eq!(recovered, Ok(7));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
 
     #[test]

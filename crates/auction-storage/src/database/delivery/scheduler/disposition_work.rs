@@ -3,13 +3,14 @@
 use auction_application::consignment::{ConsignmentError, ConsignmentFuture, DispositionAction};
 use auction_application::core::lower_hex;
 use auction_application::mail::{
-    DispositionObservationEvidence, DispositionReconcileReason, DispositionRetryReason,
-    DispositionWorkClaim, DispositionWorkStore, SignedConsignmentProof,
+    DispositionDecisionProgress, DispositionObservationEvidence, DispositionReconcileReason,
+    DispositionRetryReason, DispositionWorkClaim, DispositionWorkStore, SignedConsignmentProof,
 };
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
+use super::decision_progress::{complete_recovered, decision_progress};
 use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::repository::DepositRepository;
@@ -40,6 +41,16 @@ impl DispositionWorkStore for DepositRepository {
         Box::pin(
             async move { check_current(self, &claim).await.map_err(WriteError::into_application) },
         )
+    }
+
+    fn decision_progress(
+        &self,
+        claim: &DispositionWorkClaim,
+    ) -> ConsignmentFuture<'_, DispositionDecisionProgress> {
+        let claim = claim.clone();
+        Box::pin(async move {
+            decision_progress(self, &claim).await.map_err(WriteError::into_application)
+        })
     }
 
     fn release_for_retry(
@@ -88,6 +99,13 @@ impl DispositionWorkStore for DepositRepository {
         let proof = proof.clone();
         Box::pin(async move {
             complete(self, &claim, &proof).await.map_err(WriteError::into_application)
+        })
+    }
+
+    fn complete_recovered(&self, claim: &DispositionWorkClaim) -> ConsignmentFuture<'_, ()> {
+        let claim = claim.clone();
+        Box::pin(async move {
+            complete_recovered(self, &claim).await.map_err(WriteError::into_application)
         })
     }
 }
@@ -163,6 +181,11 @@ async fn release_for_retry(
     _reason: DispositionRetryReason,
     retry_at: Timestamp,
 ) -> Result<(), WriteError> {
+    // 不变量 4：已有起写事实的工作不得回到可执行状态。起写事务在提交前一直持有投递行锁，
+    // 这里先锁同一行再执行释放语句：提交结果未知的起写要么已经结束（释放语句的快照看得到
+    // 起写行），要么让本事务等到它结束，不会出现“守卫没看到刚提交的起写”的窗口。
+    let mut tx = repository.store().pool().begin().await?;
+    lock_and_check_current(&mut tx, claim).await?;
     // 与通用释放一致，退回 prepared 时清掉领取事实；下一次领取会重新写入，
     // 否则该来源的 prepared 行会因残留 claimed_at 被 Admin 读模型判为损坏（不变量 4、6）。
     let updated = sqlx::query(
@@ -186,11 +209,12 @@ async fn release_for_retry(
     .bind(claim.claim_token)
     .bind(i64::try_from(claim.fence)?)
     .bind(retry_at)
-    .execute(repository.store().pool())
+    .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {
         return Err(WriteError::Application(ConsignmentError::LeaseLost));
     }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -212,7 +236,7 @@ async fn record_observation(
     Ok(())
 }
 
-async fn lock_and_check_current(
+pub(super) async fn lock_and_check_current(
     connection: &mut PgConnection,
     claim: &DispositionWorkClaim,
 ) -> Result<(), WriteError> {
@@ -234,7 +258,7 @@ async fn lock_and_check_current(
     Ok(())
 }
 
-async fn append_disposition_audit(
+pub(super) async fn append_disposition_audit(
     tx: &mut TrackedTransaction<'_, Postgres>,
     claim: &DispositionWorkClaim,
     occurred_at: Timestamp,

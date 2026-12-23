@@ -1,7 +1,8 @@
 //! 退件 Take executor：只在持久起写首次提交后 Take 一次；证明未获证（验证器未签收）保留核对、
-//! 零第二次 Take；崩溃重启不重复外写。替身把“数据库”放在共享的 `Ledger` 里，模拟重启。
+//! 零第二次 Take；消费的暂时性失败凭同一份证明有界重试、不再 Take；崩溃重启不重复外写。
+//! 替身把“数据库”放在共享的 `Ledger` 里，模拟重启。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,6 +32,10 @@ struct Ledger {
     commit_unknown: AtomicBool,
     /// 消费事务判证据不足（验证器未签收）。
     unsigned: AtomicBool,
+    /// 接下来多少次消费以存储暂不可用失败（事务回滚，未提交）。
+    consume_failures: AtomicU32,
+    /// 成功消费收到的输入；用于断言重试用的是同一份证明。
+    consumed: Mutex<Vec<ConsumeReturn>>,
 }
 
 impl Ledger {
@@ -78,7 +83,18 @@ impl ReturnIntakeStore for Store {
     fn consume_return(&self, command: ConsumeReturn) -> ConsignmentFuture<'_, ConsumeReceipt> {
         self.0.record("consume");
         let unsigned = self.0.unsigned.load(Ordering::SeqCst);
+        let failing = self
+            .0
+            .consume_failures
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_ok();
+        if !failing && !unsigned {
+            self.0.consumed.lock().unwrap().push(command.clone());
+        }
         Box::pin(async move {
+            if failing {
+                return Err(ConsignmentError::Unavailable);
+            }
             if unsigned {
                 return Err(DepositBusinessRejection::EvidenceUnproven.into());
             }
@@ -240,4 +256,39 @@ async fn restart_after_a_crash_mid_take_never_takes_again() {
     drain.send_replace(true);
     restarted.await.unwrap();
     assert_eq!(ledger.events(), ["take_started", "take_post"], "重启后不得重复 Take");
+}
+
+/// 正例：消费首次遇到暂时性失败（未提交），本轮内凭同一份证明重试成功；Take 只执行一次。
+#[tokio::test(start_paused = true)]
+async fn transient_consume_failure_is_retried_with_the_same_proof_without_a_second_take() {
+    let ledger = Arc::new(Ledger::default());
+    ledger.consume_failures.store(1, Ordering::SeqCst);
+    let runtime = executor(&ledger, Remote::Proven);
+    assert_eq!(runtime.run_once().await.unwrap(), TakeRound::Consumed);
+    assert_eq!(ledger.events(), ["take_started", "take_post", "consume", "consume"]);
+    let consumed = ledger.consumed.lock().unwrap();
+    assert_eq!(consumed.len(), 1);
+    assert_eq!(consumed[0].original_attempt_id, Uuid::from_u128(0x91));
+    assert_eq!(consumed[0].fence, 1);
+    assert_eq!(consumed[0].observation_id, Uuid::from_u128(0xb1));
+    assert_eq!(consumed[0].proof_digest, [5; 32]);
+}
+
+/// 反例：重试有界。用尽后原样上抛，证明随本轮丢弃；再领到同一工作也只得到“已提交”，零第二次
+/// Take、零新的消费尝试。
+#[tokio::test(start_paused = true)]
+async fn consume_retries_are_bounded_and_exhaustion_never_takes_again() {
+    let ledger = Arc::new(Ledger::default());
+    ledger.consume_failures.store(u32::MAX, Ordering::SeqCst);
+    let runtime = executor(&ledger, Remote::Proven);
+    assert_eq!(runtime.run_once().await.unwrap_err(), ConsignmentError::Unavailable);
+    assert_eq!(ledger.events(), ["take_started", "take_post", "consume", "consume", "consume"]);
+    assert!(ledger.consumed.lock().unwrap().is_empty());
+
+    assert_eq!(runtime.run_once().await.unwrap(), TakeRound::Closed);
+    assert_eq!(
+        ledger.events(),
+        ["take_started", "take_post", "consume", "consume", "consume"],
+        "已起写的工作不再 Take、不再消费"
+    );
 }

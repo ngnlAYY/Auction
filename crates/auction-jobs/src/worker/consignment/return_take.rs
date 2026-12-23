@@ -8,8 +8,11 @@
 //!   同一工作已有成功起写，之后只能得到“已提交”。
 //! - 不按 RTS 主题比对：Take 工作的持久主题是固定占位，本循环只认工作、投递、尝试、fence 与写前
 //!   冻结清单摘要；证明是否就是这封原件由消费事务在锁内按持久事实判定。
+//! - Take 已证明而消费遇到暂时性失败时，凭同一份内存证明有界重试消费：消费命令由输入确定性派生，
+//!   原样重放幂等，重试只重投本地写、不再 Take。重试用尽后证明随本轮丢弃，已起写的工作不再被
+//!   领取，只留告警供按原 attempt 人工核对；现金腿阻断只随消费解除，没有旁路。
 //!
-//! 日志只记错误码，不含身份、装备或凭据。
+//! 日志只记错误码与工作、投递、尝试的内部标识，不含身份、装备或凭据。
 
 use std::any::Any;
 use std::ops::ControlFlow;
@@ -17,8 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, ConsumeReturnInput, DepositBusinessRejection, PostPermit,
-    ReturnService, StartTakeInput, WriteStart,
+    ConsignmentError, ConsignmentFuture, ConsumeReceipt, ConsumeReturnInput,
+    DepositBusinessRejection, PostPermit, ReturnService, StartTakeInput, WriteStart,
 };
 use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
@@ -30,6 +33,9 @@ use super::{commit_headroom, error_code};
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
+/// 消费遇到暂时性失败时的总尝试次数（含首次）与首次重试前的等待；等待逐次翻倍。
+const CONSUME_ATTEMPTS: u32 = 3;
+const CONSUME_RETRY_INITIAL: Duration = Duration::from_secs(1);
 
 /// 一项已领取的 Take 工作：接管、工作、投递与本次尝试的领取身份。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,8 +229,7 @@ impl ReturnTakeRuntime {
             }
         };
         let consumed = self
-            .service
-            .consume(ConsumeReturnInput {
+            .consume_with_retry(ConsumeReturnInput {
                 intake_id: take.intake_id,
                 original_attempt_id: take.attempt_id,
                 fence: take.fence,
@@ -243,7 +248,52 @@ impl ReturnTakeRuntime {
                 activity.complete();
                 Ok(TakeRound::Unproven)
             }
+            Err(error @ (ConsignmentError::Unavailable | ConsignmentError::OutcomeUnknown)) => {
+                // 不变量 4：Take 已发生且已证明，绝不重做；消费是否提交无法确认，不在内存里补记。
+                tracing::warn!(
+                    code = "take_consume_unconfirmed",
+                    cause = error_code(error),
+                    intake_id = %take.intake_id,
+                    work_id = %take.work_id,
+                    delivery_id = %take.delivery_id,
+                    attempt_id = %take.attempt_id,
+                    fence = take.fence,
+                    attempts = CONSUME_ATTEMPTS,
+                    "退件 Take 已证明但消费未确认，重试用尽；该接管不会再被领取，需按原 attempt 人工核对"
+                );
+                Err(error)
+            }
             Err(error) => Err(error),
+        }
+    }
+
+    /// 凭同一份证明消费；存储暂不可用或提交结果未知时有界重试，其余结果原样返回。
+    ///
+    /// 不变量 1：消费命令 ID 与请求摘要由输入确定性派生，原样重放要么得到首次回执、要么首次
+    /// 提交；消费事务不校验租约，重试跨过租约截止也不影响正确性。证据不被采信等业务拒绝不重试。
+    async fn consume_with_retry(
+        &self,
+        input: ConsumeReturnInput,
+    ) -> Result<ConsumeReceipt, ConsignmentError> {
+        let mut delay = CONSUME_RETRY_INITIAL;
+        let mut attempt = 1;
+        loop {
+            match self.service.consume(input.clone()).await {
+                Err(error @ (ConsignmentError::Unavailable | ConsignmentError::OutcomeUnknown))
+                    if attempt < CONSUME_ATTEMPTS =>
+                {
+                    tracing::warn!(
+                        code = "take_consume_retry",
+                        cause = error_code(error),
+                        attempt,
+                        "退件 Take 消费暂时失败，凭同一份证明重试"
+                    );
+                    tokio::time::sleep(delay).await;
+                    delay = delay.saturating_mul(2);
+                    attempt += 1;
+                }
+                other => return other,
+            }
         }
     }
 }

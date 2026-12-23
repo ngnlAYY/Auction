@@ -18,6 +18,7 @@ mod sent;
 mod sweep;
 mod write_transport;
 
+pub use disposition::DispositionDecisionProgress;
 pub use disposition::{
     DispositionMaintenanceService, DispositionRound, DispositionRoundRequest, DispositionWorkStore,
 };
