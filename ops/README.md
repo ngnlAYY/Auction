@@ -546,7 +546,7 @@ Admin 订单复核（`recheck`）只核对该订单已起写、无终局证据�
 | --- | --- |
 | 已绑定、待决定，退回资产与原派发一致 | 原收件人仍应收到时选“领回并补寄”（补寄只寄原冻结收件人，金额与附件不变，每案最多 3 次、不含首寄，次数由建案时冻结）；暂不寄出时选“领回后代管”（以后可从代管补寄）。两者都只在本地提交持久 Take，由 Worker 激活、投递 Worker 执行，案件先进入“领回中” |
 | 已绑定、资产不一致或义务已不可补寄 | 详情的阻断原因会写明；只能“领回后代管”（资产一致时）或“留箱结案”。留箱是明确例外：资产留在 Bot 收件箱记为退回待领取，原权利人的权益保留。例外：恢复记录已确认收回装备（`equipment_recovered`）且尚未完成时，它的买方退款退件不能留箱（阻断原因同为 `obligation_ineligible`），只能领回；此时若退回资产又与原派发不一致，领回与留箱都被拒，案件没有可用动作，保持待决定并上报维护者，不要在游戏内手工领取 |
-| 已绑定、阻断原因“原发送未核实”（`send_unresolved`） | 原派发写出结果未知后被退回，资金占用仍是未知：先收口原发送再处理。货款可按“投递长时间停在 `manual_reconcile`”一行用 `auction-cli settlement confirm-sent` 提交人工 Sent 证明；退款不支持人工 Sent，等待邮箱维护自动 Sent 恢复。收口后案件自动变为可领回，履约仍归案件，不会被改回等待领取。不要“留箱”或在游戏内手工领取 |
+| 已绑定、阻断原因“原发送未核实”（`send_unresolved`） | 原派发写出结果未知后被退回，资金占用仍是未知：先收口原发送再处理。货款可按“投递长时间停在 `manual_reconcile`”一行用 `auction-cli settlement confirm-sent` 提交人工 Sent 证明（资金账户已冻结时同样可用，租约过期的结果未知同样适用）；退款不支持人工 Sent，等待邮箱维护自动 Sent 恢复。收口后案件自动变为可领回，履约仍归案件，不会被改回等待领取。不要“留箱”或在游戏内手工领取 |
 | `untrusted` 隔离 | 来源未证明，只能“标记已核对”结案，不授予领取、补寄或资金动作 |
 | `unbound` 隔离 | “重新核验”交给 Worker 只读读取收件箱中的原退件，能证明系统来源、资产与唯一原派发时改为待决定；读不到或仍不成立时保持隔离，可“标记已核对”结案。不要人工指定义务或在游戏内领取 |
 | 已代管 | 需要再寄时选“从代管补寄”，同样只寄原冻结收件人并受冻结上限约束 |
@@ -611,7 +611,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | 浏览器写请求返回 `origin_forbidden` | `allowed_origins` 与浏览器访问的 origin 不完全一致（协议、主机、端口） |
 | 所有客户端被同一地址限流 | 反向代理地址未加入 `trusted_proxy_cidrs`，服务端把代理当作客户端 |
 | 页面返回 503 | 程序不是内嵌页面构建（`web-embed`），或内嵌资源缺失 |
-| 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`；被外部恢复核对凭 Sent 匹配隔离的投递（失败码 `external_recovery_sent_match`、`external_recovery_payload_match`）也返回该码，但 `confirm-sent` 不接受它们，保持人工核对状态并按[ops/deploy/RECOVERY.md#6-外部历史核对与启动](deploy/RECOVERY.md#6-外部历史核对与启动)步骤 4 列入清单；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
+| 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`（失败码 `write_unknown` 与发送租约过期的 `lease_expired_outcome_unknown` 都接受；资金账户处于 `frozen` 时也可确认，确认只把未知占用记为已支出、不解冻，之后做一次零额 `funds reconcile` 复核；租约过期的确认要求数据库已迁移到 `000174`，否则被拒且不写任何行）；被外部恢复核对凭 Sent 匹配隔离的投递（失败码 `external_recovery_sent_match`、`external_recovery_payload_match`）也返回该码，但 `confirm-sent` 不接受它们，保持人工核对状态并按[ops/deploy/RECOVERY.md#6-外部历史核对与启动](deploy/RECOVERY.md#6-外部历史核对与启动)步骤 4 列入清单；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
 | `deploy` 报“仍有 N 笔已越过 sending 围栏的投递在途” | 门禁只拒绝部署，不改队列或租约。等待这些 delivery/PM 完成（或在 Admin 核对后处置），必要时调大 `--send-gate-timeout-seconds`；不得用停机打断外部写入 |
 | `deploy` 报“制品内嵌 schema 版本低于数据库” | 这是回退方向：不要用 `deploy` 覆盖新版库；按[程序回退](deploy/RECOVERY.md#程序回退)核对 `(E,D]` 区间，含 `breaking` 时恢复升级前备份 |
 | `deploy` 报“迁移演练回执核对失败” | 逐项核对回执：7 天内、提交/包名/CLI 摘要与本次制品一致、备份 schema 等于当前库、迁移区间恰好为当前→候选、readiness 全 200 且 `consistency_check.work_item=W11.4`、`conclusion=passed`、无 `anomalies`、停机时间线落在演练起止之内且停机恢复就绪时刻不早于最近一次 readiness 探测、窗口不低于三倍实测；不符就重做演练，不改回执 |

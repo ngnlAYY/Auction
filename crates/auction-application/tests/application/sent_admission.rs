@@ -41,6 +41,7 @@ fn delivery() -> SentDelivery {
         activated_at: Some(at(0)),
         result_metadata: SentResultMetadata {
             write_started: Some(true),
+            outcome_unknown: None,
             retired: None,
             resolution: None,
         },
@@ -206,11 +207,72 @@ fn write_unknown_seller_payout_admits() {
     assert!(!admission.corrects_admin_failure);
 }
 
+/// 冻结账户只影响新支出：结果未知的货款仍可凭 Sent 证据确认；未对账的账户照旧拒绝。
+#[test]
+fn frozen_account_admits_and_unreconciled_account_is_rejected() {
+    let mut snapshot = snapshot();
+    snapshot.accounts[0].status = "frozen".to_owned();
+    let admission = snapshot.evaluate(&evidence(), at(7));
+    assert_eq!(admission.blockers, Vec::new());
+    assert!(admission.eligible);
+
+    snapshot.accounts[0].status = "unreconciled".to_owned();
+    assert_eq!(
+        snapshot.evaluate(&evidence(), at(7)).blockers,
+        [SentAdmissionBlocker::RequiresUniqueReadySenderFundingAccount]
+    );
+    snapshot.accounts.clear();
+    assert_eq!(
+        snapshot.evaluate(&evidence(), at(7)).blockers,
+        [SentAdmissionBlocker::RequiresUniqueReadySenderFundingAccount]
+    );
+}
+
+/// 租约过期回收的行没有 `write_started`，凭明确的 `outcome_unknown=true` 准入；缺失、为 false
+/// 或失败码不在闭集内都拒绝，write_unknown 也不能借 `outcome_unknown` 绕过 `write_started`。
+#[test]
+fn lease_expired_outcome_unknown_admits_only_with_the_explicit_marker() {
+    let unknown = SentAdmissionBlocker::RequiresUnclaimedWriteUnknownOrAdminFailure;
+    let mut snapshot = snapshot();
+    snapshot.accounts[0].status = "frozen".to_owned();
+    snapshot.delivery.failure_code = Some("lease_expired_outcome_unknown".to_owned());
+    snapshot.delivery.result_metadata =
+        SentResultMetadata { outcome_unknown: Some(true), ..metadata_none() };
+    let admission = snapshot.evaluate(&evidence(), at(7));
+    assert_eq!(admission.blockers, Vec::new());
+    assert!(admission.eligible && !admission.corrects_admin_failure);
+
+    for marker in [None, Some(false)] {
+        snapshot.delivery.result_metadata = SentResultMetadata {
+            outcome_unknown: marker,
+            write_started: Some(true),
+            ..metadata_none()
+        };
+        assert_eq!(snapshot.evaluate(&evidence(), at(7)).blockers, [unknown], "{marker:?}");
+    }
+    snapshot.delivery.failure_code = Some("write_unknown".to_owned());
+    snapshot.delivery.result_metadata =
+        SentResultMetadata { outcome_unknown: Some(true), ..metadata_none() };
+    assert_eq!(snapshot.evaluate(&evidence(), at(7)).blockers, [unknown]);
+    snapshot.delivery.failure_code = Some("lease_expired".to_owned());
+    assert_eq!(snapshot.evaluate(&evidence(), at(7)).blockers, [unknown]);
+}
+
+fn metadata_none() -> SentResultMetadata {
+    SentResultMetadata {
+        write_started: None,
+        outcome_unknown: None,
+        retired: None,
+        resolution: None,
+    }
+}
+
 fn mark_admin_failed(snapshot: &mut SentAdmissionSnapshot) {
     snapshot.delivery.status = DeliveryStatus::Failed;
     snapshot.delivery.failure_code = Some("not_observed".to_owned());
     snapshot.delivery.result_metadata = SentResultMetadata {
         write_started: None,
+        outcome_unknown: None,
         retired: None,
         resolution: Some("admin_reconciled_failed".to_owned()),
     };
@@ -373,6 +435,20 @@ fn failed_equipment_correction_requires_a_current_failure_and_matching_worker_id
     mark_admin_failed(&mut snapshot);
     evidence.sent_minute = at(3);
     assert_eq!(snapshot.failed_sent_observation_window(), Some((at(0), at(5))));
+    // 冻结期间邮箱维护照常为判失败的装备 COD 采集 Sent 观察；未对账、缺失或多个账户仍不采集。
+    let mut frozen = snapshot.clone();
+    frozen.accounts[0].status = "frozen".to_owned();
+    assert_eq!(frozen.failed_sent_observation_window(), Some((at(0), at(5))));
+    frozen.observed_attachments.remaining_equipment_ids = Some(vec![EID.to_owned()]);
+    assert!(frozen.evaluate(&evidence, at(7)).eligible);
+    frozen.accounts[0].status = "unreconciled".to_owned();
+    assert_eq!(frozen.failed_sent_observation_window(), None);
+    frozen
+        .accounts
+        .push(SentFundingAccount { uid: "9002".to_owned(), status: "frozen".to_owned() });
+    assert_eq!(frozen.failed_sent_observation_window(), None);
+    frozen.accounts.clear();
+    assert_eq!(frozen.failed_sent_observation_window(), None);
     assert_eq!(
         snapshot.evaluate(&evidence, at(7)).blockers,
         [SentAdmissionBlocker::MissingObservedEquipmentIds],

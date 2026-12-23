@@ -48,6 +48,8 @@ pub struct SentPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SentResultMetadata {
     pub write_started: Option<bool>,
+    /// 租约过期回收写入的结果未知标记；只有明确的 `true` 才构成准入。
+    pub outcome_unknown: Option<bool>,
     pub retired: Option<bool>,
     pub resolution: Option<String>,
 }
@@ -353,7 +355,10 @@ impl SentAdmissionSnapshot {
             &mut blockers,
             self.accounts.len() == 1
                 && self.accounts.first().is_some_and(|account| {
-                    account.uid == evidence.sender_uid && account.status == "ready"
+                    // 冻结账户仍可记录已发生的外发：确认只把原 unknown 占用记为 spent，
+                    // 不解冻、不放行新支出（不变量 6）。未对账的账户照旧拒绝。
+                    account.uid == evidence.sender_uid
+                        && matches!(account.status.as_str(), "ready" | "frozen")
                 }),
             SentAdmissionBlocker::RequiresUniqueReadySenderFundingAccount,
         );
@@ -565,6 +570,7 @@ mod tests {
                 activated_at: None,
                 result_metadata: SentResultMetadata {
                     write_started: None,
+                    outcome_unknown: None,
                     retired: None,
                     resolution: None,
                 },
