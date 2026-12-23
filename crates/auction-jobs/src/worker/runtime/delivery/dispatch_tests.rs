@@ -40,6 +40,7 @@ use uuid::Uuid;
 
 use super::cycle::run_delivery_cycle;
 use super::dispatch::process_delivery_claim;
+use super::report::ClaimDeferral;
 use crate::WorkerControlHandle;
 use crate::worker::PersistentWorker;
 use crate::worker::diagnostics;
@@ -152,6 +153,12 @@ impl OutboxStore {
     fn deferred_send_worlds(&self) -> Vec<Vec<String>> {
         let exclusions = self.exclusions.lock().unwrap();
         exclusions.iter().map(|exclusion| exclusion.unavailable_send_worlds.clone()).collect()
+    }
+
+    /// 每次领取请求携带的本轮按单条排除的投递数。
+    fn deferred_delivery_counts(&self) -> Vec<usize> {
+        let exclusions = self.exclusions.lock().unwrap();
+        exclusions.iter().map(|exclusion| exclusion.deferred_delivery_ids.len()).collect()
     }
 
     /// 每次领取请求携带的不能冻结 Take 凭据身份的世界。
@@ -662,14 +669,15 @@ async fn losing_lease_during_send_persists_outcome_unknown() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn unfinished_preparation_only_releases_claim_and_defers_world() {
-    for (preparation, renewal, expected, deferred_kind) in [
-        // 只读检查确定失败，按依赖不可用归类。
+async fn unfinished_preparation_only_releases_claim_and_defers_claiming() {
+    for (preparation, renewal, expected, deferred_kind, world_scoped) in [
+        // 只读检查确定失败，按依赖不可用归类；只涉及这一条投递，本轮只跳过它。
         (
             Preparation::Rejected,
             Renewal::Healthy,
             vec![(0, Call::Renew), (0, Call::Release)],
             SafeErrorKind::DEPENDENCY_UNAVAILABLE,
+            false,
         ),
         // 准备期照常续租；30 秒准备预算耗尽后释放，按超时归类。
         (
@@ -677,6 +685,7 @@ async fn unfinished_preparation_only_releases_claim_and_defers_world() {
             Renewal::Healthy,
             vec![(0, Call::Renew), (10, Call::Renew), (20, Call::Renew), (30, Call::Release)],
             SafeErrorKind::TIMEOUT,
+            true,
         ),
         // 适配器自己按同一截止收口时返回统一的准备超时，同样按超时归类。
         (
@@ -684,6 +693,7 @@ async fn unfinished_preparation_only_releases_claim_and_defers_world() {
             Renewal::Healthy,
             vec![(0, Call::Renew), (10, Call::Renew), (20, Call::Renew), (30, Call::Release)],
             SafeErrorKind::TIMEOUT,
+            true,
         ),
         // 准备期续租被拒：立即丢弃准备 future 并释放，不等请求预算，按依赖不可用归类。
         (
@@ -691,6 +701,7 @@ async fn unfinished_preparation_only_releases_claim_and_defers_world() {
             Renewal::RejectedAfter(1),
             vec![(0, Call::Renew), (10, Call::Renew), (10, Call::Release)],
             SafeErrorKind::DEPENDENCY_UNAVAILABLE,
+            true,
         ),
     ] {
         let store = OutboxStore::new(&["main"], renewal, Fence::Sending);
@@ -703,8 +714,12 @@ async fn unfinished_preparation_only_releases_claim_and_defers_world() {
         // 准备期没有外部写入：只释放 claim，不落发送失败也不进入人工对账。
         assert_eq!(store.calls(), expected);
         assert_eq!(transport.send_polls(), 0);
-        // 本轮暂缓该世界的 Send，下一次领取跳过它，避免同一 claim 紧密重领。
-        assert_eq!(store.deferred_send_worlds(), vec![Vec::new(), vec!["main".to_owned()]]);
+        // 下一次领取跳过它，避免同一 claim 紧密重领：超时与续租失败可能是世界级问题，本轮暂缓
+        // 该世界的 Send；适配器的确定失败只排除这一条投递，不挡住同世界其他 Send。
+        let (worlds, deliveries) =
+            if world_scoped { (vec!["main".to_owned()], 0) } else { (Vec::new(), 1) };
+        assert_eq!(store.deferred_send_worlds(), vec![Vec::new(), worlds]);
+        assert_eq!(store.deferred_delivery_counts(), vec![0, deliveries]);
         assert_eq!(metrics.iterations(), vec![(WorkerLoop::Delivery, WorkerResult::Success)]);
         assert_eq!(
             metrics.unpersisted(),
@@ -780,6 +795,8 @@ async fn pause_before_the_sending_fence_releases_without_sending() {
     .await;
 
     assert_eq!(result.worker_result, WorkerResult::Success);
+    // 外部访问暂停是世界级的：本轮仍按整世界暂缓 Send，不降为单条排除。
+    assert_eq!(result.deferral, Some(ClaimDeferral::World("main".to_owned())));
     // 准备与交接前各续租一次；暂停在围栏前生效，因此没有 fence，也没有发送。
     assert_eq!(store.calls(), vec![(0, Call::Renew), (0, Call::Renew), (0, Call::Release)]);
     assert_eq!(transport.prepares(), 1);
@@ -819,8 +836,9 @@ async fn deferred_fence_is_a_normal_deferral_without_worker_error() {
     );
     assert_eq!(transport.send_polls(), 0, "确定延期绝不 poll 外部写入");
     assert_eq!(transport.revocations(), 0, "确定结束的围栏不撤销原会话");
-    // 本轮仍暂缓该世界的 Send，避免同一 claim 紧密重领。
-    assert_eq!(store.deferred_send_worlds(), vec![Vec::new(), vec!["main".to_owned()]]);
+    // 业务门暂缓只涉及这一条投递：本轮只跳过它（避免紧密重领），不暂缓该世界其他 Send。
+    assert_eq!(store.deferred_send_worlds(), vec![Vec::<String>::new(), Vec::new()]);
+    assert_eq!(store.deferred_delivery_counts(), vec![0, 1]);
     assert_eq!(metrics.iterations(), vec![(WorkerLoop::Delivery, WorkerResult::Success)]);
     assert!(metrics.unpersisted().is_empty(), "确定延期没有未落库的结果");
 }

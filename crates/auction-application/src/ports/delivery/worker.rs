@@ -77,6 +77,11 @@ pub struct DeliveryClaimExclusions {
     /// 本进程不能以持久凭据身份执行 Take 的世界：这些世界的结算退件 Take（来源
     /// `settlement_return_action`）本轮不领取，留在待执行，不影响同世界的其他投递。
     pub unidentified_take_worlds: Vec<String>,
+    /// 本轮在发送前确定失败并已释放的单条投递；只跳过这些投递，同世界其他投递照常领取。
+    pub deferred_delivery_ids: Vec<Uuid>,
+    /// 本轮已有现金投递在发送前被暂缓的世界：该世界带现金的 Send（`credits` 不是 0）本轮不再
+    /// 领取，零现金的 Send 与 Take/Return 不受影响。
+    pub deferred_cash_send_worlds: Vec<String>,
 }
 
 /// 外部传输成功后允许写入 delivery 的最小结果。

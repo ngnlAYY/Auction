@@ -36,7 +36,7 @@ use quarantine::{block_unresolved_one, quarantine_one, record_consignment_order_
 pub const EXTERNAL_RECOVERY_QUARANTINE_ACTION: &str = "delivery.external_recovery_quarantine";
 /// 未决投递阻塞的审计动作；没有唯一外部证据，只是本地人工对账标记。
 pub const EXTERNAL_RECOVERY_BLOCK_ACTION: &str = "delivery.external_recovery_block";
-/// 冻结发送身份与 Sent 精确匹配后的失败码；Admin 仍可按既有 manual_reconcile 动作人工处置。
+/// 冻结发送身份与 Sent 精确匹配后的失败码；Admin 投递守卫拒绝对这类行重试或判失败，保持人工核对状态。
 pub const EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE: &str = "external_recovery_sent_match";
 /// 只用恢复库 payload 身份匹配到唯一 Sent 详情时的失败码；不声称标题或正文证明。
 pub const EXTERNAL_RECOVERY_PAYLOAD_QUARANTINE_FAILURE_CODE: &str =

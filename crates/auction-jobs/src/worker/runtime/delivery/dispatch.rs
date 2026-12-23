@@ -16,12 +16,12 @@ use auction_application::runtime_switches::RuntimeSwitches;
 use auction_observability::WorkerResult;
 
 use super::handoff::{
-    DeliveryHandoff, confirm_delivery_handoff, prepare_delivery, release_unstarted_delivery,
-    release_unstarted_delivery_with_activity,
+    DeliveryHandoff, confirm_delivery_handoff, preflight_diagnostic_kind, prepare_delivery,
+    release_unstarted_delivery, release_unstarted_delivery_with_activity,
 };
 use super::lease::DeliveryLease;
 use super::notification;
-use super::report::DeliveryTaskResult;
+use super::report::{DeferralScope, DeliveryTaskResult};
 use crate::WorkerControlHandle;
 use crate::worker::diagnostics;
 use crate::worker::runtime::DeliveryWorkerRuntimeConfig;
@@ -103,7 +103,7 @@ where
     .await
     {
         Ok(Ok(prepared)) => prepared,
-        Ok(Err(error)) if error.failure_code == "invalid_payload" => {
+        Ok(Err(failure)) if failure.error.failure_code == "invalid_payload" => {
             // 确定的本地载荷错误未执行任何写入；不能伪造 Sending，也不能永久重领坏任务。
             let completed_at = clock.now();
             let result = tokio::time::timeout(
@@ -126,29 +126,27 @@ where
             });
         }
         preparation => {
-            let failure_code = match preparation {
-                Ok(Err(error)) => error.failure_code,
-                _ => DELIVERY_PREFLIGHT_TIMEOUT.to_owned(),
+            // 适配器的确定失败只在本轮跳过这条投递，不再挡住同世界其他 Send；租约、续租与超时
+            // 仍按世界级排除。排除范围只影响本轮领不领，不改变投递状态（不变量 5、9）。
+            let (failure_code, scope) = match preparation {
+                Ok(Err(failure)) => (failure.error.failure_code, failure.scope),
+                _ => (DELIVERY_PREFLIGHT_TIMEOUT.to_owned(), DeferralScope::World),
             };
-            // 预算耗尽时 prepare 内部 biased select 与外层 timeout_at 同刻到期，内部通常先返回
-            // preflight_timeout，外层只兜底卡在续租等待中的情形；两者都按超时归类。类别只进入
-            // 未持久化诊断，不参与释放与延期决策。
-            let preflight_kind = if failure_code == DELIVERY_PREFLIGHT_TIMEOUT {
-                SafeErrorKind::TIMEOUT
-            } else {
-                SafeErrorKind::DEPENDENCY_UNAVAILABLE
-            };
+            // 类别只进入未持久化诊断，不参与释放与延期决策。
+            let preflight_kind = preflight_diagnostic_kind(&failure_code);
             tracing::warn!(delivery_id = %claim.delivery_id, %failure_code, "delivery preflight deferred before sending fence");
             if activity.is_cancelled() || (activity.enabled() && control.is_draining()) {
                 return DeliveryTaskResult::completed(WorkerResult::Canceled);
             }
-            return release_unstarted_delivery(
+            return release_unstarted_delivery_with_activity(
                 delivery_store.as_ref(),
                 clock.as_ref(),
                 config,
                 &claim,
                 WorkerResult::Success,
                 Some(preflight_kind),
+                scope,
+                None,
             )
             .await;
         }
@@ -169,14 +167,17 @@ where
     if !matches!(handoff, DeliveryHandoff::Sending) {
         drop(prepared);
         let unstarted_safe =
-            matches!(handoff, DeliveryHandoff::Deferred | DeliveryHandoff::Faulted(_));
+            matches!(handoff, DeliveryHandoff::Deferred(_) | DeliveryHandoff::Faulted(_));
+        // 现金门等业务门暂缓只在本轮跳过这条投递（带现金时连同该世界其余现金 Send），不再挡住
+        // 同世界的装备与通知；暂停、未确认与数据库类故障仍整世界排除。
+        let scope = handoff.deferral_scope();
         if !unstarted_safe
             && (activity.is_cancelled() || (activity.enabled() && control.is_draining()))
         {
             return DeliveryTaskResult::completed(WorkerResult::Canceled);
         }
         let (worker_result, unpersisted_cause) = match handoff {
-            DeliveryHandoff::Deferred => {
+            DeliveryHandoff::Deferred(_) => {
                 // 围栏按业务门确定结束而未进入 sending：竞价警告在交接期间失效（取消关注、重新领先、
                 // lot 到期）、发送节奏未到期或资金门冻结都走这里，原因由围栏事务一侧决定，仅凭来源
                 // 种类无法推断。尚未外部写入，也没有未落库的结果，释放 claim 后正常结束本项。
@@ -219,6 +220,7 @@ where
             &claim,
             worker_result,
             unpersisted_cause,
+            scope,
             unstarted_safe.then_some(activity),
         )
         .await;
@@ -405,7 +407,7 @@ where
                     WorkerResult::Error
                 }
             };
-            DeliveryTaskResult { worker_result, skipped_recipient, deferred_world: None }
+            DeliveryTaskResult { worker_result, skipped_recipient, deferral: None }
         }
     }
 }

@@ -1,6 +1,7 @@
 //! delivery outbox due claim 与 claim payload 映射。
 
 use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkClaim};
+use auction_domain::World;
 use auction_time::Timestamp;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -93,6 +94,7 @@ pub(super) async fn claim_postgres(
     else {
         return Err(repository_error("delivery claim 租约时间无效"));
     };
+    validate_deferred_exclusions(exclusions)?;
     let pool = store.pool();
     let intervals = serde_json::to_value(store.delivery_send_intervals())
         .map_err(|_| repository_error("delivery 发送间隔无法序列化"))?;
@@ -139,6 +141,14 @@ pub(super) async fn claim_postgres(
                  FROM unnest($5::text[]) AS excluded(world)
                  WHERE deliveries.payload_operation = 'send'
                    AND lower(deliveries.payload_world) = excluded.world
+             )
+             AND deliveries.id <> ALL($10::uuid[])
+             AND NOT EXISTS (
+                 SELECT 1
+                 FROM unnest($11::text[]) AS excluded(world)
+                 WHERE deliveries.payload_operation = 'send'
+                   AND lower(deliveries.payload_world) = excluded.world
+                   AND (deliveries.payload -> 'credits') IS DISTINCT FROM '0'::jsonb
              )
              AND NOT EXISTS (
                  SELECT 1
@@ -190,6 +200,10 @@ pub(super) async fn claim_postgres(
     .bind(suppressed_templates)
     // 不能冻结持久凭据身份的世界：结算退件 Take 留在待执行（见 `DeliveryClaimExclusions`）。
     .bind(&exclusions.unidentified_take_worlds)
+    // 本轮发送前确定失败的单条投递，以及已有现金投递被暂缓的世界里带现金的 Send：只是本轮不再
+    // 领取，不改变其状态或排序资格；现金判定与起写围栏 `requires_cash_gate` 同一口径。
+    .bind(&exclusions.deferred_delivery_ids)
+    .bind(&exclusions.deferred_cash_send_worlds)
     .fetch_all(&mut *transaction)
     .await
     .map_err(map_storage_error)?;
@@ -279,6 +293,19 @@ pub(super) async fn claim_postgres(
 
         },
     ).await
+}
+
+/// 本轮暂缓排除项的边界校验；其余排除项由端口实现入口校验。
+fn validate_deferred_exclusions(
+    exclusions: &DeliveryClaimExclusions,
+) -> Result<(), auction_application::core::RepositoryError> {
+    if exclusions.deferred_delivery_ids.len() > usize::from(u16::MAX)
+        || exclusions.deferred_cash_send_worlds.len() > 2
+        || exclusions.deferred_cash_send_worlds.iter().any(|world| !World::is_code(world.as_str()))
+    {
+        return Err(repository_error("delivery 领取参数无效"));
+    }
+    Ok(())
 }
 
 pub(super) fn map_claim(
