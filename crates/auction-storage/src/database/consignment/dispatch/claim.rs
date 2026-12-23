@@ -124,6 +124,26 @@ macro_rules! dispatch_sources {
     };
 }
 
+/// 领取第一步的语句：候选 CTE 用 `dispatchable!` 过滤后按创建顺序截取 `$1` 条，再按 UUID 锁义务行。
+/// 提为常量供领取与单测共用：先到先服务与“退避项不占候选窗口”都由候选 CTE 的谓词、排序与截断决定。
+const LOCK_CANDIDATES_SQL: &str = concat!(
+    "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
+                  candidates AS MATERIALIZED (
+                 SELECT o.id FROM ",
+    dispatch_sources!(),
+    "
+                 WHERE ",
+    dispatchable!(),
+    "
+                 ORDER BY o.created_at, o.id
+                 LIMIT $1
+             )
+             SELECT o.id FROM public.settlement_obligations AS o
+             JOIN candidates ON candidates.id = o.id
+             WHERE o.business_state = 'ready' AND o.contract_id IS NOT NULL
+             ORDER BY o.id FOR UPDATE OF o SKIP LOCKED"
+);
+
 impl DatabaseStore {
     /// 领取一项待派发的寄售义务（见模块说明）；没有时返回 `None`。
     pub(super) async fn claim_dispatch_obligation(
@@ -135,26 +155,10 @@ impl DatabaseStore {
         let mut transaction = self.pool().begin().await?;
         // 先按创建顺序截取有界候选，再按 UUID 锁义务；被他人锁住的候选直接跳过。
         // 统一使用单次物化 `clock_timestamp()`，与 `lease.rs`/`attempt.rs` 租约判据同源（[ST-P1-13]）。
-        let obligation_ids = sqlx::query_scalar::<_, Uuid>(concat!(
-            "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
-                  candidates AS MATERIALIZED (
-                 SELECT o.id FROM ",
-            dispatch_sources!(),
-            "
-                 WHERE ",
-            dispatchable!(),
-            "
-                 ORDER BY o.created_at, o.id
-                 LIMIT $1
-             )
-             SELECT o.id FROM public.settlement_obligations AS o
-             JOIN candidates ON candidates.id = o.id
-             WHERE o.business_state = 'ready' AND o.contract_id IS NOT NULL
-             ORDER BY o.id FOR UPDATE OF o SKIP LOCKED"
-        ))
-        .bind(CANDIDATES)
-        .fetch_all(&mut *transaction)
-        .await?;
+        let obligation_ids = sqlx::query_scalar::<_, Uuid>(LOCK_CANDIDATES_SQL)
+            .bind(CANDIDATES)
+            .fetch_all(&mut *transaction)
+            .await?;
 
         // 再锁履约行（先义务后履约，与拍卖领取同锁序）；锁后用同一谓词复核。按创建顺序迭代：义务行已在
         // 上一步按 UUID 锁定，这里的排序只决定先领哪一个，锁序不变。
@@ -301,6 +305,7 @@ impl DatabaseStore {
 
 #[cfg(test)]
 mod tests {
+    use super::LOCK_CANDIDATES_SQL;
     use crate::database::consignment::dispatch::eligibility::{
         cod_original_open_sql, generation_open_sql, sale_open_sql,
     };
@@ -315,5 +320,22 @@ mod tests {
             "(f.claim_token IS NULL AND (f.next_attempt_at IS NULL OR f.next_attempt_at <= (SELECT at FROM sql_clock)))"
         ));
         assert!(predicate.contains("OR f.claim_expires_at <= (SELECT at FROM sql_clock)"));
+    }
+
+    /// R18 守卫（不变量 5）：领取语句的候选 CTE 必须就地使用整份 `dispatchable!` 谓词，并按创建顺序
+    /// 截断。谓词换成另一份、排序改回按 UUID，或截断移到 CTE 之外，都会让较晚的义务进不了候选窗口。
+    #[test]
+    fn candidate_window_filters_before_truncating_in_creation_order() {
+        let normalize = |sql: &str| sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        let statement = normalize(LOCK_CANDIDATES_SQL);
+        let (_, after_header) = statement
+            .split_once("candidates AS MATERIALIZED ( SELECT o.id FROM ")
+            .expect("领取语句应有候选 CTE");
+        let (candidates, locking) = after_header
+            .split_once(" ) SELECT o.id FROM public.settlement_obligations AS o JOIN candidates ")
+            .expect("候选 CTE 之后应只锁候选义务");
+        let window = concat!(" WHERE ", dispatchable!(), " ORDER BY o.created_at, o.id LIMIT $1");
+        assert!(candidates.ends_with(&normalize(window)));
+        assert!(!locking.contains("LIMIT"));
     }
 }
