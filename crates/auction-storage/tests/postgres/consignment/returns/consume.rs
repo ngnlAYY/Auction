@@ -3,12 +3,15 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AcquireReceipt, ConsignmentError, DepositBusinessRejection, WriteStart,
+    AcquireReceipt, ConsignmentError, ConsumeReturn, DepositBusinessRejection, ReturnIntakeStore,
+    WriteStart,
 };
+use auction_application::core::RequestHash;
 use auction_application::mail::{DispositionReconcileReason, ReturnTakeLease, ReturnTakeWorkStore};
 use auction_application::settlement::{
     FundingCommitOutcome, FundingError, FundingReconciliationReader,
 };
+use auction_domain::CommandId;
 use auction_storage::DatabaseStore;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -326,6 +329,111 @@ async fn postgres_consignment_returns_consume_fails_closed_when_the_take_deliver
     assert_eq!(position_of(pool).await, ("in_transit".to_owned(), 4, 0), "position 不动");
     let (row, audits) = take_row(pool, &receipt).await;
     assert_eq!((row.0.as_str(), audits), ("manual_reconcile", 0));
+}
+
+/// 不变量 6：收口条件写逐项失败关闭。投递停在另一个没有失败码的非 `claimed` 状态、fence 已前进、
+/// 或来源不是寄售处置时，消费整笔回滚。这三种形状生产写不出，夹具停用触发器改写；每行之后还原，
+/// 最后同一投递照常消费成功，证明此前的失败只来自改写的那一项。
+#[tokio::test]
+async fn postgres_consignment_returns_consume_fails_closed_on_each_take_delivery_mismatch() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let (store, owner) = setup(&database).await;
+    let pool = owner.postgres_pool();
+    let (receipt, claim) = seed_original_started(pool, &store, Rts { n: 1 }).await;
+    let service = service(&store);
+    let delivery = take_delivery(pool, &receipt).await;
+    let input = consume_input(&receipt, Rts { n: 1 }, claim, SIGNED_VALIDATOR, 0xa7);
+    succeeds(pool, "ALTER TABLE public.deliveries DISABLE TRIGGER USER;").await;
+
+    let held = format!(
+        "status = 'claimed', lease_token = '{}', lease_expires_at = '2099-01-01T00:00:00Z'",
+        claim.token
+    );
+    let mismatches = [
+        (
+            "状态是 prepared",
+            "status = 'prepared', lease_token = NULL, lease_expires_at = NULL".to_owned(),
+            held,
+        ),
+        (
+            "fence 已前进",
+            "fencing_version = fencing_version + 1".to_owned(),
+            "fencing_version = fencing_version - 1".to_owned(),
+        ),
+        (
+            "来源不是寄售处置",
+            "origin_kind = 'settlement'".to_owned(),
+            "origin_kind = 'consignment_disposition'".to_owned(),
+        ),
+    ];
+    for (case, tamper, restore) in mismatches {
+        let update =
+            |set: &str| format!("UPDATE public.deliveries SET {set} WHERE id = '{delivery}';");
+        succeeds(pool, &update(&tamper)).await;
+        let refused = service.consume(input.clone()).await;
+        assert!(
+            matches!(refused, Err(ConsignmentError::Unavailable)),
+            "{case}：不得消费：{refused:?}"
+        );
+        assert_eq!(effects(pool).await, (0, 0, 0, 0), "{case}：证明与消费回滚");
+        assert_eq!(position_of(pool).await, ("in_transit".to_owned(), 4, 0), "{case}");
+        assert_eq!(take_row(pool, &receipt).await.1, 0, "{case}：零审计");
+        succeeds(pool, &update(&restore)).await;
+    }
+    service.consume(input).await.expect("还原后消费成功");
+    assert_eq!(effects(pool).await, (1, 1, 0, 0));
+}
+
+/// Take 投递收口相关的逐列快照。
+async fn take_columns(pool: &PgPool, delivery: Uuid) -> serde_json::Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_array(status, completed_at, external_reference, lease_token,
+                                  lease_expires_at, fencing_version, updated_at)
+         FROM public.deliveries WHERE id = $1",
+    )
+    .bind(delivery)
+    .one(pool, "读取 Take 投递各列")
+    .await
+}
+
+/// 不变量 1：换一个新命令号、同一份证明再消费一次，走“已消费”分支返回重放回执，不再写投递与审计。
+#[tokio::test]
+async fn postgres_consignment_returns_consume_again_under_a_new_command_writes_nothing_twice() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let (store, owner) = setup(&database).await;
+    let pool = owner.postgres_pool();
+    let (receipt, claim) = seed_original_started(pool, &store, Rts { n: 1 }).await;
+    let input = consume_input(&receipt, Rts { n: 1 }, claim, SIGNED_VALIDATOR, 0xa7);
+    let consumed = service(&store).consume(input.clone()).await.expect("消费");
+    let delivery = take_delivery(pool, &receipt).await;
+    let columns = take_columns(pool, delivery).await;
+    let ledger = "SELECT count(*) FROM public.consignment_commands
+                  WHERE operation = 'consume_return'";
+    assert_eq!(count(pool, ledger).await, 1);
+
+    // 账本要求 Worker 命令号是 UUIDv5。
+    let command_id = CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, b"rt2-consume-again"));
+    let again = store
+        .consume_return(ConsumeReturn {
+            command_id,
+            request_hash: RequestHash::new([0x5c; 32]),
+            intake_id: input.intake_id,
+            original_attempt_id: input.original_attempt_id,
+            fence: input.fence,
+            observation_id: input.observation_id,
+            validator_version: input.validator_version,
+            proof_digest: input.proof_digest,
+        })
+        .await
+        .expect("已消费重放");
+    assert_eq!(
+        (again.command_id, again.intake_id, again.proof_id, again.replayed),
+        (command_id, consumed.intake_id, consumed.proof_id, true)
+    );
+    assert_eq!(count(pool, ledger).await, 2, "新命令号记入账本，不是按原命令重放");
+    assert_eq!(take_columns(pool, delivery).await, columns, "投递逐列不变");
+    assert_eq!(take_row(pool, &receipt).await.1, 1, "投递成功审计仍只有一条");
+    assert_eq!(effects(pool).await, (1, 1, 0, 0), "证明与消费仍只有一份");
 }
 
 /// 回位事件写入失败则证明、消费与回位一并回滚；同一命令重试成功。

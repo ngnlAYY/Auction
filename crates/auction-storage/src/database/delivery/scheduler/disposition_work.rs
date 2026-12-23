@@ -349,7 +349,8 @@ pub(crate) struct ConsumedReturnTake {
 /// 不校验租约，与消费事务一致（消费重试可以跨过租约截止）。更新不到恰好一行即整笔消费失败关闭，
 /// 不静默跳过。
 ///
-/// 不做存量回填：已发布版本的退件接管门恒拒，线上不存在“已消费而投递仍 `claimed`”的历史行。
+/// 不做存量回填：已发布版本的接管门要求退件 MID 与原 Sent MID 不同，沿用原 MID 的真实退件接管
+/// 不了，因此预期线上没有“已消费而投递仍 `claimed`”的历史行（未在真实库核对）。
 pub(crate) async fn complete_consumed_return_take(
     tx: &mut TrackedTransaction<'_, Postgres>,
     take: &ConsumedReturnTake,

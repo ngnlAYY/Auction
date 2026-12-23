@@ -27,7 +27,7 @@ use super::super::fixture::{
     session_binding,
 };
 use crate::support::TestDatabase;
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 async fn claim(store: &DatabaseStore) -> Option<ReturnTakeClaim> {
     let now = Timestamp::now();
@@ -236,6 +236,53 @@ async fn postgres_rt2_unwritten_reconciled_take_does_not_block_the_funding_previ
         (false, false, true),
         "还原后回到提示"
     );
+}
+
+/// 反例（表驱动）：写前转人工的同一退件 Take，例外判据任一项单独不成立就照常以结果未知阻断、
+/// 不列提示。缺键、非空发送时刻与远端引用、载荷改成非 take 都是生产写不出的形状，夹具停用触发器
+/// 改写；每行之后还原并回到提示，保证每行只破坏一项。缺顶层金额键时预览另报资产无界，这里只看
+/// 结果未知与提示。
+#[tokio::test]
+async fn postgres_rt2_funding_preview_exception_fails_closed_on_each_single_defect() {
+    let (_database, pool, store, claimed) = acquired_and_claimed().await;
+    let delivery_id = claimed.work.delivery_id;
+    store
+        .reconcile_return_take(lease(&claimed), DispositionReconcileReason::ManifestChanged)
+        .await
+        .expect("转人工核对");
+    let original: serde_json::Value =
+        sqlx::query_scalar("SELECT payload FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .one(&pool, "原载荷")
+            .await;
+    assert_eq!(blocked(&preview(&store).await, delivery_id), (false, false, true));
+    succeeds(&pool, "ALTER TABLE public.deliveries DISABLE TRIGGER USER;").await;
+
+    let defects = [
+        ("缺冻结清单 credits 键", "payload = payload #- '{expected_manifest,credits}'"),
+        ("缺冻结清单 cod 键", "payload = payload #- '{expected_manifest,cod}'"),
+        ("缺顶层 credits 键", "payload = payload - 'credits'"),
+        ("缺顶层 cod 键", "payload = payload - 'cod'"),
+        ("有发送时刻", "sending_at = clock_timestamp()"),
+        ("有远端引用", "external_reference = 'mooglemail:main:take:999'"),
+        ("载荷动作不是 take", "payload = jsonb_set(payload, '{operation}', '\"return\"')"),
+    ];
+    for (case, set) in defects {
+        succeeds(&pool, &format!("UPDATE public.deliveries SET {set} WHERE id = '{delivery_id}';"))
+            .await;
+        let tampered = preview(&store).await;
+        assert_eq!(blocked(&tampered, delivery_id), (true, true, false), "{case}：照常阻断");
+        sqlx::query(
+            "UPDATE public.deliveries
+             SET payload = $2, sending_at = NULL, external_reference = NULL WHERE id = $1",
+        )
+        .bind(delivery_id)
+        .bind(&original)
+        .run(&pool, "还原投递")
+        .await;
+        let restored = preview(&store).await;
+        assert_eq!(blocked(&restored, delivery_id), (false, false, true), "{case}：还原后只提示");
+    }
 }
 
 /// 反例：同一条退件 Take 已有起写事实（POST 许可已发出）时转人工，外写结果未知，照常阻断。

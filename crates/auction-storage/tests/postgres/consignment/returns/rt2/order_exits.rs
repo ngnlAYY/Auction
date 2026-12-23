@@ -40,7 +40,7 @@ use crate::support::query_ext::FetchExt;
 const MAIN_SESSION: &str = "c4000000-0000-4000-8000-0000000000a7";
 const ISEKAI_SESSION: &str = "c4000000-0000-4000-8000-0000000000a8";
 
-fn deposits(order: &Order) -> DepositRepository {
+pub(in crate::consignment) fn deposits(order: &Order) -> DepositRepository {
     DepositRepository::without_reservation_crypto(
         order.runtime.clone(),
         DepositSettings::new(
@@ -303,6 +303,44 @@ async fn listing(order: &Order) -> (String, Option<String>) {
         .await
 }
 
+/// 补寄：Admin 排队，补寄消费端备好并授权第 2 轮，生产派发寄出（恰一次新的 POST、新的 MID）。
+pub(in crate::consignment) async fn redispatch_original(
+    order: &Order,
+    original: Uuid,
+    first_intake: Uuid,
+) {
+    let queued = resolve(order, 2, OrderResolveAction::RedispatchOriginal, first_intake)
+        .await
+        .expect("排队补寄");
+    let OrderResolveReceipt::RedispatchQueued { dispatch_id, .. } = queued else {
+        panic!("应为 redispatch_queued：{queued:?}");
+    };
+    let prepared = work_store(&order.runtime, CONTENT)
+        .prepare_redispatch(dispatch_id)
+        .await
+        .expect("备好补寄")
+        .expect("应备好");
+    order
+        .service
+        .authorize(
+            DispatchRoundKey {
+                contract_id: order.contract_id().await,
+                obligation_id: original,
+                round: 2,
+            },
+            RoundOrigin::Redispatch { closed_by_return_intake: first_intake },
+            prepared.delivery_id,
+            prepared.frozen,
+        )
+        .await
+        .expect("授权第 2 轮");
+    order.send_from("main").await;
+    let posts = order.posts();
+    assert_eq!(order.run_executor().await, DispatchRound::Sent, "补寄轮应寄出");
+    assert_eq!(order.posts(), posts + 1);
+    assert_eq!(order.position_state().await, "in_transit");
+}
+
 /// main 装备 COD（未付款）：首轮寄出 → 被退回 → Admin 解除接管 → Take 起写一次并消费，原件回到
 /// 代管 → 未付款订单按“退回”退款被拒、资金零变化 → 排队补寄，第 2 轮由生产派发寄出（新的 MID）→
 /// 第 2 轮再被退回，按它自己的 MID 独立接管。第 1 轮的解除命令重放仍返回第 1 轮的接管。
@@ -346,36 +384,7 @@ async fn postgres_rt2_main_cod_returns_are_acquired_round_by_round_and_never_ref
     assert_eq!(listing(&order).await.0, "sale_pending");
 
     // 补寄：Admin 排队，补寄消费端备好并授权第 2 轮，生产派发寄出（恰一次新的 POST、新的 MID）。
-    let queued = resolve(&order, 2, OrderResolveAction::RedispatchOriginal, first_intake)
-        .await
-        .expect("排队补寄");
-    let OrderResolveReceipt::RedispatchQueued { dispatch_id, .. } = queued else {
-        panic!("应为 redispatch_queued：{queued:?}");
-    };
-    let prepared = work_store(&order.runtime, CONTENT)
-        .prepare_redispatch(dispatch_id)
-        .await
-        .expect("备好补寄")
-        .expect("应备好");
-    order
-        .service
-        .authorize(
-            DispatchRoundKey {
-                contract_id: order.contract_id().await,
-                obligation_id: original,
-                round: 2,
-            },
-            RoundOrigin::Redispatch { closed_by_return_intake: first_intake },
-            prepared.delivery_id,
-            prepared.frozen,
-        )
-        .await
-        .expect("授权第 2 轮");
-    order.send_from("main").await;
-    let posts = order.posts();
-    assert_eq!(order.run_executor().await, DispatchRound::Sent, "补寄轮应寄出");
-    assert_eq!(order.posts(), posts + 1);
-    assert_eq!(order.position_state().await, "in_transit");
+    redispatch_original(&order, original, first_intake).await;
 
     // 第 2 轮退回：按自己的 MID 独立接管；两条接管行各指各的轮。
     let second = quarantine_returned_round(&order, original, 2).await;
