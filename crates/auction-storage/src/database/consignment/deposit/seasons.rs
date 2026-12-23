@@ -7,7 +7,7 @@ use auction_application::consignment::{
     SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget, SeasonNoticeCommand,
     SeasonNoticeReceipt, SeasonStore,
 };
-use auction_domain::consignment::{FrozenSeason, ListingReason, ListingState};
+use auction_domain::consignment::{FrozenSeason, ListingReason, ListingState, OfferCancelReason};
 use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId, World};
 use sqlx::Row;
 use uuid::Uuid;
@@ -23,6 +23,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::DepositTarget;
 use crate::database::consignment::commands::{DepositWriter, close_resources};
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::{
     LockedListing, anonymous_seller_lock_key, lock_listings,
 };
@@ -244,6 +245,16 @@ async fn close_stage(
                 now,
             )
             .await?;
+        // 不变量 3：挂单转非活跃与其待决砍价的取消（listing_inactive）同事务提交。对每个被关闭的
+        // 挂单都执行（全服、残留遍与定向关闭共用本循环）：可售挂单不经 `close_resources`，下面三态
+        // 再经它取消一次是幂等空操作。挂单行已锁，再更新砍价行，与 `close_resources` 同序。
+        cancel_pending_offers_in_tx(
+            writer.connection(),
+            listing.listing_id,
+            OfferCancelReason::ListingInactive,
+            now,
+        )
+        .await?;
         if matches!(
             listing.snapshot.state,
             ListingState::Resolving | ListingState::Displayed | ListingState::AwaitingDeposit

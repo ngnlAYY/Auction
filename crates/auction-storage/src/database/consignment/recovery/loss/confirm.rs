@@ -4,7 +4,8 @@
 //! 版本、状态与挂单状态，交 `route_position_loss` 分流。只有“当前代既无有效买方交割权也无资金责任”才写：
 //! 唯一损失事实、`lost` 事件、position 迁移、占用释放、人工案与卖家回执、挂单 `closed/loss_confirmed`
 //! （可售、已下架，或已按 `refund_lost` 退款封闭的已成交待履约挂单）、
-//! 原身份通知与回执同一事务提交。处分代指针始终留在确认时的当前代（不新增代、不动旧 Sale、不动旧
+//! 该挂单待决砍价的取消与回执同一事务提交。不写通知 outbox：`loss_receipt` 种类没有投递方，卖家经
+//! 本人页的损失案件得知结果。处分代指针始终留在确认时的当前代（不新增代、不动旧 Sale、不动旧
 //! 买家资金，零退款零赔款）；当前代仍有买方权责拒绝并改走原 Sale resolve；无法查清则整事务回滚，
 //! 保留占用与买卖双方责任，不做任何状态迁移：按确定拒绝 `evidence_conflict` 记账本与审计，并同事务写一条
 //! 按 position 持久的核对记录（`consignment_loss_reconciles`）作为核对案，另加运维告警信号作提醒（见 `reconcile`）。
@@ -19,7 +20,7 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{LossRoute, LossRoutingError, route_position_loss};
-use auction_domain::consignment::{ListingReason, ListingState};
+use auction_domain::consignment::{ListingReason, ListingState, OfferCancelReason};
 use auction_domain::{CommandId, ConsignmentListingId, ConsignmentPositionId};
 use auction_time::Timestamp;
 use sqlx::PgConnection;
@@ -35,6 +36,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::outcome::{DepositStep, reject};
 use crate::database::consignment::deposit::primitives::{database_now, lock_listing, transition};
 use crate::database::consignment::eligibility::claims::release_position_claim;
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 
 /// 仍占用实物、可以确认灭失的四个 position 状态（与 000137 的 `lost` 来源态一致）。
 const fn loss_allowed(state: PositionState) -> bool {
@@ -47,7 +49,7 @@ const fn loss_allowed(state: PositionState) -> bool {
     )
 }
 
-/// 不变量 2、3、6：锁内取事实 → 纯函数分流 → 事实、迁移、释放、建案、挂单关闭、通知与回执同提。
+/// 不变量 2、3、6：锁内取事实 → 纯函数分流 → 事实、迁移、释放、建案、挂单关闭、砍价取消与回执同提。
 pub(super) async fn confirm_stage(
     command: &ConfirmPositionLossCommand,
     listing_id: Option<Uuid>,
@@ -174,7 +176,15 @@ pub(super) async fn confirm_stage(
             now,
         )
         .await?;
-    enqueue_loss_notice(writer.connection(), &position, opened.case_id, now).await?;
+    // 不变量 3：挂单转非活跃与其待决砍价的取消（listing_inactive）同事务提交。挂单行已锁，再更新
+    // 砍价行，与 `close_resources` 同序；已成交待履约的挂单在成交时已取消过，这里是幂等空操作。
+    cancel_pending_offers_in_tx(
+        writer.connection(),
+        current.listing_id,
+        OfferCancelReason::ListingInactive,
+        now,
+    )
+    .await?;
     let receipt = PositionLossReceipt::new(
         command.command_id,
         ConsignmentListingId::from_uuid(current.listing_id),
@@ -261,37 +271,4 @@ async fn mark_position_lost(
         return Err(WriteError::invariant("consignment_loss_position_version"));
     }
     Ok(version)
-}
-
-/// 原身份通知：只带案件引用与卖家冻结身份（取最近一份合同冻结的卖家身份，从未成交没有合同时才取卖家当前
-/// 用户名，因为 position 本身不冻结身份），不含任何密文、装备 key 或正文（正文另行定义）。
-async fn enqueue_loss_notice(
-    connection: &mut PgConnection,
-    position: &LossPosition,
-    case_id: Uuid,
-    now: Timestamp,
-) -> Result<(), WriteError> {
-    let queued = sqlx::query(
-        "INSERT INTO public.consignment_right_notice_outbox
-            (work_id, notice_kind, loss_case_id, frozen_identity, world_id, created_at)
-         SELECT $1::uuid, 'loss_receipt', $2::uuid,
-                COALESCE((SELECT contract.frozen_seller_identity
-                          FROM public.consignment_contracts AS contract
-                          WHERE contract.position_id = $6
-                          ORDER BY contract.generation DESC LIMIT 1), username),
-                $4::text, $5::timestamptz
-         FROM public.users WHERE id = $3",
-    )
-    .bind(Uuid::new_v4())
-    .bind(case_id)
-    .bind(position.seller_user_id)
-    .bind(&position.world_id)
-    .bind(now)
-    .bind(position.position_id)
-    .execute(connection)
-    .await?;
-    if queued.rows_affected() != 1 {
-        return Err(WriteError::invariant("consignment_loss_notice_seller"));
-    }
-    Ok(())
 }
