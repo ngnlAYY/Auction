@@ -727,7 +727,7 @@ auction-cli --config-dir /etc/auction consignment refresh-order-heads
 auction-cli --config-dir /etc/auction consignment stuck-exits
 ```
 
-读取 Worker 角色的数据库配置，在一个只读快照里按固定的八个统计项统计寄售状态出口上没有自动出口的存量；不加行锁、不改任何状态，可在服务运行时执行。stdout 输出 JSON：`checks` 按固定顺序列出全部统计项（计数为零的也输出），每项含 `check`（稳定代码）、`total` 与 `groups`（`detail` 分组键与 `count`）；`reservation_gate_clear` 在 `active_reservation_on_closed_listing` 为零时为 `true`。命令只报告、不按计数决定退出码。各统计项的含义、期望值与处理办法见[ops/README.md#寄售滞留清单](../../ops/README.md#寄售滞留清单)。
+读取 Worker 角色的数据库配置，在一个只读快照里按固定的九个统计项（末项为隔离重检未确认 `quarantine_recheck_unconfirmed`）统计寄售状态出口上没有自动出口的存量；不加行锁、不改任何状态，可在服务运行时执行。stdout 输出 JSON：`checks` 按固定顺序列出全部统计项（计数为零的也输出），每项含 `check`（稳定代码）、`total` 与 `groups`（`detail` 分组键与 `count`）；`reservation_gate_clear` 在 `active_reservation_on_closed_listing` 为零时为 `true`。命令只报告、不按计数决定退出码。各统计项的含义、期望值与处理办法见[ops/README.md#寄售滞留清单](../../ops/README.md#寄售滞留清单)。
 
 ## 运行时开关
 

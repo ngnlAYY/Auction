@@ -111,16 +111,49 @@ const STUCK_EXIT_CHECKS: &[(&str, &str)] = &[
          WHERE r.state = 'active' AND l.state <> 'awaiting_deposit'
          GROUP BY 1",
     ),
-    // 仍 active、停在版本 1 且已有完成重检的隔离。
+    // 仍 active、停在版本 1、现在就能由 Admin 解除的隔离：与解除门同口径——最近一次针对版本 1
+    // 收口的重检是 done，且没有排队或在租的重检。
     (
         "rechecked_quarantine_still_active",
         "SELECT '{}'::jsonb, count(*)
          FROM public.mail_quarantines q
          WHERE q.state = 'active' AND q.version = 1
-           AND EXISTS (
-               SELECT 1 FROM public.mail_quarantine_rechecks k
-               WHERE k.quarantine_id = q.id AND k.state = 'done' AND k.requested_version = 1)
+           AND (SELECT k.state FROM public.mail_quarantine_rechecks k
+                WHERE k.quarantine_id = q.id AND k.requested_version = 1
+                  AND k.state IN ('done', 'cancelled')
+                ORDER BY k.completed_at DESC, k.id DESC LIMIT 1) = 'done'
+           AND NOT EXISTS (
+               SELECT 1 FROM public.mail_quarantine_rechecks p
+               WHERE p.quarantine_id = q.id AND p.state IN ('queued', 'leased'))
          HAVING count(*) > 0",
+    ),
+    // 重检没有给出确认的 active 隔离。retrying：有排队或在租的重检且已被领取 7 次以上（退避已到
+    // 300 秒上限）；领取次数不区分原因，读取失败、重读未被采信与自动交接失败都计入。cancelled：
+    // 停在版本 1、没有待处理重检，且最近一次针对版本 1 收口的重检被取消，须重新发起重检。
+    (
+        "quarantine_recheck_unconfirmed",
+        "SELECT jsonb_build_object('recheck', s.recheck), count(*)
+         FROM (
+             SELECT CASE
+                 WHEN EXISTS (
+                     SELECT 1 FROM public.mail_quarantine_rechecks p
+                     WHERE p.quarantine_id = q.id AND p.state IN ('queued', 'leased')
+                       AND p.attempt_count >= 7) THEN 'retrying'
+                 WHEN q.version = 1
+                  AND NOT EXISTS (
+                     SELECT 1 FROM public.mail_quarantine_rechecks p
+                     WHERE p.quarantine_id = q.id AND p.state IN ('queued', 'leased'))
+                  AND (SELECT k.state FROM public.mail_quarantine_rechecks k
+                       WHERE k.quarantine_id = q.id AND k.requested_version = 1
+                         AND k.state IN ('done', 'cancelled')
+                       ORDER BY k.completed_at DESC, k.id DESC LIMIT 1) = 'cancelled'
+                     THEN 'cancelled'
+             END AS recheck
+             FROM public.mail_quarantines q
+             WHERE q.state = 'active'
+         ) s
+         WHERE s.recheck IS NOT NULL
+         GROUP BY 1",
     ),
 ];
 

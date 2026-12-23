@@ -599,8 +599,10 @@ mod tests {
     use crate::ports::consignment::deposit::ReceiptDisposition;
     use crate::ports::consignment::deposit::test_support::{FakeDepositStore, LedgerReceipt};
     use crate::ports::consignment::{
-        ConsignmentError, ConsignmentFuture, DepositBusinessRejection, DispositionAction,
-        ObservationReceipt, PostPermit, ProofDisposition,
+        AppendQuarantineObservationCommand, ConsignmentError, ConsignmentFuture,
+        DecideEnvelopeCommand, DepositBusinessRejection, DispositionAction, EnvelopeReceipt,
+        EnvelopeStore, ObservationReceipt, PostPermit, ProofDisposition, RecheckQuarantineCommand,
+        RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
     };
     use crate::ports::test_support::block_on;
     use crate::services::consignment::DepositCommandService;
@@ -1973,5 +1975,178 @@ mod tests {
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
         assert_eq!(work.totals(), (1, 0, 0));
+    }
+
+    /// 包装追加端口的替身：前若干次追加直接返回注入的错误，其余委托给内存仓储。
+    ///
+    /// 经 `DepositCommandService` 时命令 ID 由远端身份派生，内存仓储自身触发不了“与最新观察不一致”
+    /// 的确定拒绝（同身份不同摘要先得到命令冲突），所以在端口边界注入。
+    struct RejectingEnvelopes {
+        inner: Arc<FakeDepositStore>,
+        append_errors: Mutex<VecDeque<ConsignmentError>>,
+        appends: AtomicUsize,
+    }
+
+    impl EnvelopeStore for RejectingEnvelopes {
+        fn decide_envelope(
+            &self,
+            command: DecideEnvelopeCommand,
+        ) -> ConsignmentFuture<'_, EnvelopeReceipt> {
+            self.inner.decide_envelope(command)
+        }
+
+        fn append_quarantine_observation(
+            &self,
+            command: AppendQuarantineObservationCommand,
+        ) -> ConsignmentFuture<'_, ObservationReceipt> {
+            self.appends.fetch_add(1, Ordering::Relaxed);
+            let injected = self.append_errors.lock().expect("注入错误").pop_front();
+            match injected {
+                Some(error) => Box::pin(async move { Err(error) }),
+                None => self.inner.append_quarantine_observation(command),
+            }
+        }
+
+        fn recheck_quarantine(
+            &self,
+            command: RecheckQuarantineCommand,
+        ) -> ConsignmentFuture<'_, RecheckReceipt> {
+            self.inner.recheck_quarantine(command)
+        }
+
+        fn release_quarantine(
+            &self,
+            command: ReleaseQuarantineCommand,
+        ) -> ConsignmentFuture<'_, ReleaseReceipt> {
+            self.inner.release_quarantine(command)
+        }
+    }
+
+    fn rejecting_quarantine_setup(
+        errors: impl IntoIterator<Item = ConsignmentError>,
+        replies: impl IntoIterator<Item = Result<QuarantineReobservation, QuarantineRecheckReadError>>,
+    ) -> (
+        Arc<FakeDepositStore>,
+        Arc<RejectingEnvelopes>,
+        Arc<TestQuarantineStore>,
+        QuarantineRecheckService,
+        Uuid,
+    ) {
+        let fake = Arc::new(FakeDepositStore::new());
+        let quarantine_id = fake.seed_quarantine(
+            quarantine_key(),
+            QuarantineReason::TakeUnproven,
+            Uuid::from_u128(71),
+        );
+        let envelopes = Arc::new(RejectingEnvelopes {
+            inner: fake.clone(),
+            append_errors: Mutex::new(errors.into_iter().collect()),
+            appends: AtomicUsize::default(),
+        });
+        let commands = Arc::new(DepositCommandService::new(
+            fake.clone(),
+            envelopes.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+        ));
+        let work = Arc::new(TestQuarantineStore::new(Vec::new()));
+        let reader = Arc::new(TestReader::new(replies));
+        let service = QuarantineRecheckService::new(commands, work.clone(), reader);
+        (fake, envelopes, work, service, quarantine_id)
+    }
+
+    /// 不变量 4、6：存储按“与最新观察不一致”确定拒绝的重读不被采信，也不把重检收口为 cancelled；
+    /// 工作按持久到期时间重试，原信恢复一致后同一条工作完成。
+    #[test]
+    fn quarantine_recheck_deposit_rejection_retries_without_cancelling() {
+        let (fake, envelopes, work, service, quarantine_id) = rejecting_quarantine_setup(
+            [ConsignmentError::Deposit(DepositBusinessRejection::EvidenceConflict)],
+            [Ok(reobservation("r1", [6; 32])), Ok(reobservation("r1", [6; 32]))],
+        );
+        work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(88), 1));
+        assert_eq!(
+            block_on(service.run_once(request())).expect("重读未被采信"),
+            QuarantineRecheckRound::Retried
+        );
+        assert_eq!(work.totals(), (0, 0, 1), "退避释放一次，既不完成也不取消");
+        assert_eq!(work.queued(), 1, "工作保持待处理");
+        assert_eq!(envelopes.appends.load(Ordering::Relaxed), 1);
+        let snapshot = fake.snapshot();
+        assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").version, 1);
+        assert!(snapshot.quarantines.get(&quarantine_id).expect("隔离").active);
+        assert!(snapshot.ledger.is_empty());
+
+        // 到期时间已持久化：未到期不重领，到期后同一条工作重读并完成。
+        assert_eq!(
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
+                .expect("未到重试时刻"),
+            QuarantineRecheckRound::Idle
+        );
+        assert!(matches!(
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
+                .expect("重试到期"),
+            QuarantineRecheckRound::Appended { .. }
+        ));
+        assert_eq!(work.totals(), (1, 0, 1));
+        assert!(fake.snapshot().writes.is_empty());
+        assert_eq!(fake.counters().permits_issued, 0);
+        assert_eq!(fake.counters().posts_recorded, 0);
+    }
+
+    /// 其余确定拒绝同样只退避；存储不可用仍按原分支退避，租约丢失仍让出、不做任何释放。
+    #[test]
+    fn quarantine_recheck_other_append_failures_keep_their_outcomes() {
+        for (error, expected, totals) in [
+            (
+                ConsignmentError::Deposit(DepositBusinessRejection::StaleVersion),
+                QuarantineRecheckRound::Retried,
+                (0, 0, 1),
+            ),
+            (ConsignmentError::Unavailable, QuarantineRecheckRound::Retried, (0, 0, 1)),
+            (ConsignmentError::LeaseLost, QuarantineRecheckRound::LeaseLost, (0, 0, 0)),
+            (ConsignmentError::CommandIdConflict, QuarantineRecheckRound::Reconciled, (0, 1, 0)),
+        ] {
+            let (fake, _envelopes, work, service, quarantine_id) =
+                rejecting_quarantine_setup([error], [Ok(reobservation("r1", [6; 32]))]);
+            work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(89), 1));
+            assert_eq!(block_on(service.run_once(request())).expect("重检一轮"), expected);
+            assert_eq!(work.totals(), totals, "{error:?}");
+            assert!(fake.snapshot().ledger.is_empty());
+        }
+    }
+
+    /// 不变量 5：隔离已解除时这条重检不会再有结果，收口为 cancelled，之后不再重领。
+    #[test]
+    fn quarantine_recheck_released_quarantine_is_cancelled() {
+        let mut handed_off = reobservation("legacy-owner", [6; 32]);
+        handed_off.observation.legacy_auction_owner = Some(LegacyAuctionOwner::BuyerRefund);
+        let (fake, work, reader, service, quarantine_id) =
+            quarantine_setup([Ok(handed_off), Ok(reobservation("after-release", [7; 32]))]);
+        work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(90), 1));
+        assert!(matches!(
+            block_on(service.run_once(request())).expect("追加并交还旧 owner"),
+            QuarantineRecheckRound::Appended { quarantine_version: 2, .. }
+        ));
+        assert!(!fake.snapshot().quarantines.get(&quarantine_id).expect("隔离").active);
+
+        // 未入账的内容重读已解除的隔离：追加端口返回 DispositionConflict。
+        work.push(quarantine_claim(quarantine_id, 2, Uuid::from_u128(91), 2));
+        assert_eq!(
+            block_on(service.run_once(request())).expect("隔离已解除"),
+            QuarantineRecheckRound::Reconciled
+        );
+        assert_eq!(work.totals(), (1, 1, 0));
+        assert_eq!(work.queued(), 0, "收口后不留待处理工作");
+        assert_eq!(
+            block_on(service.run_once(request())).expect("不再重领"),
+            QuarantineRecheckRound::Idle
+        );
+        assert_eq!(reader.calls.load(Ordering::Relaxed), 2);
+        let snapshot = fake.snapshot();
+        let quarantine = snapshot.quarantines.get(&quarantine_id).expect("隔离");
+        assert_eq!((quarantine.version, quarantine.observations.len()), (2, 2));
+        assert_eq!(snapshot.ledger.len(), 2, "只有首轮的追加与解除两条命令");
+        assert!(snapshot.writes.is_empty());
     }
 }

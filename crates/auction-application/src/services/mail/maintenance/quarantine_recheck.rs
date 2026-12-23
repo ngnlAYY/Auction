@@ -15,7 +15,8 @@ use super::frozen_manifest::{
 };
 use crate::ports::consignment::deposit::ObservationReceipt;
 use crate::ports::consignment::{
-    AutoReleaseBinding, ConsignmentError, ConsignmentFuture, QuarantineRecheckFence,
+    AutoReleaseBinding, ConsignmentError, ConsignmentFuture, DepositBusinessRejection,
+    QuarantineRecheckFence,
 };
 use crate::ports::settlement::MailAccountEvidenceBinding;
 use crate::services::consignment::DepositCommandService;
@@ -144,7 +145,7 @@ pub trait QuarantineRecheckStore: Send + Sync {
         receipt: &ObservationReceipt,
     ) -> ConsignmentFuture<'_, ()>;
 
-    /// 观察不可用或冲突时保留核对态。
+    /// 证据不可采信或隔离已不在 active 时把工作收口为终态 `cancelled`。
     fn reconcile(
         &self,
         claim: &QuarantineRecheckClaim,
@@ -161,9 +162,10 @@ pub enum QuarantineRecheckRound {
         quarantine_version: u64,
         observation_id: Uuid,
     },
-    /// 临时读取失败，稍后重试。
+    /// 本轮没有结论，重检保持待处理并按持久化的到期时间重试：读取或存储暂时不可用、重读与隔离内
+    /// 最新观察不一致而未被采信、或自动交接失败。
     Retried,
-    /// 观察冲突或不可用，留核对。
+    /// 重检收口为 `cancelled`：读取器判为不可采信、命令身份冲突或回执不符，或隔离已不在 active。
     Reconciled,
     LeaseLost,
 }
@@ -254,6 +256,30 @@ impl QuarantineRecheckService {
             | Err(ConsignmentError::CommandIdConflict)
             | Err(ConsignmentError::OutcomeUnknown) => {
                 return self.evidence_conflict(&claim).await;
+            }
+            // 不变量 5：隔离已解除或不存在，这条重检不会再有结果；收口后不再重领、不再重读。
+            Err(ConsignmentError::Deposit(
+                DepositBusinessRejection::DispositionConflict
+                | DepositBusinessRejection::ListingNotActive,
+            )) => return self.evidence_conflict(&claim).await,
+            // 不变量 4、6：本次重读与隔离内最新观察不一致（清单、认证身份或版本）等确定拒绝。
+            // 不采信、不追加，也不把工作收口为 cancelled：保持待处理状态让解除门继续拒绝，
+            // 按持久退避重读，原信恢复一致后同一条工作自行完成。退避原因沿用自动交接失败分支
+            // 的 TemporaryUnavailable：该闭集与处置工作共用，重检的存储实现不持久化原因。
+            Err(error @ ConsignmentError::Deposit(_)) => {
+                tracing::warn!(
+                    code = error.api_error().map_or("unavailable", |(_, code)| code),
+                    attempt = claim.attempt_count,
+                    "隔离重检的重读未被采信，保留隔离并退避重读"
+                );
+                self.work
+                    .release_for_retry(
+                        &claim,
+                        DispositionRetryReason::TemporaryUnavailable,
+                        disposition_retry_at(request.now, claim.attempt_count),
+                    )
+                    .await?;
+                return Ok(QuarantineRecheckRound::Retried);
             }
             Err(ConsignmentError::Unavailable) => {
                 self.work
