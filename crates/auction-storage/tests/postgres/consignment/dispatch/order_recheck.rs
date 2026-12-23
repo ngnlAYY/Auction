@@ -4,28 +4,34 @@
 //! 资产外写（领取与完成不新增任何起写、尝试、命令或投递租约变化）、安全边界（`bound` 不能绕过证据写入，
 //! 数据库守卫拒绝绕过运行账号代码的直接改写）。
 //! 放在派发测试目录下，以复用“首派已起写”的夹具。
+//!
+//! 自动只读补证的候选读口：只列投递当前围栏上、租约已过、无 Sent 绑定且未作废的尝试；游标分页；
+//! 早于作废表迁移登记时刻起写的存量尝试不列入（仍可经人工复核处理）；已作废的尝试也不进人工复核快照。
 
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, OrderRecheckClaim, OrderRecheckLease, OrderRecheckOutcome,
-    OrderRecheckWorkStore, RecheckOrderInput, RecordEvidenceInput,
+    ConsignmentError, DispatchWorkStore, OrderRecheckClaim, OrderRecheckLease, OrderRecheckOutcome,
+    OrderRecheckWorkStore, RecheckDispatchAttempt, RecheckOrderInput, RecordEvidenceInput,
+    VoidBasis, VoidReceipt, WriteStart,
 };
-use auction_domain::consignment::dispatch::EvidenceCategory;
+use auction_domain::consignment::dispatch::{
+    AttemptKey, EvidenceCategory, dispatch_attempt_id, dispatch_round_id,
+};
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, order_version};
-use super::super::deposit::support::fails;
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, order_version};
+use super::super::deposit::support::{fails, succeeds};
 use super::super::order_admin::{ADMIN, command, service};
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
 };
-use super::fixture::{Seeded, at};
+use super::fixture::{CONTENT, Seeded, at, binding, work_store};
 use crate::support::TestDatabase;
-use crate::support::query_ext::FetchExt;
+use crate::support::query_ext::{FetchExt, RunExt};
 
 fn contract() -> Uuid {
     Uuid::parse_str(CONTRACT).expect("合同")
@@ -308,4 +314,188 @@ async fn postgres_consignment_order_recheck_take_is_bound_only_after_a_conclusiv
         runtime.complete_order_recheck(claim.lease).await.expect("完成"),
         OrderRecheckOutcome::Bound
     );
+}
+
+/// 自动补证候选的一页（运行账号）。
+async fn unbound(
+    store: &DatabaseStore,
+    after: Option<(Timestamp, Uuid)>,
+) -> Vec<RecheckDispatchAttempt> {
+    store.unbound_dispatch_attempts(after, 16).await.expect("候选读口")
+}
+
+/// 让投递租约过期（只拨动持久时刻，不改状态与围栏）：执行器已不再持有这封投递。
+async fn expire_delivery_lease(pool: &PgPool, delivery_id: Uuid) {
+    let moved = sqlx::query(
+        "UPDATE public.deliveries SET lease_expires_at = clock_timestamp() - interval '1 second'
+         WHERE id = $1 AND status = 'sending'",
+    )
+    .bind(delivery_id)
+    .run(pool, "租约过期")
+    .await;
+    assert_eq!(moved.rows_affected(), 1);
+}
+
+/// 把全部派发尝试的起写时刻改成给定 SQL 表达式。生产库里存量行的起写早于作废表迁移的登记时刻；测试库
+/// 先迁移后造数，只能拨动起写时刻来模拟（暂停用户触发器，避免依赖该表是否带改写守卫）。
+async fn set_started_at(pool: &PgPool, expression: &str) {
+    succeeds(
+        pool,
+        &format!(
+            "ALTER TABLE public.consignment_dispatch_attempts DISABLE TRIGGER USER;
+             UPDATE public.consignment_dispatch_attempts SET started_at = {expression};
+             ALTER TABLE public.consignment_dispatch_attempts ENABLE TRIGGER USER;"
+        ),
+    )
+    .await;
+}
+
+/// 不变量 4、5、6：候选只在投递租约过期后出现，游标之后才列出，Sent 绑定后消失；早于闸门的存量尝试
+/// 不进自动补证（只计数），但人工复核快照仍列出它。读口全程只读，不新增任何起写、尝试或命令。
+#[tokio::test]
+async fn postgres_consignment_reprobe_candidates_need_an_expired_lease_and_skip_legacy_and_bound() {
+    let (seeded, started) = Seeded::first_dispatch_started().await;
+    let pool = seeded.pool();
+    let runtime = Arc::new(seeded.runtime.clone());
+    let before = write_facts(pool).await;
+
+    // 反例：执行器仍持租约时不列入，不与在途的发送抢读 Sent 箱。
+    assert_eq!(unbound(&runtime, None).await, Vec::new());
+    expire_delivery_lease(pool, seeded.delivery_id).await;
+    let listed = unbound(&runtime, None).await;
+    let [candidate] = listed.as_slice() else { panic!("应恰好列出一条候选：{listed:?}") };
+    assert_eq!(candidate.attempt_id, started.attempt_receipt.attempt_id);
+    assert_eq!((candidate.delivery_id, candidate.fence), (seeded.delivery_id, 1));
+    assert_eq!(candidate.expectation.credential, Some(binding()));
+    assert_eq!(runtime.legacy_unbound_dispatch_count().await, Ok(0));
+
+    // 游标：严格在 (started_at, attempt_id) 之后；正好停在它上面时为空，停在它之前时仍列出。
+    let cursor = (candidate.started_at, candidate.attempt_id);
+    assert_eq!(unbound(&runtime, Some(cursor)).await, Vec::new());
+    let earlier = (candidate.started_at - Duration::seconds(1), Uuid::max());
+    assert_eq!(unbound(&runtime, Some(earlier)).await.len(), 1);
+    let same_instant = (candidate.started_at, Uuid::nil());
+    assert_eq!(unbound(&runtime, Some(same_instant)).await.len(), 1);
+
+    // 存量闸门：起写早于作废表迁移登记时刻的尝试不进自动补证，只进存量计数；人工复核照常列出。
+    set_started_at(pool, "timestamptz '2000-01-01T00:00:00Z'").await;
+    assert_eq!(unbound(&runtime, None).await, Vec::new());
+    assert_eq!(runtime.legacy_unbound_dispatch_count().await, Ok(1));
+    assert_eq!(write_facts(pool).await, before, "候选读口不得产生任何起写、尝试、命令或投递变化");
+    enqueue(&runtime, pool, 1).await;
+    let manual = claim_for(&runtime, Duration::minutes(5)).await.expect("人工复核领取");
+    assert_eq!(manual.dispatch_attempts.len(), 1, "存量尝试仍可经人工触发的订单复核处理");
+    set_started_at(pool, "clock_timestamp()").await;
+    assert_eq!(unbound(&runtime, None).await.len(), 1);
+    assert_eq!(runtime.legacy_unbound_dispatch_count().await, Ok(0));
+
+    // Sent 绑定之后不再是候选。
+    seeded
+        .service()
+        .record_evidence(RecordEvidenceInput {
+            attempt: started.attempt,
+            category: EvidenceCategory::SentBinding,
+            remote_observation_id: "9001".to_owned(),
+            observed_at: at("2026-01-01T05:00:00Z"),
+            validator_version: "fake-validator-v1".to_owned(),
+            evidence_digest: [0x54; 32],
+        })
+        .await
+        .expect("补记 Sent 绑定");
+    assert_eq!(unbound(&runtime, None).await, Vec::new());
+}
+
+/// 经生产端口领取付款义务、衔接首轮投递、登记尝试并起写；返回尝试键与投递租约 token。
+async fn lease_and_start(seeded: &Seeded) -> (AttemptKey, Uuid) {
+    let now = Timestamp::now();
+    let work = work_store(&seeded.runtime, CONTENT)
+        .claim_dispatch_work(now, now + Duration::minutes(5))
+        .await
+        .expect("寄售派发领取")
+        .expect("有待派发的首轮");
+    let (delivery_id, token, fence) = seeded
+        .runtime
+        .test_lease_dispatch_round(
+            work.obligation_id,
+            work.claim_token,
+            work.claim_fencing,
+            dispatch_round_id(&work.key),
+        )
+        .await
+        .expect("衔接")
+        .expect("取得投递租约");
+    let attempt = AttemptKey { delivery_id, fence };
+    let service = seeded.service();
+    service.start_attempt(work.key, attempt, token, work.frozen.clone()).await.expect("登记尝试");
+    let started = service.mark_write_started(attempt, token, Some(binding())).await.expect("起写");
+    assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
+    (attempt, token)
+}
+
+/// 已作废的尝试与它的重发共用同一份冻结 Send 身份：它既不进人工复核快照，也不进自动补证候选；重发之后
+/// 两个读口都只列新围栏上的那一条。纵深防御：投递仍停在 `sending` 时，带作废行的尝试同样不是候选。
+#[tokio::test]
+async fn postgres_consignment_recheck_and_reprobe_never_list_a_voided_attempt() {
+    let seeded = Seeded::purchased().await;
+    let pool = seeded.pool();
+    let runtime = Arc::new(seeded.runtime.clone());
+    let (first, token) = lease_and_start(&seeded).await;
+    let voided = seeded
+        .service()
+        .void_attempt(first, VoidBasis::ExecutorNoWrite, "compose_preflight_unproven", Some(token))
+        .await
+        .expect("作废");
+    assert!(matches!(voided, VoidReceipt::Voided { replayed: false, .. }), "{voided:?}");
+
+    // 作废而未重发：人工复核没有待核对项，自动补证没有候选。
+    enqueue(&runtime, pool, 1).await;
+    let claim = claim_for(&runtime, Duration::minutes(5)).await.expect("领取");
+    assert_eq!(claim.dispatch_attempts, Vec::new(), "已作废的尝试不是待核对项");
+    assert_eq!(
+        runtime.complete_order_recheck(claim.lease).await.expect("完成"),
+        OrderRecheckOutcome::NothingToCheck
+    );
+    assert_eq!(unbound(&runtime, None).await, Vec::new());
+
+    // 退避到期后以新围栏重发：两个读口都只列新尝试。
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET next_attempt_at = clock_timestamp() - interval '1 second'
+         WHERE obligation_id = $1::uuid AND next_attempt_at IS NOT NULL",
+    )
+    .bind(OBLIGATION_1)
+    .run(pool, "拨动退避")
+    .await;
+    let (second, _token) = lease_and_start(&seeded).await;
+    assert_eq!(second.delivery_id, first.delivery_id);
+    assert!(second.fence > first.fence);
+    expire_delivery_lease(pool, second.delivery_id).await;
+    let listed = unbound(&runtime, None).await;
+    let [candidate] = listed.as_slice() else { panic!("应只列出重发的尝试：{listed:?}") };
+    assert_eq!(candidate.attempt_id, dispatch_attempt_id(&second));
+    assert_eq!(candidate.fence, second.fence);
+    enqueue(&runtime, pool, 2).await;
+    let claim = claim_for(&runtime, Duration::minutes(5)).await.expect("领取第二条");
+    let [pending] = claim.dispatch_attempts.as_slice() else {
+        panic!("人工复核应只列出重发的尝试：{:?}", claim.dispatch_attempts);
+    };
+    assert_eq!(pending.attempt_id, dispatch_attempt_id(&second));
+
+    // 纵深防御：投递仍在 sending、围栏相符，但该尝试已有作废行（维护账号直接写入）时不是候选。
+    succeeds(
+        pool,
+        &format!(
+            "INSERT INTO public.consignment_dispatch_voids
+                (attempt_id, delivery_id, fence, basis, basis_code, actor_type, actor_id, reason,
+                 command_id, request_digest, voided_at)
+             VALUES ('{attempt_id}', '{delivery_id}', {fence}, 'executor_no_write', 'fake_code',
+                     'worker', 'consignment-dispatch', NULL, gen_random_uuid(),
+                     decode(repeat('ab', 32), 'hex'), clock_timestamp());",
+            attempt_id = dispatch_attempt_id(&second),
+            delivery_id = second.delivery_id,
+            fence = second.fence,
+        ),
+    )
+    .await;
+    assert_eq!(unbound(&runtime, None).await, Vec::new());
 }

@@ -6,6 +6,9 @@
 //! 领取时才算找到；
 //! 列表未覆盖到 `sending_at`、候选过多或多封相符一律“无法确定”，不补记。收件人、主题只进入本次比对，
 //! 日志只记世界与固定分类码。
+//!
+//! Sent 列表从最新页读到早于 `sending_at` 所在分钟的行或真实末页（页数与时间预算内），
+//! 不读取也不推进邮箱维护的扫描水位与检查点。
 
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::mail::mail_recipient_is_list_projection;
@@ -39,11 +42,30 @@ pub struct ConsignmentDispatchRecheckTarget {
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,
-    /// 起写事务冻结的发信凭据绑定；只读复核前须与当前会话凭据一致。
+    /// 起写事务冻结的发信凭据绑定；只读复核前后，当前会话须是同一凭据的同一版本（见本模块的 `same_credential`）。
     pub credential: Option<DeliverySendCredentialBinding>,
 }
 
 auction_domain::redacted_debug!(ConsignmentDispatchRecheckTarget { world, sending_at, .. });
+
+/// 只读观察（Sent 列表与 Sent 详情）的凭据口径：当前会话与冻结发送绑定是同一条持久凭据的同一版本，
+/// 即同一个账号的同一版 Cookie；任一侧没有持久凭据身份即不符（不变量 6：失败关闭，不读）。
+///
+/// 不比较 `runtime_generation`：运行代次在 Worker 每次取得邮件所有权时加一，只对发送许可有意义；
+/// 把它算进来，重启前起写的邮件在重启后就永远查不到、也观察不到领取。邮箱巡检的恢复门
+/// （存储侧 `mailbox_sweep/recovery.rs` 的 `lock_observation`）是同一口径。起写路径的全等比较不走这里。
+pub(super) fn same_credential(
+    observed: Option<&DeliverySendCredentialBinding>,
+    frozen: Option<&DeliverySendCredentialBinding>,
+) -> bool {
+    match (observed, frozen) {
+        (Some(observed), Some(frozen)) => {
+            observed.credential_id == frozen.credential_id
+                && observed.credential_version == frozen.credential_version
+        }
+        _ => false,
+    }
+}
 
 /// 复核结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +98,10 @@ impl MoogleMailDeliveryTransport {
                 return ConsignmentDispatchRecheck::Unavailable;
             }
         };
-        if session.observation_credential_binding() != target.credential {
+        if !same_credential(
+            session.observation_credential_binding().as_ref(),
+            target.credential.as_ref(),
+        ) {
             tracing::warn!(
                 world = world.as_str(),
                 code = "recheck_credential_mismatch",
@@ -87,7 +112,10 @@ impl MoogleMailDeliveryTransport {
         match self.find_dispatch_sent(session.cookie(), target).await {
             Ok(outcome) => match session.check_current().await {
                 Ok(()) => {
-                    if session.observation_credential_binding() != target.credential {
+                    if !same_credential(
+                        session.observation_credential_binding().as_ref(),
+                        target.credential.as_ref(),
+                    ) {
                         tracing::warn!(
                             world = world.as_str(),
                             code = "recheck_credential_mismatch",
@@ -133,10 +161,12 @@ impl MoogleMailDeliveryTransport {
         target: &ConsignmentDispatchRecheckTarget,
     ) -> Result<ConsignmentDispatchRecheck, MoogleMailError> {
         let world = target.world;
-        let scanned = self.sender.scan_sent_summaries(cookie, world).await?;
+        // 列表只有分钟精度：从 `sending_at` 所在分钟起读取与比较，保留整个重叠分钟。
         let floor = target.sending_at.trunc_to_minute();
-        // 列表只有分钟精度：从 `sending_at` 所在分钟起比较，保留整个重叠分钟。
-        // 与应用层 `covers` 同口径：前缀只有覆盖到 sending_at 所在分钟才能证明缺失。
+        // 用独立的按时间下界读取，不用邮箱维护的水位扫描：水位会被之后的每次发信与巡检推进到
+        // `sending_at` 之后，届时增量扫描不再覆盖这封信；本读取也不推进水位，不影响巡检的覆盖。
+        let scanned = self.sender.read_sent_since(cookie, world, floor).await?;
+        // 与应用层 `covers` 同口径：只有覆盖到 sending_at 所在分钟才能证明存在或缺失。
         let covered = scanned.complete && scanned.covered_from.is_none_or(|from| floor >= from);
         let candidates: Vec<_> = scanned
             .summaries
@@ -234,10 +264,36 @@ fn receipt_matches_target(
 
 #[cfg(test)]
 mod tests {
+    use auction_application::delivery::DeliverySendCredentialBinding;
     use auction_time::Timestamp;
+    use uuid::Uuid;
 
-    use super::{ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget, conclude};
+    use super::{
+        ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget, conclude, same_credential,
+    };
     use crate::clients::mooglemail::MoogleMailWorld;
+
+    fn binding(id: u128, version: i64, generation: i64) -> DeliverySendCredentialBinding {
+        DeliverySendCredentialBinding {
+            credential_id: Uuid::from_u128(id),
+            credential_version: version,
+            runtime_generation: generation,
+        }
+    }
+
+    /// 正例：仅运行代次不同（冻结 10、重启后 11）仍是同一凭据。反例：凭据 ID 或版本不同、
+    /// 任一侧没有持久凭据身份都不符——读后会话换了凭据版本同样落在这一支。
+    #[test]
+    fn read_only_credential_match_ignores_the_runtime_generation_only() {
+        let frozen = binding(0xa1, 2, 10);
+        assert!(same_credential(Some(&binding(0xa1, 2, 10)), Some(&frozen)));
+        assert!(same_credential(Some(&binding(0xa1, 2, 11)), Some(&frozen)));
+        assert!(!same_credential(Some(&binding(0xa2, 2, 10)), Some(&frozen)));
+        assert!(!same_credential(Some(&binding(0xa1, 3, 10)), Some(&frozen)));
+        assert!(!same_credential(None, Some(&frozen)));
+        assert!(!same_credential(Some(&frozen), None));
+        assert!(!same_credential(None, None));
+    }
 
     fn target() -> ConsignmentDispatchRecheckTarget {
         ConsignmentDispatchRecheckTarget {

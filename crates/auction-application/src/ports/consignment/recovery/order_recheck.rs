@@ -4,6 +4,9 @@
 //! 证明），按原 attempt 重读 MoogleMail 核对；查到时经既有证据写口补记（派发 `record_evidence` 的 Sent 绑定、
 //! Take 的证明与消费），本端口既不写证据，也不产生任何起写或外写许可（不变量 4）。工作、租约 / fence、
 //! 领取快照、完成时刻与结果都持久（不变量 5）。
+//!
+//! 自动只读补证的候选读口（`unbound_dispatch_attempts`）同样只读：它列出“停在 `sending`、租约已过、
+//! 未作废、没有 Sent 绑定”的当前尝试，供复核循环空闲时按原 attempt 再查一次 Sent。
 
 use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
@@ -117,4 +120,23 @@ pub trait OrderRecheckWorkStore: Send + Sync {
         &self,
         lease: OrderRecheckLease,
     ) -> ConsignmentFuture<'_, OrderRecheckOutcome>;
+
+    /// 自动只读补证的候选：投递停在 `sending`、围栏就是该尝试、投递租约已过，且该尝试既无 Sent 绑定
+    /// 也未作废；按 `(started_at, attempt_id)` 升序取游标 `after` 之后的至多 `limit` 条。早于作废表
+    /// 迁移登记时刻起写的存量尝试不列入（它们只经人工触发的订单复核处理）。只读，不改任何事实。
+    ///
+    /// 默认实现返回空集：没有覆盖本方法的存储不补证（不变量 6：失败关闭）。
+    fn unbound_dispatch_attempts(
+        &self,
+        _after: Option<(Timestamp, Uuid)>,
+        _limit: u32,
+    ) -> ConsignmentFuture<'_, Vec<RecheckDispatchAttempt>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// 被存量闸门挡在自动补证之外的尝试条数（停在 `sending`、无 Sent 绑定、早于闸门起写），只用于
+    /// 启动时的运维日志。默认实现返回 0。
+    fn legacy_unbound_dispatch_count(&self) -> ConsignmentFuture<'_, u64> {
+        Box::pin(async { Ok(0) })
+    }
 }

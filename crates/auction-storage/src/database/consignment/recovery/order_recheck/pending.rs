@@ -3,25 +3,29 @@
 //! 终局证据的判据与 000137 ⑳ 的结果守卫 `c7_guard_order_recheck_result` 一致：派发尝试以
 //! `delivery_sent_bindings` 的 Sent 绑定为终局，Take 以结论性证明（`take_proven`、`return_proven`）为终局；
 //! `evidence_quarantined` 不是终局。这里只读，不写任何证据或起写事实（不变量 4）。
+//!
+//! 已作废的派发尝试（`consignment_dispatch_voids`）不是待核对项：它与同一投递的重发共用同一份冻结 Send
+//! 身份，按它的 `sending_at` 去查 Sent 会把重发的那封信错配给旧尝试。自动只读补证的候选另加两道门：
+//! 只列投递当前围栏上、租约已过的 `sending` 尝试；早于作废表迁移登记时刻起写的存量尝试不列入
+//! （对存量行不启用会推进资金占用的自动动作，登记行缺失时比较为 NULL、候选为空）。
 
 use auction_application::consignment::{RecheckDispatchAttempt, RecheckReturnTake};
 use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
 use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::returns::ReturnLeg;
+use auction_time::Timestamp;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::dispatch::DISPATCH_VOID_SCHEMA_VERSION;
 use crate::database::mail::originals::invariant_decoding;
 
-/// 合同上已起写、没有 Sent 绑定的派发尝试，按起写时刻排序。
-pub(super) async fn pending_dispatch_attempts(
-    connection: &mut PgConnection,
-    contract_id: Uuid,
-) -> Result<Vec<RecheckDispatchAttempt>, WriteError> {
-    let rows = sqlx::query(
+/// 派发尝试待核对项的投影与连接：尝试、所属轮与起写冻结的 Send 事实。
+macro_rules! dispatch_attempt_projection {
+    () => {
         "SELECT attempt.attempt_id, attempt.delivery_id, attempt.fence, attempt.obligation_id,
                 attempt.round, attempt.leg, attempt.started_at, round_row.round_id,
                 round_row.bot_uid, round_row.world_id, send.sending_at, send.expectation
@@ -32,18 +36,103 @@ pub(super) async fn pending_dispatch_attempts(
           AND round_row.round = attempt.round
           AND round_row.delivery_id = attempt.delivery_id
          JOIN public.delivery_send_attempts AS send
-           ON send.delivery_id = attempt.delivery_id AND send.fencing_version = attempt.fence
-         WHERE attempt.contract_id = $1
-           AND NOT EXISTS (
+           ON send.delivery_id = attempt.delivery_id AND send.fencing_version = attempt.fence "
+    };
+}
+
+/// 尝试既没有 Sent 绑定、也没有被作废。
+macro_rules! attempt_unbound_and_live {
+    () => {
+        "NOT EXISTS (
                SELECT 1 FROM public.delivery_sent_bindings AS sent
                WHERE sent.delivery_id = attempt.delivery_id
                  AND sent.fencing_version = attempt.fence)
-         ORDER BY attempt.started_at, attempt.attempt_id",
-    )
+           AND NOT EXISTS (
+               SELECT 1 FROM public.consignment_dispatch_voids AS void
+               WHERE void.delivery_id = attempt.delivery_id AND void.fence = attempt.fence) "
+    };
+}
+
+/// 存量闸门：作废表迁移在 `schema_migration_compatibility` 的登记时刻；参数是迁移版本。
+macro_rules! void_gate_recorded_at {
+    ($version:literal) => {
+        concat!(
+            "(SELECT gate.recorded_at FROM public.schema_migration_compatibility AS gate
+              WHERE gate.version = ",
+            $version,
+            ")"
+        )
+    };
+}
+
+/// 合同上已起写、没有 Sent 绑定且未作废的派发尝试，按起写时刻排序。
+pub(super) async fn pending_dispatch_attempts(
+    connection: &mut PgConnection,
+    contract_id: Uuid,
+) -> Result<Vec<RecheckDispatchAttempt>, WriteError> {
+    let rows = sqlx::query(concat!(
+        dispatch_attempt_projection!(),
+        "WHERE attempt.contract_id = $1 AND ",
+        attempt_unbound_and_live!(),
+        "ORDER BY attempt.started_at, attempt.attempt_id",
+    ))
     .bind(contract_id)
     .fetch_all(connection)
     .await?;
     rows.iter().map(dispatch_attempt).collect()
+}
+
+/// 自动只读补证的候选（见模块说明）：全库按 `(started_at, attempt_id)` 升序、游标之后的至多 `limit` 条。
+///
+/// 投递租约已过才列入：执行器仍持租约时由它自己在发后证明里补记，不与在途的发送抢读 Sent 箱。
+pub(super) async fn unbound_dispatch_attempts(
+    connection: &mut PgConnection,
+    after: Option<(Timestamp, Uuid)>,
+    limit: i64,
+) -> Result<Vec<RecheckDispatchAttempt>, WriteError> {
+    let (after_started_at, after_attempt_id) = after.unzip();
+    let rows = sqlx::query(concat!(
+        dispatch_attempt_projection!(),
+        "JOIN public.deliveries AS delivery ON delivery.id = attempt.delivery_id
+         WHERE delivery.status = 'sending' AND delivery.fencing_version = attempt.fence
+           AND delivery.lease_expires_at <= clock_timestamp()
+           AND ",
+        attempt_unbound_and_live!(),
+        "  AND attempt.started_at >= ",
+        void_gate_recorded_at!("$1"),
+        "  AND ($2::timestamptz IS NULL
+                OR (attempt.started_at, attempt.attempt_id) > ($2::timestamptz, $3::uuid))
+         ORDER BY attempt.started_at, attempt.attempt_id
+         LIMIT $4",
+    ))
+    .bind(DISPATCH_VOID_SCHEMA_VERSION)
+    .bind(after_started_at)
+    .bind(after_attempt_id)
+    .bind(limit)
+    .fetch_all(connection)
+    .await?;
+    rows.iter().map(dispatch_attempt).collect()
+}
+
+/// 被存量闸门挡在自动补证之外的尝试条数：停在 `sending`、无 Sent 绑定、早于闸门起写。
+pub(super) async fn legacy_unbound_dispatch_count(
+    connection: &mut PgConnection,
+) -> Result<i64, WriteError> {
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT count(*)
+         FROM public.consignment_dispatch_attempts AS attempt
+         JOIN public.deliveries AS delivery ON delivery.id = attempt.delivery_id
+         WHERE delivery.status = 'sending' AND delivery.fencing_version = attempt.fence
+           AND NOT EXISTS (
+               SELECT 1 FROM public.delivery_sent_bindings AS sent
+               WHERE sent.delivery_id = attempt.delivery_id
+                 AND sent.fencing_version = attempt.fence)
+           AND attempt.started_at < ",
+        void_gate_recorded_at!("$1"),
+    ))
+    .bind(DISPATCH_VOID_SCHEMA_VERSION)
+    .fetch_one(connection)
+    .await?)
 }
 
 fn dispatch_attempt(row: &PgRow) -> Result<RecheckDispatchAttempt, WriteError> {
@@ -138,6 +227,9 @@ fn return_take(row: &PgRow) -> Result<RecheckReturnTake, WriteError> {
 }
 
 /// 领取快照里是否仍有一项没有终局证据；判据与结果守卫逐字同义。
+///
+/// 这里不加“未作废”：须与库内守卫 `c7_guard_order_recheck_result` 同义。新领取的快照已不含作废尝试；
+/// 领取之后才被作废的尝试只会让那一次复核落成 `still_unknown`，不改任何事实。
 pub(super) async fn snapshot_has_open_items(
     connection: &mut PgConnection,
     dispatch_attempts: &[Uuid],

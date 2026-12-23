@@ -297,6 +297,41 @@ impl MoogleMailSender {
         })
     }
 
+    /// 只读枚举 `floor`（分钟精度）及之后的全部 Sent 摘要，供寄售派发复核。
+    ///
+    /// 与 `scan_sent_summaries` 的区别：不读取也不推进扫描水位、检查点与每日完整校验时间，
+    /// 因此不受发信与巡检推进水位的影响，也不改变巡检下一轮的覆盖范围。结果的
+    /// `covered_from` 恒为 `floor`；`complete` 为假表示页数上限内没有读到 `floor` 之前。
+    pub(crate) async fn read_sent_since(
+        &self,
+        cookie: &MoogleMailCookie,
+        world: MoogleMailWorld,
+        floor: Timestamp,
+    ) -> Result<ScannedSentSummaries, MoogleMailError> {
+        let deadline = Instant::now()
+            .checked_add(self.verification_budget)
+            .ok_or_else(|| proof::scan_timeout(world))?;
+        let round = self.client.read_round(cookie, world, false)?;
+        let scan = timeout_at(
+            deadline,
+            self.client.observe_sent_since(cookie, &round, self.verification_pages, floor),
+        )
+        .await
+        .map_err(safe_diagnostics::warn_map_world(
+            "mooglemail_maintenance",
+            "read_sent_since_timeout",
+            world.as_str(),
+            || proof::scan_timeout(world),
+        ))??;
+        proof::check_deadline(deadline, world)?;
+        Ok(ScannedSentSummaries {
+            summaries: sent_entries(&scan.summaries),
+            covered_from: Some(floor),
+            complete: scan.bounded,
+            page_observation: None,
+        })
+    }
+
     fn sent_page_observation(
         &self,
         cookie: &MoogleMailCookie,

@@ -14,7 +14,7 @@ use auction_application::settlement::SettlementInternalEvidenceReader;
 use auction_integrations::mooglemail::{FrozenFirstDispatchContent, MoogleMailDeliveryTransport};
 use auction_jobs::consignment::{
     COLLECTION_PAGE_SIZE, CollectionRuntime, ConsignmentDispatchRuntime, DownstreamRoundRuntime,
-    OrderRecheckRuntime, RedispatchRuntime, ReturnTakeRuntime,
+    OrderRecheckRuntime, RedispatchRuntime, ReprobeState, ReturnTakeRuntime,
 };
 use auction_storage::{
     CollectedRoundRepository, DatabaseStore, DispatchWorkRepository, DownstreamRoundRepository,
@@ -134,6 +134,7 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
         worker_id: worker_id.clone(),
         lease_duration,
         paused: paused.clone(),
+        reprobe: ReprobeState::default(),
     });
     let return_takes = Arc::new(ReturnTakeRuntime {
         work: Arc::new(StoreReturnTakeWork { store: store.clone(), clock }),
