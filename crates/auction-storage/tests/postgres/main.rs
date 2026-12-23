@@ -28,6 +28,7 @@ mod credential_commands;
 mod delivery;
 mod disposition_reads;
 mod event_replay;
+mod external_recovery_identity;
 mod feedback;
 mod fixed_post_write_intent;
 mod forum_reply_targets;

@@ -812,6 +812,7 @@ consignment-relist-custody = 尚未确认装备仍在代管中，不能重新上
 consignment-right-title = 继续办理寄售订单
 consignment-right-locator-label = 权利定位符
 consignment-right-locator-submit = 发送验证码
+consignment-right-locator-throttle-hint = 每个角色 10 分钟内至多发出一封验证码邮件。若这段时间内已经发过，本次不会再发：请稍后重试，或登录后在本人页面办理；无法登录时请联系运营。
 consignment-right-locate-explain = 没有定位符？输入角色名。若存在匹配的权利，指引会在游戏内发送给该角色。
 consignment-right-identity-label = 角色名
 consignment-right-locate-submit = 查找我的权利

@@ -196,6 +196,15 @@ async fn issue(
         (None, Lookup::Locator(_)) => ("main", ""),
     };
     let slot_free = outbox::slot_free(connection, world, name, now).await?;
+    // 额度按冻结身份计、不区分发起方：第三方凭公开角色名先占掉窗口后，权利人的请求会落到这里。
+    // 只记世界与固定码供运维按频次判断是否有人被持续占位；角色名、挑战、浏览器绑定不入日志（不变量 7）。
+    if let (Some(right), false) = (&target, slot_free) {
+        tracing::info!(
+            code = "right_notice_throttled",
+            world = right.world.as_str(),
+            "受限权利通知额度已被占用，本次不发信"
+        );
+    }
     // 只有真实且未被节流的目标才投递；其余写同样的挑战与回执，只是不写 outbox 行。
     let delivered = target.as_ref().filter(|_| slot_free);
     insert_challenge(

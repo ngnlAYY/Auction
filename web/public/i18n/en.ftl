@@ -816,6 +816,7 @@ consignment-relist-custody = The item is not confirmed to be in custody, so it c
 consignment-right-title = Continue a consignment order
 consignment-right-locator-label = Right locator
 consignment-right-locator-submit = Send verification code
+consignment-right-locator-throttle-hint = Each character is sent at most one verification message every 10 minutes. If one was already sent within that time, this request does not send another: try again later, or sign in and use your own consignment pages. If you cannot sign in, contact the operators.
 consignment-right-locate-explain = No locator? Enter your character name. If a matching right exists, instructions are sent to that character in game.
 consignment-right-identity-label = Character name
 consignment-right-locate-submit = Look up my rights

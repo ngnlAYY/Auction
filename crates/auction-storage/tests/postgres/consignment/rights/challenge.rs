@@ -97,6 +97,71 @@ async fn postgres_consignment_rights_concurrent_requests_write_one_notice_per_id
     assert_eq!(rig.count("SELECT count(*) FROM public.consignment_right_notice_outbox").await, 2);
 }
 
+/// 额度按冻结身份计、不区分发起方（已知取舍）：窗口内另一浏览器、另一 IP 凭同一角色名找回时不再发信，
+/// 它的挑战是虚拟的，拿先到一方邮件里的码也通不过；先到一方的挑战不受影响。窗口过后恢复发信。
+#[tokio::test]
+async fn postgres_consignment_rights_second_requester_in_window_gets_a_virtual_challenge() {
+    let rig = Rig::new().await;
+    rig.seed_right(1, "claim_payment", &["claim_payment"]).await;
+    let first = rig
+        .store
+        .locate(locate_command(Uuid::new_v4(), 1, "198.51.100.1", IDENTITY))
+        .await
+        .expect("先到一方找回");
+    let first_code = rig.open_code(first.challenge_id).await;
+    rig.advance_minutes(1);
+    let second = rig
+        .store
+        .locate(locate_command(Uuid::new_v4(), 2, "198.51.100.2", IDENTITY))
+        .await
+        .expect("窗口内另一浏览器找回同形受理");
+    assert_ne!(second.challenge_id, first.challenge_id);
+    // 反例：outbox 无新增，第二个请求的挑战是虚拟的。
+    let notices: Vec<Uuid> =
+        sqlx::query_scalar("SELECT challenge_id FROM public.consignment_right_notice_outbox")
+            .all(&rig.pool, "outbox")
+            .await;
+    assert_eq!(notices, vec![first.challenge_id]);
+    assert_eq!(
+        rig.count(&format!(
+            "SELECT count(*) FROM public.consignment_right_challenges WHERE challenge_id = '{}' AND is_virtual",
+            second.challenge_id
+        ))
+        .await,
+        1
+    );
+    // 反例：第二个浏览器拿先到一方的码，无论核验自己的还是对方的挑战都同形拒绝，不产生会话。
+    for challenge_id in [second.challenge_id, first.challenge_id] {
+        let result = rig
+            .store
+            .verify(verify_command(Uuid::new_v4(), 2, challenge_id, first_code.clone()))
+            .await;
+        assert_eq!(result.err(), Some(RightsStoreError::ChallengeInvalid));
+    }
+    assert_eq!(rig.count("SELECT count(*) FROM public.consignment_right_sessions").await, 0);
+    // 正例：先到一方用自己的浏览器与码照常通过。
+    rig.store
+        .verify(verify_command(Uuid::new_v4(), 1, first.challenge_id, first_code))
+        .await
+        .expect("先到一方通过");
+    // 正例：窗口过后第二个浏览器重新请求会发信。
+    rig.advance_minutes(10);
+    let later = rig
+        .store
+        .locate(locate_command(Uuid::new_v4(), 2, "198.51.100.2", IDENTITY))
+        .await
+        .expect("窗口后受理");
+    assert_eq!(rig.count("SELECT count(*) FROM public.consignment_right_notice_outbox").await, 2);
+    assert_eq!(
+        rig.count(&format!(
+            "SELECT count(*) FROM public.consignment_right_challenges WHERE challenge_id = '{}' AND NOT is_virtual",
+            later.challenge_id
+        ))
+        .await,
+        1
+    );
+}
+
 #[tokio::test]
 async fn postgres_consignment_rights_other_browser_is_rejected_without_burning_attempts() {
     let rig = Rig::new().await;

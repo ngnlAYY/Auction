@@ -812,6 +812,7 @@ consignment-relist-custody = 尚未確認裝備仍在代管中，不能重新上
 consignment-right-title = 繼續辦理寄售訂單
 consignment-right-locator-label = 權利定位符
 consignment-right-locator-submit = 發送驗證碼
+consignment-right-locator-throttle-hint = 每個角色 10 分鐘內至多發出一封驗證碼郵件。若這段時間內已經發過，本次不會再發：請稍後重試，或登入後在本人頁面辦理；無法登入時請聯絡營運。
 consignment-right-locate-explain = 沒有定位符？輸入角色名。若存在相符的權利，指引會在遊戲內發送給該角色。
 consignment-right-identity-label = 角色名
 consignment-right-locate-submit = 查找我的權利

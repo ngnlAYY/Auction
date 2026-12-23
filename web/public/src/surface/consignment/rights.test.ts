@@ -94,6 +94,30 @@ test("定位符与挑战码只进请求正文；提交后输入清空，页面�
 });
 
 test.each([
+  ["定位符发码", "password", "Send verification code", "/challenges"],
+  ["角色名找回", "text", "Look up my rights", "/locators"],
+] as const)(
+  "%s受理后一律显示额度提示：与目标是否真实、是否发信无关",
+  async (_name, input, submit, suffix) => {
+    const HINT = "at most one verification message every 10 minutes";
+    const transport = fakeFetch((request) =>
+      request.url.pathname === `${RIGHTS}${suffix}`
+        ? accepted(fixture("challenge-accepted").data)
+        : failure(404, "command_not_found"),
+    );
+    const page = await openPage();
+    // 提交前不显示：提示只属于“已受理、等待输入验证码”的界面。
+    expect(page.text()).not.toContain(HINT);
+    controlEvent(page.input(input), "onInput", input === "password" ? LOCATOR : "FakePlayer");
+    controlEvent(page.form(submit), "onSubmit");
+    await settle();
+    expect(posts(transport.requests, suffix)).toHaveLength(1);
+    expect(page.form("Verify")).not.toBeNull();
+    expect(page.text()).toContain(HINT);
+  },
+);
+
+test.each([
   ["503 outcome_unknown", () => failure(503, "outcome_unknown")],
   ["504 超时", () => failure(504, "timeout")],
   [

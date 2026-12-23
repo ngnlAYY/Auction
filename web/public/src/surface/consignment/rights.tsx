@@ -358,6 +358,8 @@ export function RightsPage(): JSX.Element {
                 }}
               >
                 <p>{t("consignment-right-code-sent")}</p>
+                {/* 额度按角色计、不区分发起方：受理结果同形，提示对真实与虚拟目标一律显示，不透露是否发信。 */}
+                <p>{t("consignment-right-locator-throttle-hint")}</p>
                 <label class="ui-field">
                   {t("consignment-right-code-label")}
                   <input
