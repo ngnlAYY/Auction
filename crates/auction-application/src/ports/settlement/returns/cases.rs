@@ -166,7 +166,7 @@ pub struct SettlementReturnDispatch {
     pub delivery_status: Option<DeliveryStatus>,
     pub sending_at: Option<Timestamp>,
     pub completed_at: Option<Timestamp>,
-    /// 授权这次补寄的退件案件；首寄为空。
+    /// 授权这次补寄的退件案件；首寄与由资金占用释放授权的补寄为空。
     pub authorized_by: Option<Uuid>,
 }
 

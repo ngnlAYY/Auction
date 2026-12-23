@@ -110,7 +110,8 @@ pub(super) async fn replay(
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
-    if !ready && action != "return" {
+    // 返还与未寄出占用的释放都只收口已发生的事实，不放行新支出，冻结账户同样接受。
+    if !ready && !matches!(action, "return" | "release") {
         return Err(FundingError::Unavailable);
     }
     Ok(false)

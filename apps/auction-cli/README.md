@@ -53,7 +53,7 @@ cargo build --locked --release -p auction-cli
 | `pm` | `list`、`reconcile` | reconcile 写入 |
 | `mail` | `export-evidence`、`inspect-sent`、`poll-status`、`skip-message` | 导出只读本地归档；Sent 核查还读取数据库与远端邮件，结果写入本地文件；`poll-status` 只读数据库；`skip-message` 默认演练，`--apply` 追加人工跳过记录 |
 | `funds` | `preview`、`open-record-only`、`reconcile` | 后两者写入 |
-| `settlement` | `equipment-loss <LOT_UUID>`、`confirm-sent <DELIVERY_UUID> --evidence <JSON>` | 默认只读；`--execute` 记录相应人工处置或 Sent 证明 |
+| `settlement` | `equipment-loss <LOT_UUID>`、`confirm-sent <DELIVERY_UUID> --evidence <JSON>`、`release-unsent <DELIVERY_UUID>` | 默认只读；`--execute` 记录相应人工处置、Sent 证明或资金占用释放 |
 | `recovery` | `external-reconcile` | 默认只读扫描；`--apply` 把精确 Sent 匹配隔离为人工对账，见[恢复后外部核对](#恢复后外部核对) |
 | `web` | `verify`、`materialize-legacy`、`install`、`switch`、`status`、`drill-verify` | install/switch/materialize-legacy 写静态挂载根；verify、status、drill-verify 只读；都不连接数据库、不停服务，见[页面静态挂载](#页面静态挂载) |
 | `consignment` | `refresh-rights`、`refresh-order-heads`、`stuck-exits` | 追加寄售权利状态版本，见[寄售权利补刷](#寄售权利补刷)；补齐或重算订单持久行，见[寄售订单持久行重算](#寄售订单持久行重算)；只读列出状态出口上的滞留存量，见[寄售滞留清单](#寄售滞留清单) |
@@ -598,7 +598,7 @@ auction-cli --config-dir /etc/auction settlement equipment-loss <LOT_UUID> --exe
   --confirm 'RESOLVE EQUIPMENT LOSS <LOT_UUID> <UID> <RECOVERY_V> <PAYMENT_V> <DELIVERY_V> <SELLER_AMOUNT> EXTERNAL BUYER COMPENSATION'
 ```
 
-- `--reason` 须为 1–2048 字节、首尾无空白且不含换行的单行文本（`confirm-sent` 同），否则在参数层以退出码 2 拒绝。
+- `--reason` 须为 1–2048 字节、首尾无空白且不含换行的单行文本（`confirm-sent`、`release-unsent` 同），否则在参数层以退出码 2 拒绝。
 - 默认输出 `outcome=preview`，`preview` 原样序列化应用端口的安全投影，包含 `eligible`、`blockers`、资金 UID、恢复/付款履约/投递版本与冻结买卖方金额。`execution.confirm` 给出逐字确认短语，`execution.argv_template` 给出独立参数数组模板；替换配置目录、稳定命令 UUID、操作者与原因占位值后按参数执行，不要把 JSON 直接交给 shell `eval`。没有可投影的资金 UID 时 `execution=null`；有模板不代表资格通过。
 - 执行必须同时提供示例中的全部参数。缺少 `--execute` 时不得携带执行参数；缺参数、零 UUID、操作者格式错误或确认短语不匹配时在写入前拒绝。全部业务资格、资金模式与状态版本由结算 owner 在事务中校验；CLI 不另查 SQL 或推断 Sent。
 - 本命令仅用于 main 已结算成交、原装备 COD 因库存读取失败而停在人工核对、全部发送尝试明确未开始外写的装备损失。只支持已就绪的 `record_only` 资金账户，`strict_cash` 拒绝执行；账户模式与既有结算金额均不改变。任何外写未知、既有收款或冲突恢复/资产处置都不能靠该命令绕过。
@@ -630,6 +630,26 @@ auction-cli --config-dir /etc/auction settlement confirm-sent <DELIVERY_UUID> \
 - 已收取附件后原 EID 无法再自动证明，接受项记录操作者承担的资产关联责任；旧尝试历史不完整时，另一接受项记录人工关联责任。系统保留全部旧尝试、原结果与审计，追加独立不可变确认，以 `sent_operator_confirmed_v1` 区别于 `sent_exact_payload_v1` 自动精确资产证明，不设置 `sent_verified=true` 冒充自动核验。Admin 仍不能仅凭手填 MID 确认主动 Send 成功。
 - 成功输出 `outcome=committed`，同 ID 同参数重放输出 `outcome=replayed`。响应或连接错误不能证明未提交，必须保持原命令 ID、证据内容、原因、版本、接受项与确认短语重放；不要用新 preview 的版本替换原请求。同 ID 换参冲突。
 - 装备确认只绑定真实 MID、恢复原投递及履约；COD 实收及后续卖方款仍由 Worker 使用真实收取证明与原冻结结算处理。已寄出的货款确认则复用资金 owner，将原 `unknown` 支出记为 `spent`，不创建新付款、收款来源或投递；同命令重放不重复支出。确认均不代表收件人已经领取，领取状态由正常流程继续核验。更正 Admin 失败结论时原失败命令与审计保留，履约从 failed 恢复正常对账；邮件早于当前尝试时须加 `--accept-attempt-history`。详见[docs/guide/settlement.md#sent-人工证据确认](../../docs/guide/settlement.md#sent-人工证据确认)。
+
+### 未寄出投递的资金占用释放
+
+```bash
+# 只读数据库预览，不访问游戏
+auction-cli --config-dir /etc/auction settlement release-unsent <DELIVERY_UUID>
+
+# 逐字使用 preview 的版本与确认短语
+auction-cli --config-dir /etc/auction settlement release-unsent <DELIVERY_UUID> --execute \
+  --command-id <STABLE_COMMAND_UUID> --expected-fencing-version <FENCE> \
+  --actor ops --reason '<释放原因及人工处置责任>' \
+  --confirm 'RELEASE UNSENT FUNDS <DELIVERY_UUID> <FENCE> SYSTEM NOT STARTED REDISPATCH'
+```
+
+- 适用于带资金占用的卖方货款、买方退款投递，且系统已持久记录这次发送没有开始外写：投递 `failed`，结果元数据的 `write_started` 与 `outcome_unknown` 都是明确的 `false`。命令不接受操作者声明“确未寄出”；结果未知、已有 Sent 观察或退信编号、已被退件案件绑定、由退件案件授权的补寄、异世界付款载体与寄售合同义务都被拒绝。
+- 默认输出 `outcome=preview`：`preview.eligible`、阻断码数组 `preview.blockers`、当前 fencing 版本 `expected_fencing_version`、证明档位 `proof_tier`（只有 `system_not_started`）、义务、分配、金额与释放后授权的派发编号 `next_dispatch_no`。`eligible=true` 时 `execution` 给出确认短语与独立参数数组模板，否则为 `null`；不要把 JSON 交给 shell `eval`。
+- 阻断码闭集：`delivery_not_found`、`unsupported_delivery_scope`、`requires_system_unsent_proof`、`stale_fencing_version`、`remote_reference_present`、`sent_evidence_present`、`return_or_loss_bound`、`return_resend_dispatch`、`requires_exact_unknown_reservation`、`fulfillment_not_current_dispatch`、`requires_funding_account`。预览只是只读投影，资格与版本以执行事务为准。
+- 执行必须同时提供示例中的全部参数；缺参数、零 UUID、非正版本、操作者格式错误或确认短语不匹配在连接数据库前拒绝。
+- 成功输出 `outcome=committed`，`result` 含义务、分配、金额、旧投递退役后的 fencing 版本 `retired_fencing_version` 与授权的派发编号 `released_dispatch_no`；同一 ID 同参数重放输出 `outcome=replayed`，不重复记账。连接或响应错误不能证明未提交：原样重放同一命令 ID 与全部参数；同 ID 换参数被拒绝。
+- 执行后原资金占用恢复为可用，旧投递永久退役为 `failed/funding_released_unsent`，不能再从 Admin 重试、对账或用 `confirm-sent` 确认。义务以下一派发编号由履约 Worker 换新投递重寄给原冻结收件人并重新过资金门；命令成功不代表款项已寄出，这次补寄计入该义务的补寄次数。规则见[docs/guide/settlement.md#未寄出货款与退款的资金占用释放](../../docs/guide/settlement.md#未寄出货款与退款的资金占用释放)。
 
 ### Bot 资金
 

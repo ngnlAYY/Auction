@@ -36,6 +36,8 @@ mod reconcile;
 pub(crate) use reconcile::{
     manual_reconcile_in_transaction, manual_reconcile_locked_in_transaction,
 };
+mod redispatch;
+pub(crate) use redispatch::reset_for_redispatch;
 mod recovery_closure;
 pub(crate) use recovery_closure::{
     equipment_recovered_closure_sql, recovered_handoff_sent_proof_sql,

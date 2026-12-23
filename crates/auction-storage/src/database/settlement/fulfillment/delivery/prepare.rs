@@ -253,9 +253,10 @@ pub(in crate::database) async fn prepare_postgres(
     })
 }
 
-/// 派发历史只追加：首寄与补寄都在准备事务内登记，补寄必须引用授权这一编号的退件案件（否则
-/// CHECK 失败关闭），且只寄给该案件绑定的被退回派发的冻结收件人：收件人改名后的补寄需要另行
-/// 准入，不在这里放行。同一派发重放时历史行必须指向同一投递。
+/// 派发历史只追加：首寄与补寄都在准备事务内登记。补寄的授权来源恰为一种（否则 CHECK 失败
+/// 关闭）：授权这一编号的退件案件，或授权这一编号的资金占用释放事实（旧投递被系统证明未开始外写）。
+/// 两种来源都只寄给被取代派发的冻结收件人：收件人改名后的补寄需要另行准入，不在这里放行。
+/// 两种来源同时存在或都不存在即失败关闭（不变量 6）。同一派发重放时历史行必须指向同一投递。
 async fn record_dispatch(
     transaction: &mut crate::database::TrackedTransaction<'static, Postgres>,
     claim: &SettlementFulfillmentClaim,
@@ -263,9 +264,10 @@ async fn record_dispatch(
     delivery_id: Uuid,
     prepared_at: Timestamp,
 ) -> Result<(), FencedTxError> {
+    let (mut authorized_by, mut authorized_by_release) = (None::<Uuid>, None::<Uuid>);
     if dispatch_no > 1 {
-        let original: Option<String> = sqlx::query_scalar(
-            r#"SELECT returned.recipient
+        let by_return: Option<(Uuid, String)> = sqlx::query_as(
+            r#"SELECT authorizing.return_mail_id, returned.recipient
                FROM public.settlement_return_cases AS authorizing
                JOIN public.deliveries AS returned ON returned.id = authorizing.delivery_id
                WHERE authorizing.obligation_id = $1 AND authorizing.resend_dispatch_no = $2"#,
@@ -275,26 +277,44 @@ async fn record_dispatch(
         .fetch_optional(&mut **transaction)
         .await
         .map_err(FencedTxError::from)?;
-        if original.as_deref() != Some(claim.recipient.as_str()) {
+        let by_release: Option<(Uuid, String)> = sqlx::query_as(
+            r#"SELECT authorizing.command_id, released.recipient
+               FROM public.settlement_unsent_releases AS authorizing
+               JOIN public.deliveries AS released ON released.id = authorizing.delivery_id
+               WHERE authorizing.obligation_id = $1 AND authorizing.released_dispatch_no = $2"#,
+        )
+        .bind(claim.obligation_id.as_uuid())
+        .bind(dispatch_no)
+        .fetch_optional(&mut **transaction)
+        .await
+        .map_err(FencedTxError::from)?;
+        let original = match (by_return, by_release) {
+            (Some((return_mail_id, recipient)), None) => {
+                authorized_by = Some(return_mail_id);
+                recipient
+            }
+            (None, Some((release_command_id, recipient))) => {
+                authorized_by_release = Some(release_command_id);
+                recipient
+            }
+            _ => return Err(FencedTxError::from(repository_error("补寄缺少唯一的授权来源"))),
+        };
+        if original != claim.recipient {
             return Err(FencedTxError::from(repository_error("补寄收件人与原冻结收件人不符")));
         }
     }
     sqlx::query(
         r#"INSERT INTO public.settlement_fulfillment_dispatches
-               (obligation_id, dispatch_no, delivery_id, authorized_by, recorded_at)
-           SELECT $1, $2, $3,
-                  CASE WHEN $2 = 1 THEN NULL ELSE (
-                      SELECT authorizing.return_mail_id
-                      FROM public.settlement_return_cases AS authorizing
-                      WHERE authorizing.obligation_id = $1
-                        AND authorizing.resend_dispatch_no = $2
-                  ) END,
-                  $4
+               (obligation_id, dispatch_no, delivery_id, authorized_by, authorized_by_release,
+                recorded_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (obligation_id, dispatch_no) DO NOTHING"#,
     )
     .bind(claim.obligation_id.as_uuid())
     .bind(dispatch_no)
     .bind(delivery_id)
+    .bind(authorized_by)
+    .bind(authorized_by_release)
     .bind(prepared_at)
     .execute(&mut **transaction)
     .await

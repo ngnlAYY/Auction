@@ -37,6 +37,7 @@ mod fulfillment;
 mod funds_legacy_lot;
 mod funds_preview;
 mod funds_reconcile;
+mod funds_unsent_release;
 mod key_rotation;
 mod lookup_indexes;
 mod lot_watch;

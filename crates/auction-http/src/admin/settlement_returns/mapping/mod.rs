@@ -295,7 +295,8 @@ fn admin_plan(value: SettlementReturnPlan) -> AdminSettlementReturnPlan {
 fn valid_dispatch(dispatch: &SettlementReturnDispatch) -> bool {
     let authorized = match dispatch.dispatch_no {
         1 => dispatch.authorized_by.is_none(),
-        _ => dispatch.authorized_by.is_some_and(|return_id| !return_id.is_nil()),
+        // 补寄也可能由资金占用释放事实授权（派发历史的 authorized_by_release），此时没有授权案件。
+        _ => dispatch.authorized_by.is_none_or(|return_id| !return_id.is_nil()),
     };
     authorized
         && !dispatch.delivery_id.is_nil()
@@ -617,6 +618,21 @@ mod tests {
                 assert!(ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS.contains(&location), "{location}");
             }
         }
+    }
+
+    /// 由资金占用释放授权的补寄没有授权案件，详情照常映射；首寄带授权案件仍失败关闭。
+    #[test]
+    fn detail_accepts_redispatch_without_authorizing_case() {
+        let mut released = detail();
+        let mut redispatch = released.dispatches[0].clone();
+        redispatch.dispatch_no = 2;
+        redispatch.delivery_id = Uuid::from_u128(6);
+        released.dispatches.push(redispatch);
+        let mapped = map_detail(released, CASE).expect("释放授权的补寄");
+        assert_eq!(mapped.dispatches[1].authorized_by, None);
+        let mut first = detail();
+        first.dispatches[0].authorized_by = Some(Uuid::from_u128(7));
+        assert!(map_detail(first, CASE).is_none(), "首寄不带授权案件");
     }
 
     /// 摘要映射只输出闭集名称、规范 UUID 与 RFC 3339 时间；非法世界或负金额失败关闭。
