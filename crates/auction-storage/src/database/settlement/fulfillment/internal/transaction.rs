@@ -276,10 +276,24 @@ async fn apply(
             .ok_or(FundingError::Unsupported)?;
         conflicts::exclude_asset_conflicts(tx, &command.claim).await?;
         let legacy_external_refund = external_refund && account.is_none() && !protected;
+        // 全库没有资金账户时，Bot 自卖旧 lot 的货款只是留在同一余额里：付款已由外部实收证明，留存
+        // 不外发、也没有账本可写，照常经下方的满足与命令账本收口。account 与 protected 在世界锁与
+        // 资金 scope 锁之后读取，开户事务与本事务按 Serializable 串行；开户一旦提交，重试只会走
+        // 下面的账户分支（不变量 2、6）。Purchase 与 Refund 不放宽。
+        let legacy_retain = action == InternalSettlementAction::RetainSeller
+            && account.is_none()
+            && !protected
+            && legacy_payment_collected(tx, command.claim.lot_id.as_uuid()).await?;
         // 旧外部退款没有资金账户时不建授权事实，但仍需在下方完成幂等命令账本。
-        if action.requires_funding() && !legacy_external_refund {
+        if action.requires_funding() && !legacy_external_refund && !legacy_retain {
             let account =
                 account.as_ref().filter(|a| a.ready()).ok_or(FundingError::Unavailable)?;
+            if matches!(
+                action,
+                InternalSettlementAction::RetainSeller | InternalSettlementAction::Refund
+            ) {
+                reject_unfunded_legacy_lot(tx, command.claim.lot_id.as_uuid()).await?;
+            }
             if !settlement_funding::check_funding_evidence(tx, account, evidence).await? {
                 crate::validate_mail_evidence_time(tx, evidence).await.map_err(evidence_error)?;
                 return Ok(true);
@@ -326,6 +340,57 @@ async fn apply(
         .await
         .map_err(|error| rejected("collected_completion_failed", "completion", error))?;
     Ok(false)
+}
+
+/// 该 lot 的原付款是否已由外部实收证明满足（`mooglemail_sent_collected`）。
+///
+/// 只供“没有任何资金账户”的自卖留存使用：此时付款不可能来自内部购买（内部购买要求账户），
+/// 证明种类不符或付款未满足一律为假，调用方按没有就绪账户失败关闭（不变量 6）。
+async fn legacy_payment_collected(
+    tx: &mut Transaction<'_, Postgres>,
+    lot_id: uuid::Uuid,
+) -> Result<bool, FundingError> {
+    sqlx::query_scalar(
+        r#"SELECT EXISTS(
+               SELECT 1
+               FROM public.settlement_obligations p
+               JOIN public.settlement_obligation_fulfillments pf ON pf.obligation_id=p.id
+               WHERE p.lot_id=$1
+                 AND p.obligation_kind IN ('winner_equipment_cod','winner_payment_carrier_cod')
+                 AND pf.execution_state='satisfied'
+                 AND pf.proof_kind='mooglemail_sent_collected'
+           )"#,
+    )
+    .bind(lot_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(sql_error)
+}
+
+/// 已有就绪账户、但 lot 没有资金记录（开户前已收款的旧 lot）：留存与退款的资金转换都以
+/// `settlement_funding_lots` 行为前提，没有该行就不可能有已提交的同命令结果，也无从转换。
+///
+/// 在现金门之前以 `Unavailable` 收口，与“没有就绪账户”走同一条延期路径；只读，不写任何资金
+/// 事实，也不改归属（不变量 6、10）。Purchase 负责建立该行，不经本检查。
+async fn reject_unfunded_legacy_lot(
+    tx: &mut Transaction<'_, Postgres>,
+    lot_id: uuid::Uuid,
+) -> Result<(), FundingError> {
+    let funded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM public.settlement_funding_lots WHERE lot_id=$1)",
+    )
+    .bind(lot_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(sql_error)?;
+    if funded {
+        return Ok(());
+    }
+    Err(settlement_funding::diagnostics::reject(
+        "legacy_lot_unfunded",
+        "funding_lot",
+        FundingError::Unavailable,
+    ))
 }
 
 async fn validate_collected(
