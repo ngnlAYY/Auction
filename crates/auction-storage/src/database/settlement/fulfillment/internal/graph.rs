@@ -93,6 +93,18 @@ pub(super) async fn validate_graph(
             | SettlementObligationKind::WinnerPaymentCarrierCod
             | SettlementObligationKind::WinnerEquipmentHandoff
     ) {
+        // 恢复记录带阻断码时后继一律不放行（不变量 6），只有一种形态例外，且仅限付款实收：买家在
+        // 召回之前已付款，违约召回因原邮件没有召回入口在写入前确定失败，留下 recovery_delivery_failed。
+        // 这封召回没有移动任何资产；解除该阻断的唯一出口正是付款入账（恢复推进随后以“付款已成立”
+        // 收口召回并清空阻断码），不放行就与入账互等。条件只看持久事实，口径与资金预览把同一形态
+        // 归为在途收款一致：仍在付款逾期阶段、没有人工核对指针，每个失败或转人工的动作都是确定未
+        // 外写的召回（failed/recall_unavailable、无远端引用、write_started 与 outcome_unknown 都是
+        // 明确的 false）。结果未知的召回、证据不符、退件归属等其他阻断照常拒绝。
+        let collects_payment = matches!(
+            claim.kind,
+            SettlementObligationKind::WinnerEquipmentCod
+                | SettlementObligationKind::WinnerPaymentCarrierCod
+        );
         let successors: bool = sqlx::query_scalar(
             r#"SELECT EXISTS(
                    SELECT 1
@@ -103,7 +115,39 @@ pub(super) async fn validate_graph(
                    JOIN public.settlement_obligation_fulfillments bf ON bf.obligation_id=b.id
                    WHERE r.lot_id=$1
                      AND r.resolution IS NULL
-                     AND r.blocking_code IS NULL
+                     AND (
+                         r.blocking_code IS NULL
+                         OR (
+                             $2
+                             AND r.blocking_code='recovery_delivery_failed'
+                             AND r.manual_reconcile_delivery_id IS NULL
+                             AND r.stage='payment_overdue'
+                             AND EXISTS (
+                                 SELECT 1
+                                 FROM public.settlement_recovery_actions a
+                                 WHERE a.recovery_id=r.id
+                                   AND a.execution_state IN ('failed','manual_reconcile')
+                             )
+                             AND NOT EXISTS (
+                                 SELECT 1
+                                 FROM public.settlement_recovery_actions a
+                                 LEFT JOIN public.deliveries d ON d.id=a.delivery_id
+                                 WHERE a.recovery_id=r.id
+                                   AND a.execution_state IN ('failed','manual_reconcile')
+                                   AND NOT COALESCE(
+                                       a.kind='payment_recall'
+                                       AND a.execution_state='failed'
+                                       AND d.origin_kind='settlement_recovery_action'
+                                       AND d.payload_operation='return'
+                                       AND d.status='failed'
+                                       AND d.failure_code='recall_unavailable'
+                                       AND d.external_reference IS NULL
+                                       AND d.result_metadata
+                                           @> '{"write_started": false, "outcome_unknown": false}'::jsonb,
+                                       false)
+                             )
+                         )
+                     )
                      AND s.business_state='blocked'
                      AND sf.execution_state='pending'
                      AND sf.delivery_id IS NULL
@@ -117,6 +161,7 @@ pub(super) async fn validate_graph(
                )"#,
         )
         .bind(claim.lot_id.as_uuid())
+        .bind(collects_payment)
         .fetch_one(&mut **tx)
         .await
         .map_err(sql_error)

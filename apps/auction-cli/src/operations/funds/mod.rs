@@ -71,13 +71,8 @@ async fn preview(store: &DatabaseStore, uid: String) -> anyhow::Result<()> {
         preview_digest: preview.digest,
         confirm: String::new(),
     };
-    let mut projection = serde_json::to_value(&preview)?;
-    // 摘要只以规范十六进制输出一次，避免字节数组与 preview_digest 并存造成误抄。
-    if let Some(object) = projection.as_object_mut() {
-        object.remove("digest");
-    }
     print_json(&json!({
-        "preview": projection,
+        "preview": preview_projection(&preview)?,
         "preview_digest": digest,
         "record_only_eligible": record_only_eligible(&preview),
         "confirm_templates": {
@@ -89,6 +84,34 @@ async fn preview(store: &DatabaseStore, uid: String) -> anyhow::Result<()> {
         },
         "note": "只读预览：未核验远端身份或余额，不代表任何可用额度",
     }))
+}
+
+/// 追加额度所需现金的算法说明，随 `cash_floor` 一起输出。
+const CASH_FLOOR_NOTE: &str = "追加额度所需观察现金 = add_funds_base + P + C；存在已外发未入账的拍卖 COD 时追加额度仍被拒绝，见 blocks.add_funds";
+
+/// 预览的输出形状：三种对账意图各自会被拒绝的原因并列在 `blocks` 下，与最终写入拒绝的原因一致。
+///
+/// `open` 即 `blockers` 全集，另两项原样取自预览端口。在途收款（已外发未入账的拍卖 COD）同时出现在
+/// `add_funds` 里：新的 opening 来源会把 COD 实收的边界推到这些付款邮件之后，使它们无法入账。
+fn preview_projection(preview: &FundingPreview) -> serde_json::Result<serde_json::Value> {
+    let mut projection = serde_json::to_value(preview)?;
+    if let Some(object) = projection.as_object_mut() {
+        // 摘要只以规范十六进制输出一次，避免字节数组与 preview_digest 并存造成误抄。
+        object.remove("digest");
+        object.insert(
+            "blocks".to_owned(),
+            json!({
+                "open": preview.blockers,
+                "add_funds": preview.blocks.add_funds,
+                "reverify": preview.blocks.reverify,
+            }),
+        );
+        if let Some(floor) = object.get_mut("cash_floor").and_then(serde_json::Value::as_object_mut)
+        {
+            floor.insert("note".to_owned(), json!(CASH_FLOOR_NOTE));
+        }
+    }
+    Ok(projection)
 }
 
 /// 开户资格由数据库 owner 投影；已有账户不能经本命令切换为 record_only。
@@ -201,4 +224,47 @@ fn unknown(commit_started: bool, reason: &str) -> anyhow::Result<()> {
     let outcome = if commit_started { "outcome_unknown" } else { "evidence_unavailable" };
     print_json(&json!({ "outcome": outcome, "error": reason }))?;
     anyhow::bail!("开户未确认完成（{outcome}）；保留原 command-id 与全部参数重新执行以核对")
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::settlement::{FundingBlocks, FundingCashFloor, FundingPreview};
+    use serde_json::json;
+
+    use super::preview_projection;
+
+    /// 预览输出并列三种意图的拒绝原因、预留、提示与现金下限说明，且不带原始摘要字节。
+    #[test]
+    fn preview_projection_lists_blocks_per_intent_with_cash_floor_note() {
+        let preview = FundingPreview {
+            expected_uid: "7001".to_owned(),
+            account_version: 3,
+            account_status: "frozen".to_owned(),
+            allocated_local: 104,
+            isolated_liabilities: 0,
+            unfunded_compensation: 4,
+            blockers: vec!["a".to_owned(), "b".to_owned()],
+            blocks: FundingBlocks { add_funds: vec!["a".to_owned()], reverify: Vec::new() },
+            collection_reserve: 86,
+            notices: vec!["n".to_owned()],
+            cash_floor: FundingCashFloor { reverify: 104, add_funds_base: 190 },
+            facts: json!({}),
+            digest: [7; 32],
+        };
+        let projection = preview_projection(&preview).expect("预览可序列化");
+        assert_eq!(
+            projection["blocks"],
+            json!({"open": ["a", "b"], "add_funds": ["a"], "reverify": []}),
+            "open 取全集，另两项取端口值"
+        );
+        assert_eq!(projection["blockers"], json!(["a", "b"]));
+        assert_eq!(projection["collection_reserve"], json!(86));
+        assert_eq!(projection["notices"], json!(["n"]));
+        assert_eq!(projection["cash_floor"]["reverify"], json!(104));
+        assert_eq!(projection["cash_floor"]["add_funds_base"], json!(190));
+        assert!(
+            projection["cash_floor"]["note"].as_str().is_some_and(|note| note.contains("P + C"))
+        );
+        assert!(projection.get("digest").is_none());
+    }
 }

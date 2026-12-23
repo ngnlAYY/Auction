@@ -288,9 +288,10 @@ async fn postgres_funds_preview_failed_assetless_reminder_is_not_unresolved() {
     assert_eq!(delivery_blockers(&unknown.blockers, mail.id), ["outcome_unknown"]);
 }
 
-/// 已外发未入账的拍卖 COD 属于在途收款：首次开户照常被挡，已有账户追加额度时不挡、改为按 COD
-/// 面额预留。付款违约后的召回在写入前确定失败（买家已付款）时，召回动作、恢复阻断与召回投递都
-/// 归入同一类，不另加预留。反例：召回投递的结果里缺少明确的“未外写”标记时，全部回到证明类。
+/// 已外发未入账的拍卖 COD 属于在途收款：首次开户与追加额度照常被挡（新来源会让它无法入账），
+/// 零额复核不挡，面额计入预留。付款违约后的召回在写入前确定失败（买家已付款）时，召回动作、
+/// 恢复阻断与召回投递都归入同一类，不另加预留。反例：召回投递的结果里缺少明确的“未外写”标记
+/// 时，派生项回到证明类，召回投递重新算结果未知。
 #[tokio::test]
 async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_reserve() {
     let (_database, store) = TestDatabase::runtime().await;
@@ -306,7 +307,7 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
 
     let sent = preview(&store).await;
     assert_eq!(sent.blockers, std::slice::from_ref(&unclosed), "首次开户仍被在途收款挡住");
-    assert_eq!(sent.blocks.add_funds, Vec::<String>::new());
+    assert_eq!(sent.blocks.add_funds, std::slice::from_ref(&unclosed), "在途收款挡追加额度");
     assert_eq!(sent.blocks.reverify, Vec::<String>::new());
     assert_eq!(sent.collection_reserve, BUYER);
     assert_eq!(
@@ -393,7 +394,8 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
     let mut expected = vec![format!("{lot}recovery_blocked"), unclosed.clone(), recall_action];
     expected.sort();
     assert_eq!(failed.blockers, expected, "召回投递本身不再算结果未知");
-    assert_eq!(failed.blocks.add_funds, Vec::<String>::new());
+    assert_eq!(failed.blocks.add_funds, expected, "派生项同属在途收款，挡追加额度");
+    assert_eq!(failed.blocks.reverify, Vec::<String>::new(), "零额复核不被在途收款挡住");
     assert_eq!(failed.collection_reserve, BUYER, "派生项不另加预留");
     assert_eq!(failed.facts["verified_unwritten_recalls"], json!([recall_delivery]));
 
@@ -406,11 +408,11 @@ async fn postgres_funds_preview_unclosed_collection_and_recall_items_become_a_re
     .await;
     let unproven = preview(&store).await;
     let mut proof = expected.clone();
-    proof.retain(|blocker| *blocker != unclosed);
     proof.push(format!("delivery:\"{recall_delivery}\":failed_assets_unproven"));
     proof.push(format!("delivery:\"{recall_delivery}\":outcome_unknown"));
     proof.sort();
-    assert_eq!(unproven.blocks.add_funds, proof, "缺标记时回到证明类");
+    assert_eq!(unproven.blockers, proof, "缺标记时召回投递重新算结果未知");
+    assert_eq!(unproven.blocks.add_funds, proof);
     assert_eq!(unproven.facts["verified_unwritten_recalls"], json!([]));
 }
 

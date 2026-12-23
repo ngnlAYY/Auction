@@ -137,7 +137,15 @@ async fn postgres_consignment_dispatch_cash_shortfall_freezes_the_account_and_re
     .await;
     let store = seeded.runtime.clone();
     let preview = store.preview_funding(UID.to_owned()).await.expect("资金预览");
-    assert!(preview.blockers.is_empty(), "{:?}", preview.blockers);
+    // 在途的未认证寄售成交（边界链完整）只挡写来源的对账；零额复核看 reverify 集合。
+    assert!(
+        preview.blockers.iter().all(|blocker| {
+            blocker.starts_with("consignment_sale:") && blocker.ends_with(":uncertified")
+        }),
+        "{:?}",
+        preview.blockers
+    );
+    assert!(preview.blocks.reverify.is_empty(), "{:?}", preview.blocks.reverify);
     let reopened = reconcile_with(&store, pool, UID, preview.account_version, preview.digest).await;
     assert!(matches!(reopened, Ok(FundingCommitOutcome::Committed(_))), "{reopened:?}");
     assert_eq!(account_status(pool).await, "ready");

@@ -46,24 +46,54 @@ impl FundingSplit {
     }
 }
 
-/// 对账只能授权真实现金扣除既有占用和完整旧责任之后的余量。
+/// 对账只能授权真实现金扣除既有占用、完整旧责任与在途收款预留之后的余量。
+///
+/// `collection_reserve` 是已外发未入账的收款面额上界：这部分现金可能是买家刚付的钱，入账时会
+/// 另行发行来源，不能再被当成自有或补偿额度授权一次。
 pub fn funding_reconciliation_capacity(
     observed: SettlementAmount,
     allocated: SettlementAmount,
     liabilities: SettlementAmount,
     proprietary: SettlementAmount,
     compensation: SettlementAmount,
+    collection_reserve: SettlementAmount,
 ) -> Result<SettlementAmount, DomainError> {
     observed
         .checked_sub(allocated)?
         .checked_sub(liabilities)?
         .checked_sub(proprietary)?
-        .checked_sub(compensation)
+        .checked_sub(compensation)?
+        .checked_sub(collection_reserve)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::FundingAccountKey;
+    use super::{FundingAccountKey, funding_reconciliation_capacity};
+    use crate::SettlementAmount;
+
+    fn amount(value: i64) -> SettlementAmount {
+        SettlementAmount::new(value).expect("合法金额")
+    }
+
+    /// 六项逐一扣减：恰好覆盖时余量为零，任一项多 1 即不足；预留与其他占用同等对待。
+    #[test]
+    fn reconciliation_capacity_subtracts_the_collection_reserve() {
+        let capacity = |observed, reserve| {
+            funding_reconciliation_capacity(
+                amount(observed),
+                amount(100),
+                amount(20),
+                amount(5),
+                amount(4),
+                amount(reserve),
+            )
+        };
+        assert_eq!(capacity(215, 86).expect("恰好覆盖"), amount(0));
+        assert_eq!(capacity(216, 86).expect("有余量"), amount(1));
+        assert!(capacity(214, 86).is_err(), "预留使现金不足");
+        assert_eq!(capacity(129, 0).expect("没有预留时与原口径一致"), amount(0));
+        assert!(capacity(128, 0).is_err());
+    }
 
     #[test]
     fn debug_redacts_funding_account_uid() {

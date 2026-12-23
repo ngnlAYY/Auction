@@ -1,9 +1,19 @@
 //! 显式对账提交；完整责任快照CAS、真实现金与用途授权同Serializable事务。
+//!
+//! 对账按命令意图分三种模式，各自只需证明自己会改动的东西：首次开户与追加额度写 opening 来源，
+//! 须证明新额度不来自别人的钱；零额复核（含解冻）不发行、不划拨，只把状态写回 `ready`，前提与
+//! 现金门相同（观察现金不低于未支出占用，且没有结果未知的占用）。`ready` 之后每一笔支出仍要
+//! 单独过现金门，入账侧与现金门对 `ready` 的要求不因本模块放松。
+//!
+//! 有效阻断集合由预览按意图给出（`blockers` 全集、`blocks.add_funds`、`blocks.reverify`）。在途
+//! 收款对追加额度仍是阻断：COD 实收以本 UID 最近一次 opening 来源为边界
+//! （`CodReceiptBlocker::SendBeforeFundingBoundary`），付款邮件不晚于边界寄出的实收一律拒绝入账，
+//! 在已外发未入账的拍卖 COD 之上再写一条 opening 来源会让它们永远无法入账，必须等它们入账或收口。
 
 use auction_application::settlement::{
     FundingCashGate, FundingCommitOutcome, FundingError, FundingFuture, FundingMutation,
-    FundingReconciliationCommand, FundingReconciliationResult, FundingReconciliationWriter,
-    InternalEvidencePurpose, SettlementInternalEvidenceSnapshot,
+    FundingPreview, FundingReconciliationCommand, FundingReconciliationResult,
+    FundingReconciliationWriter, InternalEvidencePurpose, SettlementInternalEvidenceSnapshot,
 };
 use auction_domain::{SettlementAmount, World, funding_reconciliation_capacity};
 use sha2::{Digest, Sha256};
@@ -35,6 +45,111 @@ pub(super) async fn replay_command(
         return Err(FundingError::Conflict);
     }
     serde_json::from_value(row.result).map(Some).map_err(invalid)
+}
+
+/// 对账意图；由命令与账户是否存在决定，不看系统算出的隔离增量。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// 账户不存在：建立账户与 opening 边界，须通过预览的全部阻断。
+    Open,
+    /// 已有账户且自有或补偿额度大于 0：写 opening 来源。
+    AddFunds,
+    /// 已有账户且两项额度都为 0：复核或解冻。
+    Reverify,
+}
+
+impl Mode {
+    fn of(account_exists: bool, command: &FundingReconciliationCommand) -> Self {
+        if !account_exists {
+            Self::Open
+        } else if command.proprietary_credits == 0 && command.compensation_credits == 0 {
+            Self::Reverify
+        } else {
+            Self::AddFunds
+        }
+    }
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::AddFunds => "add_funds",
+            Self::Reverify => "reverify",
+        }
+    }
+}
+
+/// 通过阻断与容量判断之后的写入计划。
+#[derive(Debug, PartialEq, Eq)]
+struct Plan {
+    mode: Mode,
+    /// 本次写入隔离用途的金额；零额复核不能安全写入时为 0。
+    isolation: i64,
+    /// 写入 opening 来源的合计（隔离、自有、补偿）。
+    amount: i64,
+    /// 预览算出但本次没有写入的隔离增量；下一次写来源的对账会重新计算并写入。
+    deferred_isolation: i64,
+    /// 预览列出、但对本次意图不构成阻断的项，留在审计里备查。
+    suppressed_blockers: Vec<String>,
+}
+
+/// 按意图取有效阻断集合并做容量判断；不读写数据库。
+///
+/// 保护的不变量（2、6、9）：
+/// - 写来源的两种模式要求各自的有效阻断全空（追加额度的集合含在途收款，只不含开户类，后者在
+///   已有账户时不产生），并让 观察现金 >= 未支出占用 + 隔离增量 + 自有 + 补偿 + 预留；此时预留
+///   只剩已断链寄售成交的付款面额，这笔已付现金不会被当成新额度。
+/// - 零额复核只在预览阻断全空、且容量足够时才写入隔离增量（与修复前能提交的零额对账写入相同）；
+///   否则退回纯状态复核，不写来源、不动任何分配，未写的增量记入审计。
+/// - 结构类阻断（未知占用、账户结构冲突）对任何模式都失败关闭。
+fn plan(
+    command: &FundingReconciliationCommand,
+    preview: &FundingPreview,
+    account_exists: bool,
+    observed_credits: i64,
+) -> Result<Plan, FundingError> {
+    let mode = Mode::of(account_exists, command);
+    let effective = match mode {
+        Mode::Open => &preview.blockers,
+        Mode::AddFunds => &preview.blocks.add_funds,
+        Mode::Reverify => &preview.blocks.reverify,
+    };
+    if !effective.is_empty() {
+        return Err(FundingError::Unproven);
+    }
+    if command.compensation_credits > preview.unfunded_compensation {
+        return Err(FundingError::Invalid);
+    }
+    let fits = funding_reconciliation_capacity(
+        SettlementAmount::new(observed_credits).map_err(invalid)?,
+        SettlementAmount::new(preview.allocated_local).map_err(invalid)?,
+        SettlementAmount::new(preview.isolated_liabilities).map_err(invalid)?,
+        SettlementAmount::new(command.proprietary_credits).map_err(invalid)?,
+        SettlementAmount::new(command.compensation_credits).map_err(invalid)?,
+        SettlementAmount::new(preview.collection_reserve).map_err(invalid)?,
+    )
+    .is_ok();
+    let write = match mode {
+        Mode::Open | Mode::AddFunds if !fits => return Err(FundingError::Unavailable),
+        Mode::Open | Mode::AddFunds => true,
+        Mode::Reverify => fits && preview.blockers.is_empty() && preview.isolated_liabilities > 0,
+    };
+    let isolation = if write { preview.isolated_liabilities } else { 0 };
+    let amount = isolation
+        .checked_add(command.proprietary_credits)
+        .and_then(|value| value.checked_add(command.compensation_credits))
+        .ok_or(FundingError::Invalid)?;
+    Ok(Plan {
+        mode,
+        isolation,
+        amount,
+        deferred_isolation: preview.isolated_liabilities - isolation,
+        suppressed_blockers: preview
+            .blockers
+            .iter()
+            .filter(|blocker| !effective.contains(blocker))
+            .cloned()
+            .collect(),
+    })
 }
 
 impl FundingReconciliationWriter for crate::DatabaseStore {
@@ -119,65 +234,10 @@ async fn apply(
     }
     crate::validate_mail_evidence_time(tx, evidence).await.map_err(evidence_error)?;
     if cash.credits < preview.allocated_local {
-        let version: i64 = sqlx::query_scalar(
-            r#"UPDATE public.settlement_funding_accounts
-               SET status='frozen',
-                   state_version=state_version+1,
-                   updated_at=clock_timestamp()
-               WHERE uid=$1
-               RETURNING state_version"#,
-        )
-        .bind(&command.expected_uid)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
-        let result = FundingReconciliationResult {
-            command_id: command.command_id,
-            uid: command.expected_uid.clone(),
-            account_version: version,
-            source_id: None,
-            account_status: "frozen".to_owned(),
-            allocated_credits: 0,
-        };
-        let authorization = serde_json::json!({
-            "command": command,
-            "reason": "cash_shortfall",
-            "observed_credits": cash.credits,
-            "allocated_local": preview.allocated_local,
-            "evidence_digest": evidence.digest
-        });
-        record_result(tx, command, &result, authorization).await?;
-        append_audit(
-            tx,
-            command,
-            "auction.funding.reconciliation_frozen",
-            serde_json::json!({
-                "command_id": command.command_id,
-                "account_version": version,
-                "account_status": "frozen",
-                "reason": "cash_shortfall",
-                "observed_credits": cash.credits,
-                "allocated_local": preview.allocated_local,
-                "evidence_digest": evidence.digest,
-            }),
-        )
-        .await?;
-        return Ok(result);
+        return freeze_on_shortfall(tx, command, evidence, cash.credits, preview.allocated_local)
+            .await;
     }
-    if !preview.blockers.is_empty() {
-        return Err(FundingError::Unproven);
-    }
-    if command.compensation_credits > preview.unfunded_compensation {
-        return Err(FundingError::Invalid);
-    }
-    funding_reconciliation_capacity(
-        SettlementAmount::new(cash.credits).map_err(invalid)?,
-        SettlementAmount::new(preview.allocated_local).map_err(invalid)?,
-        SettlementAmount::new(preview.isolated_liabilities).map_err(invalid)?,
-        SettlementAmount::new(command.proprietary_credits).map_err(invalid)?,
-        SettlementAmount::new(command.compensation_credits).map_err(invalid)?,
-    )
-    .map_err(|_| FundingError::Unavailable)?;
+    let plan = plan(command, &preview, account.is_some(), cash.credits)?;
     if account.is_none() {
         sqlx::query("INSERT INTO public.settlement_funding_accounts(uid) VALUES($1)")
             .bind(&command.expected_uid)
@@ -185,13 +245,10 @@ async fn apply(
             .await
             .map_err(storage)?;
     }
-    let amount = preview
-        .isolated_liabilities
-        .checked_add(command.proprietary_credits)
-        .and_then(|value| value.checked_add(command.compensation_credits))
-        .ok_or(FundingError::Invalid)?;
-    // 首次零额度也建立明确边界；已有账户的纯复核不伪造一次opening调整。
-    let source_id = if amount > 0 || account.is_none() {
+    let amount = plan.amount;
+    // 首次零额度也建立明确边界；已有账户的纯复核不伪造一次opening调整：不写来源就不会打断在途
+    // 寄售成交的边界链，买家已付未入账的钱也不被任何用途吸收，原实收路径照常为它发行来源。
+    let source_id = if amount > 0 || plan.mode == Mode::Open {
         Some(
             source(
                 tx,
@@ -212,7 +269,7 @@ async fn apply(
     };
     if let Some(source_id) = source_id {
         for (purpose, amount) in [
-            ("quarantine", preview.isolated_liabilities),
+            ("quarantine", plan.isolation),
             ("proprietary", command.proprietary_credits),
             ("compensation", command.compensation_credits),
         ] {
@@ -245,6 +302,10 @@ async fn apply(
     };
     let authorization = serde_json::json!({
         "command": command,
+        "mode": plan.mode.as_str(),
+        "collection_reserve": preview.collection_reserve,
+        "deferred_isolation": plan.deferred_isolation,
+        "suppressed_blockers": plan.suppressed_blockers,
         "evidence": {
             "credential_id": evidence.identity.credential_id,
             "credential_version": evidence.identity.credential_version,
@@ -270,13 +331,71 @@ async fn apply(
         serde_json::json!({
             "command_id": command.command_id,
             "opened": account.is_none(),
+            "mode": plan.mode.as_str(),
             "source_id": source_id,
             "account_version": version,
             "account_status": "ready",
             "allocated_credits": amount,
             "isolated_liabilities": preview.isolated_liabilities,
+            "deferred_isolation": plan.deferred_isolation,
+            "collection_reserve": preview.collection_reserve,
+            "suppressed_blockers": plan.suppressed_blockers,
             "proprietary_credits": command.proprietary_credits,
             "compensation_credits": command.compensation_credits,
+            "evidence_digest": evidence.digest,
+        }),
+    )
+    .await?;
+    Ok(result)
+}
+
+/// 观察现金低于未支出占用：提交冻结并留下命令与审计（不变量 3、6、8），在任何阻断判断之前。
+async fn freeze_on_shortfall(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &FundingReconciliationCommand,
+    evidence: &SettlementInternalEvidenceSnapshot,
+    observed_credits: i64,
+    allocated_local: i64,
+) -> Result<FundingReconciliationResult, FundingError> {
+    let version: i64 = sqlx::query_scalar(
+        r#"UPDATE public.settlement_funding_accounts
+           SET status='frozen',
+               state_version=state_version+1,
+               updated_at=clock_timestamp()
+           WHERE uid=$1
+           RETURNING state_version"#,
+    )
+    .bind(&command.expected_uid)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let result = FundingReconciliationResult {
+        command_id: command.command_id,
+        uid: command.expected_uid.clone(),
+        account_version: version,
+        source_id: None,
+        account_status: "frozen".to_owned(),
+        allocated_credits: 0,
+    };
+    let authorization = serde_json::json!({
+        "command": command,
+        "reason": "cash_shortfall",
+        "observed_credits": observed_credits,
+        "allocated_local": allocated_local,
+        "evidence_digest": evidence.digest
+    });
+    record_result(tx, command, &result, authorization).await?;
+    append_audit(
+        tx,
+        command,
+        "auction.funding.reconciliation_frozen",
+        serde_json::json!({
+            "command_id": command.command_id,
+            "account_version": version,
+            "account_status": "frozen",
+            "reason": "cash_shortfall",
+            "observed_credits": observed_credits,
+            "allocated_local": allocated_local,
             "evidence_digest": evidence.digest,
         }),
     )
@@ -339,4 +458,180 @@ async fn append_audit(
     .await
     .map_err(storage)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::settlement::{
+        FundingBlocks, FundingCashFloor, FundingError, FundingPreview, FundingReconciliationCommand,
+    };
+    use uuid::Uuid;
+
+    use super::{Mode, plan};
+
+    const ALLOCATED: i64 = 100;
+    const ISOLATED: i64 = 20;
+    const RESERVE: i64 = 86;
+    const COLLECTION: &str = "lot:\"l1\":payment_collection_unclosed";
+    const PROOF: &str = "delivery:\"d1\":outcome_unknown";
+    const STRUCTURAL: &str = "funding_outcome_unknown";
+    const OPENING: &str = "lot:\"l2\":legacy_seller_unsettled";
+
+    fn command(proprietary: i64, compensation: i64) -> FundingReconciliationCommand {
+        FundingReconciliationCommand {
+            command_id: Uuid::nil(),
+            actor: "tester".to_owned(),
+            operator_identity: None,
+            expected_uid: "7001".to_owned(),
+            expected_version: 1,
+            preview_digest: [0; 32],
+            proprietary_credits: proprietary,
+            compensation_credits: compensation,
+            confirm: String::new(),
+            dedicated_account_no_external_liabilities: true,
+        }
+    }
+
+    /// 预览：`open` 是全集，另两个集合按类别表给出；预留只在存在在途收款时非零。
+    fn preview(
+        open: &[&str],
+        add_funds: &[&str],
+        reverify: &[&str],
+        reserve: i64,
+    ) -> FundingPreview {
+        let owned = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+        FundingPreview {
+            expected_uid: "7001".to_owned(),
+            account_version: 1,
+            account_status: "frozen".to_owned(),
+            allocated_local: ALLOCATED,
+            isolated_liabilities: ISOLATED,
+            unfunded_compensation: 4,
+            blockers: owned(open),
+            blocks: FundingBlocks { add_funds: owned(add_funds), reverify: owned(reverify) },
+            collection_reserve: reserve,
+            notices: Vec::new(),
+            cash_floor: FundingCashFloor::default(),
+            facts: serde_json::Value::Null,
+            digest: [0; 32],
+        }
+    }
+
+    #[test]
+    fn mode_follows_the_command_intent_not_the_isolation_delta() {
+        assert_eq!(Mode::of(false, &command(0, 0)), Mode::Open);
+        assert_eq!(Mode::of(false, &command(5, 0)), Mode::Open);
+        assert_eq!(Mode::of(true, &command(0, 0)), Mode::Reverify);
+        assert_eq!(Mode::of(true, &command(1, 0)), Mode::AddFunds);
+        assert_eq!(Mode::of(true, &command(0, 1)), Mode::AddFunds);
+    }
+
+    /// 零额复核只被结构类挡住；在途收款与证明类被压下后退回纯状态复核，不写来源，未写的隔离
+    /// 增量如数记下。
+    #[test]
+    fn reverify_ignores_non_structural_blockers_and_never_writes_under_them() {
+        let blocked = preview(&[COLLECTION, PROOF], &[COLLECTION, PROOF], &[], RESERVE);
+        let plan_ =
+            plan(&command(0, 0), &blocked, true, ALLOCATED).expect("现金覆盖未支出占用即可");
+        assert_eq!((plan_.mode, plan_.isolation, plan_.amount), (Mode::Reverify, 0, 0));
+        assert_eq!(plan_.deferred_isolation, ISOLATED);
+        assert_eq!(plan_.suppressed_blockers, [COLLECTION, PROOF]);
+        // 现金再多也不在被压下的阻断之下写来源。
+        let rich = plan(&command(0, 0), &blocked, true, 1_000_000).expect("纯复核");
+        assert_eq!((rich.amount, rich.deferred_isolation), (0, ISOLATED));
+
+        let unknown = preview(&[STRUCTURAL], &[STRUCTURAL], &[STRUCTURAL], 0);
+        assert!(
+            matches!(plan(&command(0, 0), &unknown, true, 1_000_000), Err(FundingError::Unproven)),
+            "未知占用"
+        );
+    }
+
+    /// 阻断全空的零额对账：容量足够时照旧写入隔离增量；不够（含预留）时退回纯复核而不是失败。
+    #[test]
+    fn clean_reverify_writes_isolation_only_when_capacity_covers_it() {
+        let clean = preview(&[], &[], &[], 0);
+        let written = plan(&command(0, 0), &clean, true, ALLOCATED + ISOLATED).expect("足额");
+        assert_eq!(
+            (written.isolation, written.amount, written.deferred_isolation),
+            (ISOLATED, ISOLATED, 0)
+        );
+        assert_eq!(written.suppressed_blockers, Vec::<String>::new());
+        let short = plan(&command(0, 0), &clean, true, ALLOCATED + ISOLATED - 1).expect("纯复核");
+        assert_eq!((short.amount, short.deferred_isolation), (0, ISOLATED));
+        // 已断链寄售成交的预留来自提示而不是阻断：容量多扣这笔预留。
+        let reserved = preview(&[], &[], &[], RESERVE);
+        let held = plan(&command(0, 0), &reserved, true, ALLOCATED + ISOLATED + RESERVE - 1)
+            .expect("纯复核");
+        assert_eq!((held.amount, held.deferred_isolation), (0, ISOLATED));
+    }
+
+    /// 追加额度：有效阻断全空时，现金须覆盖 占用 + 隔离 + 自有 + 补偿 + 预留（已断链寄售成交的
+    /// 付款面额）。已外发未入账的拍卖 COD 在预览的追加额度集合里，照常挡住追加；只有开户类
+    /// （不在该集合里）被压下并记入审计。
+    #[test]
+    fn add_funds_requires_clear_blockers_and_covers_the_reserve() {
+        let reserved = preview(&[], &[], &[], RESERVE);
+        let floor = ALLOCATED + ISOLATED + RESERVE;
+        let funded = plan(&command(3, 4), &reserved, true, floor + 7).expect("恰好覆盖");
+        assert_eq!(
+            (funded.mode, funded.isolation, funded.amount),
+            (Mode::AddFunds, ISOLATED, ISOLATED + 7)
+        );
+        assert_eq!((funded.deferred_isolation, funded.suppressed_blockers.len()), (0, 0));
+        assert!(
+            matches!(
+                plan(&command(3, 4), &reserved, true, floor + 6),
+                Err(FundingError::Unavailable)
+            ),
+            "差 1"
+        );
+        assert!(
+            matches!(plan(&command(0, 5), &reserved, true, 1_000_000), Err(FundingError::Invalid)),
+            "超过未注资补偿"
+        );
+        let in_flight = preview(&[COLLECTION], &[COLLECTION], &[], RESERVE);
+        assert!(
+            matches!(
+                plan(&command(0, 4), &in_flight, true, 1_000_000),
+                Err(FundingError::Unproven)
+            ),
+            "在途收款挡追加"
+        );
+        let proof = preview(&[PROOF], &[PROOF], &[], RESERVE);
+        assert!(
+            matches!(plan(&command(0, 4), &proof, true, 1_000_000), Err(FundingError::Unproven)),
+            "证明类照常阻断"
+        );
+        let opening = preview(&[OPENING], &[], &[], 0);
+        let passed =
+            plan(&command(0, 4), &opening, true, ALLOCATED + ISOLATED + 4).expect("不在集合里");
+        assert_eq!(passed.suppressed_blockers, [OPENING]);
+    }
+
+    /// 首次开户看全集：任何一项都挡；全空时零额度也建立边界（由调用方写来源）。
+    #[test]
+    fn open_requires_every_blocker_to_be_clear() {
+        let in_flight = preview(&[COLLECTION], &[COLLECTION], &[], RESERVE);
+        assert!(
+            matches!(
+                plan(&command(0, 0), &in_flight, false, 1_000_000),
+                Err(FundingError::Unproven)
+            ),
+            "在途收款挡开户"
+        );
+        let clean = preview(&[], &[], &[], 0);
+        let opened = plan(&command(0, 0), &clean, false, ALLOCATED + ISOLATED).expect("开户");
+        assert_eq!(
+            (opened.mode, opened.amount, opened.deferred_isolation),
+            (Mode::Open, ISOLATED, 0)
+        );
+        assert!(
+            matches!(
+                plan(&command(1, 0), &clean, false, ALLOCATED + ISOLATED),
+                Err(FundingError::Unavailable)
+            ),
+            "现金不足"
+        );
+    }
 }
