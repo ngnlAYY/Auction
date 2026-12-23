@@ -5,7 +5,8 @@
 //! Serializable 事务里提交，所以不存在“资金已转换而阶段事件缺失”的崩溃窗口。卖款可能已发或已预留时写者在
 //! UID 账户锁内返回 `OppositePaymentOpen`：不留任何资金痕迹，确定拒绝入账。
 //!
-//! 三个动作都先过原件腿门（`original_gate`）。各自之后的挂单去向：`refund_returned` 要求原件确已回到
+//! 三个动作都先过原件腿门（`original_gate`）；门对“结果未知的寄出”只给 `refund_season` 留一个例外
+//! （季末后系统已证从未寄出）。各自之后的挂单去向：`refund_returned` 要求原件确已回到
 //! 代管，并在同一事务把挂单转为 `held_off_market/paid_returned`；`refund_season` 不动挂单，position 已
 //! 季末终结，由季末残留收口关闭；`refund_lost` 不动挂单，之后由灭失确认关闭——原件已领回在库时灭失确认
 //! 不会通过，所以这种形态下 `refund_lost` 在锁内被拒，改走 `refund_returned`。
@@ -212,7 +213,7 @@ pub(super) async fn refund_in_tx(
             .await;
     }
     // 原件可能已在买家手里（已有领取观察、寄出结果未知、已寄出而无退件记录）：不退款（不变量 4、6）。
-    if let Some(rejection) = original_gate(connection, command.contract_id).await? {
+    if let Some(rejection) = original_gate(connection, command.contract_id, command.action).await? {
         return insert_rejection(connection, ledger, rejection).await;
     }
     let returned_listing_id = if command.action == OrderResolveAction::RefundReturned {

@@ -4,6 +4,8 @@
 //! - 作废只是一项很窄的事实：系统已证明这次起写没有往写信页写过东西（执行器零写），或写过的草稿已被
 //!   本系统在一次 POST 中确认丢弃。它只授予同一轮、同一投递以新 fence 重新起写的资格；在重发取得 Sent
 //!   绑定之前，恢复类判据（未知派发、原件在库、灭失路由、订单处置）继续把这条腿当作未收口。
+//!   唯一例外是 Admin 季末退款：position 已季末终结、原件腿每次起写都已作废且没有任何寄出、领取或
+//!   迟到证据痕迹时视为从未寄出（判据在 `recovery::carrier_facts::original_never_sent_past_season`）。
 //! - 只作废原件腿（轮 Credits 为零）；现金腿只有 Sent 得证一个出口，资金占用与分录一概不动。
 //! - 幂等不进寄售命令账本，由作废表自带的 `command_id` 唯一与 `request_digest` 承担：同命令同摘要返回
 //!   原事实，异摘要冲突；同一尝试被另一条命令作废只有一行，后到者得到同一事实。
@@ -20,6 +22,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 pub(crate) use self::compose_discard::{ComposeDiscardRecord, void_after_compose_discard};
+pub(crate) use self::write::VOID_LIMIT_CODE;
 
 use self::write::{
     VoidInput, Voided, admit, existing_void, load_attempt, lock_delivery, lock_fulfillment,

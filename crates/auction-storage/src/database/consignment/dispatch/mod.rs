@@ -47,6 +47,7 @@ pub use downstream_round::{
 };
 pub(crate) use first_dispatch::create_first_round_in_tx;
 pub(crate) use void::DISPATCH_VOID_SCHEMA_VERSION;
+pub(crate) use void::VOID_LIMIT_CODE;
 pub(crate) use void::{ComposeDiscardRecord, void_after_compose_discard};
 pub(crate) use withdrawal_round::create_withdrawal_round_in_tx;
 pub use work_repository::DispatchWorkRepository;
