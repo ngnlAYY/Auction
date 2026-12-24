@@ -239,6 +239,7 @@ fn unknown_system_mail_with_assets_gets_no_explanation() {
     assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
     assert!(service.deliveries.limits().is_empty());
     assert_eq!(decision.metadata["notice_suppressed"], true);
+}
 /// 只带道具、材料或 Hath 的来信同样是带资产来信：投稿与账号邮件整封退回并说明，未知主题只退回，
 /// 都不得当作无资产邮件归档或执行账号命令。
 #[test]
