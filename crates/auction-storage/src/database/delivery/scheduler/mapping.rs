@@ -13,8 +13,12 @@ pub(super) fn request_hash(
     Ok(RequestHash::new(bytes))
 }
 
+/// 按字符数截断。截断点落在空白后时一并去掉尾随空白：落库列要求文本等于其 `btrim`。
 pub(super) fn bounded_text(value: String, max_chars: usize) -> String {
-    value.chars().take(max_chars).collect()
+    match value.char_indices().nth(max_chars) {
+        Some((end, _)) => value[..end].trim_end().to_owned(),
+        None => value,
+    }
 }
 
 pub(super) use crate::database::repository_error;

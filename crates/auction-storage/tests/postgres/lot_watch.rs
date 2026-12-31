@@ -20,7 +20,8 @@ use auction_application::public::{
     LotWatchError, LotWatchPort, OutbidNotice, SetLotWatchCommand, SetLotWatchPreferenceCommand,
     lot_watch_notification, lot_watch_pm_notification,
 };
-use auction_domain::{CommandId, LotId, UserId};
+use auction_application::sli::{SliDeadlineState, SliOutbidChannel, SliSnapshotReader};
+use auction_domain::{CommandId, LotId, UserId, World};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::{Acquire, Row};
@@ -529,6 +530,34 @@ async fn postgres_lot_watch_mail_reminder_fence_rejects_a_claim_that_outlived_th
     assert!(sending_at.is_none());
 }
 
+/// 领取后收件人改名：围栏在预检退役之前就必须拒绝冻结旧名，下一轮按改名退役。
+#[tokio::test]
+async fn postgres_lot_watch_mail_reminder_fence_rejects_a_renamed_recipient() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let fixture =
+        seed_watch(&store, "mail-renamed", "main", "mm", Timestamp::now() + Duration::minutes(5))
+            .await;
+    let delivery_id = fixture.delivery_id.expect("MoogleMail 提醒有投递");
+    let watcher = Uuid::new_v5(&Uuid::NAMESPACE_OID, b"mail-renamed-watcher");
+    let claims = claim_mail(&store).await;
+    assert_eq!(claims.len(), 1);
+
+    sqlx::query("UPDATE public.users SET username = 'mail-renamed-next' WHERE id = $1")
+        .bind(watcher)
+        .run(store.postgres_pool(), "交接期间收件人改名")
+        .await;
+    let outcome = fence_mail(&store, &claims[0], Timestamp::now()).await;
+    assert_matches!(outcome, DeliveryFenceOutcome::Deferred, "改名后围栏必须确定拒绝");
+    assert_eq!(send_attempts(&store, delivery_id).await, 0, "不得向旧名冻结 Send 尝试");
+
+    let next = claim_mail(&store).await;
+    assert!(next.is_empty());
+    let (status, failure, sending_at, _) = mail_state(&store, delivery_id).await;
+    assert_eq!(status, "failed");
+    assert_eq!(failure.as_deref(), Some("recipient_renamed"));
+    assert!(sending_at.is_none());
+}
+
 /// 领取后、发送围栏前提醒失效（收件人取消关注，或收件人重新成为权威领先者）：围栏确定拒绝并
 /// 整体回滚，返回 Deferred 而不是 Err；领取状态、Send 尝试与发送节奏都不变。Worker 据此按正常
 /// 延期释放 claim，不把它当作提交未知。
@@ -563,6 +592,17 @@ async fn postgres_lot_watch_mail_reminder_fence_defers_when_watch_lapses_during_
                 .bind(watcher)
                 .run(store.postgres_pool(), "交接期间收件人重新领先")
                 .await;
+        }
+
+        if case == "unwatched" {
+            let (actor_type, source): (String, String) = sqlx::query_as(
+                "SELECT actor_type, source FROM public.audit_records
+                 WHERE action = 'lot_watch.set' AND actor_id = $1",
+            )
+            .bind(watcher.to_string())
+            .one(store.postgres_pool(), "读取用户标记审计")
+            .await;
+            assert_eq!((actor_type.as_str(), source.as_str()), ("public_user", "public"));
         }
 
         let outcome = fence_mail(&store, &claims[0], Timestamp::now()).await;
@@ -736,6 +776,43 @@ async fn postgres_lot_watch_pm_reminder_fence_and_fenced_send_ignore_the_expired
         Some(sending_at.timestamp_micros()),
         "已发送的提醒时间不被退役改写"
     );
+}
+
+/// 两个世界都没有论坛凭据时仍要把租约过期的 sending 转人工对账，只是不领取任何工作。
+#[tokio::test]
+async fn postgres_lot_watch_pm_recovers_expired_sending_without_credentials() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let fixture =
+        seed_watch(&store, "pm-no-cred", "main", "pm", Timestamp::now() + Duration::minutes(5))
+            .await;
+    sqlx::query(
+        "UPDATE public.lot_watch_pm_deliveries SET status = 'sending', sending_at = $2,
+            sender_forum_account_id = $3, lease_token = $4, lease_expires_at = $5,
+            lease_kind = 'send', worker_id = $6, attempt_count = 1
+         WHERE notification_id = $1",
+    )
+    .bind(fixture.notification_id)
+    .bind(Timestamp::now() - Duration::seconds(30))
+    .bind(PM_SENDER)
+    .bind(Uuid::new_v4())
+    .bind(Timestamp::now() - Duration::seconds(1))
+    .bind(WORKER)
+    .run(store.postgres_pool(), "模拟租约过期的 PM 发送")
+    .await;
+
+    let claim = store
+        .claim(LotWatchPmClaimRequest {
+            worker_id: WORKER.to_owned(),
+            lease_seconds: 120,
+            reconcile: false,
+            available_worlds: Vec::new(),
+        })
+        .await
+        .expect("无凭据时的维护轮次");
+    assert!(claim.is_none());
+    let (status, failure, _) = pm_state(&store, fixture.notification_id).await;
+    assert_eq!(status, "manual_reconcile");
+    assert_eq!(failure.as_deref(), Some("outcome_unknown"));
 }
 
 /// PM 发送围栏必须看事务内权威的 `lots.leader_user_id`；提交后才更新的领先投影不能
@@ -917,6 +994,53 @@ async fn postgres_unwatch_retires_pending_slow_proxy_reminder() {
     .await;
     assert_eq!(status, "retired");
     assert_eq!(reason.as_deref(), Some("watch_removed"));
+}
+
+/// 首次标记在等 lot 行锁期间事件已发生：写入时刻必须晚于该事件，自动标记才不会覆盖取消。
+#[tokio::test]
+async fn postgres_first_lot_watch_write_is_stamped_after_the_lock_wait() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let seed = "first-watch-stamp";
+    let fixture =
+        seed_watch(&store, seed, "main", "mm", Timestamp::now() + Duration::hours(1)).await;
+    let pool = store.postgres_pool().clone();
+    let user_id = Uuid::new_v4();
+    seed_user(&pool, user_id, "first-watch-stamp-new").await;
+
+    let mut blocker = pool.begin().await.expect("开启占锁事务");
+    sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
+        .bind(fixture.lot_id)
+        .run(&mut *blocker, "锁定 lot 行")
+        .await;
+    let writer_store = store.clone();
+    let lot_id = fixture.lot_id;
+    let writing = tokio::spawn(async move {
+        writer_store
+            .set(SetLotWatchCommand {
+                command_id: CommandId::new(),
+                user_id,
+                lot_id,
+                watched: false,
+                channel: "mm".to_owned(),
+                expected_version: 0,
+            })
+            .await
+    });
+    assert!(lock_wait_observed(&pool).await, "标记写入必须等待 lot 行锁");
+    let occurred_at: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").one(&pool, "读取事件时刻").await;
+    blocker.commit().await.expect("释放 lot 行锁");
+    writing.await.expect("标记任务不得 panic").expect("首次标记成功");
+
+    let stamped_after: bool = sqlx::query_scalar(
+        "SELECT updated_at > $3 FROM public.lot_watches WHERE user_id = $1 AND lot_id = $2",
+    )
+    .bind(user_id)
+    .bind(lot_id)
+    .bind(occurred_at)
+    .one(&pool, "读取标记写入时刻")
+    .await;
+    assert!(stamped_after, "首次写入不得记为事务开始时刻");
 }
 
 /// 收件人重新领先后又被新的挑战者反超，并写入这条待处理标记事件：outbox 会尝试为收件人
@@ -1279,4 +1403,115 @@ async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
     .await;
     assert_eq!(status_settled, "retired");
     assert_eq!(reason_settled.as_deref(), Some("lot_closed"));
+}
+
+/// lot 行正被竞价事务持有时（可能即将续期），预检不按旧快照退役待定提醒；锁释放后照常退役。
+#[tokio::test]
+async fn postgres_lot_watch_pending_retirement_skips_a_lot_locked_by_bidding() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let deadline = Timestamp::now() + Duration::minutes(15);
+    let seed = "locked-lot-pending";
+    let fixture = seed_watch(&store, seed, "main", "mm", deadline).await;
+    let watcher = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-watcher").as_bytes());
+    let bid_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-bid").as_bytes());
+    let pending_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.lot_watch_pending_notifications
+            (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version,
+             preference_version, channel, recipient, amount, status, created_at)
+         VALUES ($1, $2, $3, 1, $4, 1, 1, 'mm', $5, 120000, 'pending', now())",
+    )
+    .bind(pending_id)
+    .bind(watcher)
+    .bind(fixture.lot_id)
+    .bind(bid_id)
+    .bind(format!("{seed}-w"))
+    .run(pool, "写入待定被超提醒")
+    .await;
+    expire_lot(&store, fixture.lot_id).await;
+    let status = "SELECT status FROM public.lot_watch_pending_notifications WHERE id = $1";
+    let grace = std::time::Duration::from_secs(60);
+
+    let mut bidding = pool.begin().await.expect("开启竞价侧事务");
+    sqlx::query("SELECT id FROM public.lots WHERE id = $1 FOR UPDATE")
+        .bind(fixture.lot_id)
+        .run(&mut *bidding, "持有 lot 行锁")
+        .await;
+    store.begin_claim_cycle(Timestamp::now(), grace).await.expect("lot 被锁时运行投递预检");
+    let locked: String =
+        sqlx::query_scalar(status).bind(pending_id).one(pool, "读取被锁时的待定提醒").await;
+    assert_eq!(locked, "pending");
+    bidding.rollback().await.expect("释放 lot 行锁");
+
+    store.begin_claim_cycle(Timestamp::now(), grace).await.expect("锁释放后运行投递预检");
+    let released: String =
+        sqlx::query_scalar(status).bind(pending_id).one(pool, "读取锁释放后的待定提醒").await;
+    assert_eq!(released, "retired");
+}
+
+/// 场次进入 `final` 后有效截止不再延长，被超提醒余量样本归入已定稿截止。
+#[tokio::test]
+async fn postgres_outbid_sli_counts_final_auction_as_settled_deadline() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let fixture =
+        seed_watch(&store, "sli-final", "main", "pm", Timestamp::now() + Duration::minutes(5))
+            .await;
+    let claim = pm_claim(&store).await.expect("截止前 PM 可领取");
+    let started = LotWatchPmWorkStore::start_sending(&store, claim.clone(), PM_SENDER.to_owned())
+        .await
+        .expect("开始 PM 发送");
+    assert!(started);
+    let mut claim = claim;
+    claim.sender = Some(PM_SENDER.to_owned());
+    let receipt = ForumPmReceipt {
+        message: claim.message.clone(),
+        sender_forum_account_id: PM_SENDER.to_owned(),
+        sent_message_id: "424243".to_owned(),
+    };
+    LotWatchPmWorkStore::finish(&store, claim, Some(receipt)).await.expect("保存 PM 发送证明");
+    sqlx::query(
+        "UPDATE public.auctions SET status = 'final'
+         WHERE id = (SELECT auction_id FROM public.lots WHERE id = $1)",
+    )
+    .bind(fixture.lot_id)
+    .run(store.postgres_pool(), "场次进入 final")
+    .await;
+
+    let snapshot = store.read_sli_snapshot().await.expect("读取 SLI 快照");
+    let main = World::ALL.iter().position(|world| *world == World::Main).expect("主世界下标");
+    let margins = &snapshot.outbid[main][SliOutbidChannel::Pm.index()];
+    assert_eq!(margins[SliDeadlineState::Final.index()].samples, 1);
+    assert_eq!(margins[SliDeadlineState::Provisional.index()].samples, 0);
+}
+
+/// 载荷与摘要不符的提醒失败关闭且不发送，但领取本身要落库，不能一直占住队首挡住其他提醒。
+#[tokio::test]
+async fn postgres_lot_watch_pm_corrupt_head_row_does_not_block_the_queue() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let deadline = Timestamp::now() + Duration::hours(1);
+    let corrupt = seed_watch(&store, "pm-corrupt", "main", "pm", deadline).await;
+    let healthy = seed_watch(&store, "pm-healthy", "isekai", "pm", deadline).await;
+    sqlx::query(
+        "UPDATE public.lot_watch_notifications
+         SET request_digest = decode(repeat('00', 32), 'hex') WHERE id = $1",
+    )
+    .bind(corrupt.notification_id)
+    .run(store.postgres_pool(), "破坏 PM 提醒摘要")
+    .await;
+
+    let first = store
+        .claim(LotWatchPmClaimRequest {
+            worker_id: WORKER.to_owned(),
+            lease_seconds: 120,
+            reconcile: false,
+            available_worlds: vec![World::Main, World::Isekai],
+        })
+        .await;
+    assert_matches!(first, Err(LotWatchError::Unavailable));
+    let next = pm_claim(&store).await.expect("坏行之后的提醒仍可领取");
+    assert_eq!(next.message.notification_id, healthy.notification_id);
+    let (status, _, sending_at) = pm_state(&store, corrupt.notification_id).await;
+    assert_eq!(status, "claimed");
+    assert!(sending_at.is_none());
 }

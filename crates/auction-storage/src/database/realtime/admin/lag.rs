@@ -21,7 +21,7 @@ pub(super) async fn list_lag_postgres(
         "SELECT COUNT(*)
          FROM public.realtime_consumer_offsets AS offset_row
          JOIN public.realtime_streams AS stream ON stream.stream_key = offset_row.stream_key
-         WHERE offset_row.stream_key LIKE COALESCE($1::text || '%', '%')
+         WHERE ($1::text IS NULL OR starts_with(offset_row.stream_key, $1::text))
            AND offset_row.consumer_key = COALESCE($2::text, offset_row.consumer_key)
            AND ",
         crate::database::realtime::discovery_stream_excluded_sql!()
@@ -49,7 +49,7 @@ pub(super) async fn read_lag_entries_postgres(
                 offset_row.updated_at AS last_advanced_at
          FROM public.realtime_consumer_offsets AS offset_row
          JOIN public.realtime_streams AS stream ON stream.stream_key = offset_row.stream_key
-         WHERE offset_row.stream_key LIKE COALESCE($1::text || '%', '%')
+         WHERE ($1::text IS NULL OR starts_with(offset_row.stream_key, $1::text))
            AND offset_row.consumer_key = COALESCE($2::text, offset_row.consumer_key)
            AND ",
         crate::database::realtime::discovery_stream_excluded_sql!(),

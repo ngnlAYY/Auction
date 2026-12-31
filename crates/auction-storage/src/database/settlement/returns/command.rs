@@ -119,6 +119,7 @@ async fn handle_once(
                 &case,
                 context.fulfillment.as_ref(),
                 INBOX_FAILURE_CODE,
+                actor,
                 now,
             )
             .await?;
@@ -167,7 +168,7 @@ async fn handle_once(
         SettlementReturnAction::ResendFromCustody => {
             let fulfillment =
                 context.fulfillment.as_ref().ok_or(SettlementReturnError::ObligationIneligible)?;
-            let dispatch_no = authorize_resend(&mut tx, &case, fulfillment, now).await?;
+            let dispatch_no = authorize_resend(&mut tx, &case, fulfillment, actor, now).await?;
             let mut next =
                 CaseTransition::from_case(&case, SettlementReturnCaseStatus::ResendPending);
             next.plan = Some(SettlementReturnPlan::Resend);

@@ -417,7 +417,7 @@ async fn validate_collected(
         Some("collected_proof_digest_missing")
     } else if proof.reference != sent.external_mail_id {
         Some("collected_proof_reference_mismatch")
-    } else if sent.recipient != claim.recipient {
+    } else if !sent.recipient.eq_ignore_ascii_case(&claim.recipient) {
         Some("collected_proof_recipient_mismatch")
     } else if sent.binding.world != claim.world {
         Some("collected_proof_world_mismatch")

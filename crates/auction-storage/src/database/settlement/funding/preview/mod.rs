@@ -31,20 +31,17 @@ mod lots;
 
 impl FundingReconciliationReader for crate::DatabaseStore {
     fn preview_funding(&self, expected_uid: String) -> FundingFuture<'_, FundingPreview> {
-        Box::pin(self.pool().observe_transaction(
-            auction_observability::DatabaseTransactionOwner::Funding,
-            async move {
-                auction_domain::FundingAccountKey::new(&expected_uid).map_err(invalid)?;
-                let mut tx = self
-                    .pool()
-                    .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE, READ ONLY")
-                    .await
-                    .map_err(storage)?;
-                let result = snapshot(&mut tx, &expected_uid).await?;
-                tx.commit().await.map_err(storage)?;
-                Ok(result)
-            },
-        ))
+        Box::pin(async move {
+            auction_domain::FundingAccountKey::new(&expected_uid).map_err(invalid)?;
+            // 只读的序列化事务同样可能在并发资金写入下以 40001 中止；与写路径同口径有界重试。
+            crate::database::retry_serializable(
+                self.pool(),
+                auction_observability::DatabaseTransactionOwner::Funding,
+                |error: &FundingError| matches!(error, FundingError::SerializationConflict),
+                || read_preview(self, &expected_uid),
+            )
+            .await
+        })
     }
     fn replay_funding(
         &self,
@@ -61,6 +58,20 @@ impl FundingReconciliationReader for crate::DatabaseStore {
             },
         ))
     }
+}
+
+async fn read_preview(
+    store: &crate::DatabaseStore,
+    expected_uid: &str,
+) -> Result<FundingPreview, FundingError> {
+    let mut tx = store
+        .pool()
+        .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE, READ ONLY")
+        .await
+        .map_err(storage)?;
+    let result = snapshot(&mut tx, expected_uid).await?;
+    tx.commit().await.map_err(storage)?;
+    Ok(result)
 }
 
 async fn array(

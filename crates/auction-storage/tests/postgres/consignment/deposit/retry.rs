@@ -50,7 +50,7 @@ async fn postgres_deposit_v2_serialization_conflict_retries_once_with_the_same_i
         panic!("重试成功后应首次提交");
     };
     assert_eq!(stored.status, 200);
-    assert!(test_deposit_command_exists(&store, command_id).await);
+    assert!(test_deposit_command_exists(&store, command_id).await.expect("读取寄售账本事实"));
     assert_eq!(test_deposit_event_count(&store, command_id).await.expect("事件数"), 1);
     assert_eq!(test_deposit_audit_count(&store, command_id).await.expect("审计数"), 1);
     assert_eq!(
@@ -76,6 +76,9 @@ async fn postgres_deposit_v2_non_retryable_errors_run_the_closure_once() {
             .await;
         assert!(result.is_err(), "非重试错误必须原样返回");
         assert_eq!(attempts.load(Ordering::SeqCst), 1, "非重试错误只能执行一次");
-        assert!(!test_deposit_command_exists(&store, command_id).await, "非重试错误不得写命令事实");
+        assert!(
+            !test_deposit_command_exists(&store, command_id).await.expect("读取寄售账本事实"),
+            "非重试错误不得写命令事实"
+        );
     }
 }

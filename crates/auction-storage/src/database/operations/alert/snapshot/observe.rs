@@ -63,11 +63,12 @@ async fn observe_observations(
 
     if watermark == Watermark::Host {
         // 主机侧报告没有 Worker 的扫描水位可用，必须在事务内确认告警功能仍然启用；
-        // 否则会向已经停用的告警表写入无人通知的活动信号。
+        // 否则会向已经停用的告警表写入无人通知的活动信号。共享锁持到提交，并发停用必须排在其后。
         let enabled: Option<bool> = sqlx::query_scalar(
             "SELECT enabled
              FROM public.operations_alert_runtime_state
-             WHERE singleton_id = 1",
+             WHERE singleton_id = 1
+             FOR SHARE",
         )
         .fetch_optional(&mut *transaction)
         .await
@@ -96,7 +97,10 @@ async fn observe_observations(
                  VALUES ($1, $2, $3, $4, true, $5, $5, NULL, NULL, $6, $6, $7, $8, 1, 1)
                  ON CONFLICT (fingerprint) DO UPDATE SET
                     active = true,
-                    last_seen_at = EXCLUDED.last_seen_at,
+                    -- 观察水位只前进：并发的较早快照后提交时不能把它写回过去。
+                    last_seen_at = GREATEST(
+                        operations_alert_signals.last_seen_at, EXCLUDED.last_seen_at
+                    ),
                     resolved_at = NULL,
                     next_notify_at = COALESCE(
                         operations_alert_signals.next_notify_at, EXCLUDED.next_notify_at
@@ -175,12 +179,13 @@ async fn observe_observations(
         }
         if !resolved.is_empty() {
             // 沿用上方完整来源锁集；批量关闭只减少往返，每条 signal 仍各推进一次版本。
+            // 只关闭本轮观察时刻之前见过的行：较新观察刚写入的信号不能被较早快照当作已恢复。
             sqlx::query(
                 "UPDATE public.operations_alert_signals
                  SET active = false, resolved_at = $2, next_notify_at = NULL,
                      next_webhook_at = NULL, silenced_until = NULL,
                      state_version = state_version + 1
-                 WHERE fingerprint = ANY($1::bytea[]) AND active",
+                 WHERE fingerprint = ANY($1::bytea[]) AND active AND last_seen_at <= $2",
             )
             .bind(&resolved)
             .bind(now)

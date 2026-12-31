@@ -38,7 +38,7 @@ impl DatabaseStore {
             // 代次 1 尚未发生停用。正常登记必须在准入后写入；检查存量走活动部分索引。
             let has_stock: bool = sqlx::query_scalar(concat!(
                 "SELECT EXISTS (SELECT 1 FROM public.consignment_listings l WHERE ",
-                listing_sql!(stored_active),
+                listing_sql!(stored_unmanaged),
                 ")",
             ))
             .fetch_one(&mut *tx)
@@ -62,7 +62,7 @@ impl DatabaseStore {
                         l.seller_game_name, l.state, l.expires_at, l.service_epoch, l.blacklist_count_at_register,
                         l.blacklist_baseline_ids
                  FROM public.consignment_listings l WHERE ",
-            listing_sql!(stored_active),
+            listing_sql!(stored_unmanaged),
         ));
         if let Some(cursor) = control.scan_after {
             sql.push(" AND l.id > ").push_bind(cursor);

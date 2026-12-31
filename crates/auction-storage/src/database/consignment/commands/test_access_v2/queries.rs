@@ -6,12 +6,15 @@ use uuid::Uuid;
 use crate::database::DatabaseStore;
 
 /// 测试辅助：读取审计标记是否存在。
-pub async fn test_deposit_marker_exists(store: &DatabaseStore, marker: Uuid) -> bool {
+pub async fn test_deposit_marker_exists(
+    store: &DatabaseStore,
+    marker: Uuid,
+) -> Result<bool, String> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.audit_records WHERE id = $1)")
         .bind(marker)
         .fetch_one(store.postgres_pool())
         .await
-        .unwrap_or(false)
+        .map_err(|error| format!("{error:?}"))
 }
 
 /// 测试辅助：检查挂单状态与版本。
@@ -46,14 +49,17 @@ pub async fn test_deposit_event_count(
 }
 
 /// 测试辅助：检查命令是否存在。
-pub async fn test_deposit_command_exists(store: &DatabaseStore, command_id: Uuid) -> bool {
+pub async fn test_deposit_command_exists(
+    store: &DatabaseStore,
+    command_id: Uuid,
+) -> Result<bool, String> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_commands WHERE command_id = $1)",
     )
     .bind(command_id)
     .fetch_one(store.postgres_pool())
     .await
-    .unwrap_or(false)
+    .map_err(|error| format!("{error:?}"))
 }
 
 /// 测试辅助：统计某条命令追加的审计条数。

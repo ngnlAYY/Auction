@@ -438,7 +438,7 @@ async fn dispose_taken(
     };
     let (next, details) = match resend {
         Ok(fulfillment) => {
-            let dispatch_no = authorize_resend(tx, case, fulfillment, now).await?;
+            let dispatch_no = authorize_resend(tx, case, fulfillment, None, now).await?;
             let mut next =
                 CaseTransition::from_case(case, SettlementReturnCaseStatus::ResendPending);
             next.plan = Some(SettlementReturnPlan::Resend);
@@ -446,7 +446,7 @@ async fn dispose_taken(
             (next, json!({"next": "resend", "dispatch_no": dispatch_no, "proof": proof}))
         }
         Err(blocker) => {
-            close_fulfillment(tx, case, context.fulfillment.as_ref(), HELD_FAILURE_CODE, now)
+            close_fulfillment(tx, case, context.fulfillment.as_ref(), HELD_FAILURE_CODE, None, now)
                 .await?;
             let mut next = CaseTransition::from_case(case, SettlementReturnCaseStatus::Held);
             next.plan = Some(SettlementReturnPlan::Hold);

@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::super::support::parse_uuid;
 use super::helpers::{
-    USER, client_command, hash, issue_command, repository, repository_with_settings, seed_listing,
-    seed_mail_ready,
+    USER, client_command, hash, issue_command, repository, repository_with_settings,
+    seed_isekai_ready, seed_listing, seed_mail_ready,
 };
 use crate::support::TestDatabase;
 
@@ -47,6 +47,25 @@ async fn postgres_deposit_reads_status_and_owner_instructions() {
         status.worlds.main.season_state,
         auction_domain::consignment::SeasonState::NotSeasonal
     );
+    sqlx::query("UPDATE public.worlds SET enabled = false WHERE id = 'main'")
+        .execute(pool)
+        .await
+        .expect("停用 main");
+    let partial = repository.status().await.expect("读取单世界状态");
+    assert!(partial.registration_ready);
+    assert_eq!(partial.registration_worlds, vec![auction_domain::World::Isekai]);
+    sqlx::query("UPDATE public.worlds SET availability = 'degraded' WHERE id = 'isekai'")
+        .execute(pool)
+        .await
+        .expect("降级 isekai");
+    let none = repository.status().await.expect("读取无可登记世界状态");
+    assert!(!none.registration_ready);
+    assert!(none.registration_modes.is_empty());
+    assert!(none.registration_worlds.is_empty());
+    sqlx::query("UPDATE public.worlds SET enabled = true, availability = 'available'")
+        .execute(pool)
+        .await
+        .expect("恢复世界");
     let configured = repository_with_settings(
         &database,
         DepositSettings::new(
@@ -105,4 +124,21 @@ async fn postgres_deposit_reads_status_and_owner_instructions() {
         .expect("读取退休后指引")
         .expect("本人目标仍存在");
     assert_eq!(after, OwnedDepositInstructions::None);
+}
+
+/// 没有覆盖当前时刻的季窗时 isekai 季态未知：收件心跳有效也不公告能力，否则状态契约无法输出。
+#[tokio::test]
+async fn postgres_unknown_season_never_advertises_isekai_mail() {
+    let (database, maintenance) = TestDatabase::owner().await;
+    let pool = maintenance.postgres_pool();
+    seed_listing(pool, listing_id(), auction_domain::World::Isekai).await;
+    let repository = repository(&database).await;
+    seed_isekai_ready(pool).await;
+    let unknown_season = repository.status().await.expect("读取季历未知状态");
+    assert_eq!(
+        unknown_season.worlds.isekai.season_state,
+        auction_domain::consignment::SeasonState::Unknown
+    );
+    assert!(!unknown_season.worlds.isekai.mail_ready);
+    assert!(!unknown_season.worlds.isekai.purchase_ready);
 }

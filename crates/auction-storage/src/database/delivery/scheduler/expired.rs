@@ -36,18 +36,19 @@ pub(super) async fn reconcile(
     .fetch_all(pool)
     .await
     .map_err(mapping::map_storage_error)?;
+    // 逐条隔离：单条持续失败（例如资金关联损坏）只记日志并保持 sending 与资金占用（失败关闭），
+    // 不能让排在最前的坏行挡住其余过期行的回收与本轮领取。
     for id in candidates {
-        crate::database::retry_serializable(
+        let outcome = crate::database::retry_serializable(
             pool,
             auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
             OutcomeError::retryable,
             || expire_one(pool, id, grace_micros, notifications),
         )
-        .await
-        .map_err(|error| {
+        .await;
+        if let Err(error) = outcome {
             error.log_discarded("过期 delivery 资金隔离未确定完成");
-            mapping::repository_error("过期delivery资金隔离未确定完成")
-        })?;
+        }
     }
     Ok(())
 }

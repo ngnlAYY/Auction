@@ -114,7 +114,7 @@ async fn postgres_report(
                    submission.seller,
                    winner.username AS winner,
                    settlement.lot_id AS settlement_lot_id,
-                   COALESCE(l.current_price, 0)::bigint AS final_price,
+                   settlement.end_price AS final_price,
                    settlement.listed_price AS listed_price,
                    settlement.buyer_amount AS buyer_amount,
                    settlement.seller_amount AS seller_amount,

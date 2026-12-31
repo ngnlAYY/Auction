@@ -133,9 +133,9 @@ pub(super) async fn mutate_postgres(
             {
                 return Err(admin_error(AdminCredentialError::InvalidRequest));
             }
-            // 改名只换显示名，却同样递增 `state_version`；未收口尝试靠“同一凭据、同一版本”在原
-            // 会话取证，版本一变就永久失配。启停与删除本来就该让旧尝试失配，不设此守卫。
-            if write.action == AdminCredentialCommandKind::Rename
+            // 改名与同值启停不改变凭据语义，却同样递增 `state_version`；未收口尝试靠“同一凭据、同一
+            // 版本”在原会话取证，版本一变就永久失配。真正的启停与删除本来就该让旧尝试失配，不设此守卫。
+            if (write.action == AdminCredentialCommandKind::Rename || next_status == before.status)
                 && frozen_by_open_attempt(&mut transaction, &before).await?
             {
                 return Err(admin_error(AdminCredentialError::Conflict));

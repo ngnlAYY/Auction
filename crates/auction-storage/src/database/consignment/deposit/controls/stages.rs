@@ -120,14 +120,14 @@ pub(super) async fn withdrawal_stage(
         Ok(outcome) => {
             let existing = active_intent(writer.connection(), command.listing_id).await?;
             // 不变量 2、6：已在库的件不再裸转 `withdrawal_pending`，一律走直接撤回绑定 Withdrawal；
-            // 取得事务里已兑现的意愿（`AlreadyPending` 且有意愿）仍按原重放处理，
-            // 直接撤回已接受而无意愿的件重复撤回则拒绝，不制造第二份意愿或空版本。
+            // 取得事务里已兑现的意愿（`AlreadyPending` 且有意愿）仍按原重放处理。
+            // 直接撤回已接受而无意愿的件重复撤回一律拒绝，不制造第二份意愿或空版本；返还寄件起写后
+            // position 离开在库状态，所以这一判定不能依赖 position。
+            if outcome == WithdrawalIntentOutcome::AlreadyPending && existing.is_none() {
+                return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
+            }
             if position_in_custody(writer.connection(), command.listing_id).await? {
                 match outcome {
-                    WithdrawalIntentOutcome::AlreadyPending if existing.is_none() => {
-                        return reject(writer, DepositBusinessRejection::ActionNotAllowed, now)
-                            .await;
-                    }
                     WithdrawalIntentOutcome::AlreadyPending => {}
                     _ => {
                         let content = repository.dispatch_content();

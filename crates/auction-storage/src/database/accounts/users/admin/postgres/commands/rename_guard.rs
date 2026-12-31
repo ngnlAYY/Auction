@@ -37,7 +37,8 @@ async fn name_taken_by_other(
     .map_err(map_storage_error)
 }
 
-/// 未了结的买方/退款类义务（收件人履约时读当前 username）与以旧名为收件人的在途投递。
+/// 未了结的买方/退款类义务（收件人履约时读当前 username）、以旧名冻结收件人的卖方义务
+/// （货款与退回装备仍寄往旧名，旧名释放后会寄给新的持有人）与以旧名为收件人的在途投递。
 ///
 /// 义务口径与履约活动入口（迁移 000110 的 `settlement_obligation_fulfillments_open_idx`）一致：
 /// 履约不是 `satisfied` 且不带或有未激活标记。每个成交 lot 都给买家留一条从未激活的或有退款
@@ -56,7 +57,7 @@ async fn open_work(
             "SELECT COALESCE(f.execution_state, 'no_fulfillment') AS state, count(*) AS count
              FROM public.settlement_obligations o
              LEFT JOIN public.settlement_obligation_fulfillments f ON f.obligation_id = o.id
-             WHERE o.recipient_user_id = $1
+             WHERE (o.recipient_user_id = $1 OR lower(o.recipient_game_identity) = lower($2))
                AND CASE WHEN f.obligation_id IS NULL THEN o.business_state <> 'contingent'
                         ELSE f.execution_state <> 'satisfied' AND NOT f.dormant AND NOT ",
             crate::database::settlement::fulfillment::recovery_closed_fulfillment_sql!("o", "f"),
@@ -64,6 +65,7 @@ async fn open_work(
              GROUP BY 1 ORDER BY 1",
         ))
         .bind(user_id)
+        .bind(previous_username)
         .fetch_all(&mut *connection)
         .await
         .map_err(map_storage_error)?,

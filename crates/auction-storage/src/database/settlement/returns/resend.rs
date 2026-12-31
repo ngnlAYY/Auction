@@ -5,7 +5,7 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::settlement::{SettlementReturnError, SettlementReturnProgress};
-use auction_domain::{SettlementReturnCaseStatus, SettlementReturnPlan};
+use auction_domain::{CommandId, SettlementReturnCaseStatus, SettlementReturnPlan};
 use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Postgres;
@@ -24,6 +24,7 @@ pub(super) async fn authorize_resend(
     tx: &mut Transaction<'_, Postgres>,
     case: &CaseRow,
     fulfillment: &FulfillmentRow,
+    admin: Option<(CommandId, &str)>,
     now: Timestamp,
 ) -> Result<i32, ReturnTransactionError> {
     let (Some(obligation_id), Some(delivery_id)) = (case.obligation_id, case.delivery_id) else {
@@ -80,6 +81,7 @@ pub(super) async fn authorize_resend(
             "previous_delivery_id": delivery_id,
             "dispatch_no": next,
         }),
+        admin,
         now,
     )
     .await?;
@@ -93,6 +95,7 @@ pub(super) async fn close_fulfillment(
     case: &CaseRow,
     fulfillment: Option<&FulfillmentRow>,
     failure_code: &'static str,
+    admin: Option<(CommandId, &str)>,
     now: Timestamp,
 ) -> Result<(), ReturnTransactionError> {
     let (Some(obligation_id), Some(delivery_id), Some(fulfillment)) =
@@ -137,31 +140,41 @@ pub(super) async fn close_fulfillment(
             "return_mail_id": case.return_mail_id,
             "delivery_id": delivery_id,
         }),
+        admin,
         now,
     )
     .await
 }
 
+/// 审计归属随调用方：Admin 命令记操作者并带 `command_id`，Worker 自动步骤记系统账号（不变量 8）。
 async fn fulfillment_audit(
     tx: &mut Transaction<'_, Postgres>,
     obligation_id: Uuid,
     action: &'static str,
-    metadata: serde_json::Value,
+    mut metadata: serde_json::Value,
+    admin: Option<(CommandId, &str)>,
     now: Timestamp,
 ) -> Result<(), ReturnTransactionError> {
+    let (actor_type, actor_id, source) = match admin {
+        Some((command_id, actor_id)) => {
+            metadata["command_id"] = json!(command_id.as_uuid().to_string());
+            ("admin", actor_id, "admin")
+        }
+        None => ("system", "auction-fulfillment", "worker"),
+    };
     insert_audit(
         tx,
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::At(now),
-            actor_type: "system",
-            actor_id: "auction-fulfillment",
+            actor_type,
+            actor_id,
             action,
             entity_type: "settlement_obligation",
             entity_id: &obligation_id.to_string(),
             result: "success",
             request_id: None,
-            source: "worker",
+            source,
             metadata,
         },
     )

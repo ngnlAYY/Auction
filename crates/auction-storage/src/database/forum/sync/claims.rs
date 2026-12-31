@@ -74,7 +74,7 @@ pub(super) async fn claim_due_postgres(
     // 其余码都产生于创建主题的 POST 之前，重试不会重复发帖（不变量 4）。
     // updated_at 越过首轮水位后不再走此分支，避免同一进程热循环；人工授权门禁始终不在此列。
     // 从未建过主题的失败行一经重领就会真实发帖：启动分支只在 preview/live 放行，已结算场次在任何
-    // 分支都不再补帖；主题可能已存在的行只读对账，不受此限。
+    // 分支都不再补帖（从未领取过的 pending 行同样如此）；主题可能已存在的行只读对账，不受此限。
     let rows = sqlx::query(concat!(
         "SELECT sync.auction_id, auction.state_version, sync.thread_id AS existing_thread_id,
                 CASE WHEN sync.status = 'publishing' THEN 'write_unknown'
@@ -94,7 +94,9 @@ pub(super) async fn claim_due_postgres(
                    AND auction.opened_at IS NOT NULL)
            )
            AND (auction.status <> 'settled'
-                OR (sync.terminal_refresh_enabled AND NOT ",
+                OR (sync.terminal_refresh_enabled
+                    AND (sync.status <> 'pending' OR sync.thread_id IS NOT NULL)
+                    AND NOT ",
         topic_never_created_sql!("sync"),
         "))
            AND (

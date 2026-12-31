@@ -73,7 +73,7 @@ impl DatabaseConnectionProfile {
     }
 
     /// 普通业务可同时持有的连接上限；长期 owner 与 readiness 各保留一个物理连接。
-    /// 与配置校验中的 Public 1 / Admin 0 / Worker 3 个长期预留保持同一口径；
+    /// 与配置校验中的 Public 1 / Admin 0 / Worker 3 个长期预留及各自的探针保留保持同一口径；
     /// CLI/维护档没有 readiness 探针，不额外扣减容量。
     pub(crate) const fn ordinary_capacity(self) -> u32 {
         let long_lived = match self.purpose {

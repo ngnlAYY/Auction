@@ -1,6 +1,7 @@
 //! Admin runtime 命令账本的 PostgreSQL 错误分类。
 
 use auction_application::admin::AdminRuntimeCommandError;
+use auction_application::admin::AdminRuntimeConfigError;
 use auction_application::core::ApplicationError;
 
 pub(super) fn command_failed(message: &str) -> ApplicationError {
@@ -15,7 +16,10 @@ pub(super) fn command_sql_failed(error: &sqlx::Error, context: &'static str) -> 
 }
 
 pub(super) fn command_corrupt(message: String) -> ApplicationError {
-    AdminRuntimeCommandError::Failed(format!("runtime 命令账本损坏：{message}")).into()
+    // 损坏行重试不会自愈，归入需要人工核对的分类，而不是暂时性的存储失败；
+    // message 只进日志。
+    tracing::warn!(reason = %message, "runtime 命令账本损坏");
+    AdminRuntimeConfigError::StoredResultCorrupt.into()
 }
 
 pub(super) fn map_command_sql_error(error: sqlx::Error) -> ApplicationError {
@@ -39,8 +43,10 @@ pub(super) fn map_command_sql_error(error: sqlx::Error) -> ApplicationError {
 #[cfg(test)]
 mod tests {
     use auction_application::admin::AdminRuntimeCommandError;
+    use auction_application::admin::AdminRuntimeConfigError;
     use auction_application::core::ApplicationError;
 
+    use super::command_corrupt;
     use super::command_sql_failed;
 
     fn failed_message(error: ApplicationError) -> String {
@@ -50,6 +56,14 @@ mod tests {
             }
             other => panic!("SQL 失败必须保持 Failed 分类：{other:?}"),
         }
+    }
+
+    #[test]
+    fn corrupt_ledger_rows_require_reconciliation() {
+        assert!(matches!(
+            command_corrupt("runtime 命令状态无效".to_owned()),
+            ApplicationError::AdminRuntime(AdminRuntimeConfigError::StoredResultCorrupt)
+        ));
     }
 
     #[test]

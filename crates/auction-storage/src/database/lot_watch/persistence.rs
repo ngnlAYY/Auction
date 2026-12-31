@@ -19,9 +19,31 @@ pub(super) fn sql_error(error: sqlx::Error) -> CompetitionTransactionError {
     }
 }
 
-/// 只追加安全状态，不保存代理上限、装备链接或邮件正文。
+/// 系统（outbox 与资格撤销）写入的审计；只追加安全状态，不保存代理上限、装备链接或邮件正文。
 pub(super) async fn audit(
     transaction: &mut Transaction<'_, Postgres>,
+    user_id: UserId,
+    lot_id: LotId,
+    action: &str,
+    metadata: serde_json::Value,
+) -> Result<(), CompetitionTransactionError> {
+    append(transaction, ("system", "system"), user_id, lot_id, action, metadata).await
+}
+
+/// 公开用户命令本人发起的审计：归属与账号渠道偏好修改一致（`public_user` / `public`）。
+pub(super) async fn audit_public_user(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: UserId,
+    lot_id: LotId,
+    action: &str,
+    metadata: serde_json::Value,
+) -> Result<(), CompetitionTransactionError> {
+    append(transaction, ("public_user", "public"), user_id, lot_id, action, metadata).await
+}
+
+async fn append(
+    transaction: &mut Transaction<'_, Postgres>,
+    (actor_type, source): (&str, &str),
     user_id: UserId,
     lot_id: LotId,
     action: &str,
@@ -32,14 +54,14 @@ pub(super) async fn audit(
         AuditRow {
             id: Uuid::new_v4(),
             occurred_at: AuditTime::TransactionDefault,
-            actor_type: "system",
+            actor_type,
             actor_id: &user_id.to_string(),
             action,
             entity_type: "lot",
             entity_id: &lot_id.to_string(),
             result: "success",
             request_id: None,
-            source: "system",
+            source,
             metadata,
         },
     )

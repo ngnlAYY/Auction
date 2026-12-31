@@ -492,7 +492,7 @@ pub(super) async fn lift_recall_block(
                  AND "#,
         action_blocks_recovery!("other", "parent"),
         r#"
-               ORDER BY other.id
+               ORDER BY (other.execution_state = 'manual_reconcile') DESC, other.id
                LIMIT 1
            ) AS remaining ON TRUE
            WHERE recovery.id = target.recovery_id"#,

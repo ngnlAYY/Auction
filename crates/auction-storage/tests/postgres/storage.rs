@@ -413,6 +413,45 @@ async fn postgres_rekey_revokes_old_key_and_sessions_as_runtime_account() {
     assert_eq!(store.authenticate(new_key).await.expect("重放后新 key 仍可登录").user_id, user_id);
 }
 
+/// 预读 UUID 的行已改名、目标名又归了他人：与单行身份变化同样可重试，不写终态结果。
+#[tokio::test]
+async fn postgres_register_with_moved_identity_stays_retryable() {
+    use auction_application::core::RequestHash;
+    use auction_application::mail::{
+        MailLoginKeyEnvelope, MailUserRegisterCommand, MailUserRegisterWrite, MailUserStore,
+    };
+    use auction_domain::CommandId;
+
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let user_id = seed_public_user(&store, "register-renamed").await;
+    seed_public_user(&store, "register-target").await;
+    let command_id = CommandId::new();
+    let write = MailUserRegisterWrite {
+        command: MailUserRegisterCommand {
+            command_id,
+            request_hash: RequestHash::new([9; 32]),
+            username: "register-target".to_owned(),
+            now: Timestamp::now(),
+        },
+        user_id,
+        public_key_hash: session_token_hash("register-new-key"),
+        envelope: MailLoginKeyEnvelope::new(
+            vec![1; 16],
+            vec![2; 12],
+            "test-key".to_owned(),
+            "test-fingerprint".to_owned(),
+        )
+        .expect("测试信封"),
+    };
+    store.register_or_recover(write).await.expect_err("身份变化应要求重读后重试");
+    let ledger: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.user_mail_commands WHERE command_id = $1")
+            .bind(command_id.as_uuid())
+            .one(store.postgres_pool(), "统计邮件命令账本")
+            .await;
+    assert_eq!(ledger, 0);
+}
+
 /// 同账号并发满额登录：用户行锁串行化，两个新会话都成功且有效会话不超上限。
 #[tokio::test]
 async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock() {

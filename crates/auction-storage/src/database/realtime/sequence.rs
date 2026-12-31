@@ -54,7 +54,7 @@ const DEFERRED_SEQUENCE_ALLOCATION_SQL: &str = "WITH pending AS MATERIALIZED (
          UPDATE public.realtime_streams AS stream
          SET next_sequence = stream.next_sequence + (SELECT count(*) FROM ranked),
              updated_at = CURRENT_TIMESTAMP
-         WHERE stream.stream_key = $1
+         WHERE stream.stream_key = $1 AND EXISTS (SELECT 1 FROM ranked)
          RETURNING stream.next_sequence - (SELECT count(*) FROM ranked) AS first_sequence
      )
      UPDATE public.realtime_events AS event

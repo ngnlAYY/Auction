@@ -57,7 +57,10 @@ async fn postgres_deposit_finish_rejects_receipt_changes_that_do_not_match_stage
             )
             .await;
         assert!(result.is_err(), "回执 L 与暂存事件不一致时必须拒绝提交");
-        assert!(!test_deposit_command_exists(&store, command_id).await, "失败时不得留下命令回执");
+        assert!(
+            !test_deposit_command_exists(&store, command_id).await.expect("读取寄售账本事实"),
+            "失败时不得留下命令回执"
+        );
         assert_eq!(
             test_deposit_event_count(&store, command_id).await.expect("事件数"),
             0,

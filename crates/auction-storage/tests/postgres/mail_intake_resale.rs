@@ -1,8 +1,11 @@
 //! 已交付装备的邮件再投稿必须在同一 intake 事务中复用旧 equipment_id 并创建新 lot；
 //! 同事务追加的 `preview_catalog_changed` 事件必须能经 Public 回放读出。
 
+use std::assert_matches;
+
 use auction_application::core::{
-    ApplicationError, RequestHash, TransactionPolicy, TransactionRunner,
+    ApplicationError, CompetitionTransactionError, RequestHash, TransactionPolicy,
+    TransactionRunner,
 };
 use auction_application::mail::{
     MailAuctionIntakeRecord, MailAuctionIntakeTransaction, MailAuctionIntakeWrite,
@@ -19,6 +22,9 @@ use crate::support::fixtures::historic_policy;
 use crate::support::fixtures::seed_user;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 use crate::support::rows::{AuctionRow, CommandRow, EquipmentRow, LotRow};
+
+/// 来信携带的装备编号（规范形式）。
+const MAIL_EID: &str = "900000001";
 
 fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
     historic_policy(
@@ -38,6 +44,17 @@ fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
 
 #[tokio::test]
 async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
+    submit_resale(MAIL_EID).await;
+}
+
+#[tokio::test]
+async fn postgres_mail_intake_rejects_zero_padded_equipment_alias() {
+    // 历史行带前导零、来信是规范 EID：仍是同一实物，不另建装备；历史行无法外发，也不复用。
+    submit_resale("00900000001").await;
+}
+
+/// 库内装备编号为 `stored_eid` 时投递 `MAIL_EID` 的再投稿：原文相等则复用，只有别名相等则冲突。
+async fn submit_resale(stored_eid: &str) {
     let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
@@ -59,7 +76,7 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
         ..EquipmentRow::new(
             equipment,
             "main",
-            "900000001",
+            stored_eid,
             "Legendary Ethereal Great Mace of the Vampire",
             "Two-Handed",
             now - TimeDelta::days(20),
@@ -195,7 +212,7 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
         items: vec![MailAuctionItemWrite {
             equipment_id: EquipmentId::from_uuid(Uuid::new_v4()),
             lot_id: Uuid::new_v4(),
-            external_equipment_id: "900000001".to_owned(),
+            external_equipment_id: MAIL_EID.to_owned(),
             name: "Legendary Ethereal Great Mace of the Vampire".to_owned(),
             category: "Two-Handed".to_owned(),
             level: Some(100),
@@ -213,7 +230,7 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
         }],
     };
     let pg = &store;
-    let result = pg
+    let outcome = pg
         .run(TransactionPolicy::serializable(), |tx| {
             let write = write.clone();
             Box::pin(async move {
@@ -232,8 +249,20 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
                 Ok::<_, ApplicationError>(result)
             })
         })
-        .await
-        .expect("resale intake must commit");
+        .await;
+    if stored_eid != MAIL_EID {
+        assert_matches!(
+            outcome,
+            Err(ApplicationError::CompetitionTransaction(
+                CompetitionTransactionError::AdminIntakeEquipmentConflict
+            ))
+        );
+        let equipment_rows: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM public.equipment").one(pool, "统计装备").await;
+        assert_eq!(equipment_rows, 1, "同一实物不得另建装备");
+        return;
+    }
+    let result = outcome.expect("resale intake must commit");
     assert_eq!(result.added_count, 1);
     let page = store
         .list_public_events(PublicRealtimeRequest {

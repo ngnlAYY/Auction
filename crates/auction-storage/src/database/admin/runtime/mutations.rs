@@ -10,7 +10,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::{
-    errors::{command_corrupt, command_failed, command_sql_failed, map_command_sql_error},
+    errors::{command_failed, command_sql_failed, map_command_sql_error},
     mapping::map_command_row,
     queries::{SELECT_COMMAND_FOR_UPDATE, runtime_command_columns},
 };
@@ -21,7 +21,7 @@ pub(super) async fn insert_pending_postgres(
     store: &crate::DatabaseStore,
     command: AdminRuntimeStoredCommand,
 ) -> Result<AdminRuntimeStoredCommand, ApplicationError> {
-    command.validate().map_err(|error| command_corrupt(error.to_string()))?;
+    command.validate().map_err(|error| command_failed(&error.to_string()))?;
     let candidate_document = serde_json::to_vec(&command.candidate_document)
         .map_err(|_| command_failed("编码 runtime 配置候选文档失败"))?;
     let mut transaction = store
@@ -63,7 +63,7 @@ pub(super) async fn insert_pending_postgres(
          VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, TRUE, $8, $9, $10, $11, '', $12, $13, NULL)",
     )
     .bind(command.command_id.as_uuid())
-    .bind(i16::try_from(command.digest_version).map_err(|_| command_corrupt("digest version 超出 PostgreSQL smallint".to_owned()))?)
+    .bind(i16::try_from(command.digest_version).map_err(|_| command_failed("digest version 超出 PostgreSQL smallint"))?)
     .bind(command.request_hash.as_bytes().as_slice())
     .bind(&command.expected_fingerprint)
     .bind(&command.old_fingerprint)

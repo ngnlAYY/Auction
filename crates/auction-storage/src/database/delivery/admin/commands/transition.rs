@@ -22,6 +22,7 @@ pub(super) async fn apply_delivery_action(
         DeliveryAdminAction::ReconcileFailed => command.failure_code.as_deref(),
         _ => None,
     };
+    // 维护重排次数是跨尝试预算：人工动作替换结果元数据时只保留它，不重置。
     let result = sqlx::query(
         r#"WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
            UPDATE public.deliveries
@@ -36,7 +37,9 @@ pub(super) async fn apply_delivery_action(
                END,
                external_reference = $3,
                failure_code = $4,
-               result_metadata = $5,
+               result_metadata = $5::jsonb || CASE WHEN result_metadata ? 'sweep_retries'
+                   THEN jsonb_build_object('sweep_retries', result_metadata -> 'sweep_retries')
+                   ELSE '{}'::jsonb END,
                fencing_version = fencing_version + 1,
                updated_at = (SELECT at FROM sql_clock)
            WHERE id = $1

@@ -777,6 +777,48 @@ async fn postgres_reminder_settled_outside_overdue_does_not_block_until_overdue_
     }
 }
 
+/// 提醒失败时另有结果未知的取回动作：阻断码与人工核对指针一起取后者。取回的收据证明按“自己的错误码
+/// 加自己的投递”解除阻断，拆成两个动作的值就再也对不上。
+#[tokio::test]
+async fn postgres_failed_reminder_projects_the_pending_manual_action_as_one_pair() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let overdue = seed_overdue(pool, &store, 7_960_032).await;
+    let reminder_delivery = enqueue_reminder_in_flight(pool, &store).await;
+    settle_reminder_delivery(pool, reminder_delivery, "failed").await;
+    let reminder = claim_next(&store).await.expect("应领取到投递已落定的提醒");
+    let unknown =
+        insert_delivery(pool, overdue.recovery_id, DeliveryResult::reminder("manual_reconcile"))
+            .await;
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, delivery_id, last_error_code,
+             completed_at)
+         VALUES (gen_random_uuid(), $1, 'reclaim_equipment_take', 5, 'manual_reconcile', $2,
+                 'recovery_outcome_unknown', now())",
+    )
+    .bind(overdue.recovery_id)
+    .bind(unknown.delivery_id)
+    .run(pool, "写入结果未知的取回动作")
+    .await;
+
+    let outcome = RecoveryWorkStore::observe_action(&store, reminder, Timestamp::now())
+        .await
+        .expect("观察提醒投递");
+    assert_eq!(
+        outcome,
+        RecoveryActionOutcome::Failed { failure_code: "recovery_delivery_failed".to_owned() }
+    );
+    assert_eq!(
+        recovery_state(pool, overdue.recovery_id).await,
+        (
+            "payment_overdue".to_owned(),
+            Some("recovery_outcome_unknown".to_owned()),
+            Some(unknown.delivery_id)
+        )
+    );
+}
+
 #[tokio::test]
 async fn postgres_payment_closes_a_failed_or_unknown_reminder_without_touching_its_delivery() {
     let (_database, store) = support::TestDatabase::runtime().await;

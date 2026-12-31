@@ -346,6 +346,22 @@ async fn postgres_release_name_counts_activated_refund_and_missing_fulfillment()
     assert_eq!(footprint(pool, winner).await, before, "拒绝时无半截写入");
 }
 
+/// 卖方义务按旧名冻结收件人：释放该名字会把货款改投给随后占用它的玩家。
+#[tokio::test]
+async fn postgres_release_name_counts_seller_obligation_frozen_on_old_name() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    paid_sale_winner(pool, 9106).await;
+    let seller = stable_id(SEED, "seller");
+    // 夹具的卖方义务冻结收件人为 "Recovery seller"；匹配不区分大小写。
+    seed_user(pool, seller, "RECOVERY SELLER").await;
+    let before = footprint(pool, seller).await;
+
+    assert_eq!(rejected_detail(&store, pool, seller, 1).await, "结算义务[pending=1] 投递[]");
+    assert_eq!(footprint(pool, seller).await, before, "拒绝时无半截写入");
+}
+
 #[tokio::test]
 async fn postgres_release_name_with_in_transit_delivery_is_rejected() {
     let (database, store) = support::TestDatabase::runtime().await;

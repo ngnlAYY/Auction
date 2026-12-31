@@ -249,7 +249,9 @@ pub(super) fn map_equipment(
     // 原始属性仍归公开投影持有；借用反序列化，避免先复制整棵 JSON 再消费副本。
     let stored = parse_stored_equipment(&attributes)?;
     let type_name = if stored.type_name.is_empty() { category } else { &stored.type_name };
+    // 预览行的种类与分类都允许为空：此时摘要只写等级，不带前导分隔空格。
     let info_summary = match stored.level {
+        Some(level) if type_name.is_empty() => format!("Lv{level}"),
         Some(level) => format!("{type_name} Lv{level}"),
         None => type_name.to_owned(),
     };
@@ -423,4 +425,17 @@ pub(super) fn validate_lot_request(
         return Err(storage_error("公开 lot 拍卖标识无效"));
     }
     request.validate().map_err(storage_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_equipment;
+
+    #[test]
+    fn preview_summary_without_type_or_category_keeps_only_the_level() {
+        let attributes = serde_json::json!({"quality": "Average", "level": 100});
+        let equipment = map_equipment("main", "1", "Fake Staff", "", attributes, false, &[])
+            .expect("缺少种类与分类的预览装备仍可投影");
+        assert_eq!(equipment.info_summary, "Lv100");
+    }
 }

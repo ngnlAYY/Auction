@@ -639,6 +639,16 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
         .await,
         0
     );
+    // Admin 命令造成的履约终结记操作者，不记成 Worker 系统账号。
+    let attributed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE action = 'auction.fulfillment.failed' AND entity_id = $1
+           AND actor_type = 'admin' AND source = 'admin' AND metadata ? 'command_id'",
+    )
+    .bind(inbox.sale.seller_obligation.to_string())
+    .one(pool, "读取留箱结案审计")
+    .await;
+    assert_eq!(attributed, 1);
 
     let solvency = store.report_solvency(86_400).await.expect("偿付报告");
     let main = solvency.worlds.iter().find(|world| world.world == "main").expect("main");

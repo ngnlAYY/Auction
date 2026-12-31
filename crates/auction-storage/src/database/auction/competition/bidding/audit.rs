@@ -72,6 +72,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_proxy_ch
     transaction: &mut PostgresCompetitionTransaction,
     plan: &CompetitionPlan,
     command_id: auction_domain::CommandId,
+    occurred_at: Timestamp,
     request_id: Option<&str>,
 ) -> Result<(), CompetitionTransactionError> {
     for transition in &plan.proxy_transitions {
@@ -85,7 +86,8 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_proxy_ch
             transaction.transaction_mut(),
             AuditRow {
                 id: Uuid::new_v4(),
-                occurred_at: AuditTime::TransactionDefault,
+                // 与竞价事实、转换记录共用锁后命令时刻，审计时间线不能倒挂。
+                occurred_at: AuditTime::At(occurred_at),
                 actor_type: "system",
                 actor_id: "auction-application",
                 action: "proxy_transition",

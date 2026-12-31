@@ -165,14 +165,17 @@ struct ChallengeFacts {
     expires_at: Timestamp,
 }
 
+/// 只返回绑定版本仍是权利当前版本的挑战：版本推进后该码在核验处一律无效，不再外发。
 async fn challenge_facts(
     connection: &mut PgConnection,
     challenge_id: Uuid,
 ) -> Result<Option<ChallengeFacts>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT right_id, right_version, identity_digest, expires_at
-         FROM public.consignment_right_challenges
-         WHERE challenge_id = $1 AND NOT is_virtual",
+         FROM public.consignment_right_challenges AS challenge
+         WHERE challenge_id = $1 AND NOT is_virtual
+           AND right_version = (SELECT max(version) FROM public.consignment_right_states AS s
+                                WHERE s.right_id = challenge.right_id)",
     )
     .bind(challenge_id)
     .fetch_optional(connection)

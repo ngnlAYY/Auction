@@ -307,7 +307,8 @@ pub(super) async fn complete_action_in_transaction(
                      AND "#,
             action_blocks_recovery!("other", "parent"),
             r#"
-                   ORDER BY other.id
+                   -- 仍有人工核对动作时优先投影它：投递指针是人工核对入口。
+                   ORDER BY (other.execution_state = 'manual_reconcile') DESC, other.id
                    LIMIT 1
                ) AS remaining ON TRUE
                WHERE action.id = $5
@@ -329,24 +330,47 @@ pub(super) async fn complete_action_in_transaction(
         // 付款提醒在逾期阶段之外落入失败或人工核对时不改写父记录的阻断码与人工核对指针（动作自身
         // 照常落终态）：此时它不是有效动作，重回逾期时由到期推进重新投影。写成列上的 CASE 而不是
         // 收窄 WHERE，是因为下面以“有返回行”作为父记录投影成功的判据。
-        sqlx::query(
+        // 不变量 6：保留码有各自的解除入口，动作落终态不覆盖它；本动作失败而另有仍阻断的人工核对
+        // 动作时，阻断码与指针一起取那个动作：核对完成后的恢复按同一动作的这对值解除阻断，拆开写
+        // 会让它对不上而一直停住。
+        sqlx::query(concat!(
             r#"UPDATE public.settlement_recoveries AS recovery
                SET blocking_code = CASE
                        WHEN action.kind = 'payment_reminder'
                             AND recovery.stage <> 'payment_overdue'
                            THEN recovery.blocking_code
-                       ELSE $1
+                       WHEN recovery.blocking_code IN ("#,
+            preserved_blocking_codes!(),
+            r#") THEN recovery.blocking_code
+                       ELSE COALESCE(pending.blocking_code, $1)
                    END,
                    manual_reconcile_delivery_id = CASE
                        WHEN action.kind = 'payment_reminder'
                             AND recovery.stage <> 'payment_overdue'
                            THEN recovery.manual_reconcile_delivery_id
                        WHEN $2::boolean THEN action.delivery_id
-                       ELSE NULL
+                       ELSE pending.delivery_id
                    END,
                    state_version = recovery.state_version + 1,
                    updated_at = statement_timestamp()
                FROM public.settlement_recovery_actions AS action
+               LEFT JOIN LATERAL (
+                   SELECT COALESCE(other.last_error_code, 'recovery_delivery_conflict')
+                              AS blocking_code,
+                          other.delivery_id
+                   FROM public.settlement_recovery_actions AS other
+                   INNER JOIN public.settlement_recoveries AS parent
+                       ON parent.id = other.recovery_id
+                   WHERE NOT $2::boolean
+                     AND other.recovery_id = action.recovery_id
+                     AND other.id <> action.id
+                     AND other.execution_state = 'manual_reconcile'
+                     AND "#,
+            action_blocks_recovery!("other", "parent"),
+            r#"
+                   ORDER BY other.id
+                   LIMIT 1
+               ) AS pending ON TRUE
                WHERE action.id = $3
                  AND action.recovery_id = recovery.id
                  AND recovery.stage <> 'completed'
@@ -356,7 +380,7 @@ pub(super) async fn complete_action_in_transaction(
                        ELSE 'failed'
                    END
                RETURNING recovery.state_version"#,
-        )
+        ))
         .bind(terminal.failure_code())
         .bind(terminal.is_manual_reconcile())
         .bind(claim.action_id.as_uuid())

@@ -246,6 +246,10 @@ macro_rules! delivery_completion_gate {
             delivery_mail_disposition_gate!(),
             " AND ",
             crate::database::lot_watch::delivery_watch_gate!($clock),
+            // 出价提醒的冻结收件人改名后同样不得进入 sending：预检退役有行数上限且早于围栏，
+            // 这里必须复核同一谓词（不变量 6）。
+            " AND NOT ",
+            crate::database::lot_watch::delivery_watch_renamed!(),
             " AND ",
             delivery_notice_eligibility_gate!($clock),
             " AND ",

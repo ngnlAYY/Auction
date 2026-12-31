@@ -194,13 +194,22 @@ pub(super) async fn add_mail_auction_intake_inner(
         {
             return Err(failed("MoogleMail 装备写入计划无效"));
         }
+        // 物理身份是 `(world, 规范 EID)`，与强占用和 Admin 录入同一口径：只按原文相等时，
+        // 带前导零的历史行与规范 EID 会各建一份装备与 lot。原文相等的行优先；只命中别名时指纹投影
+        // 为空、按冲突退回，不复用：外发边界拒绝带前导零的编号，复用会拍出无法交付的装备。
         let existing_equipment = sqlx::query(
-            r#"SELECT equipment.id, equipment.name, equipment.category,
-                      equipment.attributes, secret.fingerprint
+            r#"SELECT equipment.id, equipment.name, equipment.category, equipment.attributes,
+                      CASE WHEN equipment.external_equipment_id = $2
+                           THEN secret.fingerprint END AS fingerprint
                FROM public.equipment AS equipment
                LEFT JOIN public.equipment_secrets AS secret
                  ON secret.equipment_id = equipment.id
-               WHERE equipment.world_id = $1 AND equipment.external_equipment_id = $2
+               WHERE equipment.world_id = $1
+                 AND (equipment.external_equipment_id = $2
+                      OR public.consignment_eid_alias(equipment.external_equipment_id)
+                         = public.consignment_eid_alias($2))
+               ORDER BY (equipment.external_equipment_id = $2) DESC, equipment.id
+               LIMIT 1
                FOR UPDATE OF equipment"#,
         )
         .bind(&write.world_id)

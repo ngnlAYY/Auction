@@ -162,7 +162,8 @@ pub(super) async fn record_outcome(
     if command.command_id.as_uuid().is_nil() {
         return Err(ConsignmentError::InvalidCommandId);
     }
-    // 预读卖家只用于取用户锁；案件归属与版本仍由事务内原语在锁后复核。
+    // 预读卖家只用于取用户锁；案件归属与版本仍由事务内原语在锁后复核。查不到案件时只取命令锁：
+    // 不变量 1 要求任何请求先经全局命令账本仲裁，来源不匹配由原语在事务内判定并记为安全回执。
     let seller: Option<Uuid> = sqlx::query_scalar(
         "SELECT seller_user_id FROM public.consignment_loss_cases
          WHERE case_id = $1 AND position_id = $2",
@@ -172,11 +173,9 @@ pub(super) async fn record_outcome(
     .fetch_optional(store.pool())
     .await
     .map_err(|error| WriteError::from(error).into_application())?;
-    let Some(seller_user_id) = seller else {
-        return Err(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
-    };
     // 两个新 ID 在重试之外生成一次；同命令重放由账本返回原回执，不使用它们。
-    let input = (command, (Uuid::new_v4(), Uuid::new_v4()), [seller_user_id]);
+    let sellers: Vec<Uuid> = seller.into_iter().collect();
+    let input = (command, (Uuid::new_v4(), Uuid::new_v4()), sellers);
     let keys =
         LockKeys { command_id: input.0.command_id.as_uuid(), sellers: &input.2, equipment: &[] };
     with_deposit_transaction(store, keys, &[], &input, |(command, ids, sellers), tx| {

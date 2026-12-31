@@ -445,7 +445,7 @@ async fn postgres_deposit_v2_ledger_conflicts_on_every_identity_axis() {
         Err(ConsignmentError::CommandIdConflict),
         "摘要不同必须冲突"
     );
-    assert!(test_deposit_command_exists(&store, command_id).await);
+    assert!(test_deposit_command_exists(&store, command_id).await.expect("读取寄售账本事实"));
     assert_eq!(test_deposit_event_count(&store, command_id).await.expect("事件数"), 1);
     assert_eq!(test_deposit_audit_count(&store, command_id).await.expect("审计数"), 1);
 }

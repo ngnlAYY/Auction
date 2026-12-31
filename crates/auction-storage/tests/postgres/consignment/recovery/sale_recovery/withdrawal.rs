@@ -337,6 +337,14 @@ async fn postgres_sale_withdrawal_generation_dispatches_to_first_write() {
     assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
     assert_eq!(world.position().await, ("in_transit".to_owned(), Some(2), 6));
     assert_eq!(world.count("delivery_send_attempts").await, 1, "恰一次 POST 许可");
+    // 返还寄件在途、没有撤回意愿行：重复撤回是确定拒绝，不写意愿也不造版本。
+    let again = world.deposit.request_withdrawal(withdraw(6, 7, 0x37)).await;
+    assert!(
+        matches!(again, Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))),
+        "{again:?}"
+    );
+    assert_eq!(world.listing().await, ("withdrawal_pending".to_owned(), 7));
+    assert_eq!(world.count("consignment_custody_controls").await, 0);
 }
 
 /// `[ST-P0-3]` Gen-1 已封闭且 Gen-2 已推进至 `in_transit` 时，Gen-1 起写被应用层拒绝（`ActionNotAllowed`），

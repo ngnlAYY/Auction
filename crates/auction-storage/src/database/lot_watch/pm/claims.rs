@@ -19,9 +19,8 @@ pub(super) async fn claim(
     {
         return Err(LotWatchError::Invalid);
     }
-    if request.available_worlds.is_empty() {
-        return Ok(None);
-    }
+    // 没有可用论坛凭据时仍执行下面两条不访问论坛的维护语句（过期 sending 转对账、截止退役）；
+    // 领取按世界筛选，空列表选不出任何行。
     let available_worlds = request
         .available_worlds
         .iter()
@@ -111,7 +110,9 @@ pub(super) async fn claim(
                 reconcile: request.reconcile,
             })
         })
-        .transpose()?;
+        .transpose();
+    // 解码失败也要提交领取：claimed_at 与租约保留下来，不变量不符的行失败关闭（不发送）并排到
+    // 队尾，不能每轮回滚后仍占住队首、挡住其余提醒。
     tx.commit().await.map_err(sql_error)?;
     // 只观测已提交的预检退役，不改变队列结果或重试语义。
     for _ in &retired {
@@ -120,5 +121,5 @@ pub(super) async fn claim(
             auction_application::notification_metrics::NotificationStage::Retired,
         );
     }
-    Ok(result)
+    result
 }

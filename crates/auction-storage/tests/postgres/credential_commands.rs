@@ -4,8 +4,8 @@
 //! （`FOR UPDATE`）会报 42501。同 `command_id` 同请求重放返回原结果，不同请求按命令冲突拒绝。
 //!
 //! 改名守卫：未收口（`sending` / `manual_reconcile`）投递的当前 Send 或 Take 尝试冻结着凭据当前
-//! 版本时改名被拒，版本与标签不变；尝试收口、或只剩冻结在旧版本的行时改名照常成功；启停不受
-//! 守卫影响。冻结身份一律经生产的发送围栏写入。
+//! 版本时改名与同值启停被拒，版本与标签不变；尝试收口、或只剩冻结在旧版本的行时改名照常成功；
+//! 真正改变状态的启停不受守卫影响。冻结身份一律经生产的发送围栏写入。
 
 use std::assert_matches;
 use std::sync::Arc;
@@ -319,7 +319,7 @@ fn assert_guarded(result: Result<i64, ApplicationError>, context: &str) {
 }
 
 /// Send 冻结着凭据当前版本时（sending 与结果未知后的 manual_reconcile）改名被拒且不留任何写入；
-/// 启停不受守卫影响；版本推进后只剩冻结在旧版本的行，改名成功。
+/// 改变状态的启停不受守卫影响；版本推进后只剩冻结在旧版本的行，改名成功。
 #[tokio::test]
 async fn postgres_rename_is_rejected_while_an_unsettled_send_freezes_the_current_version() {
     let (_database, store) = support::TestDatabase::runtime().await;
@@ -334,9 +334,23 @@ async fn postgres_rename_is_rejected_while_an_unsettled_send_freezes_the_current
     assert_eq!(credential_row(pool, credential_id, rejected).await, (1, label.clone(), 0));
     fail_unknown(&store, claim).await;
     assert_guarded(rename(&store, rejected, credential_id, 1).await, "结果未知期间");
-    assert_eq!(credential_row(pool, credential_id, rejected).await, (1, label, 0));
+    assert_eq!(credential_row(pool, credential_id, rejected).await, (1, label.clone(), 0));
 
-    // 启停本来就该让旧尝试失配：不受守卫影响。
+    // 同值启停不改变凭据语义，同样不能推进版本让在途尝试失配。
+    let same_status = Uuid::new_v4();
+    let noop = store
+        .mutate(AdminCredentialMutationWrite {
+            action: AdminCredentialCommandKind::SetStatus,
+            label: None,
+            status: Some(AdminCredentialStatus::Active),
+            ..rename_write(same_status, credential_id, 1, "", 23)
+        })
+        .await
+        .map(|result| result.credential.expect("启停结果含凭据").state_version);
+    assert_guarded(noop, "同值启停");
+    assert_eq!(credential_row(pool, credential_id, same_status).await, (1, label, 0));
+
+    // 真正的启停本来就该让旧尝试失配：不受守卫影响。
     let disabled = store
         .mutate(AdminCredentialMutationWrite {
             action: AdminCredentialCommandKind::SetStatus,

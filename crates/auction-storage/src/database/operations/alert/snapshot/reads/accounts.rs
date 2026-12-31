@@ -110,13 +110,13 @@ pub(super) async fn forum_snapshot(
          )
          SELECT
             (SELECT COUNT(*) FROM failed_sync)::bigint AS sync_failed,
-            COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
-                FROM failed_sync), 0) AS oldest_sync_age,
+            GREATEST(0, COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
+                FROM failed_sync), 0)) AS oldest_sync_age,
             (SELECT COUNT(*) FROM public.lot_watch_pm_deliveries
                 WHERE status = 'manual_reconcile')::bigint AS message_failed,
-            COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
+            GREATEST(0, COALESCE((SELECT EXTRACT(EPOCH FROM ($1::timestamptz - MIN(updated_at)))::bigint
                 FROM public.lot_watch_pm_deliveries
-                WHERE status = 'manual_reconcile'), 0) AS oldest_message_age,
+                WHERE status = 'manual_reconcile'), 0)) AS oldest_message_age,
             (SELECT sync.remote_page_count::bigint
              FROM public.auction_forum_sync AS sync
              JOIN public.auctions AS auction ON auction.id = sync.auction_id
@@ -161,18 +161,20 @@ pub(super) async fn notification_snapshot(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
     now: Timestamp,
 ) -> Result<OperationsAlertNotificationSnapshot, ApplicationError> {
+    // 观察时刻早于各条读取，其间提交的失败行时间可能晚于它；年龄一律钳到 0，负值会让整轮评估
+    // 判为水位不自洽。
     // 结算与运维告警自身不属于“非结算通知”；已处置终态与 delivery 来源共用同一谓词。
     static QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let mut query = String::from(
             "SELECT
                 COUNT(*) FILTER (WHERE d.status = 'failed')::bigint AS failed,
-                COALESCE(EXTRACT(EPOCH FROM
+                GREATEST(0, COALESCE(EXTRACT(EPOCH FROM
                     ($1::timestamptz - MIN(d.created_at) FILTER (WHERE d.status = 'failed'))
-                )::bigint, 0) AS oldest_failed_age,
+                )::bigint, 0)) AS oldest_failed_age,
                 COUNT(*) FILTER (WHERE d.status = 'failed' AND /* postage */)::bigint AS postage,
-                COALESCE(EXTRACT(EPOCH FROM
+                GREATEST(0, COALESCE(EXTRACT(EPOCH FROM
                     ($1::timestamptz - MIN(d.created_at) FILTER (WHERE d.status = 'failed' AND /* postage */))
-                )::bigint, 0) AS oldest_postage_age
+                )::bigint, 0)) AS oldest_postage_age
              FROM public.deliveries d
              WHERE d.origin_kind NOT IN
                  ('settlement', 'settlement_recovery_action',

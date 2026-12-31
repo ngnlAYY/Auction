@@ -23,6 +23,11 @@ pub(super) fn create_database_sql(
             )?;
             sql.push_str(" LOCALE_PROVIDER = builtin BUILTIN_LOCALE = ");
             sql.push_str(&quote_literal(locale));
+            // 不显式给出时会继承 template0 的值，重建后的定义校验在删库之后才失败。
+            sql.push_str(" LC_COLLATE = ");
+            sql.push_str(&quote_literal(&definition.lc_collate));
+            sql.push_str(" LC_CTYPE = ");
+            sql.push_str(&quote_literal(&definition.lc_ctype));
         }
         LocaleProvider::Libc => {
             sql.push_str(" LOCALE_PROVIDER = libc LC_COLLATE = ");
@@ -68,4 +73,28 @@ pub(super) fn validate_database_name(value: &str) -> Result<(), PostgresRebuildE
         return Err(PostgresRebuildError::InvalidDatabaseName);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model::{LocaleProvider, TargetDatabaseDefinition};
+    use super::create_database_sql;
+
+    #[test]
+    fn builtin_provider_keeps_the_target_collation_and_ctype() {
+        let definition = TargetDatabaseDefinition {
+            encoding: "UTF8".to_owned(),
+            locale_provider: LocaleProvider::Builtin,
+            lc_collate: "C".to_owned(),
+            lc_ctype: "C".to_owned(),
+            provider_locale: Some("C.UTF-8".to_owned()),
+            icu_rules: None,
+            tablespace: "pg_default".to_owned(),
+            connection_limit: -1,
+        };
+        let sql = create_database_sql("auction", "owner", &definition).expect("生成建库语句");
+        assert!(sql.contains(
+            " LOCALE_PROVIDER = builtin BUILTIN_LOCALE = 'C.UTF-8' LC_COLLATE = 'C' LC_CTYPE = 'C'"
+        ));
+    }
 }

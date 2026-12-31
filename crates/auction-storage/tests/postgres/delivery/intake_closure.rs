@@ -25,25 +25,27 @@ use crate::support;
 use crate::support::query_ext::{RunExt, scalar};
 
 const MID: &str = "5550001";
+const REJECTED_MID: &str = "5550000";
 
 fn command(operation: MailDeliveryOperation, eid: &str) -> MailDeliveryCommand {
-    let take = operation == MailDeliveryOperation::Take;
+    // 取回与退回只携带装备；模板、结果码与正文只属于通知。
+    let asset_action = operation != MailDeliveryOperation::Send;
     MailDeliveryCommand {
         command_id: CommandId::from_uuid(Uuid::new_v4()),
-        request_hash: RequestHash::new([if take { 0x31 } else { 0x32 }; 32]),
+        request_hash: RequestHash::new([if asset_action { 0x31 } else { 0x32 }; 32]),
         origin: MailDeliveryOrigin::MailIntake,
         origin_id: format!("main:{MID}:{}", operation.as_str()),
         operation,
         world_id: "main".to_owned(),
         external_mail_id: MID.to_owned(),
         recipient: SELLER.to_owned(),
-        template: (!take).then_some(MailNotificationTemplate::AuctionSubmissionReceipt),
-        result_code: (!take).then(|| "accepted".to_owned()),
+        template: (!asset_action).then_some(MailNotificationTemplate::AuctionSubmissionReceipt),
+        result_code: (!asset_action).then(|| "accepted".to_owned()),
         user_key_user_id: None,
         credits: 0,
         cod: 0,
-        attachment_ids: if take { vec![eid.to_owned()] } else { Vec::new() },
-        notification_body: (!take).then(|| "Fixture submission receipt.".to_owned()),
+        attachment_ids: if asset_action { vec![eid.to_owned()] } else { Vec::new() },
+        notification_body: (!asset_action).then(|| "Fixture submission receipt.".to_owned()),
     }
 }
 
@@ -182,10 +184,76 @@ async fn postgres_intake_take_with_receipt_closes_the_asset_conflict_gate() {
     .await;
     assert_eq!(blockers(&service, lot_id).await, conflict, "take 证明不成立仍判冲突");
 
-    // 存量形态：守卫上线前 Admin 判成功的入站 take（其余列与系统成功行相同，引用也精确，
-    // 只有人工结论、没有系统证明）。冲突门不承认人工结论，不得为它放宽（不变量 6：失败关闭）。
     mark_succeeded(admin_pool, take.delivery_id, "take", proof("take")).await;
     assert!(blockers(&service, lot_id).await.is_empty(), "系统证明还原后重新闭合");
+
+    // 更早一次整封拒收的退回：四种拒收决定都按同一证明闭合，其余决定码仍判冲突。
+    let mut rejected = command(MailDeliveryOperation::Return, &eid);
+    rejected.command_id = CommandId::from_uuid(Uuid::new_v4());
+    rejected.request_hash = RequestHash::new([0x34; 32]);
+    rejected.origin_id = format!("main:{REJECTED_MID}:return");
+    rejected.external_mail_id = REJECTED_MID.to_owned();
+    let rejected = service.enqueue(rejected).await.expect("拒收退回入队");
+    sqlx::query(
+        "INSERT INTO public.inbound_mail
+            (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest, received_at,
+             status, decision_code, decision_metadata, processed_at, sender, subject)
+         VALUES ($1, 'mooglemail:main', $2, 'main', 'equipment', $3, $4, 'rejected',
+                 'auction_assets_rejected', $5, $4 + interval '1 minute', $6, 'Auction')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(REJECTED_MID)
+    .bind([0x35_u8; 32].as_slice())
+    .bind(Timestamp::now() - Duration::hours(2))
+    .bind(json!({
+        "attachment_count": 1,
+        "delivery_ids": [rejected.delivery_id.to_string()],
+    }))
+    .bind(SELLER)
+    .run(admin_pool, "写入拒收决定")
+    .await;
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET status = 'succeeded', sending_at = $2, completed_at = $3,
+             external_reference = $4, result_metadata = $5
+         WHERE id = $1",
+    )
+    .bind(rejected.delivery_id)
+    .bind(Timestamp::now() - Duration::minutes(50))
+    .bind(Timestamp::now() - Duration::minutes(40))
+    .bind(format!("mooglemail:main:return:{REJECTED_MID}"))
+    .bind(json!({
+        "proof": "action_removed_or_success_page",
+        "operation": "return",
+        "external_mail_id": REJECTED_MID,
+    }))
+    .run(admin_pool, "置拒收退回成功")
+    .await;
+    for code in [
+        "auction_equipment_rejected",
+        "auction_assets_rejected",
+        "unknown_assets_rejected",
+        "user_assets_rejected",
+        "auction_no_attachments",
+    ] {
+        sqlx::query(
+            "UPDATE public.inbound_mail SET decision_code = $1 WHERE external_mail_id = $2",
+        )
+        .bind(code)
+        .bind(REJECTED_MID)
+        .run(admin_pool, "改写拒收决定码")
+        .await;
+        let expected = if code == "auction_no_attachments" { conflict.clone() } else { Vec::new() };
+        assert_eq!(blockers(&service, lot_id).await, expected, "拒收决定码 {code}");
+    }
+    sqlx::query("UPDATE public.inbound_mail SET decision_code = $1 WHERE external_mail_id = $2")
+        .bind("auction_assets_rejected")
+        .bind(REJECTED_MID)
+        .run(admin_pool, "还原拒收决定码")
+        .await;
+
+    // 存量形态：守卫上线前 Admin 判成功的入站 take（其余列与系统成功行相同，引用也精确，
+    // 只有人工结论、没有系统证明）。冲突门不承认人工结论，不得为它放宽（不变量 6：失败关闭）。
     mark_succeeded(
         admin_pool,
         take.delivery_id,

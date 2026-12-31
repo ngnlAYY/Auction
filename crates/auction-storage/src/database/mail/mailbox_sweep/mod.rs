@@ -272,7 +272,7 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
                 )
                 .await;
             }
-            writes::record_observation(
+            let recorded = writes::record_observation(
                 self.pool(),
                 delivery_id,
                 fencing_version,
@@ -280,8 +280,16 @@ impl MoogleMailboxEvidenceStore for DatabaseStore {
                 observation,
                 None,
             )
-            .await
-            .map(|_| ())
+            .await?;
+            // 迟到记录零行：草稿已丢弃、本 fence 的一次性标记仍在，不重试；只留诊断，不当作已留证。
+            if !recorded {
+                tracing::warn!(
+                    %delivery_id,
+                    fencing_version,
+                    "投递状态或 fence 已变化，草稿丢弃证据未写入"
+                );
+            }
+            Ok(())
         })
     }
 

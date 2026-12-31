@@ -94,6 +94,8 @@ pub(super) fn valid_preflight_retirement_metadata(metadata: &Value) -> bool {
                 | "recipient_renamed"
                 | "season_boundary_passed"
                 | "season_reminder_resolved"
+                | "auction_opened"
+                | "payment_reminder_voided"
         )
     ) || (metadata.get("outcome_unknown").and_then(Value::as_bool) == Some(false)
         && metadata.get("preflight_blocked").and_then(Value::as_bool) == Some(true))

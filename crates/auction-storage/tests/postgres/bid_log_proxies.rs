@@ -565,6 +565,15 @@ async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
     assert_eq!(lowered.plan.proxy_states[0].maximum_amount, good_target);
     let replayed = commands.lower_proxy(lower_cmd).await.expect("重放降额");
     assert_eq!(replayed.plan.proxy_transitions, lowered.plan.proxy_transitions);
+    // 降额审计挂在 lot 上，按 `lot:<id>` 能查到。
+    let audit_entity: String = sqlx::query_scalar(
+        "SELECT entity_type FROM public.audit_records
+         WHERE action = 'lot.proxy_authorization_lowered' AND entity_id = $1",
+    )
+    .bind(lot_id.to_string())
+    .one(pool, "读取降额审计实体")
+    .await;
+    assert_eq!(audit_entity, "lot");
 
     // 3. 竞对普通出价超过 950M 时，持久化代理可由 950M 正常比较并耗尽。
     commands

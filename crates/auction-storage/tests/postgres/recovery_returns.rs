@@ -17,6 +17,9 @@ use auction_application::delivery::{
     DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedExpectation,
     DeliverySendExpectation, DeliveryWorkClaim, DeliveryWorkStore,
 };
+use auction_application::operations::{
+    OperationsAlertCollectionOverdueRead, OperationsAlertSourceReader,
+};
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_domain::RecoveryStage;
 use auction_storage::DatabaseStore;
@@ -1794,4 +1797,22 @@ async fn postgres_advance_due_recovery_writes_audit_records_for_all_transitions(
     .one(pool, "读取 completed 审计")
     .await;
     assert_eq!(completed_audit, 1);
+}
+
+/// 主世界 COD 的系统退件被恢复流程消费后，仍停在 `enqueued` 的原付款履约由恢复流程承担，
+/// 不回落为结算履约积压，也不算等待领取。
+#[tokio::test]
+async fn postgres_consumed_cod_return_is_not_counted_as_fulfillment_backlog() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    insert_reclaimed_cod(pool, 7_400_401, 1).await;
+
+    let snapshot = store
+        .snapshot(Timestamp::now(), OperationsAlertCollectionOverdueRead::Skip)
+        .await
+        .expect("读取告警快照");
+    let fulfillment = snapshot.fulfillment.expect("履约水位");
+    assert_eq!(fulfillment.pending, 0, "恢复流程承担的 COD 不计积压");
+    assert_eq!(fulfillment.awaiting_collection, 0);
+    assert_eq!(fulfillment.oldest_backlog_age_seconds, 0);
 }

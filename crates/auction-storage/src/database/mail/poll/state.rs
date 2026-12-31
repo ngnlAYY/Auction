@@ -33,24 +33,25 @@ pub(crate) async fn ensure(
     .sql_context("初始化 PostgreSQL MoogleMail 轮询状态失败")?;
 
     // 旧配置可能把持久化水位留在很远的未来。启动时只允许把它向当前 cron 收敛；暂停、
-    // 活动 claim 和失败退避仍是权威状态，不能因为进程重启而被跳过。
+    // 活动 claim 和失败退避仍是权威状态，不能因为进程重启而被跳过。时钟回拨后目标值可能早于
+    // 上次轮询时刻，下界取 last_poll_at，否则违反表约束并使启动失败。
     sqlx::query(
         "UPDATE public.mail_poll_state
-         SET next_poll_at = CASE
+         SET next_poll_at = GREATEST(last_poll_at, CASE
                  WHEN consecutive_failures > 0 AND last_failure_at IS NOT NULL
                      THEN GREATEST($3, last_failure_at + ($4 * interval '1 second'))
                  ELSE $3
-             END,
+             END),
              state_version = state_version + 1,
              updated_at = $2
          WHERE mailbox_key = $1
            AND paused = false
            AND (claim_expires_at IS NULL OR claim_expires_at <= $2)
-           AND next_poll_at > CASE
+           AND next_poll_at > GREATEST(last_poll_at, CASE
                  WHEN consecutive_failures > 0 AND last_failure_at IS NOT NULL
                      THEN GREATEST($3, last_failure_at + ($4 * interval '1 second'))
                  ELSE $3
-             END",
+             END)",
     )
     .bind(mailbox_key)
     .bind(now)

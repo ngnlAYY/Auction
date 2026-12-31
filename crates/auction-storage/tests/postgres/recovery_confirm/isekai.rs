@@ -64,6 +64,22 @@ async fn postgres_isekai_cancel_below_the_limit_needs_no_blacklist() {
     assert_eq!(allowed_commands(&store, &sale).await, vec!["cancelled".to_owned()]);
     assert_eq!(store.pending_counts().await.expect("待办计数").recovery_confirmation, 1);
 
+    // 非收回投递产生的证明不可确认，待办也不计。
+    let set_proof_kind =
+        "UPDATE public.settlement_recoveries SET custody_proof_kind = $2 WHERE id = $1";
+    sqlx::query(set_proof_kind)
+        .bind(sale.recovery_id)
+        .bind("manual_note")
+        .run(pool, "改写在库证明种类")
+        .await;
+    assert!(allowed_commands(&store, &sale).await.is_empty());
+    assert_eq!(store.pending_counts().await.expect("待办计数").recovery_confirmation, 0);
+    sqlx::query(set_proof_kind)
+        .bind(sale.recovery_id)
+        .bind("delivery_recovery_take_succeeded")
+        .run(pool, "还原在库证明种类")
+        .await;
+
     let result = store
         .confirm_recovery(confirmation(&sale, RecoveryConfirmationAction::Cancelled))
         .await

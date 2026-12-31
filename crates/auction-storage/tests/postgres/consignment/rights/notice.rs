@@ -146,6 +146,26 @@ async fn postgres_consignment_notice_outbox_holds_no_plaintext_code() {
     assert_eq!(opened.as_bytes(), code.as_bytes());
 }
 
+#[tokio::test]
+async fn postgres_consignment_notice_suppresses_a_challenge_bound_to_a_superseded_version() {
+    let rig = Rig::new().await;
+    issue(&rig).await;
+    // 权利版本在派发前推进：旧码在核验处一律无效，只记 suppressed，不外发。
+    sqlx::query(
+        "INSERT INTO public.consignment_right_states (right_id, version, state, allowed_actions, occurred_at)
+         SELECT right_id, 2, 'active', ARRAY['claim_payment'], now() FROM public.consignment_rights
+         WHERE kind = 'claim_payment'",
+    )
+    .run(&rig.pool, "推进权利版本")
+    .await;
+    assert!(rig.notice_store().claim_next(LEASE).await.expect("领取").is_none());
+    assert_eq!(
+        rig.count("SELECT count(*) FROM public.consignment_right_notice_results WHERE result = 'suppressed'")
+            .await,
+        1
+    );
+}
+
 /// `[ST-P1-16]`：已有前任持有人未完成/未释放时，挑战过期重领必须落 `'unknown'` 转人工对账，
 /// 禁止误写成 `'suppressed'`；相反，从未被领走过的过期通知才可安全抑制为 `'suppressed'`。
 #[tokio::test]

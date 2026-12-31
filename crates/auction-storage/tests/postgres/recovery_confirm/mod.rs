@@ -430,6 +430,59 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
     assert_eq!(blocking_after.as_deref(), Some("send_unattributed"), "非动作阻断码不得被抹掉");
     assert_eq!(next_after, Some(future_retry), "非动作重试时间不得被清空");
 
+    // 动作转人工核对同样不覆盖保留码：它有自己的解除入口。
+    let mismatched = insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world: "main",
+            sequence: 7_500_103,
+            cod_return_count: 3,
+            cod_return_limit: 3,
+            blacklist_satisfied: false,
+        },
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, state_version, reason,
+             created_at, updated_at)
+         VALUES ($1, $2, 'buyer_blacklist', 2, 'pending', 1, 'COD returned repeatedly',
+                 clock_timestamp(), clock_timestamp())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(mismatched.recovery_id)
+    .run(pool, "写入待转人工的 action")
+    .await;
+    let claim_now = Timestamp::now();
+    let claim_manual = RecoveryWorkStore::claim_due_action(
+        &store,
+        "action-resolution-test".to_owned(),
+        claim_now,
+        claim_now + Duration::minutes(2),
+    )
+    .await
+    .expect("领取 action")
+    .expect("应领取到 buyer_blacklist");
+    sqlx::query(
+        "UPDATE public.settlement_recoveries SET blocking_code = 'evidence_mismatch' WHERE id = $1",
+    )
+    .bind(mismatched.recovery_id)
+    .run(pool, "设置保留阻断码")
+    .await;
+    RecoveryWorkStore::mark_action_manual_reconcile(
+        &store,
+        claim_manual,
+        "recovery_outcome_unknown".to_owned(),
+    )
+    .await
+    .expect("动作转人工核对应成功");
+    let blocking: Option<String> =
+        sqlx::query_scalar("SELECT blocking_code FROM public.settlement_recoveries WHERE id = $1")
+            .bind(mismatched.recovery_id)
+            .one(pool, "读取保留阻断码")
+            .await;
+    assert_eq!(blocking.as_deref(), Some("evidence_mismatch"), "保留码不得被动作失败覆盖");
+
     // 2) recovery 已 completed / resolution 非空时，完成 action 必须失败关闭。
     let completed = insert_reclaiming_sale(
         pool,

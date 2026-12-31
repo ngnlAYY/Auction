@@ -67,7 +67,11 @@ pub fn cursor_query_sql() -> &'static str {
             l.effective_end_at AS closed_at
          ",
         price_history_scope_sql!(),
-        "AND (
+        // 冗余上界：给索引一个可定位的起点，使深游标页不必从最新一端扫起；精确边界仍由下方
+        // 键集条件判定。
+        "AND l.effective_end_at
+                <= CASE WHEN $9::boolean THEN $10 ELSE 'infinity'::timestamptz END
+         AND (
                 NOT $9::boolean
                 OR l.effective_end_at < $10
                 OR (

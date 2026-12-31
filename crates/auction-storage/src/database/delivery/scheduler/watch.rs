@@ -296,6 +296,9 @@ async fn record_retirement(
 
 /// lot 已结束或错过有效截止的待定提醒随资格失效退役；
 /// 仍可能有可用慢速代理反击的待定行保持 pending，等竞价事务收口。
+///
+/// 不变量：退役按锁后的有效截止判定。lot 行取共享锁并跳过竞价事务正持有的行，截止前到达、
+/// 正在续期的出价不会让提醒按旧快照退役；每轮有界，剩余行留到下一轮。
 async fn retire_pending(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     now: Timestamp,
@@ -304,16 +307,26 @@ async fn retire_pending(
     >,
 ) -> Result<(), auction_application::core::RepositoryError> {
     let rows = sqlx::query(
-        "UPDATE public.lot_watch_pending_notifications AS pending
+        "WITH retired AS (
+             SELECT pending.id
+             FROM public.lot_watch_pending_notifications AS pending
+             JOIN public.lots AS lot ON lot.id = pending.lot_id
+             JOIN public.auctions AS auction ON auction.id = lot.auction_id
+             WHERE pending.status = 'pending'
+               AND (
+                   auction.status NOT IN ('live', 'final')
+                   OR lot.effective_end_at IS NULL
+                   OR lot.effective_end_at <= $1
+               )
+             ORDER BY pending.created_at, pending.id
+             LIMIT 100
+             FOR UPDATE OF pending SKIP LOCKED
+             FOR SHARE OF lot SKIP LOCKED
+         )
+         UPDATE public.lot_watch_pending_notifications AS pending
          SET status = 'retired', resolution_reason = 'lot_closed', resolved_at = $1
-         FROM public.lots AS lot, public.auctions AS auction
-         WHERE pending.lot_id = lot.id AND auction.id = lot.auction_id
-           AND pending.status = 'pending'
-           AND (
-               auction.status NOT IN ('live', 'final')
-               OR lot.effective_end_at IS NULL
-               OR lot.effective_end_at <= $1
-           )
+         FROM retired
+         WHERE pending.id = retired.id
          RETURNING pending.user_id, pending.lot_id, pending.leadership_cycle",
     )
     .bind(now)

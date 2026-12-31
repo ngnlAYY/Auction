@@ -11,7 +11,7 @@ use auction_application::admin::{
     AdminLotListRequest, AdminLotReader, AdminUpdateAuctionScheduleCommand,
 };
 use auction_application::auction::AuctionPolicyTemplate;
-use auction_application::core::RequestHash;
+use auction_application::core::{ApplicationError, CompetitionTransactionError, RequestHash};
 use auction_application::realtime::{PublicRealtimeReader, PublicRealtimeRequest};
 use auction_domain::{AuctionId, CommandId};
 use auction_time::{Duration, Timestamp};
@@ -135,4 +135,32 @@ async fn postgres_admin_auction_snapshot_matches_across_schedule_and_lists() {
     let expected = serde_json::to_value(&scheduled.auction).expect("序列化排期快照");
     assert_eq!(serde_json::to_value(&entry.auction).expect("序列化列表快照"), expected);
     assert_eq!(serde_json::to_value(&lots.auction).expect("序列化 lot 页快照"), expected);
+
+    // 场次还在、active 轮次没有了：报状态错误而不是“场次不存在”。
+    sqlx::query(
+        "UPDATE public.scheduled_rounds SET status = 'missed', auction_id = NULL
+         WHERE auction_id = $1",
+    )
+    .bind(auction_id.as_uuid())
+    .execute(store.postgres_pool())
+    .await
+    .expect("轮次置为 missed");
+    let error = schedule
+        .update_schedule(AdminUpdateAuctionScheduleCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v4()),
+            auction_id,
+            preview_scheduled_at: base + Duration::hours(2),
+            scheduled_open_at: base + Duration::hours(4),
+            scheduled_end_at: base + Duration::days(1) + Duration::hours(3),
+            expected_state_version: scheduled.auction.state_version,
+            actor_id: "admin".to_owned(),
+            request_id: None,
+            request_hash: RequestHash::new([3; 32]),
+        })
+        .await
+        .expect_err("没有 active 轮次时拒绝改期");
+    assert!(matches!(
+        error,
+        ApplicationError::CompetitionTransaction(CompetitionTransactionError::InvalidState)
+    ));
 }
