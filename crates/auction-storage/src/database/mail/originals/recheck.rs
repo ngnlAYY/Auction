@@ -6,17 +6,19 @@ use auction_application::consignment::{
 };
 use auction_application::mail::{
     DispositionReconcileReason, DispositionRetryReason, QuarantineMailLocator,
-    QuarantineRecheckClaim, QuarantineRecheckStore,
+    QuarantineRecheckClaim, QuarantineRecheckStore, RecheckEquipmentEvidence,
 };
 use auction_application::settlement::{
     INTERNAL_EVIDENCE_PROTOCOL, MailAccountEvidenceBinding, MailRuntimeBinding,
 };
-use auction_domain::consignment::OriginalMailKey;
+use auction_domain::consignment::{ListingState, OriginalMailKey};
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{parse_world, pre_read_quarantine_key};
+use super::observations::StoredObservation;
+use super::quarantine::{seller_by_name, token_digest_from_db};
 use super::{invariant_decoding, replay_accepted, unavailable_decoding};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
@@ -279,6 +281,9 @@ async fn claim_recheck(
     {
         return Err(ConsignmentError::Unavailable);
     }
+    let equipment_evidence = recheck_equipment_evidence(&mut tx, &observation, claimed_at)
+        .await
+        .map_err(WriteError::into_application)?;
     tx.commit().await.map_err(storage)?;
     Ok(Some(QuarantineRecheckClaim {
         work_id,
@@ -301,6 +306,7 @@ async fn claim_recheck(
         },
         previous_observation_id: observation.observation_id,
         previous_binding: Some(binding),
+        equipment_evidence,
         claim_token,
         attempt_count: u32::try_from(next_attempt)
             .map_err(unavailable_decoding("consignment_recheck_attempt"))?,
@@ -308,6 +314,53 @@ async fn claim_recheck(
             .map_err(unavailable_decoding("consignment_recheck_fence"))?,
         lease_until,
     }))
+}
+
+/// 判定本次重检要不要逐件读装备页。
+///
+/// 预约口径与解除为接受的匹配一致：发件人对应的卖家逐件持有有效预约，且正文预约码与之一一对应。
+/// 这里不加锁，只用来避免白读；能否接受仍由解除事务在锁内判定。
+async fn recheck_equipment_evidence(
+    connection: &mut PgConnection,
+    observation: &StoredObservation,
+    now: Timestamp,
+) -> Result<RecheckEquipmentEvidence, WriteError> {
+    let items = &observation.items;
+    if !items.is_empty() && items.iter().all(|item| item.tradeable && item.protected_ref.is_some())
+    {
+        return Ok(RecheckEquipmentEvidence::Held);
+    }
+    let Some(codes) = observation.body_codes.as_ref() else {
+        return Ok(RecheckEquipmentEvidence::Irrelevant);
+    };
+    let Some(seller) = seller_by_name(connection, observation.sender.as_deref()).await? else {
+        return Ok(RecheckEquipmentEvidence::Irrelevant);
+    };
+    let canonical_eids: Vec<String> =
+        items.iter().filter_map(|item| item.canonical_eid.clone()).collect();
+    let digests: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT r.token_digest
+         FROM public.consignment_deposit_reservations AS r
+         JOIN public.consignment_listings AS l ON l.id = r.listing_id
+         WHERE r.world_id = $1 AND r.canonical_eid = ANY($2) AND r.seller_user_id = $3
+           AND r.state = 'active' AND r.expires_at > $4 AND l.state = $5",
+    )
+    .bind(observation.world.as_str())
+    .bind(&canonical_eids)
+    .bind(seller.as_uuid())
+    .bind(now)
+    .bind(ListingState::AwaitingDeposit.as_str())
+    .fetch_all(connection)
+    .await?;
+    let digests = digests
+        .iter()
+        .map(|digest| token_digest_from_db(digest))
+        .collect::<Result<Vec<_>, WriteError>>()?;
+    Ok(if digests.len() == items.len() && codes.matches_exactly(digests) {
+        RecheckEquipmentEvidence::Missing
+    } else {
+        RecheckEquipmentEvidence::Irrelevant
+    })
 }
 
 async fn check_recheck(

@@ -461,6 +461,7 @@ mod tests {
                     season_window_id: None,
                     consignment_rts: None,
                     legacy_disposition: false,
+                    history_ok_ordinals: Vec::new(),
                 })
             })
         }

@@ -144,6 +144,7 @@ async fn poll_rts(
                 read_failure: false,
                 existing_decision: preflight.existing_decision,
                 now: preflight.now,
+                equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
             },
             forged.or(located),
         )
@@ -182,6 +183,7 @@ async fn poll_rts(
         polled_at: now,
         next_poll_at: now + Duration::hours(1),
         cursor_mid: mid,
+        envelopes: Vec::new(),
     };
     (located, store.decide_envelope_in_poll(write).await.expect("poll 同事务决定"))
 }

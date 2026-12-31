@@ -16,9 +16,12 @@ pub use maintenance::{
     DispositionWorkClaim, DispositionWorkStore, MailboxMaintenanceReport,
     MailboxMaintenanceService, PreparedDisposition, QuarantineMailLocator, QuarantineRecheckClaim,
     QuarantineRecheckReadError, QuarantineRecheckReader, QuarantineRecheckRound,
-    QuarantineRecheckService, QuarantineRecheckStore, QuarantineReobservation, ReturnTakeClaim,
-    ReturnTakeFailureRoute, ReturnTakeLease, ReturnTakeWorkStore, SignedConsignmentProof,
-    return_take_retry_at, route_return_take_failure,
+    QuarantineRecheckService, QuarantineRecheckStore, QuarantineReobservation,
+    RecheckEquipmentEvidence, ReturnTakeClaim, ReturnTakeFailureRoute, ReturnTakeLease,
+    ReturnTakeWorkStore, SignedConsignmentProof, return_take_retry_at, route_return_take_failure,
+};
+pub use processing::{
+    ConsignmentEvidenceCollector, ConsignmentEvidenceOutcome, ReobservedAttachments,
 };
 pub use processing::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,

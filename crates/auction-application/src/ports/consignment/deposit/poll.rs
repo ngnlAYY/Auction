@@ -1,6 +1,6 @@
 //! 寄售 poll 的锁外预读、同事务决定与前缀提交端口。
 //!
-//! 本端口只承接已经由适配器认证并绑定会话的观察；正文、装备 key、预约码与 Cookie 不进入
+//! 本端口只承接已经由适配器认证并绑定会话的观察；正文、明文装备 key、预约码与 Cookie 不进入
 //! 任何字段。首次决定、观察、命令回执、待读前缀与轮询游标必须由同一顶层事务提交。
 
 use auction_domain::CommandId;
@@ -15,7 +15,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::consignment::errors::ConsignmentFuture;
-use crate::ports::consignment::{DecideEnvelopeCommand, EnvelopeReceipt};
+use crate::ports::consignment::{DecideEnvelopeCommand, EnvelopeReceipt, SealedMailEvidence};
 use crate::ports::core::ApplicationFuture;
 use crate::ports::mail::MailPollClaim;
 
@@ -43,6 +43,8 @@ pub struct EnvelopePreflight {
     pub consignment_rts: Option<TrustedConsignmentRts>,
     /// 旧入站路径已为该原信写入领取或退回意图：寄售不得再为同一封信作第二个资产决定。
     pub legacy_disposition: bool,
+    /// 按当前快照交接链历史通过的附件序号；只用于拟定，锁内照样重算。
+    pub history_ok_ordinals: Vec<u32>,
 }
 
 /// 系统 RTS 的寄售来源定位线索：主题证明的原义务与正文末行的派发引用原文。
@@ -102,6 +104,8 @@ pub struct PollEnvelopeWrite {
     pub next_poll_at: Timestamp,
     /// 本次要推进到的邮件 MID。
     pub cursor_mid: String,
+    /// 随首次观察同事务写入的装备凭证信封；逐件 `protected_ref` 指向它们。
+    pub envelopes: Vec<SealedMailEvidence>,
 }
 
 /// 寄售 poll 的存储端口。

@@ -21,6 +21,9 @@ pub use envelope::{
     ReturnManifest, SenderIdentity, SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope,
     decide_envelope_with_origin, valid_observation_text,
 };
+pub use envelope::{
+    EquipmentEvidence, MAX_ACCEPTED_ITEMS, equipment_evidence_readable, equipment_evidence_required,
+};
 pub use errors::DepositError;
 pub use listing_decision::{
     ListingDecision, ListingDecisionFacts, WithdrawalIntentOutcome, decide_listing_after_custody,

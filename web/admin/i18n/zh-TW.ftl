@@ -2198,7 +2198,7 @@ consignment-credential-unavailable = 裝備讀取憑據暫時無法使用
 # 一口价挂单 · 关闭原因
 consignment-auction-lot-created = 裝備已進入拍賣；確認取回後可重新登記。
 consignment-seller-ineligible = 賣家目前不具備掛單資格
-consignment-service-disabled = 服務停用，登記已關閉
+consignment-service-disabled = 因服務停用而中止
 consignment-seller-cancelled = 賣家已取消掛單
 consignment-admin-delisted = 管理員已下架
 consignment-lookup-deadline = 解析期限已到

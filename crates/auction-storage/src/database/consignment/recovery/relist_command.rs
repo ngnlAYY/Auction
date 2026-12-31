@@ -1,4 +1,5 @@
-//! 手动重列：把已止售、Sale 已封闭且原件在库的件重新上架为新销售代（g+1）。
+//! 手动重列：把原件在库、上代 Sale 已封闭或尚未成交的下架件重新上架为新销售代（g+1）；新代冻结当前
+//! 服务代次与卖家拉黑历史。
 //!
 //! 保护不变量 1、2、3、6：命令经全局账本仲裁（同 ID 同请求返回原回执）；在同一实物 session 锁与
 //! Serializable 事务内核对挂单版本、卖家资格、额度、季界、服务代次、运营止售与旧 Sale 的封闭事实，交
@@ -42,8 +43,8 @@ use crate::database::consignment::deposit::outcome::{
     DEPOSIT_REJECTION_CODE, DepositStep, reject, replay,
 };
 use crate::database::consignment::deposit::primitives::{
-    active_hold, database_now, frozen_season_window, lock_listing, quota_available, season_state,
-    service_control, transition,
+    active_hold, active_withdrawal_intent, database_now, frozen_season_window, lock_listing,
+    quota_available, season_state, service_control, transition,
 };
 use crate::database::consignment::deposit::replay::replay_relist;
 use crate::database::consignment::deposit::repository::DepositRepository;
@@ -202,15 +203,13 @@ const fn business_rejection(error: &DepositError) -> DepositBusinessRejection {
 struct RelistSubject {
     listing_id: Uuid,
     listing_state: ListingState,
-    service_epoch: i64,
-    blacklist_count_at_register: i64,
 }
 
 /// 写端与读侧共用的手动重列判定事实。
 struct ManualRelist {
     facts: RelistFacts,
-    /// 当前代是已封闭、原件在库的 Sale 时给出（代序号，Sale 合同 ID）；其余为空。
-    sealed: Option<(u64, Uuid)>,
+    /// 可再售的当前代：代序号，以及它是已封闭 Sale 时的合同 ID（回库要引用）；其余为空。
+    source: Option<(u64, Option<Uuid>)>,
     /// 存在未解除的运营止售；写端据此给出 `operations_hold` 拒绝码。
     hold: bool,
 }
@@ -218,7 +217,7 @@ struct ManualRelist {
 impl ManualRelist {
     /// 写端会接受这次手动重列：有可再售的上代，且领域判定为重列。
     fn allowed(&self) -> bool {
-        self.sealed.is_some() && matches!(decide_relist(&self.facts), RelistDecision::Relist { .. })
+        self.source.is_some() && matches!(decide_relist(&self.facts), RelistDecision::Relist { .. })
     }
 }
 
@@ -243,8 +242,8 @@ async fn assess_manual_relist(
     let window = frozen_season_window(connection, position.season_window_id).await?;
     let season = season_state(world, window.as_ref(), now);
     let generation = current_generation(connection, position).await?;
-    // 只有当前代是已封闭、原件在库的 Sale 才有“再售资格”；其余没有处置依据，一律禁止。
-    let (relist, sealed) = match generation {
+    // 当前代是已封闭、原件在库的 Sale，或还没有成交且原件在库、卖家未要求取回，才可再售。
+    let (relist, source) = match generation {
         CurrentGeneration::SaleSealed { generation, predecessor_proof } => {
             let closure_kind: String = sqlx::query_scalar(
                 "SELECT closure_kind FROM public.consignment_sale_closures WHERE contract_id = $1",
@@ -257,11 +256,20 @@ async fn assess_manual_relist(
                 "cancelled_unpaid" => RelistEligibility::ManualOrAuto,
                 _ => RelistEligibility::ManualOnly,
             };
-            (eligibility, Some((generation, predecessor_proof)))
+            (eligibility, Some((generation, Some(predecessor_proof))))
         }
-        CurrentGeneration::Unsold | CurrentGeneration::SaleOpen => {
-            (RelistEligibility::Forbidden, None)
-        }
+        CurrentGeneration::Unsold => match position.generation {
+            Some(generation)
+                if position.state == PositionState::InCustody
+                    && active_withdrawal_intent(connection, position.position_id)
+                        .await?
+                        .is_none() =>
+            {
+                (RelistEligibility::ManualOnly, Some((generation, None)))
+            }
+            _ => (RelistEligibility::Forbidden, None),
+        },
+        CurrentGeneration::SaleOpen => (RelistEligibility::Forbidden, None),
     };
     let held_reason: Option<String> =
         sqlx::query_scalar("SELECT reason_code FROM public.consignment_listings WHERE id = $1")
@@ -271,11 +279,8 @@ async fn assess_manual_relist(
     let held_reason = held_reason.as_deref().map(HeldOffMarketReason::parse).transpose()?;
     let unknown_dispatch = unknown_dispatch_open(connection, position.position_id).await?;
     let hold = active_hold(connection, position.position_id).await?.is_some();
-    let seller_eligible = seller.is_some_and(|seller| {
-        seller.active
-            && !seller.active_blacklist
-            && seller.blacklist_count == subject.blacklist_count_at_register
-    });
+    // 新代冻结卖家当前拉黑历史，解禁后的卖家不因旧基线被拒。
+    let seller_eligible = seller.is_some_and(|seller| seller.active && !seller.active_blacklist);
     let control = service_control(connection).await?;
     let quota = quota_available(
         connection,
@@ -293,15 +298,14 @@ async fn assess_manual_relist(
         quota_available: quota,
         service_enabled: control.as_ref().is_some_and(|control| control.admitting),
         season_state: season,
-        original_in_custody: sealed.is_some(),
-        predecessor_closed: sealed.is_some(),
+        original_in_custody: source.is_some(),
+        predecessor_closed: source.is_some(),
         unknown_dispatch_open: unknown_dispatch,
-        epoch_current: control
-            .as_ref()
-            .is_some_and(|control| control.enabled_epoch == subject.service_epoch),
+        // 重列代冻结当前代次，旧代次不阻止手动重列；停用期间由 `service_enabled` 拒绝。
+        epoch_current: true,
         mode: RelistMode::Manual,
     };
-    Ok(ManualRelist { facts, sealed, hold })
+    Ok(ManualRelist { facts, source, hold })
 }
 
 /// 不取锁读取卖家资格：与锁定读 `lock_seller_eligibility` 同一组 `listing_sql!` 片段，只少行锁子句。
@@ -340,8 +344,7 @@ pub(crate) async fn owned_relist_allowed(
     now: Timestamp,
 ) -> Result<bool, WriteError> {
     let row = sqlx::query(
-        "SELECT state, service_epoch, blacklist_count_at_register
-         FROM public.consignment_listings WHERE id = $1 AND seller_user_id = $2",
+        "SELECT state FROM public.consignment_listings WHERE id = $1 AND seller_user_id = $2",
     )
     .bind(listing_id)
     .bind(seller_user_id.as_uuid())
@@ -349,12 +352,8 @@ pub(crate) async fn owned_relist_allowed(
     .await?;
     let Some(row) = row else { return Ok(false) };
     let state: &str = row.try_get("state")?;
-    let subject = RelistSubject {
-        listing_id,
-        listing_state: state.parse().map_err(invalid_projection)?,
-        service_epoch: row.try_get("service_epoch")?,
-        blacklist_count_at_register: row.try_get("blacklist_count_at_register")?,
-    };
+    let subject =
+        RelistSubject { listing_id, listing_state: state.parse().map_err(invalid_projection)? };
     // 不在库下架的件领域判定必拒；提前返回只省去其余读取，不是另一条判据。
     if subject.listing_state != ListingState::HeldOffMarket {
         return Ok(false);
@@ -399,12 +398,8 @@ async fn relist_stage(
     let seller =
         lock_seller_eligibility(writer.connection(), UserId::from_uuid(position.seller_user_id))
             .await?;
-    let subject = RelistSubject {
-        listing_id: current.listing_id,
-        listing_state: current.snapshot.state,
-        service_epoch: current.service_epoch,
-        blacklist_count_at_register: current.blacklist_count_at_register,
-    };
+    let subject =
+        RelistSubject { listing_id: current.listing_id, listing_state: current.snapshot.state };
     let assessed = assess_manual_relist(
         writer.connection(),
         &subject,
@@ -414,7 +409,7 @@ async fn relist_stage(
         now,
     )
     .await?;
-    let Some((predecessor, sale_contract_id)) = assessed.sealed else {
+    let Some((predecessor, sale_contract_id)) = assessed.source else {
         return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
     };
     match decide_relist(&assessed.facts) {
@@ -434,7 +429,7 @@ async fn relist_stage(
     }
     let command_id = writer.command_id();
     let mut version = position.version;
-    if position.state == PositionState::Committed {
+    if let (PositionState::Committed, Some(sale_contract_id)) = (position.state, sale_contract_id) {
         version = recall_to_custody(
             writer.connection(),
             &position,

@@ -10,19 +10,17 @@ use auction_application::consignment::{
     EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore, PollEnvelopeWrite,
 };
 use auction_application::core::ApplicationFuture;
-use auction_application::mail::advance_mail_poll_cursor;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeObservation, ReservationBinding,
 };
 use auction_domain::{UserId, World};
-use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::SqlContext;
-use crate::database::backend::{is_serialization_conflict, observed_serialization_conflict};
+use crate::database::backend::observed_serialization_conflict;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
@@ -30,43 +28,18 @@ use crate::database::consignment::commands::ledger::{
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::outcome::{DepositStep, MAIL_REJECTION_CODE, replay};
+use crate::database::consignment::deposit::poll_prefix::{PrefixClaim, advance_prefix_in_tx};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::mail::delivery::disposition::intake_disposition_scheduled;
+use crate::database::mail::originals::envelopes::insert_evidence_envelopes;
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations;
 use crate::database::mail::originals::quarantine::{
-    decide_envelope_in_tx, reservation_binding, seller_by_name,
+    decide_envelope_in_tx, listing_history_ok, reservation_binding, seller_by_name,
 };
 use crate::database::mail::originals::replay_accepted;
 use crate::database::mail::originals::rts_intake::{envelope_lock_set, locate_consignment_rts};
 use crate::database::mail::poll::complete_prefix;
-
-/// 当前轮询租约与前缀的冻结身份。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PrefixClaim<'a> {
-    pub(crate) mailbox_key: &'a str,
-    pub(crate) claim_token: Uuid,
-    pub(crate) claim_owner: &'a str,
-    pub(crate) state_version: i64,
-    /// 领取时的游标；必须与锁内现值相等。
-    pub(crate) expected_cursor: Option<&'a str>,
-    /// 本次要推进到的最后完成项。
-    pub(crate) next_cursor: &'a str,
-    pub(crate) polled_at: Timestamp,
-    pub(crate) next_poll_at: Timestamp,
-}
-
-fn cas_decode(error: sqlx::Error) -> WriteError {
-    if is_serialization_conflict(&error) {
-        return WriteError::RetryConflict;
-    }
-    crate::database::log_discarded_sql_error(
-        &error,
-        "mail_poll_cas",
-        "MoogleMail 前缀 CAS 读取失败",
-    );
-    ConsignmentError::Unavailable.into()
-}
 
 /// 预读失败一律失败关闭；日志只保留数据库安全错误，不输出邮件内容。
 fn preflight_unavailable(error: sqlx::Error) -> ConsignmentError {
@@ -85,96 +58,6 @@ fn prefix_unavailable(error: sqlx::Error) -> WriteError {
         "MoogleMail 待读前缀删除失败",
     );
     ConsignmentError::Unavailable.into()
-}
-
-/// 在同一事务内推进 Inbox 前缀并释放本轮租约。
-///
-/// 不变量 3、5：只有租约、版本与锁内游标全部匹配时才写入；游标只前进。系统退件沿用原邮件的
-/// MID，完成项的 MID 可能不大于游标：这时游标保持不变，其余字段照常写入并释放租约，否则游标
-/// 之后已入站的邮件下一轮会重新进入窗口。
-pub(crate) async fn advance_prefix_in_tx(
-    connection: &mut PgConnection,
-    claim: &PrefixClaim<'_>,
-) -> Result<(), WriteError> {
-    if claim.next_cursor.is_empty() || claim.next_cursor != claim.next_cursor.trim() {
-        return Err(ConsignmentError::Unavailable.into());
-    }
-    let cursor = advance_mail_poll_cursor(claim.expected_cursor, Some(claim.next_cursor))
-        .unwrap_or(claim.next_cursor);
-    let updated = sqlx::query(
-        "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
-         UPDATE public.mail_poll_state
-         SET cursor_value = $5,
-             last_poll_at = GREATEST(last_poll_at, $6),
-             next_poll_at = GREATEST(GREATEST(last_poll_at, $6), $7),
-             consecutive_failures = 0,
-             claim_token = NULL,
-             claim_owner = NULL,
-             claim_expires_at = NULL,
-             last_failure_code = NULL,
-             last_failure_detail = NULL,
-             last_failure_at = NULL,
-             state_version = state_version + 1,
-             updated_at = $6
-         WHERE mailbox_key = $1
-           AND claim_token = $2
-           AND claim_owner = $3
-           AND state_version = $4
-           AND claim_expires_at > (SELECT at FROM sql_clock)
-           AND cursor_value IS NOT DISTINCT FROM $8
-           AND (
-               $8 IS NULL
-               OR $5 = $8
-               OR (
-                   $5 COLLATE \"C\" ~ '^[1-9][0-9]*$'
-                   AND $8 COLLATE \"C\" ~ '^[1-9][0-9]*$'
-                   AND $5::numeric > $8::numeric
-               )
-               OR (
-                   NOT ($5 COLLATE \"C\" ~ '^[1-9][0-9]*$' AND $8 COLLATE \"C\" ~ '^[1-9][0-9]*$')
-                   AND $5 COLLATE \"C\" > $8 COLLATE \"C\"
-               )
-           )
-         RETURNING state_version",
-    )
-    .bind(claim.mailbox_key)
-    .bind(claim.claim_token)
-    .bind(claim.claim_owner)
-    .bind(claim.state_version)
-    .bind(cursor)
-    .bind(claim.polled_at)
-    .bind(claim.next_poll_at)
-    .bind(claim.expected_cursor)
-    .fetch_optional(&mut *connection)
-    .await
-    .map_err(cas_decode)?;
-    if updated.is_some() {
-        return Ok(());
-    }
-    let row = sqlx::query(
-        "SELECT claim_token, claim_owner, state_version,
-                COALESCE(claim_expires_at > clock_timestamp(), false) AS lease_active
-         FROM public.mail_poll_state WHERE mailbox_key = $1",
-    )
-    .bind(claim.mailbox_key)
-    .fetch_optional(&mut *connection)
-    .await
-    .map_err(cas_decode)?;
-    let Some(row) = row else {
-        return Err(ConsignmentError::LeaseLost.into());
-    };
-    let token: Option<Uuid> = sqlx::Row::try_get(&row, "claim_token").map_err(cas_decode)?;
-    let owner: Option<String> = sqlx::Row::try_get(&row, "claim_owner").map_err(cas_decode)?;
-    let version: i64 = sqlx::Row::try_get(&row, "state_version").map_err(cas_decode)?;
-    let lease_active: bool = sqlx::Row::try_get(&row, "lease_active").map_err(cas_decode)?;
-    if token != Some(claim.claim_token)
-        || owner.as_deref() != Some(claim.claim_owner)
-        || version != claim.state_version
-        || !lease_active
-    {
-        return Err(ConsignmentError::LeaseLost.into());
-    }
-    Err(ConsignmentError::Unavailable.into())
 }
 
 impl MailReadinessGate for DatabaseStore {
@@ -319,6 +202,15 @@ impl PollEnvelopeStore for DatabaseStore {
             )
             .await
             .map_err(preflight_unavailable)?;
+            let mut history_ok_ordinals = Vec::new();
+            for item in &observation.items {
+                if listing_history_ok(&mut connection, key.world(), item, binding.seller_user_id)
+                    .await
+                    .map_err(WriteError::into_application)?
+                {
+                    history_ok_ordinals.push(item.ordinal);
+                }
+            }
             let capabilities = EnvelopeCapabilities {
                 safe_original_return: readiness
                     .try_get("return_ready")
@@ -327,6 +219,7 @@ impl PollEnvelopeStore for DatabaseStore {
             };
             Ok(EnvelopePreflight {
                 seller_user_id: binding.seller_user_id,
+                history_ok_ordinals,
                 reservations: binding.reservations,
                 existing_decision,
                 session_id,
@@ -456,6 +349,12 @@ impl PollEnvelopeStore for DatabaseStore {
                                                 ConsignmentError::InvalidDepositRequest,
                                             )
                                         })?;
+                                        insert_evidence_envelopes(
+                                            writer.connection(),
+                                            &input.envelopes,
+                                            now,
+                                        )
+                                        .await?;
                                         observations::record_observation_in_tx(
                                             writer.connection(),
                                             &observations::RawObservation {
@@ -572,8 +471,8 @@ impl crate::database::consignment::deposit::repository::DepositRepository {
         state_version: i64,
         expected_cursor: Option<&str>,
         next_cursor: &str,
-        polled_at: Timestamp,
-        next_poll_at: Timestamp,
+        polled_at: auction_time::Timestamp,
+        next_poll_at: auction_time::Timestamp,
     ) -> Result<(), String> {
         advance_prefix_in_tx(
             connection,

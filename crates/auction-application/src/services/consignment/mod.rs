@@ -22,8 +22,8 @@ pub use deposit::encoding::{
     canonical_system_recheck_request_hash, system_command_id, system_recheck_business_key,
 };
 pub use deposit::{
-    ApplyMailProofInput, DepositCommandService, ReleaseQuarantineAdminInput,
-    StartDispositionWriteInput,
+    AppendQuarantineObservationInput, ApplyMailProofInput, DepositCommandService,
+    ReleaseQuarantineAdminInput, StartDispositionWriteInput,
 };
 pub use dispatch::{DispatchService, ProveHandoffInput, RecordEvidenceInput, certify_cod_command};
 pub use encoding::{auto_close_command, lookup_reap_exhausted_identity};

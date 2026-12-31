@@ -72,6 +72,17 @@ pub(super) fn private_v2(row: &PgRow, paused: bool) -> Result<PrivateListingV2, 
         row.try_get::<&str, _>("state").map_err(storage_error)?.parse().map_err(unavailable)?;
     let forced: Option<&str> = row.try_get("forced_reason").map_err(storage_error)?;
     let persisted: Option<&str> = row.try_get("reason_code").map_err(storage_error)?;
+    // 在售的代管件不因停用或卖家资格而终结：实物仍在平台，本人与 Admin 按在库下架呈现，
+    // 可撤回；库内仍是 available，重新上架须先由运营止售再解除。
+    let parked = match forced {
+        Some(code @ ("service_disabled" | "seller_ineligible"))
+            if stored == ListingState::Available =>
+        {
+            Some(HeldOffMarketReason::parse(code).map_err(unavailable)?)
+        }
+        _ => None,
+    };
+    let forced = if parked.is_some() { None } else { forced };
     let effective = match forced {
         Some(code) => ListingReason::parse(code)
             .map_err(unavailable)?
@@ -91,14 +102,17 @@ pub(super) fn private_v2(row: &PgRow, paused: bool) -> Result<PrivateListingV2, 
         legacy.allow_offers = allow_offers;
         return legacy.validated();
     }
-    // 强制终结只作用于 v1 活动态与 available，代管态的有效态必等于持久态。
+    // 其余强制终结只作用于 v1 活动态与 available，代管态的有效态必等于持久态。
     if forced.is_some() {
         return Err(ConsignmentError::Unavailable);
     }
     let details = equipment(row, true)?;
     let view = match stored {
         ListingState::DepositAccepted => PrivateListingViewV2::DepositAccepted(details),
-        ListingState::Available => PrivateListingViewV2::Available(details),
+        ListingState::Available => match parked {
+            Some(reason) => PrivateListingViewV2::HeldOffMarket { equipment: details, reason },
+            None => PrivateListingViewV2::Available(details),
+        },
         ListingState::SalePending => PrivateListingViewV2::SalePending(details),
         ListingState::WithdrawalPending => PrivateListingViewV2::WithdrawalPending(details),
         ListingState::HeldOffMarket => PrivateListingViewV2::HeldOffMarket {

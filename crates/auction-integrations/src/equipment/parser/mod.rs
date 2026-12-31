@@ -11,6 +11,6 @@ mod url;
 pub(super) use auction_application::mail::EquipmentSourceDetailCode as EquipmentParseError;
 pub(super) use header::EquipmentLevel;
 pub(super) use identity::parse_identity;
-pub(super) use page::parse_equipment_page;
+pub(super) use page::{parse_equipment_page, parse_equipment_trade_status};
 pub(super) use stats::normalize_stat_value;
 pub(super) use url::parse_equipment_url;

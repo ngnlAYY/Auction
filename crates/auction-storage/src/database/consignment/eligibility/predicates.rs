@@ -51,18 +51,37 @@ macro_rules! listing_sql {
     (seller_eligible) => {
         concat!("(", listing_sql!(seller_active), " AND NOT ", listing_sql!(active_blacklist), ")")
     };
-    // 当前卖家资格与登记时冻结的拉黑历史共同决定旧单资格。匿名挂单（000138）只看同名账户
+    // 挂单当前冻结的服务代次：代管件取当前处分代（手动与自动重列各冻结一次），其余取登记值。
+    (registered_epoch) => {
+        "COALESCE((SELECT g.service_epoch
+                   FROM public.consignment_custody_positions cp
+                   JOIN public.consignment_disposition_generations g
+                     ON g.position_id = cp.id AND g.generation = cp.current_generation
+                   WHERE cp.listing_id = l.id), l.service_epoch)"
+    };
+    // 同上，对应当时冻结的卖家拉黑历史条数。
+    (registered_blacklist_count) => {
+        "COALESCE((SELECT cardinality(g.blacklist_baseline_ids)::bigint
+                   FROM public.consignment_custody_positions cp
+                   JOIN public.consignment_disposition_generations g
+                     ON g.position_id = cp.id AND g.generation = cp.current_generation
+                   WHERE cp.listing_id = l.id), l.blacklist_count_at_register)"
+    };
+    // 当前卖家资格与冻结的拉黑历史共同决定旧单资格。匿名挂单（000138）只看同名账户
     // 的拉黑事实；没有同名账户时 s 为空，当前拉黑为假、计数为零。
     (listing_seller_eligible) => {
         concat!(
             "(CASE WHEN l.seller_user_id IS NULL THEN NOT ", listing_sql!(active_blacklist),
             " ELSE ", listing_sql!(seller_eligible), " END",
-            " AND ", listing_sql!(blacklist_count), " = l.blacklist_count_at_register)"
+            " AND ", listing_sql!(blacklist_count), " = ",
+            listing_sql!(registered_blacklist_count), ")"
         )
     };
     // 仅当前且准入中的代次有效；单例缺失时关闭资格。
     (admitting_epoch) => {
-        "COALESCE(c.admitting AND l.service_epoch = c.enabled_epoch, false)"
+        concat!(
+            "COALESCE(c.admitting AND ", listing_sql!(registered_epoch), " = c.enabled_epoch, false)"
+        )
     };
     // 当前态的截止等号即失效，时刻由调用者绑定。
     (unexpired, $as_of:literal) => {

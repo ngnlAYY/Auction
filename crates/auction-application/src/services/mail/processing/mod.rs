@@ -6,6 +6,7 @@
 mod commands;
 mod consignment;
 mod consignment_ingress;
+mod equipment_evidence;
 mod intake;
 mod pricing;
 mod processor;
@@ -17,6 +18,9 @@ pub use consignment::{
 pub use consignment_ingress::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,
     ConsignmentMailCandidate,
+};
+pub use equipment_evidence::{
+    ConsignmentEvidenceCollector, ConsignmentEvidenceOutcome, ReobservedAttachments,
 };
 pub use intake::MailAuctionIntakeService;
 pub use processor::{MailProcessorConfig, MailProcessorService};

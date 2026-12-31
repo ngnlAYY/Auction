@@ -27,6 +27,10 @@ pub(crate) async fn same_observation_by_identity(
         .observation
         .legacy_auction_owner
         .map(auction_domain::consignment::LegacyAuctionOwner::as_str);
+    // 重检补到可交易结论时必须追加新行；未补到时仍按原身份复用，不以缺证覆盖已有事实。
+    let tradeable = input.observation.items.iter().any(|item| item.tradeable).then(|| {
+        Value::Array(input.observation.items.iter().map(|item| item.tradeable.into()).collect())
+    });
     Ok(sqlx::query(
         "SELECT o.id, o.manifest_digest, o.quarantine_version
          FROM public.mail_envelope_observations AS o
@@ -35,6 +39,8 @@ pub(crate) async fn same_observation_by_identity(
            AND o.manifest_digest = $2
            AND session.binding_digest = $3
            AND o.derived_facts->>'legacy_auction_owner' IS NOT DISTINCT FROM $4
+           AND ($5::jsonb IS NULL
+                OR jsonb_path_query_array(o.derived_facts, '$.items[*].tradeable') = $5::jsonb)
          ORDER BY o.quarantine_version, o.id
          LIMIT 1",
     )
@@ -42,6 +48,7 @@ pub(crate) async fn same_observation_by_identity(
     .bind(input.observation.manifest_digest.as_slice())
     .bind(input.observation.session_binding_digest.as_slice())
     .bind(legacy_owner)
+    .bind(tradeable)
     .fetch_optional(&mut *connection)
     .await?)
 }

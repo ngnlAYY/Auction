@@ -5,9 +5,9 @@ use uuid::Uuid;
 
 use super::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
-    EnvelopeObservation, EnvelopeRoute, LegacyAuctionOwner, LockedEnvelopeFacts, PendingReason,
-    QuarantineReason, ReservationBinding, ReservationState, ReturnItemReason, SenderIdentity,
-    decide_envelope,
+    EnvelopeObservation, EnvelopeRoute, EquipmentEvidence, LegacyAuctionOwner, LockedEnvelopeFacts,
+    PendingReason, QuarantineReason, ReservationBinding, ReservationState, ReturnItemReason,
+    SenderIdentity, decide_envelope, equipment_evidence_required,
 };
 use crate::UserId;
 use crate::World;
@@ -104,6 +104,7 @@ fn facts(
         read_failure: false,
         already_decided: false,
         now: NOW,
+        equipment_evidence: EquipmentEvidence::Read,
     }
 }
 
@@ -120,6 +121,26 @@ fn accepts_only_one_to_one_whole_envelopes() {
     assert_eq!(items[0].ordinal, 1);
     assert_eq!(items[1].ordinal, 2);
     assert_eq!(items[0].reservation_id, Uuid::from_u128(1_001));
+}
+
+/// 不可交易结论只在装备页确实读过时才能触发退件；缺证只能隔离，读取门槛只放行装备页能改变结果的信。
+#[test]
+fn equipment_evidence_gates_not_tradeable_returns() {
+    let mut unread = facts(observation(vec![item(1, "42")]), vec![reservation(1, "42")]);
+    unread.observation.items[0].tradeable = false;
+    unread.observation.items[0].protected_ref = None;
+    unread.equipment_evidence = EquipmentEvidence::NotRead;
+    assert!(equipment_evidence_required(&unread));
+
+    let mut unproven = unread.clone();
+    unproven.equipment_evidence = EquipmentEvidence::Unproven;
+    assert_eq!(
+        decide_envelope(&unproven),
+        EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(QuarantineReason::TakeUnproven))
+    );
+
+    let unreserved = facts(observation(vec![item(1, "42")]), Vec::new());
+    assert!(!equipment_evidence_required(&unreserved));
 }
 
 #[test]

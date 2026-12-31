@@ -1,13 +1,14 @@
 //! 观察行的唯一写入路径：首次观察、隔离复制、追加观察与实物身份登记。
 
 use auction_application::consignment::DepositBusinessRejection;
+use auction_domain::World;
 use auction_domain::consignment::deposit::{
     BodyTokenDigests, EnvelopeItemKind, MAX_OBSERVED_ITEMS,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::facts::{derived_facts_json, manifest_json};
+use super::facts::{derived_facts_json, derived_items_json, manifest_json};
 use super::{ObservationWrite, RawObservation, load_observation};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::outcome::conflict;
@@ -97,9 +98,13 @@ pub(crate) async fn write_observation_in_tx(
             quarantine_id,
             quarantine_version,
             legacy_auction_owner,
+            evidence,
         } => {
             let legacy_auction_owner =
                 legacy_auction_owner.map(auction_domain::consignment::LegacyAuctionOwner::as_str);
+            let manifest = evidence.map(manifest_json);
+            // 逐件世界在补证事实里总是给出（来自已存观察），这里的缺省世界不会用到。
+            let items = evidence.map(|observation| derived_items_json(observation, World::Main));
             let inserted = sqlx::query(
                 "INSERT INTO public.mail_envelope_observations
                     (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
@@ -110,11 +115,13 @@ pub(crate) async fn write_observation_in_tx(
                  SELECT $1, bot_uid, world_id, external_mid, $2, session_id, mailbox_key,
                         $3, $4, observed_at, parser_version, evidence_ref, subject_digest,
                         body_digest, manifest_digest, sender, recipient, returnable, takeable,
-                        credits, cod, raw_count, manifest,
-                        CASE WHEN $6::text IS NULL THEN derived_facts
-                             ELSE jsonb_set(derived_facts, '{legacy_auction_owner}',
-                                            to_jsonb($6::text), false)
-                        END,
+                        credits, cod, raw_count, COALESCE($7::jsonb, manifest),
+                        jsonb_set(
+                            CASE WHEN $6::text IS NULL THEN derived_facts
+                                 ELSE jsonb_set(derived_facts, '{legacy_auction_owner}',
+                                                to_jsonb($6::text), false)
+                            END,
+                            '{items}', COALESCE($8::jsonb, derived_facts->'items'), false),
                         season_window_id, body_code_digests
                  FROM public.mail_envelope_observations WHERE id = $5",
             )
@@ -124,6 +131,8 @@ pub(crate) async fn write_observation_in_tx(
             .bind(i64::try_from(quarantine_version)?)
             .bind(source_id)
             .bind(legacy_auction_owner)
+            .bind(manifest)
+            .bind(items)
             .execute(&mut *connection)
             .await?;
             if inserted.rows_affected() != 1 {

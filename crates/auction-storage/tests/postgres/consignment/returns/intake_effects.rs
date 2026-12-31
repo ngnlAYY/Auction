@@ -161,6 +161,7 @@ async fn postgres_consignment_returns_decide_envelope_hands_a_trusted_rts_to_the
             read_failure: false,
             already_decided: false,
             now: Timestamp::UNIX_EPOCH,
+            equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
         },
         decision: EnvelopeDecision::AcquireReturn(TrustedConsignmentRts {
             obligation_id: Uuid::parse_str(OBLIGATION_1).expect("义务"),
@@ -247,6 +248,7 @@ async fn postgres_consignment_returns_decide_envelope_quarantines_a_cash_leg_und
                 read_failure: false,
                 already_decided: false,
                 now: Timestamp::UNIX_EPOCH,
+                equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
             },
             // 应用层按同一策略拟定：现行策略只拟隔离，接管策略拟接管。
             decision: match policy {

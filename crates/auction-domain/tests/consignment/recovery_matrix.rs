@@ -281,6 +281,16 @@ fn manual_relist_passes_and_each_unsafe_fact_rejects() {
 }
 
 #[test]
+fn an_available_listing_never_relists() {
+    for mode in [RelistMode::Manual, RelistMode::Auto { enabled_frozen: true }] {
+        let mut f = relist_facts(mode);
+        f.listing_state = ListingState::Available;
+        f.held_reason = None;
+        assert_eq!(decide_relist(&f), RelistDecision::Reject(DepositError::ActionNotAllowed));
+    }
+}
+
+#[test]
 fn auto_relist_reads_frozen_switch_and_never_applies_to_manual_only() {
     let on = relist_facts(RelistMode::Auto { enabled_frozen: true });
     assert_eq!(decide_relist(&on), RelistDecision::Relist { next_purpose: "relist" });

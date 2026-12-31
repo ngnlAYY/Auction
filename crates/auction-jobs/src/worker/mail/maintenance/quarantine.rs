@@ -17,7 +17,7 @@ use auction_time::TimeDelta;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use crate::worker::consignment::{commit_headroom, error_code};
+use crate::worker::consignment::{commit_headroom, error_code, wait_for_stop};
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -58,6 +58,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
+    let stop = drain.clone();
     run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
         let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
             tracing::error!("寄售隔离重检租约时长无效");
@@ -75,15 +76,19 @@ pub async fn run(
             tracing::error!("寄售隔离重检外部截止时间溢出");
             return ControlFlow::Break(());
         };
-        let result = runtime
-            .service
-            .run_once(DispositionRoundRequest {
-                worker_id: runtime.worker_id.clone(),
-                now,
-                lease_until,
-                deadline,
-            })
-            .await;
+        let round = runtime.service.run_once(DispositionRoundRequest {
+            worker_id: runtime.worker_id.clone(),
+            now,
+            lease_until,
+            deadline,
+        });
+        // 逐件读装备页可能持续几分钟，排空时直接放弃本轮：远端只读，每次写入各在一个事务内且可原样
+        // 重放，租约到期后由下一次领取从头重读（不变量 5）。
+        let result = tokio::select! {
+            biased;
+            result = round => result,
+            () = wait_for_stop(stop.clone()) => return ControlFlow::Break(()),
+        };
         let outcome = match result {
             Ok(QuarantineRecheckRound::Appended { quarantine_version, observation_id }) => {
                 tracing::info!(
@@ -178,7 +183,22 @@ mod tests {
         }
     }
 
-    fn runtime(service: Arc<FakeRound>, paused: Arc<AtomicBool>) -> Arc<QuarantineRecheckRuntime> {
+    /// 一轮始终读不完的重检。
+    struct StuckRound;
+
+    impl QuarantineRecheckRoundRunner for StuckRound {
+        fn run_once<'a>(
+            &'a self,
+            _request: DispositionRoundRequest,
+        ) -> ConsignmentFuture<'a, QuarantineRecheckRound> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    fn runtime(
+        service: Arc<dyn QuarantineRecheckRoundRunner>,
+        paused: Arc<AtomicBool>,
+    ) -> Arc<QuarantineRecheckRuntime> {
         Arc::new(QuarantineRecheckRuntime {
             service,
             clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
@@ -207,6 +227,19 @@ mod tests {
         assert_eq!(service.remote_reads.load(Ordering::Relaxed), 1);
         drain.send_replace(true);
         task.await.expect("循环任务");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drain_abandons_a_round_that_is_still_reading() {
+        let runtime = runtime(Arc::new(StuckRound), Arc::new(AtomicBool::default()));
+        let (drain, receiver) = watch::channel(false);
+        let task = tokio::spawn(run(runtime, receiver, |_, _| {}));
+        settle().await;
+        drain.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("排空不等待进行中的读取")
+            .expect("循环任务");
     }
 
     #[tokio::test(start_paused = true)]

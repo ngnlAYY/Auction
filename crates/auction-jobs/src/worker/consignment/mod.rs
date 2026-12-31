@@ -405,7 +405,7 @@ fn stopped(drain: &watch::Receiver<bool>) -> bool {
     *drain.borrow() || drain.has_changed().is_err()
 }
 
-async fn wait_for_stop(mut drain: watch::Receiver<bool>) {
+pub(crate) async fn wait_for_stop(mut drain: watch::Receiver<bool>) {
     // 通道关闭也表示 owner 已离开，不能继续领取。
     let _drain_or_owner_gone = drain.wait_for(|stopped| *stopped).await;
 }

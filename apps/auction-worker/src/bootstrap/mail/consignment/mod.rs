@@ -3,6 +3,7 @@
 
 mod collection;
 mod dispatch;
+mod evidence;
 mod executors;
 mod reader;
 mod readiness;
@@ -12,6 +13,7 @@ mod rights_notice;
 mod transport;
 mod work;
 
+pub(in crate::bootstrap) use evidence::consignment_evidence_collector;
 pub use executors::{ExecutorInputs, executor_runtimes};
 pub use reader::WorkerConsignmentRecheckReader;
 pub use readiness::readiness_runtimes;

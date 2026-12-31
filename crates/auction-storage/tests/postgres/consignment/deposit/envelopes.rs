@@ -196,6 +196,7 @@ pub(super) fn return_command(command_id: CommandId) -> DecideEnvelopeCommand {
         read_failure: false,
         already_decided: false,
         now: auction_time::Timestamp::UNIX_EPOCH,
+        equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
     };
     DecideEnvelopeCommand {
         command_id,
@@ -228,6 +229,7 @@ pub(super) fn quarantine_command(command_id: CommandId) -> DecideEnvelopeCommand
         read_failure: false,
         already_decided: false,
         now: auction_time::Timestamp::UNIX_EPOCH,
+        equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
     };
     DecideEnvelopeCommand {
         command_id,
@@ -513,6 +515,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
             observation: second.clone(),
             evidence_ref: None,
             recheck: claim_fence(&claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加观察");
@@ -529,6 +532,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
             observation: second.clone(),
             evidence_ref: None,
             recheck: claim_fence(&claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("同命令重放");
@@ -544,6 +548,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
             observation: second,
             evidence_ref: None,
             recheck: claim_fence(&claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("同观察重放");

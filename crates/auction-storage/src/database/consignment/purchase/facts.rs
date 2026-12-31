@@ -23,6 +23,7 @@ use crate::database::consignment::deposit::primitives::{
     service_control,
 };
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
+use crate::database::consignment::eligibility::predicates::listing_sql;
 use crate::database::consignment::listings::projection::anonymous_seller_lock_key;
 use crate::database::consignment::refusal::buyer_sanction_pending;
 use crate::database::settlement::funding::consignment::preflight::{
@@ -67,11 +68,15 @@ pub(in crate::database::consignment) async fn lock_listing_row(
     connection: &mut PgConnection,
     listing_id: Uuid,
 ) -> Result<Option<ListingRow>, WriteError> {
-    let Some(row) = sqlx::query(
-        "SELECT id, seller_user_id, seller_game_name, world_id, mode, state, state_version,
-                price, fee_bps, pricing_version, service_epoch, blacklist_count_at_register
-         FROM public.consignment_listings WHERE id = $1 FOR UPDATE",
-    )
+    let Some(row) = sqlx::query(concat!(
+        "SELECT l.id, l.seller_user_id, l.seller_game_name, l.world_id, l.mode, l.state,
+                l.state_version, l.price, l.fee_bps, l.pricing_version, ",
+        listing_sql!(registered_epoch),
+        " AS service_epoch, ",
+        listing_sql!(registered_blacklist_count),
+        " AS blacklist_count_at_register
+         FROM public.consignment_listings l WHERE l.id = $1 FOR UPDATE OF l"
+    ))
     .bind(listing_id)
     .fetch_optional(connection)
     .await?

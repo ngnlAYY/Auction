@@ -214,6 +214,7 @@ pub(super) async fn append_release_observation_for(
             observation,
             evidence_ref: None,
             recheck: claim_fence(&_claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加补证观察");
@@ -302,6 +303,7 @@ impl QuarantineRecheckReader for ContentReader {
                 observed_at: at("2026-01-01T05:00:00Z"),
                 observation: observed,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }
@@ -409,6 +411,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observation: first_observation.clone(),
             evidence_ref: None,
             recheck: claim_fence(&_claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加 A");
@@ -428,6 +431,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observation: second_observation,
             evidence_ref: None,
             recheck: claim_fence(&_claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加 B");
@@ -442,6 +446,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observation: first_observation,
             evidence_ref: None,
             recheck: claim_fence(&_claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("以新命令重放 A");
@@ -1078,6 +1083,7 @@ async fn postgres_append_without_active_recheck_lease_is_rejected() {
                 claim_token: Uuid::new_v4(),
                 fence: 1,
             },
+            envelopes: Vec::new(),
         })
         .await
         .expect_err("没有在租重检工作时不能追加");
@@ -1126,6 +1132,7 @@ async fn postgres_append_rejects_foreign_recheck_claim() {
             observation: observation(true),
             evidence_ref: None,
             recheck: foreign,
+            envelopes: Vec::new(),
         })
         .await
         .expect_err("外来领取不能追加");
@@ -1228,6 +1235,7 @@ async fn postgres_observation_conflict_keeps_quarantine_version() {
             observation: conflicting,
             evidence_ref: None,
             recheck,
+            envelopes: Vec::new(),
         })
         .await
         .expect_err("同观察身份不同摘要必须拒绝");

@@ -38,11 +38,15 @@ use crate::bootstrap::SystemClock;
 use crate::bootstrap::mail::MailControlRemoteReads;
 use crate::bootstrap::mail::consignment::{
     ExecutorInputs, MoogleMailConsignmentTransport, MoogleMailRightNoticeTransport,
-    SealedNoticeDeliverer, WorkerConsignmentRecheckReader, executor_runtimes,
+    SealedNoticeDeliverer, WorkerConsignmentRecheckReader, consignment_evidence_collector,
+    executor_runtimes,
 };
 
 #[cfg(test)]
 pub(in crate::bootstrap) use tests::{consignment_config_with, consignment_test_config};
+
+/// 隔离重检一次领取的最短租约：整封最多 20 件逐件读装备页，按节流顺序读取可能持续几分钟。
+const QUARANTINE_RECHECK_MINIMUM_LEASE: Duration = Duration::from_secs(300);
 
 /// 持久启动预检使用的寄售端口。
 pub(super) struct ConsignmentPorts {
@@ -170,6 +174,7 @@ pub(super) async fn attach_loops(
     // 挑战码与 Public 发码同用凭据域密钥环（不变量 7），只在发信前一刻解封。
     let challenge_crypto: Arc<dyn RightChallengeCrypto> =
         Arc::new(ConsignmentRightChallengeCrypto::new(Arc::clone(&keyring)));
+    let evidence_collector = consignment_evidence_collector(Arc::clone(&mail.equipment), &keyring);
     let sealer = ConsignmentSecretSealer::from_keyring(&keyring);
     let opener = ConsignmentSecretOpener::new(keyring);
     let crypto: Arc<dyn auction_application::consignment::ReservationSecretCrypto> =
@@ -230,7 +235,8 @@ pub(super) async fn attach_loops(
         transport.clone(),
         tokio::time::sleep,
     );
-    let quarantine = QuarantineRecheckService::new(commands, repository, reader);
+    let quarantine = QuarantineRecheckService::new(commands, repository, reader)
+        .with_evidence(evidence_collector);
     // 不变量 4、5：[J3]/[J4] 此处装配的 `lease_duration` 传给处置、权利通知与 3 个外写 executor
     // 派生 `lease_until - commit_headroom` 截止；`disposition`/`right_notices`/`dispatch`/
     // `return_takes` 四条循环统一在 `ConsignmentWorker::run` 内经 `ExternalWriteLifecycle` 进入关键外写区。
@@ -251,7 +257,7 @@ pub(super) async fn attach_loops(
         service: Arc::new(quarantine),
         clock: Arc::new(SystemClock),
         worker_id: worker_id.to_owned(),
-        lease_duration,
+        lease_duration: lease_duration.max(QUARANTINE_RECHECK_MINIMUM_LEASE),
         paused: paused.clone(),
     });
     // 不变量 4：领取提交后才发信，结果未知只记未知、不重发；收件人只取领取时的冻结身份。

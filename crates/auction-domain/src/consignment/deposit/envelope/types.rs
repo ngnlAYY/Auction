@@ -238,6 +238,17 @@ pub struct EnvelopeCapabilities {
     pub take_ready: bool,
 }
 
+/// 逐件装备页证据的取得情况；决定逐件 `tradeable` 能否当作页面结论。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipmentEvidence {
+    /// 没有读装备页：`tradeable = false` 不代表不可交易，不得据此给出退回原因。
+    NotRead,
+    /// 逐件 `tradeable` 是装备页写明的结论。
+    Read,
+    /// 需要读取但确定读不出结论；整封隔离，不退回。
+    Unproven,
+}
+
 /// `decide_envelope` 的全部锁内输入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockedEnvelopeFacts {
@@ -253,6 +264,8 @@ pub struct LockedEnvelopeFacts {
     /// 是否已有最终决定。
     pub already_decided: bool,
     pub now: Timestamp,
+    /// 装备页证据；由拟定方给出，存储锁内复判沿用同一值。
+    pub equipment_evidence: EquipmentEvidence,
 }
 
 /// 一一对应且可接受的整封中的一件。

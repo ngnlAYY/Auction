@@ -8,6 +8,7 @@ use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
 use auction_application::admin::AdminIntakeError;
+use auction_application::consignment::ConsignmentEquipmentReader;
 use auction_application::core::ApplicationError;
 use auction_application::external_metrics::{
     ExternalMetricsEvent, ExternalMetricsObserver, MailOperation, MailRequestCategory, MailSignal,
@@ -16,7 +17,7 @@ use auction_application::mail::{
     MailEquipmentAttachment, MailEquipmentDiagnosticCategory, MailEquipmentDiagnosticContext,
     MailEquipmentReadOutcome, MailEquipmentReader,
 };
-use auction_domain::EquipmentKey;
+use auction_domain::{EquipmentKey, World};
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -215,6 +216,12 @@ async fn forbidden_equipment_page_is_temporary_while_not_found_stays_invalid() {
     let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
     assert_matches!(result, Err(AdminIntakeError::SourceUnavailable));
 
+    let key = EquipmentKey::new(KEY).expect("fixture key");
+    assert_matches!(
+        adapter.read_trade_status(World::Main, EQUIPMENT_ID, &key, None).await,
+        Err(ApplicationError::AdminIntake(AdminIntakeError::SourceUnavailable))
+    );
+
     server.set_fault(Some(Fault::NotFound));
     assert_matches!(
         read().await,
@@ -222,6 +229,16 @@ async fn forbidden_equipment_page_is_temporary_while_not_found_stays_invalid() {
     );
     let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
     assert_matches!(result, Err(AdminIntakeError::InvalidSource));
+    assert_matches!(
+        adapter.read_trade_status(World::Main, EQUIPMENT_ID, &key, None).await,
+        Err(ApplicationError::AdminIntake(AdminIntakeError::InvalidSource))
+    );
+    // 调用方时限已到时不再等远端结论，按暂时读不到处理。
+    let expired = Some(std::time::Instant::now());
+    assert_matches!(
+        adapter.read_trade_status(World::Main, EQUIPMENT_ID, &key, expired).await,
+        Err(ApplicationError::AdminIntake(AdminIntakeError::SourceUnavailable))
+    );
 }
 
 #[tokio::test]

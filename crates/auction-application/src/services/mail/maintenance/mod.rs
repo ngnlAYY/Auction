@@ -35,7 +35,7 @@ pub use frozen_manifest::{
 pub use quarantine_recheck::{
     QuarantineMailLocator, QuarantineRecheckClaim, QuarantineRecheckReadError,
     QuarantineRecheckReader, QuarantineRecheckRound, QuarantineRecheckService,
-    QuarantineRecheckStore, QuarantineReobservation,
+    QuarantineRecheckStore, QuarantineReobservation, RecheckEquipmentEvidence,
 };
 pub use return_take::{
     ReturnTakeClaim, ReturnTakeFailureRoute, ReturnTakeLease, ReturnTakeWorkStore,

@@ -2198,7 +2198,7 @@ consignment-credential-unavailable = 装備の読み取りに必要な認証情�
 # 一口价挂单 · 关闭原因
 consignment-auction-lot-created = 装備はオークションに出品されました。返却を確認できた後で再登録できます。
 consignment-seller-ineligible = 出品者は現在、装備を出品できません。
-consignment-service-disabled = サービス停止により登録が終了しました。
+consignment-service-disabled = サービス停止により中止されました。
 consignment-seller-cancelled = 出品者が出品を取り消しました。
 consignment-admin-delisted = 管理者が出品を取り下げました。
 consignment-lookup-deadline = 解析期限を過ぎました。

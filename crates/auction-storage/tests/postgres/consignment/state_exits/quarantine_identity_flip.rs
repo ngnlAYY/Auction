@@ -91,6 +91,7 @@ impl QuarantineRecheckReader for Reader {
                 observed_at: at("2026-01-01T05:00:00Z"),
                 observation: observed,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }

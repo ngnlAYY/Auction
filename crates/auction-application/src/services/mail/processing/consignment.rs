@@ -7,8 +7,8 @@
 
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
-    EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts, PendingReason, SenderIdentity,
-    SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope_with_origin,
+    EnvelopeObservation, EnvelopeRoute, EquipmentEvidence, LockedEnvelopeFacts, PendingReason,
+    SenderIdentity, SystemRtsFirstDecision, TrustedConsignmentRts, decide_envelope_with_origin,
 };
 use auction_domain::consignment::{
     EnvelopeCapabilities, LegacyAuctionOwner, OriginalMailKey, ReservationBinding,
@@ -47,8 +47,8 @@ pub enum ConsignmentMailPlan {
 
 /// 分类入口的全部输入。
 ///
-/// `observation` 是适配器绑定观察经应用层补齐卖家、可交易性、历史与受保护凭证引用后的领域
-/// 观察；`reservations` 是调用方在锁内预读的预约集合。存储仍须在 `decide_envelope` 的
+/// `observation` 是适配器绑定观察经 poll 编排补齐卖家、历史，以及读装备页后的可交易性与受保护
+/// 凭证引用后的领域观察；`reservations` 是调用方在锁内预读的预约集合。存储仍须在 `decide_envelope` 的
 /// Serializable 事务内重新锁定并核对同一集合。
 pub struct ConsignmentMailInput<'a> {
     /// 已通过既有 MoogleMail 边界校验的入站信；本模块只读取主题、发件人与世界。
@@ -68,6 +68,8 @@ pub struct ConsignmentMailInput<'a> {
     pub existing_decision: Option<EnvelopeReceipt>,
     /// 锁外预读时钟；存储会在锁内重算。
     pub now: Timestamp,
+    /// 装备页证据的读取结论；随命令交给存储锁内复判。
+    pub equipment_evidence: EquipmentEvidence,
 }
 
 /// 寄售来信分类用例：纯规划，不持有端口。
@@ -111,6 +113,7 @@ impl ConsignmentMailService {
             read_failure,
             existing_decision,
             now,
+            equipment_evidence,
         } = input;
         if message.validate().is_err() {
             return Err(ConsignmentError::InvalidDepositRequest);
@@ -166,6 +169,7 @@ impl ConsignmentMailService {
             read_failure,
             already_decided: false,
             now,
+            equipment_evidence,
         };
         match decide_envelope_with_origin(&facts, origin, policy) {
             EnvelopeRoute::LegacyAuction(owner) => Ok(ConsignmentMailPlan::NotApplicable(
@@ -187,8 +191,8 @@ mod tests {
     use auction_domain::World;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
-        EnvelopeObservation, PendingReason, QuarantineReason, ReservationBinding, ReservationState,
-        SystemRtsFirstDecision, TrustedConsignmentRts,
+        EnvelopeObservation, EquipmentEvidence, PendingReason, QuarantineReason,
+        ReservationBinding, ReservationState, SystemRtsFirstDecision, TrustedConsignmentRts,
     };
     use auction_domain::consignment::{
         LegacyAuctionOwner, ListingEquipmentIdentity, ListingVersion, OriginalMailKey,
@@ -296,6 +300,7 @@ mod tests {
             read_failure: false,
             existing_decision: None,
             now: now(),
+            equipment_evidence: EquipmentEvidence::Read,
         }
     }
 

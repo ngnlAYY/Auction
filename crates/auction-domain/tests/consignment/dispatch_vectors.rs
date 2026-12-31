@@ -673,6 +673,7 @@ fn envelope_facts(system_rts: bool) -> LockedEnvelopeFacts {
         read_failure: false,
         already_decided: false,
         now: at(5),
+        equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
     }
 }
 
