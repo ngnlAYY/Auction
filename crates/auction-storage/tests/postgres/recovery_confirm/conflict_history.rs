@@ -1,6 +1,7 @@
 //! 资产冲突门对同一件装备前场历史的口径：完整成交后遗留的或有退款（从未激活）与已彻底结束（已结算
 //! 或已整场取消）的前场投稿 take 不算冲突；前场 take 缺精确证明、前场义务被激活而未结清、前场恢复
 //! 记录未完成、前场场次未结束时仍算冲突。前场恢复记录的买方退款放行不豁免同一装备的其它义务。
+//! 买家违约、装备已退回卖家并领取的前场，其失败义务与原投递按恢复收口事实视为结束。
 //!
 //! 首场与再次上架都经生产端口出价、结算；直接 SQL 只用于模拟时间流逝与远端交付完成、补上首场的
 //! 邮件投稿来源，以及构造各个反例。冲突门经装备损失预览的生产端口求值。
@@ -15,7 +16,7 @@ use auction_application::core::RequestHash;
 use auction_application::mail::{
     MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin,
 };
-use auction_application::recovery::RecoveryWorkStore;
+use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_application::settlement::{
     SettleAuctionCommand, SettlementCommandPort, SettlementEquipmentLossPort, SettlementWorkStore,
     settlement_complete_request_hash,
@@ -30,12 +31,13 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::recovery_returns::{insert_reclaimed_cod, seed_seller_return_facts};
 use crate::settlement::{
     SELLER, SOLD, Settled, record_equipment_cod_inventory_failure, seed, settle_through_ports,
 };
 use crate::support;
-use crate::support::fixtures::{policy_snapshot, stable_id};
-use crate::support::live_auction::{BID_STEP, LiveAuction, START_PRICE, bid, final_phase};
+use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::live_auction::{BID_STEP, START_PRICE, bid, final_phase};
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 use crate::support::rows::{AuctionRow, CommandRow, LotRow};
 
@@ -48,16 +50,10 @@ const INTAKE_MID: &str = "5550017";
 async fn relist_and_settle(
     admin: &DatabaseStore,
     service: &DatabaseStore,
-    first: &LiveAuction,
+    equipment_id: Uuid,
+    bidder: Uuid,
 ) -> Uuid {
     let pool = admin.postgres_pool();
-    let equipment_id: Uuid = scalar(
-        pool,
-        "SELECT equipment_id FROM public.lots WHERE id = $1",
-        first.lots[SOLD],
-        "读取首场装备",
-    )
-    .await;
     let deadline = Timestamp::now() + Duration::hours(2);
     let opened = deadline - Duration::hours(4);
     let auction_id = stable_id(RELIST_SEED, "auction");
@@ -113,7 +109,7 @@ async fn relist_and_settle(
     .await;
 
     DatabaseCompetitionCommands::new(Arc::new(service.clone()))
-        .place_bid(bid(RELIST_SEED, "0", lot_id, first.bidders[0], START_PRICE + BID_STEP))
+        .place_bid(bid(RELIST_SEED, "0", lot_id, bidder, START_PRICE + BID_STEP))
         .await
         .expect("再次上架的出价必须被接受");
     DatabaseAuctionLifecycleCommands::new(
@@ -308,7 +304,10 @@ async fn postgres_finished_prior_sale_history_does_not_block_the_asset_gate() {
     );
 
     // 同一装备再次上架成交，并形成可登记装备损失的 COD 首寄失败。
-    let new_lot = relist_and_settle(&admin, &service, &first).await;
+    let equipment_id: Uuid =
+        scalar(pool, "SELECT equipment_id FROM public.lots WHERE id = $1", old_lot, "读取首场装备")
+            .await;
+    let new_lot = relist_and_settle(&admin, &service, equipment_id, first.bidders[0]).await;
     sqlx::query(
         "INSERT INTO public.settlement_funding_accounts (uid, status, state_version, accounting_mode)
          VALUES ('1001', 'ready', 1, 'record_only')",
@@ -480,6 +479,189 @@ async fn postgres_finished_prior_sale_history_does_not_block_the_asset_gate() {
     .run(pool, "反例：前场 lot 不早于当前标的")
     .await;
     assert_eq!(blockers(&service, new_lot).await, conflict, "不早于当前标的的 lot 不按前场闭合");
+
+    service.postgres_pool().close().await;
+    admin.postgres_pool().close().await;
+}
+
+/// 买家违约的前场（付款与卖方货款由恢复收口为 `failed`、恢复记录完成、装备已退回并领取）不挡同一
+/// 装备的新场次；恢复记录未完成、失败码不是恢复收口、处置不在投递当前 fence 时仍算冲突。
+#[tokio::test]
+async fn postgres_returned_after_default_history_does_not_block_the_asset_gate() {
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
+    let pool = admin.postgres_pool();
+
+    // 前场：COD 退回达到上限，经生产端口收口并把装备退回卖家。
+    let recovery_id = insert_reclaimed_cod(pool, 7_600_001, 1).await;
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET cod_return_count = 3, cod_return_limit = 3 WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .run(pool, "置为达到退回上限")
+    .await;
+    seed_seller_return_facts(pool, recovery_id).await;
+    let (old_lot, auction_id, equipment_id, payment, seller_payout, refund): (
+        Uuid,
+        Uuid,
+        Uuid,
+        Uuid,
+        Uuid,
+        Uuid,
+    ) = sqlx::query_as(
+        "SELECT lot_id, auction_id, equipment_id, payment_obligation_id,
+                seller_payout_obligation_id, buyer_refund_obligation_id
+         FROM public.settlement_recoveries WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .one(pool, "读取前场恢复记录")
+    .await;
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, dispatch_world, delivery_operation, dormant)
+         VALUES ($1, 'pending', 'main', 'send', true)",
+    )
+    .bind(refund)
+    .run(pool, "写入休眠的退款履约")
+    .await;
+    let advance = service
+        .advance_due_cod_return(Timestamp::now())
+        .await
+        .expect("推进退回卖家")
+        .expect("应领取到达上限记录");
+    assert!(advance.completed);
+    // 原卖家领取退回的装备。
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, dispatch_world, delivery_operation, proof_kind,
+             proof_reference, proof_digest, proof_observed_at, completed_at)
+         SELECT id, 'satisfied', 'main', 'send', 'mooglemail_sent_collected', '7600002',
+                decode(repeat('61', 32), 'hex'), now(), now()
+         FROM public.settlement_obligations
+         WHERE lot_id = $1 AND obligation_kind = 'withdrawn_return'
+         ON CONFLICT (obligation_id) DO UPDATE
+         SET execution_state = 'satisfied', proof_kind = excluded.proof_kind,
+             proof_reference = excluded.proof_reference, proof_digest = excluded.proof_digest,
+             proof_observed_at = excluded.proof_observed_at,
+             completed_at = greatest(settlement_obligation_fulfillments.updated_at, now()),
+             updated_at = greatest(settlement_obligation_fulfillments.updated_at, now())",
+    )
+    .bind(old_lot)
+    .run(pool, "原卖家领取退回装备")
+    .await;
+
+    // 前场来自邮件投稿：它的 take 也要随前场一起闭合。
+    let command_id = Uuid::new_v4();
+    let submission_id = Uuid::new_v4();
+    CommandRow {
+        command_id,
+        kind: "admin_intake_item",
+        aggregate_id: auction_id,
+        request_hash: &[0x19; 32],
+    }
+    .insert(pool, "写入前场来源命令")
+    .await;
+    sqlx::query(
+        "INSERT INTO public.auction_submissions
+            (id, source_command_id, auction_id, seller, received_at,
+             source_kind, source_reference, source_fingerprint)
+         VALUES ($1, $2, $3, $4, now() - interval '3 days', 'admin', 'voided-prior', $5)",
+    )
+    .bind(submission_id)
+    .bind(command_id)
+    .bind(auction_id)
+    .bind(SELLER)
+    .bind([0x1a_u8; 32].as_slice())
+    .run(pool, "写入前场寄售记录")
+    .await;
+    sqlx::query("UPDATE public.lots SET submission_id = $2 WHERE id = $1")
+        .bind(old_lot)
+        .bind(submission_id)
+        .run(pool, "前场 lot 挂上寄售记录")
+        .await;
+    let eid: String = scalar(
+        pool,
+        "SELECT external_equipment_id FROM public.equipment WHERE id = $1",
+        equipment_id,
+        "读取装备编号",
+    )
+    .await;
+    seed_finished_intake(pool, &service, old_lot, "main", SELLER, &eid).await;
+
+    let bidder = stable_id(RELIST_SEED, "rebuyer");
+    seed_user(pool, bidder, "conflict-history-rebuyer").await;
+    let new_lot = relist_and_settle(&admin, &service, equipment_id, bidder).await;
+    sqlx::query(
+        "INSERT INTO public.settlement_funding_accounts (uid, status, state_version, accounting_mode)
+         VALUES ('1001', 'ready', 1, 'record_only')",
+    )
+    .run(service.postgres_pool(), "写入只记账资金账户")
+    .await;
+    record_equipment_cod_inventory_failure(&service, new_lot).await;
+    let conflict = vec!["conflicting_asset_operation".to_owned()];
+    let none: Vec<String> = Vec::new();
+    assert_eq!(blockers(&service, new_lot).await, none, "已收口的违约前场不算冲突");
+
+    // 反例一：恢复记录未完成。
+    let completed_at: Timestamp = scalar(
+        pool,
+        "SELECT completed_at FROM public.settlement_recoveries WHERE id = $1",
+        recovery_id,
+        "读取收口时刻",
+    )
+    .await;
+    sqlx::query(
+        "UPDATE public.settlement_recoveries SET stage = 'relist_pending', completed_at = NULL
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .run(pool, "反例：恢复记录未完成")
+    .await;
+    assert_eq!(blockers(&service, new_lot).await, conflict, "恢复记录未完成仍算冲突");
+    sqlx::query(
+        "UPDATE public.settlement_recoveries SET stage = 'completed', completed_at = $2
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .bind(completed_at)
+    .run(pool, "还原恢复记录")
+    .await;
+    assert_eq!(blockers(&service, new_lot).await, none, "还原后重新放行");
+
+    // 反例二：失败码不是恢复收口写下的码。
+    let set_code = "UPDATE public.settlement_obligation_fulfillments SET last_error_code = $2
+                    WHERE obligation_id = $1";
+    sqlx::query(set_code)
+        .bind(seller_payout)
+        .bind("verified_not_sent")
+        .run(pool, "反例：没有恢复收口的失败")
+        .await;
+    assert_eq!(blockers(&service, new_lot).await, conflict, "其它失败仍算冲突");
+    sqlx::query(set_code)
+        .bind(seller_payout)
+        .bind("equipment_returned_to_seller")
+        .run(pool, "还原失败码")
+        .await;
+    assert_eq!(blockers(&service, new_lot).await, none, "还原后重新放行");
+
+    // 反例三：处置不在原投递当前 fence。生产约束不允许改写带处置的投递，夹具临时停用触发器。
+    let delivery: Uuid = scalar(
+        pool,
+        "SELECT delivery_id FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
+        payment,
+        "读取原投递",
+    )
+    .await;
+    sqlx::query(
+        "ALTER TABLE public.deliveries DISABLE TRIGGER delivery_cod_return_identity_000130",
+    )
+    .run(pool, "停用处置身份触发器")
+    .await;
+    sqlx::query("UPDATE public.deliveries SET fencing_version = fencing_version + 1 WHERE id = $1")
+        .bind(delivery)
+        .run(pool, "反例：投递 fence 越过处置")
+        .await;
+    assert_eq!(blockers(&service, new_lot).await, conflict, "旧 fence 上的处置不算收口");
 
     service.postgres_pool().close().await;
     admin.postgres_pool().close().await;
