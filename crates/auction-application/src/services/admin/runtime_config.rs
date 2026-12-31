@@ -13,10 +13,11 @@ use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnostic_id, record_error,
 };
 use crate::ports::admin::{
-    AdminRuntimeAuditRecord, AdminRuntimeCommandState, AdminRuntimeCommandStore,
-    AdminRuntimeConfigError, AdminRuntimeConfigPort, AdminRuntimeDocument, AdminRuntimeFileStore,
-    AdminRuntimeSnapshot, AdminRuntimeStoredCommand, AdminRuntimeUpdateCommand,
-    WorkerColdConfigDigest, WorkerColdConfigReader, WorkerRestartState,
+    ADMIN_RUNTIME_CANDIDATE_REJECTED, AdminRuntimeAuditRecord, AdminRuntimeCommandState,
+    AdminRuntimeCommandStore, AdminRuntimeConfigError, AdminRuntimeConfigPort,
+    AdminRuntimeDocument, AdminRuntimeFileError, AdminRuntimeFileStore, AdminRuntimeSnapshot,
+    AdminRuntimeStoredCommand, AdminRuntimeUpdateCommand, WorkerColdConfigDigest,
+    WorkerColdConfigReader, WorkerRestartState,
 };
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::Clock;
@@ -188,31 +189,23 @@ where
         if current.fingerprint == row.new_fingerprint {
             self.apply_verified(guard, row).await.map(|_| ())
         } else if current.fingerprint == row.old_fingerprint {
-            // 文件仍是旧内容，候选从未落盘；确定通不过校验时重试也不会成功，不写任何事实，
-            // 交人工核对。无法判定的情况照常重试。
-            if self.files.rejects_candidate(&current, &row.candidate_document, self.clock.now()) {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    ApplicationError::from(AdminRuntimeConfigError::ReconciliationRequired)
-                        .diagnostic_kind(),
-                    "admin_runtime_config",
-                    "reject_candidate",
-                    DiagnosticContext {
-                        command_id: diagnostic_id(&row.command_id),
-                        ..Default::default()
-                    },
-                );
-                return Err(AdminRuntimeConfigError::ReconciliationRequired.into());
-            }
             if row.state == AdminRuntimeCommandState::Unknown {
-                let reopened = self
-                    .commands
-                    .reopen(row.command_id, row.request_hash, self.clock.now())
-                    .await?;
-                self.finish_pending(guard, reopened).await.map(|_| ())
-            } else {
-                // durable intent 已记录且旧文件仍可证明；继续同一命令，不能永久占用唯一 pending 槽。
-                self.finish_pending(guard, row).await.map(|_| ())
+                // 结果未定的命令可能写过文件、随后又被改回：确定通不过校验时不写任何事实、仍占槽位，
+                // 交人工核对；否则续写原命令，应用前一直保留“结果未定”，不退回 pending。
+                if self.files.rejects_candidate(&current, &row.candidate_document, self.clock.now())
+                {
+                    record_rejection(&row, AdminRuntimeConfigError::ReconciliationRequired);
+                    return Err(AdminRuntimeConfigError::ReconciliationRequired.into());
+                }
+                return self.replace_and_apply(guard, row).await.map(|_| ());
+            }
+            // durable intent 已记录且旧文件仍可证明；继续同一命令，不能永久占用唯一 pending 槽。
+            match self.finish_pending(guard, row).await {
+                // 旧命令已按“未生效”收口并释放槽位，启动与随后的保存照常。
+                Err(ApplicationError::AdminRuntime(AdminRuntimeConfigError::CandidateRejected)) => {
+                    Ok(())
+                }
+                other => other.map(|_| ()),
             }
         } else {
             self.commands
@@ -235,6 +228,11 @@ where
         match stored.state {
             AdminRuntimeCommandState::Applied => self.finish_applied(stored),
             AdminRuntimeCommandState::Pending => self.finish_pending(guard, stored).await,
+            AdminRuntimeCommandState::Unknown
+                if stored.unknown_category.as_deref() == Some(ADMIN_RUNTIME_CANDIDATE_REJECTED) =>
+            {
+                Err(AdminRuntimeConfigError::CandidateRejected.into())
+            }
             AdminRuntimeCommandState::Unknown => {
                 Err(AdminRuntimeConfigError::ReconciliationRequired.into())
             }
@@ -266,14 +264,67 @@ where
             return Err(AdminRuntimeConfigError::ReconciliationRequired.into());
         }
 
-        let replacement = self
+        // 停在 pending 的命令还没有写成过文件（见 `replace_and_apply`），锁内文件也仍是旧内容；
+        // 候选确定通不过校验时记为未生效。无法判定的情况照常写。
+        if self.files.rejects_candidate(&current, &stored.candidate_document, self.clock.now()) {
+            record_rejection(&stored, AdminRuntimeConfigError::CandidateRejected);
+            self.commands
+                .mark_unknown(
+                    stored.command_id,
+                    stored.request_hash,
+                    ADMIN_RUNTIME_CANDIDATE_REJECTED.to_owned(),
+                    self.clock.now(),
+                )
+                .await?;
+            return Err(AdminRuntimeConfigError::CandidateRejected.into());
+        }
+        self.replace_and_apply(guard, stored).await
+    }
+
+    /// 替换文件并收口账本；调用方已在锁内确认文件仍是旧内容。
+    ///
+    /// 起写前先把 `pending` 记为 `unknown`/`replace_unknown`：替换后崩溃、回读失败或账本提交失败时，
+    /// 文件可能已是候选内容，也可能随后被人改回，只看文件分不出来，须由账本留下“可能写过”。
+    /// 确定没有写成的失败退回 `pending`，因此 `pending` 始终表示没有写成过。
+    async fn replace_and_apply(
+        &self,
+        guard: &F::WorkflowGuard,
+        stored: AdminRuntimeStoredCommand,
+    ) -> Result<AdminRuntimeSnapshot, ApplicationError> {
+        let first_write = stored.state == AdminRuntimeCommandState::Pending;
+        if first_write {
+            self.commands
+                .mark_unknown(
+                    stored.command_id,
+                    stored.request_hash,
+                    "replace_unknown".to_owned(),
+                    self.clock.now(),
+                )
+                .await?;
+        }
+        let replaced = self
             .files
             .replace_locked(
                 guard,
                 stored.old_fingerprint.clone(),
                 stored.candidate_document.clone(),
             )
-            .await?;
+            .await;
+        let replacement = match replaced {
+            Ok(replacement) => replacement,
+            Err(error) => {
+                let unwritten = matches!(
+                    &error,
+                    ApplicationError::AdminRuntimeFile(
+                        AdminRuntimeFileError::Unavailable(_) | AdminRuntimeFileError::Conflict
+                    )
+                );
+                if first_write && unwritten {
+                    self.reopen_unwritten(&stored).await;
+                }
+                return Err(error);
+            }
+        };
         if replacement.old_fingerprint != stored.old_fingerprint
             || replacement.new_fingerprint != stored.new_fingerprint
         {
@@ -284,7 +335,7 @@ where
             Ok(applied) => self.finish_applied(applied),
             // 文件已经替换成功；不能因数据库错误而恢复旧文件。错误可能发生在事务提交
             // 后，恢复旧文件会把 Applied 账本与实际配置永久分离。保留新文件后，若事务
-            // 回滚，pending 行会在下一次恢复中重新应用；若已提交，则直接收口。
+            // 回滚，未决行会在下一次恢复中重新应用；若已提交，则直接收口。
             Err(error) => {
                 record_error(
                     DiagnosticLevel::Warn,
@@ -295,6 +346,25 @@ where
                 );
                 Err(AdminRuntimeConfigError::OutcomeUnknown.into())
             }
+        }
+    }
+
+    /// 把确定没有写成的命令退回 `pending`。退回失败只让该行停在“结果未定”，由人工核对兜底，
+    /// 不掩盖原来的文件错误。
+    async fn reopen_unwritten(&self, stored: &AdminRuntimeStoredCommand) {
+        if let Err(error) =
+            self.commands.reopen(stored.command_id, stored.request_hash, self.clock.now()).await
+        {
+            record_error(
+                DiagnosticLevel::Warn,
+                error.diagnostic_kind(),
+                "admin_runtime_config",
+                "reopen_unwritten",
+                DiagnosticContext {
+                    command_id: diagnostic_id(&stored.command_id),
+                    ..Default::default()
+                },
+            );
         }
     }
 
@@ -381,6 +451,17 @@ where
         snapshot.validate().map_err(ApplicationError::from)?;
         Ok(snapshot)
     }
+}
+
+/// 记录一条通不过校验的未完成命令；只带命令标识，不带候选内容。
+fn record_rejection(row: &AdminRuntimeStoredCommand, error: AdminRuntimeConfigError) {
+    record_error(
+        DiagnosticLevel::Warn,
+        ApplicationError::from(error).diagnostic_kind(),
+        "admin_runtime_config",
+        "reject_candidate",
+        DiagnosticContext { command_id: diagnostic_id(&row.command_id), ..Default::default() },
+    );
 }
 
 fn compare_worker_cold_configs(
@@ -499,6 +580,7 @@ mod tests {
         lock_acquisitions: AtomicUsize,
         validation_pause: Mutex<Option<ValidationPause>>,
         rejects: AtomicBool,
+        replace_error: Mutex<Option<AdminRuntimeFileError>>,
     }
 
     struct ValidationPause {
@@ -598,6 +680,9 @@ mod tests {
             document: AdminRuntimeDocument,
         ) -> ApplicationFuture<'a, AdminRuntimeReplacement> {
             Box::pin(async move {
+                if let Some(error) = self.replace_error.lock().expect("文件锁").take() {
+                    return Err(error.into());
+                }
                 let mut current = self.document.lock().expect("文件锁");
                 let old_fingerprint = current.fingerprint();
                 assert_eq!(old_fingerprint, expected_fingerprint, "替换必须按指纹 fence");
@@ -653,7 +738,10 @@ mod tests {
                 .lock()
                 .expect("账本锁")
                 .iter()
-                .filter(|row| row.state != AdminRuntimeCommandState::Applied)
+                .filter(|row| {
+                    row.state != AdminRuntimeCommandState::Applied
+                        && row.unknown_category.as_deref() != Some("candidate_rejected")
+                })
                 .cloned()
                 .collect();
             Box::pin(async move { Ok(rows) })
@@ -676,6 +764,7 @@ mod tests {
         ) -> ApplicationFuture<'_, AdminRuntimeStoredCommand> {
             let row = self.update(command_id, |row| {
                 row.state = AdminRuntimeCommandState::Applied;
+                row.unknown_category = None;
                 row.result_document = Some(row.candidate_document.clone());
                 row.applied_at = Some(applied_at);
                 row.updated_at = applied_at;
@@ -795,6 +884,7 @@ mod tests {
             lock_acquisitions: AtomicUsize::new(0),
             validation_pause: Mutex::new(None),
             rejects: AtomicBool::new(false),
+            replace_error: Mutex::new(None),
         });
         let commands = Arc::new(MemoryCommands::default());
         let clock = Timestamp::from_ymd_hms(2026, 11, 16, 0, 0, 0).expect("固定时刻");
@@ -959,32 +1049,91 @@ mod tests {
         row
     }
 
-    /// 遗留的未完成候选确定通不过校验时交人工核对：启动恢复与新命令都返回同一错误，
-    /// 不写文件，账本行保持原样。
+    /// 遗留的未完成候选确定通不过校验时记为未生效：启动恢复成功、不写文件，同一命令重放固定
+    /// 返回未生效，新命令不再被挡住。
     #[test]
-    fn rejected_pending_candidate_requires_reconciliation_without_writing() {
+    fn rejected_pending_candidate_is_closed_and_releases_the_slot() {
         let (service, files, commands) = service(document_with_threshold(Some(86_400)));
         let current = files.snapshot().fingerprint;
         let stuck = CommandId::from_uuid(Uuid::from_u128(40));
         commands.seed(pending_row(stuck, &current));
         files.rejects.store(true, Ordering::SeqCst);
 
-        let next = CommandId::from_uuid(Uuid::from_u128(41));
-        let update =
-            block_on(service.update(command(next, &current, document_with_threshold(Some(3_600)))));
-        for result in [block_on(service.recover()), update.map(|_| ())] {
-            assert!(matches!(
-                result,
-                Err(ApplicationError::AdminRuntime(
-                    AdminRuntimeConfigError::ReconciliationRequired
-                ))
-            ));
-        }
+        block_on(service.recover()).expect("恢复收口通不过校验的命令");
         assert_eq!(files.writes(), 0);
-        assert!(block_on(commands.find(next)).unwrap().is_none());
         let row = block_on(commands.find(stuck)).unwrap().unwrap();
-        assert_eq!(row.state, AdminRuntimeCommandState::Pending);
-        assert_eq!(row.unknown_category, None);
+        assert_eq!(row.state, AdminRuntimeCommandState::Unknown);
+        assert_eq!(row.unknown_category.as_deref(), Some("candidate_rejected"));
+        let replay = block_on(service.update(command(stuck, &current, edited_request(None))));
+        assert!(matches!(
+            replay,
+            Err(ApplicationError::AdminRuntime(AdminRuntimeConfigError::CandidateRejected))
+        ));
+
+        files.rejects.store(false, Ordering::SeqCst);
+        let next = CommandId::from_uuid(Uuid::from_u128(41));
+        block_on(service.update(command(next, &current, document_with_threshold(Some(3_600)))))
+            .expect("槽位已释放");
+        assert_eq!(files.writes(), 1);
+    }
+
+    /// 曾经结果未知的命令即使现在通不过校验，也仍交人工核对并占住槽位。
+    #[test]
+    fn rejected_unknown_command_still_requires_reconciliation() {
+        let (service, files, commands) = service(document_with_threshold(Some(86_400)));
+        let current = files.snapshot().fingerprint;
+        let stuck = CommandId::from_uuid(Uuid::from_u128(43));
+        let mut row = pending_row(stuck, &current);
+        row.state = AdminRuntimeCommandState::Unknown;
+        row.unknown_category = Some("replace_unknown".to_owned());
+        commands.seed(row);
+        files.rejects.store(true, Ordering::SeqCst);
+
+        assert!(matches!(
+            block_on(service.recover()),
+            Err(ApplicationError::AdminRuntime(AdminRuntimeConfigError::ReconciliationRequired))
+        ));
+        assert_eq!(files.writes(), 0);
+        let row = block_on(commands.find(stuck)).unwrap().unwrap();
+        assert_eq!(row.unknown_category.as_deref(), Some("replace_unknown"));
+    }
+
+    /// 只有确定没写成的命令能按未生效收口；替换结果未知的命令可能写过文件又被改回，即使文件仍是
+    /// 旧内容也交人工核对。
+    #[test]
+    fn only_unwritten_commands_are_closed_as_rejected() {
+        for (id, failure, unwritten) in [
+            (50, AdminRuntimeFileError::Unavailable("磁盘已满".to_owned()), true),
+            (51, AdminRuntimeFileError::OutcomeUnknown, false),
+        ] {
+            let (service, files, commands) = service(document_with_threshold(Some(86_400)));
+            let current = files.snapshot().fingerprint;
+            let command_id = CommandId::from_uuid(Uuid::from_u128(id));
+            *files.replace_error.lock().expect("文件锁") = Some(failure);
+            block_on(service.update(command(
+                command_id,
+                &current,
+                document_with_threshold(Some(3_600)),
+            )))
+            .expect_err("替换失败");
+
+            files.rejects.store(true, Ordering::SeqCst);
+            let recovered = block_on(service.recover());
+            let row = block_on(commands.find(command_id)).unwrap().unwrap();
+            if unwritten {
+                recovered.expect("没写成的命令按未生效收口");
+                assert_eq!(row.unknown_category.as_deref(), Some("candidate_rejected"));
+            } else {
+                assert!(matches!(
+                    recovered,
+                    Err(ApplicationError::AdminRuntime(
+                        AdminRuntimeConfigError::ReconciliationRequired
+                    ))
+                ));
+                assert_eq!(row.unknown_category.as_deref(), Some("replace_unknown"));
+            }
+            assert_eq!(files.writes(), 0);
+        }
     }
 
     /// 无法判定候选无效时照常续做未完成的命令。

@@ -306,6 +306,11 @@ fn map_error(error: ApplicationError) -> Response {
         | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::Conflict) => {
             api_response(StatusCode::CONFLICT, "state_conflict", "runtime 配置版本或命令已发生变化")
         }
+        ApplicationError::AdminRuntime(AdminRuntimeConfigError::CandidateRejected) => api_response(
+            StatusCode::CONFLICT,
+            "runtime_candidate_rejected",
+            "这次修改没有生效：参数没通过校验，请改正后重新提交",
+        ),
         // 账本里有未收口的旧命令时，随后无关的保存请求也走这里；文案不能说成本次结果未知。
         ApplicationError::AdminRuntime(AdminRuntimeConfigError::ReconciliationRequired) => {
             api_response(

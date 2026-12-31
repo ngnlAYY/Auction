@@ -15,6 +15,8 @@ pub enum AdminRuntimeConfigError {
     CommandConflict,
     #[error("runtime 配置更新结果未知")]
     OutcomeUnknown,
+    #[error("runtime 配置候选未通过校验，未生效")]
+    CandidateRejected,
     #[error("runtime 配置需要人工核对")]
     ReconciliationRequired,
     #[error("runtime 配置持久化命令损坏")]

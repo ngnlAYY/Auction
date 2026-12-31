@@ -294,6 +294,10 @@ pub(super) fn valid_fingerprint(value: &str) -> bool {
         && value == value.to_ascii_lowercase()
 }
 
+/// 账本分类：候选确定没有写成过文件且通不过校验。该行不再占用唯一未决槽位（存储查询与唯一索引
+/// 按同一字面量排除），同一命令重放固定返回“未生效”。
+pub const ADMIN_RUNTIME_CANDIDATE_REJECTED: &str = "candidate_rejected";
+
 pub(super) fn valid_unknown_category(value: &str) -> bool {
     matches!(
         value,
@@ -302,6 +306,7 @@ pub(super) fn valid_unknown_category(value: &str) -> bool {
             | "replace_unknown"
             | "result_corrupt"
             | "file_conflict"
+            | ADMIN_RUNTIME_CANDIDATE_REJECTED
     )
 }
 
@@ -744,6 +749,7 @@ mod tests {
             "replace_unknown",
             "result_corrupt",
             "file_conflict",
+            "candidate_rejected",
         ] {
             assert!(valid_unknown_category(category));
         }

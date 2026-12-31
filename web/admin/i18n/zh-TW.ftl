@@ -234,6 +234,7 @@ admin-error-conflict = 資料已變更，或本次命令與既有請求衝突。
 admin-error-feature-not-supported = 目前部署未提供此操作，可能未設定資料庫或缺少所需設定項目。
 admin-error-storage-unavailable = 所需服務暫時無法使用。請稍後再試。
 admin-error-reconciliation-required = 操作結果尚不確定，人工對帳前請勿重試。
+admin-error-runtime-candidate-rejected = 這次修改沒有生效，原因是參數沒通過驗證，可以改正後重新提交。
 admin-error-invalid-auction-intake = 請填寫有效的裝備來源、正整數起拍價與賣家遊戲角色名稱（接收貨款及退件）。
 admin-error-unsupported-equipment-source = 裝備 URL 或頁面內容未通過驗證。請使用 hentaiverse.org 的 equip 連結（裝備 ID 與 10 位十六進位 key）。若頁面可以開啟但裝備不可交易，請檢查後台 runtime 設定中的 equipment_source.require_tradeable 開關。
 admin-error-equipment-source-unavailable = 暫時無法讀取裝備頁面。請確認已設定裝備來源，並在憑證管理中確認對應世界存在有效的 MM Cookie；兩者正常時請稍後重試。

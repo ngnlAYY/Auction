@@ -141,6 +141,39 @@ async fn postgres_admin_runtime_command_ledger_walks_the_full_lifecycle() {
     );
 }
 
+/// 记为未生效的命令让出唯一未决槽位，且不能再重开或改成已应用；随后未收口的命令照常独占槽位。
+#[tokio::test]
+async fn postgres_admin_runtime_rejected_candidate_releases_the_unresolved_slot() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let now = Timestamp::now().duration_trunc(Duration::seconds(1)).expect("截断到秒");
+    let rejected = pending_command(now);
+    let (command_id, request_hash) = (rejected.command_id, rejected.request_hash);
+    let audit = AdminRuntimeAuditRecord {
+        id: rejected.audit_id,
+        occurred_at: now,
+        actor_id: "admin".to_owned(),
+        request_id: None,
+        command_id,
+        old_fingerprint: rejected.old_fingerprint.clone(),
+        new_fingerprint: rejected.new_fingerprint.clone(),
+    };
+    store.insert_pending(rejected).await.expect("写入 pending 命令");
+    store
+        .mark_unknown(command_id, request_hash, "candidate_rejected".to_owned(), now)
+        .await
+        .expect("记为未生效");
+    assert!(store.list_unresolved().await.expect("读取未完成命令").is_empty());
+    assert!(is_conflict(&store.reopen(command_id, request_hash, now).await), "未生效不能重开");
+    assert!(
+        is_conflict(&store.apply(command_id, request_hash, audit, now).await),
+        "未生效不能应用"
+    );
+
+    store.insert_pending(pending_command(now)).await.expect("槽位已释放");
+    assert!(is_conflict(&store.insert_pending(pending_command(now)).await), "未决命令独占槽位");
+}
+
 /// 内存 runtime 文件：替换按指纹 fence 校验并计数，供断言重放不回写文件。
 struct MemoryFiles {
     document: Mutex<AdminRuntimeDocument>,

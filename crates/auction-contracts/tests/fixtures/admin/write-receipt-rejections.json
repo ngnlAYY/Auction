@@ -200,6 +200,7 @@
         "rename_not_revertable",
         "mail_template_conflict",
         "runtime_switch_conflict",
+        "runtime_candidate_rejected",
         "already_disposed",
         "stale_settlement_return_state",
         "settlement_return_untrusted",

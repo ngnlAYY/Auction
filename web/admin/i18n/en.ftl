@@ -234,6 +234,7 @@ admin-error-conflict = The data changed or this command conflicts with an earlie
 admin-error-feature-not-supported = This deployment does not provide this operation. The database or a required configuration item may not be set up.
 admin-error-storage-unavailable = A required service is temporarily unavailable. Try again later.
 admin-error-reconciliation-required = The result is uncertain and requires manual reconciliation before retrying.
+admin-error-runtime-candidate-rejected = This change did not take effect because the settings failed validation. Correct them and submit again.
 admin-error-invalid-auction-intake = Enter a valid equipment source, a positive integer starting price, and the seller’s in-game name (recipient for proceeds and returns).
 admin-error-unsupported-equipment-source = The equipment URL or page content did not pass validation. Use an equip link on hentaiverse.org with an equipment ID and 10-character hexadecimal key. If the page opens but the equipment is Soulbound, check the equipment_source.require_tradeable switch in runtime configuration.
 admin-error-equipment-source-unavailable = The equipment page cannot be read right now. Confirm that the equipment source is configured and Credential Management has a valid MM Cookie for this world; if both are correct, wait briefly and try again.

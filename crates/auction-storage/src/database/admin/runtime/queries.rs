@@ -26,6 +26,7 @@ FROM public.runtime_config_admin_commands
 WHERE command_id = $1"
 );
 
+// 记为未生效的命令（candidate_rejected）已经收口，不算未完成；与唯一索引谓词一致。
 // 恢复逻辑只接受 0 或 1 条未完成命令；多行即判定账本损坏。上限 2 足以给出该判定，
 // 同时避免积压时一次物化全部候选文档（无界读 + 长事务）。
 pub(super) const SELECT_UNRESOLVED: &str = concat!(
@@ -33,7 +34,7 @@ pub(super) const SELECT_UNRESOLVED: &str = concat!(
     runtime_command_columns!(),
     "
 FROM public.runtime_config_admin_commands
-WHERE state IN ('pending', 'unknown')
+WHERE state IN ('pending', 'unknown') AND unknown_category <> 'candidate_rejected'
 ORDER BY updated_at, command_id
 LIMIT 2"
 );

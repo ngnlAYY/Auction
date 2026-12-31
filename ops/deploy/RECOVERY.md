@@ -825,20 +825,25 @@ auction-cli --config-dir /etc/auction db migrate --owner-secrets /etc/auction/ow
 
 ## runtime 配置命令需要人工核对
 
-适用现象：Admin 启动失败并报“恢复 runtime 配置失败（未完成命令：<command_id>）”，或保存配置返回 503 `reconciliation_required`。账本里有一条旧的更新命令没有收口，处理前任何新的保存都不会执行。
+适用现象：Admin 启动失败并报“恢复 runtime 配置失败（未完成命令：<command_id>）”，或保存配置返回 503 `reconciliation_required`。账本里有一条旧的更新命令结果未定，处理前任何新的保存都不会执行。
 
-1. 在只读事务里确认这条命令：
+参数通不过现行校验、且确定没有写进 runtime 文件的命令（`state = pending`，文件仍是旧内容）不属于这种情况：Admin 启动或下一次保存时会把它记为 `unknown`/`candidate_rejected`（日志操作名 `reject_candidate`），之后不再挡住新的保存。若仍要让旧命令里的参数生效，在页面上重新提交即可。
+
+程序在开始替换文件前先把命令记为 `unknown`/`replace_unknown`，应用后转为 `applied`，确定没写成时退回 `pending`。迁移 `000182` 之前的版本没有这一步，它留下的 `pending` 命令也可能写过文件。升级前清点到这类行时，先在旧版本上重启 Admin 收口；收不了口、又怀疑文件换过后被人改回的，先核对清楚再升级：升级后只要文件是旧内容、参数又通不过校验，就会按未生效处理。
+
+1. 在只读事务里确认结果未定的命令：
 
    ```sql
    BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
    SELECT command_id, state, unknown_category, actor_id, occurred_at, old_fingerprint, new_fingerprint
    FROM public.runtime_config_admin_commands
-   WHERE state IN ('pending', 'unknown');
+   WHERE state IN ('pending', 'unknown') AND unknown_category <> 'candidate_rejected';
    ROLLBACK;
    ```
 
-2. `state = pending` 且当前 runtime 文件仍是旧内容时，通常是候选配置通不过现行校验（Admin 日志带同一命令 ID，操作名 `reject_candidate`）。若原因是近期改过部署配置（`admin.toml`、`worker.toml` 或敏感 TOML），先确认仍要让这条旧命令生效，再改回能让候选通过的部署配置并重启 Admin，启动时会照原命令应用。
-3. 其他情况（不希望旧命令生效、原因不明，或 `state = unknown`）目前没有对应的 CLI 命令：保留现场，把命令 ID、查询结果与日志交给维护者处理，不要直接改库。
+2. 重启 Admin 会尝试收口：文件已是新内容时补记为已应用；文件仍是旧内容、候选又能通过校验时，会照原命令重新写文件。不希望这条旧命令生效的，先不要重启，也不要保存新配置，按第 4 步处理。
+3. `state = pending` 重启后仍然失败时，多半是部署配置（`admin.toml`、`worker.toml` 或敏感 TOML）读不到、被改过，按启动日志修好后重启。
+4. `state = unknown` 重启后仍报需要人工核对时，说明文件内容既不是旧的也不是新的，或者候选通不过校验、又无法排除当时写过文件；报“runtime 配置持久化命令损坏”时，说明账本行本身读不通。目前没有对应的 CLI 命令：保留现场，把命令 ID、查询结果与日志交给维护者处理，不要直接改库。
 
 ## 演练
 
