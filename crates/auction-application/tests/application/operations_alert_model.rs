@@ -262,6 +262,8 @@ fn quiet_snapshot() -> OperationsAlertSnapshot {
             oldest_failed_age_seconds: 0,
             postage_insufficient_count: 0,
             oldest_postage_age_seconds: 0,
+            stalled_watch_event_count: 0,
+            oldest_stalled_watch_event_age_seconds: 0,
         }),
         delivery: Some(OperationsAlertDeliverySnapshot {
             pending: 0,
@@ -431,6 +433,8 @@ fn credential_forum_and_notification_signals_keep_their_scope() {
         oldest_failed_age_seconds: 900,
         postage_insufficient_count: 1,
         oldest_postage_age_seconds: 700,
+        stalled_watch_event_count: 0,
+        oldest_stalled_watch_event_age_seconds: 0,
     });
     let observations = evaluate_snapshot(&snapshot, &policy()).expect("可评估");
     let signals = |source: OperationsAlertSource| {
@@ -466,6 +470,34 @@ fn credential_forum_and_notification_signals_keep_their_scope() {
     for signal in &notification {
         assert_eq!(signal.scope, "notification");
         assert!(signal.render_summary().is_ok());
+    }
+}
+
+/// 停滞的关注事件与投递失败共用同一告警水位：没有投递失败时也要告警，两者并存时计数相加、
+/// 年龄取最久。
+#[test]
+fn stalled_watch_events_raise_the_notification_failure_signal() {
+    let mut snapshot = quiet_snapshot();
+    for (failed, failed_age, expected) in [(0, 0, (3, 1_200)), (2, 3_000, (5, 3_000))] {
+        snapshot.notification = Some(OperationsAlertNotificationSnapshot {
+            failed_count: failed,
+            oldest_failed_age_seconds: failed_age,
+            postage_insufficient_count: 0,
+            oldest_postage_age_seconds: 0,
+            stalled_watch_event_count: 3,
+            oldest_stalled_watch_event_age_seconds: 1_200,
+        });
+        let observations = evaluate_snapshot(&snapshot, &policy()).expect("可评估");
+        let signals = observations
+            .iter()
+            .filter(|observation| observation.source == OperationsAlertSource::Notification)
+            .flat_map(|observation| &observation.signals)
+            .map(|signal| (signal.kind, signal.count, signal.age_seconds))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            signals,
+            vec![(OperationsAlertKind::NotificationDeliveryFailed, expected.0, expected.1)]
+        );
     }
 }
 

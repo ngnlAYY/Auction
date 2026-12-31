@@ -3,7 +3,10 @@
 
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RepositoryError};
-use auction_application::recovery::{RecoveryHealthStore, RecoveryHealthUpdate};
+use auction_application::recovery::{
+    RECOVERY_ACTION_RETRY_ALERT_THRESHOLD, RECOVERY_WAITING_CODES, RecoveryHealthStore,
+    RecoveryHealthUpdate,
+};
 
 use crate::database::DatabaseStore;
 use crate::database::SqlContext;
@@ -45,9 +48,24 @@ async fn refresh_postgres(
                WHERE world_id = $7
            ),
            action_stats AS (
+               -- 失败计数含终态失败，以及仍在自动重试但连续失败达到阈值的动作。最近一次释放是正常
+               -- 等待，或失败码已被派发、重置清空的不计。领取条件已不成立的动作（记录已阻断；阶段
+               -- 离开逾期或已收到退件、尚未派发的提醒与召回）不再重试，也不计。
                SELECT
-                   count(*) FILTER (WHERE action.execution_state = 'failed')::bigint
-                       AS failed_action_count,
+                   count(*) FILTER (WHERE action.execution_state = 'failed' OR (
+                       action.execution_state IN ('pending', 'prepared', 'enqueued')
+                       AND recovery.stage <> 'completed'
+                       AND recovery.blocking_code IS NULL
+                       AND action.retry_count >= $8
+                       AND action.last_error_code <> ALL($9::text[])
+                       AND NOT (action.kind = 'payment_reminder'
+                           AND action.execution_state = 'pending'
+                           AND recovery.stage <> 'payment_overdue')
+                       AND NOT (action.kind = 'payment_recall'
+                           AND action.execution_state <> 'enqueued'
+                           AND (recovery.stage <> 'payment_overdue'
+                                OR recovery.return_mail_id IS NOT NULL))
+                   ))::bigint AS failed_action_count,
                    count(*) FILTER (WHERE action.execution_state = 'manual_reconcile')::bigint
                        AS manual_reconcile_count
                FROM public.settlement_recovery_actions AS action
@@ -78,6 +96,8 @@ async fn refresh_postgres(
     .bind(update.evidence_status.as_str())
     .bind(update.updated_at)
     .bind(world)
+    .bind(RECOVERY_ACTION_RETRY_ALERT_THRESHOLD)
+    .bind(RECOVERY_WAITING_CODES.as_slice())
     .fetch_optional(pool)
     .await
     .sql_context("刷新 recovery health 失败")?;

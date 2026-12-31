@@ -2,6 +2,7 @@
 
 use auction_application::core::ApplicationError;
 use auction_application::operations::{
+    OPERATIONS_ALERT_LOT_WATCH_STALL_AGE, OPERATIONS_ALERT_LOT_WATCH_STALL_ATTEMPTS,
     OperationsAlertCredentialSnapshot, OperationsAlertForumSnapshot, OperationsAlertMailSnapshot,
     OperationsAlertNotificationSnapshot,
 };
@@ -194,10 +195,29 @@ pub(super) async fn notification_snapshot(
         .fetch_one(pool)
         .await
         .sql_context("读取 operations alert 通知失败水位失败")?;
+    // 同一拍品的出价事件按版本顺序处理，一条持续失败会挡住其后的全部提醒；这里只计数告警，
+    // 不跳过事件。谓词与部分索引 lot_watch_events_lot_order_idx 一致。
+    let stalled = sqlx::query(
+        "SELECT COUNT(*)::bigint AS stalled,
+                GREATEST(0, COALESCE(EXTRACT(EPOCH FROM
+                    ($1::timestamptz - MIN(occurred_at)))::bigint, 0)) AS oldest_age
+         FROM public.lot_watch_events
+         WHERE event_kind = 'bid_accepted' AND status <> 'done'
+           AND (attempts >= $2 OR occurred_at <= $1::timestamptz - make_interval(secs => $3))",
+    )
+    .bind(now)
+    .bind(OPERATIONS_ALERT_LOT_WATCH_STALL_ATTEMPTS)
+    .bind(OPERATIONS_ALERT_LOT_WATCH_STALL_AGE.as_secs_f64())
+    .fetch_one(pool)
+    .await
+    .sql_context("读取 operations alert 关注事件停滞水位失败")?;
     Ok(OperationsAlertNotificationSnapshot {
         failed_count: row.field("failed", "读取通知失败计数失败")?,
         oldest_failed_age_seconds: row.field("oldest_failed_age", "读取通知失败时间失败")?,
         postage_insufficient_count: row.field("postage", "读取邮资不足计数失败")?,
         oldest_postage_age_seconds: row.field("oldest_postage_age", "读取邮资不足时间失败")?,
+        stalled_watch_event_count: stalled.field("stalled", "读取关注事件停滞计数失败")?,
+        oldest_stalled_watch_event_age_seconds: stalled
+            .field("oldest_age", "读取关注事件停滞时间失败")?,
     })
 }

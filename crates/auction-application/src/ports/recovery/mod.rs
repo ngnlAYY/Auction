@@ -28,6 +28,8 @@ pub use report::{
     RecoveryReportReader, allowed_recovery_commands, recovery_confirmation_requires_blacklist,
 };
 pub use scheduler::{
-    RecoveryActionClaim, RecoveryActionOutcome, RecoveryCaseAdvance, RecoveryPaymentDefault,
-    RecoveryResolutionAdvance, RecoveryResolutionStore, RecoveryReturnAdvance, RecoveryWorkStore,
+    RECOVERY_ACTION_RETRY_ALERT_THRESHOLD, RECOVERY_EVIDENCE_NOT_OBSERVED,
+    RECOVERY_RECIPIENT_INELIGIBLE, RECOVERY_WAITING_CODES, RecoveryActionClaim,
+    RecoveryActionOutcome, RecoveryCaseAdvance, RecoveryPaymentDefault, RecoveryResolutionAdvance,
+    RecoveryResolutionStore, RecoveryReturnAdvance, RecoveryWorkStore,
 };

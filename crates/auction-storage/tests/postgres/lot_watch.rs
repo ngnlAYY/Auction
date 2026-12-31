@@ -16,6 +16,9 @@ use auction_application::forum::ForumPmReceipt;
 use auction_application::lot_watch_pm::{LotWatchPmClaimRequest, LotWatchPmWorkStore};
 use auction_application::lot_watch_reminders::LotWatchReminderStore;
 use auction_application::mail::MailNotificationTemplate;
+use auction_application::operations::{
+    OperationsAlertCollectionOverdueRead, OperationsAlertSourceReader,
+};
 use auction_application::public::{
     LotWatchError, LotWatchPort, OutbidNotice, SetLotWatchCommand, SetLotWatchPreferenceCommand,
     lot_watch_notification, lot_watch_pm_notification,
@@ -1295,6 +1298,27 @@ async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff(
     assert_eq!(row.get::<Option<String>, _>("lease_owner"), None);
     let delay = row.get::<f64, _>("delay_seconds");
     assert!((50.0..=60.0).contains(&delay), "退避应封顶 60 秒：{delay}");
+
+    // 多次失败的出价事件计入停滞水位；次数与年龄都没到阈值时不计。
+    assert_eq!(stalled_watch_events(&store).await, 1);
+    sqlx::query("UPDATE public.lot_watch_events SET attempts = 1 WHERE event_id = $1")
+        .bind(event_id)
+        .run(pool, "清除毒事件的失败次数")
+        .await;
+    assert_eq!(stalled_watch_events(&store).await, 0);
+}
+
+async fn stalled_watch_events(store: &auction_storage::DatabaseStore) -> i64 {
+    OperationsAlertSourceReader::snapshot(
+        store,
+        Timestamp::now(),
+        OperationsAlertCollectionOverdueRead::Skip,
+    )
+    .await
+    .expect("读取告警快照")
+    .notification
+    .expect("通知水位必须可读")
+    .stalled_watch_event_count
 }
 
 /// `[ST-P1-15]` 回归：场次处于 `final` 阶段时，未到截止时间的待定被超提醒不得被预检退役或事件处理退役；

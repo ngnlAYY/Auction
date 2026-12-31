@@ -278,13 +278,17 @@ pub struct OperationsAlertForumSnapshot {
     pub remote_page_limit: Option<i64>,
 }
 
-/// Notification source 快照：非结算通知投递失败与邮资不足。
+/// Notification source 快照：非结算通知投递失败、邮资不足与停滞的关注事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OperationsAlertNotificationSnapshot {
     pub failed_count: i64,
     pub oldest_failed_age_seconds: i64,
     pub postage_insufficient_count: i64,
     pub oldest_postage_age_seconds: i64,
+    /// 停滞的出价关注事件数（含被同一拍品更早事件挡住的后续事件）；它们对应的被超提醒与
+    /// 自动标记尚未发出，与投递失败合并计入同一告警水位。
+    pub stalled_watch_event_count: i64,
+    pub oldest_stalled_watch_event_age_seconds: i64,
 }
 
 /// 资产对账在单个 world 的最新报告事实。

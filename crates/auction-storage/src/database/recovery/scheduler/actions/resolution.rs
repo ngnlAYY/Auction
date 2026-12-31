@@ -1,6 +1,6 @@
 //! Recovery action 的非投递完成、重试释放与人工复核收口。
 
-use auction_application::recovery::RecoveryActionClaim;
+use auction_application::recovery::{RECOVERY_WAITING_CODES, RecoveryActionClaim};
 use auction_time::Timestamp;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
@@ -115,12 +115,18 @@ pub(crate) async fn release_action_postgres(
                     .map_err(FencedTxError::from)?;
             }
             lock_action(transaction, claim.action_id.as_uuid()).await?;
+            // retry_count 记连续失败次数，供恢复健康判断动作是否长期失败；领取与退避不依赖它。
+            // 正常等待的释放清零；上一次释放还是正常等待时从 1 重新计起，旧版本把等待也累加
+            // 进来的次数不会带进连续失败。
             let released = sqlx::query(
                 r#"UPDATE public.settlement_recovery_actions
                    SET claim_token = NULL,
                        claimed_at = NULL,
                        claim_expires_at = NULL,
-                       retry_count = retry_count + 1,
+                       retry_count = CASE
+                           WHEN $2 = ANY($9::text[]) THEN 0
+                           WHEN last_error_code = ANY($9::text[]) THEN 1
+                           ELSE retry_count + 1 END,
                        next_attempt_at = $1,
                        last_error_code = $2,
                        state_version = state_version + 1,
@@ -142,6 +148,7 @@ pub(crate) async fn release_action_postgres(
             .bind(claim.state_version)
             .bind(claim.claim_token)
             .bind(claim.fencing_version)
+            .bind(RECOVERY_WAITING_CODES.as_slice())
             .fetch_optional(&mut **transaction)
             .await
             .map_err(FencedTxError::from)?
