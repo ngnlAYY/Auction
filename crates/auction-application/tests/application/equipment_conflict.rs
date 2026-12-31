@@ -9,9 +9,9 @@ use auction_application::mail::{
     MailAuctionIntakeLookup, MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryCommand,
     MailDeliveryOperation, MailEquipmentAttachment, MailEquipmentReader, MailMessage,
     MailNotificationTemplate, MailProcessingDecision, MailProcessingError, MailProcessor,
-    SubmissionReceiptFacts,
+    SubmissionReceiptFacts, SubmissionReceiptLot,
 };
-use auction_domain::{EquipmentKey, MailIntakeStatus};
+use auction_domain::{AuctionStatus, EquipmentKey, MailIntakeStatus};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -115,7 +115,9 @@ impl MailAuctionIntakePort for RefusingAuctions {
 }
 
 /// 已接受过的投稿：重放时读回原接受结果，处理器只补领取与回执（回执事实缺失时跳过）。
-struct AcceptedAuctions;
+struct AcceptedAuctions {
+    receipt: Option<SubmissionReceiptFacts>,
+}
 
 impl MailAuctionIntakePort for AcceptedAuctions {
     fn find_accepted(
@@ -150,9 +152,12 @@ impl MailAuctionIntakePort for AcceptedAuctions {
         &self,
         _submission_id: Uuid,
     ) -> ApplicationFuture<'_, Option<SubmissionReceiptFacts>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async move { Ok(self.receipt.clone()) })
     }
 }
+
+/// 只有装备附件块、没有起拍价指令的正文。
+const ATTACHMENT_BODY: &str = "========== Attachment ==========\n\n[900000001] Legendary Ethereal Great Mace of the Vampire\n\n================================";
 
 /// 处理一封带一件装备的 `auction` 邮件，返回处理决定与入队的全部 delivery 命令。
 fn process<A: MailAuctionIntakePort + 'static>(
@@ -169,10 +174,22 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
     auctions: A,
 ) -> (Result<MailProcessingDecision, ApplicationError>, Vec<MailDeliveryCommand>) {
     let deliveries = Arc::new(RecordingDeliveries::default());
+    let result = process_with(equipment, auctions, &deliveries, ATTACHMENT_BODY);
+    let commands = deliveries.recorded();
+    (result, commands)
+}
+
+/// 以给定正文处理同一封邮件，入队写到调用方提供的记录器；用于同一投稿的重放。
+fn process_with<A: MailAuctionIntakePort + 'static>(
+    equipment: Equipment,
+    auctions: A,
+    deliveries: &Arc<RecordingDeliveries>,
+    body: &str,
+) -> Result<MailProcessingDecision, ApplicationError> {
     let processor = mail_processor(
         Arc::new(equipment),
         Arc::new(auctions),
-        Arc::clone(&deliveries),
+        Arc::clone(deliveries),
         Arc::new(NoUsers),
         Arc::new(DefaultPolicy),
     );
@@ -183,7 +200,7 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
         received_at: at(NOW),
         sender: "seller01".to_owned(),
         subject: "auction".to_owned(),
-        body: "========== Attachment ==========\n\n[900000001] Legendary Ethereal Great Mace of the Vampire\n\n================================".to_owned(),
+        body: body.to_owned(),
         credits: 0,
         cod: 0,
         attachments: vec![MailEquipmentAttachment {
@@ -195,9 +212,7 @@ fn process_result<A: MailAuctionIntakePort + 'static>(
         claimable: true,
         content_digest: [9; 32],
     };
-    let decision = block_on(processor.process(message)).result;
-    let commands = deliveries.recorded();
-    (decision, commands)
+    block_on(processor.process(message)).result
 }
 
 /// 拒收决定与退回、说明信两条 delivery；说明信的结果码就是决定中的原因。
@@ -266,7 +281,8 @@ fn invalid_equipment_source_is_rejected_with_the_generic_reason() {
 /// 已接受投稿的领取命令与拒收路径一样经统一投递判定入队：规范 origin_id、无金额、合法附件。
 #[test]
 fn accepted_submission_take_passes_the_unified_judgement() {
-    let (decision, commands) = process(Equipment { invalid_source: false }, AcceptedAuctions);
+    let (decision, commands) =
+        process(Equipment { invalid_source: false }, AcceptedAuctions { receipt: None });
     assert_eq!(decision.decision_code, "auction_accepted");
     assert_eq!(commands.len(), 1, "回执事实缺失时只安排领取");
     let take = &commands[0];
@@ -286,6 +302,54 @@ fn accepted_submission_take_passes_the_unified_judgement() {
     assert_eq!(take.request_hash, legacy);
     assert_eq!(take.attachment_ids, ["900000001"]);
     assert!(take.shape().admits());
+}
+
+/// 起拍价无法识别时回执附说明；同一投稿已按不带说明的正文入队后重放，沿用原来那一封，
+/// 既不寄第二封不同正文，也不让收件停在这封信上。
+#[test]
+fn unrecognized_start_note_never_replaces_an_already_queued_receipt() {
+    const UNRECOGNIZED: &str = "start abc\nthanks";
+    let accept = |deliveries: &Arc<RecordingDeliveries>, body: &str| {
+        let receipt = SubmissionReceiptFacts {
+            session: 7,
+            auction_status: AuctionStatus::Preview,
+            lots: vec![SubmissionReceiptLot {
+                lot_code: "A1".to_owned(),
+                item_name: "Legendary Ethereal Great Mace of the Vampire".to_owned(),
+                start_price: 50_000,
+            }],
+        };
+        let decision = process_with(
+            Equipment { invalid_source: false },
+            AcceptedAuctions { receipt: Some(receipt) },
+            deliveries,
+            body,
+        )
+        .expect("已接受的投稿必须处理完成");
+        assert_eq!(decision.decision_code, "auction_accepted");
+        deliveries
+            .recorded()
+            .into_iter()
+            .filter(|command| command.operation == MailDeliveryOperation::Send)
+            .collect::<Vec<_>>()
+    };
+
+    let noted = accept(&Arc::new(RecordingDeliveries::with_digest_conflicts()), UNRECOGNIZED);
+    let [noted] = noted.as_slice() else { panic!("只寄一封回执") };
+    assert!(
+        noted.notification_body.as_deref().is_some_and(|body| body.contains("start 50k")),
+        "回执说明正确写法"
+    );
+
+    let deliveries = Arc::new(RecordingDeliveries::with_digest_conflicts());
+    let queued = accept(&deliveries, ATTACHMENT_BODY);
+    let [queued] = queued.as_slice() else { panic!("只寄一封回执") };
+    assert_eq!(queued.command_id, noted.command_id);
+    assert_ne!(queued.notification_body, noted.notification_body);
+    for replayed in accept(&deliveries, UNRECOGNIZED) {
+        assert_eq!(replayed.command_id, queued.command_id);
+        assert_eq!(replayed.request_hash, queued.request_hash, "重放匹配原来的回执");
+    }
 }
 
 #[test]

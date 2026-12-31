@@ -341,6 +341,8 @@ pub trait SettlementFulfillmentStore: Send + Sync {
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<SettlementFulfillmentClaim>>;
 
+    /// 冻结并写入本次派发的 prepared delivery。补寄的收件人与原冻结收件人不同时返回
+    /// `FulfillmentDependencyMismatch` 且不写任何事实；调用方按收件人不可用持久退避。
     fn prepare_delivery<'a>(
         &'a self,
         claim: SettlementFulfillmentClaim,

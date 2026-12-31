@@ -161,6 +161,20 @@ impl EhentaiClient {
         }
         let source = result?;
         let (sender, form) = form::parse(&source, &target, message)?;
+        // 发送名额与 owner 复核放在返回之前：此时还没有 sending fence，任一失败都按准备失败
+        // 退回队列。取得名额后只隔调用方的一次本地 fence 事务就发出 POST。
+        self.wait_rate(
+            EhentaiOperation::CheckSession,
+            metrics_world,
+            auction_application::external_metrics::ForumOperation::PmSend,
+        )
+        .await
+        .map_err(map_error)?;
+        self.check_ownership(session.cookie()).await.map_err(safe_diagnostics::warn_map(
+            "forum_pm",
+            "check_prepare_owner",
+            || ForumPmError::Unavailable,
+        ))?;
         Ok(Box::new(PreparedPm {
             client: self.clone(),
             session,
@@ -328,9 +342,7 @@ impl EhentaiClient {
         operation: &mut crate::clients::metrics::ForumPmOperationGuard,
     ) -> Result<(), ForumPmError> {
         let metrics_operation = auction_application::external_metrics::ForumOperation::PmSend;
-        self.wait_rate(EhentaiOperation::CheckSession, metrics_world, metrics_operation)
-            .await
-            .map_err(map_error)?;
+        // 限流名额已在 prepare_pm 末尾取得，这里不再等第二次闸门。
         let _cookie_use = cookie.lock_for_use().await.ok_or(ForumPmError::Unavailable)?;
         // 先持锁再复核 owner：等锁期间 owner 失效则不发 POST；复核失败尚未 mark_write_started，
         // 不算未知写入。

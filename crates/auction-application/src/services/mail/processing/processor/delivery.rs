@@ -7,12 +7,14 @@ use uuid::Uuid;
 use super::super::commands::{
     DeliveryRequestHashInput, decision, delivery_request_hash, stable_command_id,
 };
+use super::super::pricing::has_unrecognized_start_line;
+use super::super::receipt::submission_receipt_with_start_note;
 use super::{
     DELIVERY_NOTICE_OPERATION, DELIVERY_RETURN_OPERATION, DELIVERY_TAKE_OPERATION,
     MailProcessorService,
 };
 use crate::errors::ApplicationError;
-use crate::ports::core::Clock;
+use crate::ports::core::{Clock, RepositoryError};
 use crate::ports::mail::{
     MailAuctionIntakePort, MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation,
     MailDeliveryOrigin, MailDeliveryResult, MailEquipmentReader, MailMessage, MailNoticeEnqueue,
@@ -113,7 +115,30 @@ where
         let Some(body) = crate::services::mail::submission_receipt_body(&facts) else {
             return Ok(None);
         };
-        let command = self.delivery_command(
+        let noted = has_unrecognized_start_line(&message.body)
+            .then(|| submission_receipt_with_start_note(&body))
+            .flatten();
+        if let Some(noted) = noted {
+            let command = self.submission_receipt_command(message, noted)?;
+            match self.deliveries.enqueue(command).await {
+                Ok(result) => return valid_delivery_id(result).map(Some),
+                // 同一投稿已按不带说明的正文入队时（升级前的程序写入），重放会报摘要冲突；
+                // 改用原正文匹配那一行，不让收件停在这封信上。
+                Err(ApplicationError::Repository(RepositoryError::Failed(_))) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let command = self.submission_receipt_command(message, body)?;
+        let result = self.deliveries.enqueue(command).await?;
+        valid_delivery_id(result).map(Some)
+    }
+
+    fn submission_receipt_command(
+        &self,
+        message: &MailMessage,
+        body: String,
+    ) -> Result<MailDeliveryCommand, ApplicationError> {
+        self.delivery_command(
             message,
             MailDeliveryOperation::Send,
             Some(MailNotificationTemplate::AuctionSubmissionReceipt),
@@ -121,9 +146,7 @@ where
             None,
             Vec::new(),
             Some(body),
-        )?;
-        let result = self.deliveries.enqueue(command).await?;
-        valid_delivery_id(result).map(Some)
+        )
     }
 
     /// 账号回信（注册/轮换）：同一账号在窗口内只寄一封，超出的仍保留命令与审计。
