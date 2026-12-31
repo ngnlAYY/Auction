@@ -135,18 +135,12 @@ impl Auction {
     ) -> Result<(String, String), DomainError> {
         let reason = reason.into();
         let actor = actor.into();
-        if reason.trim().is_empty()
-            || reason.chars().any(char::is_control)
-            || actor.trim().is_empty()
-            || actor.chars().any(char::is_control)
-        {
-            return Err(DomainError::InvalidCancellationMetadata);
-        }
         // 数据库要求 cancelled_reason/cancelled_by 等于 btrim 后的值；在领域边界规范化，
         // 避免带首尾空白的合法命令通过校验后在写入时变成不透明的存储错误。
         let reason = reason.trim();
         let actor = actor.trim();
-        if reason.len() > 1024 || actor.len() > 128 {
+        // 取消事实是终态且不再改写，只接受单行文本；读取侧只对已落库的行分隔符更宽。
+        if !crate::valid_text(reason, 1024) || !crate::valid_text(actor, 128) {
             return Err(DomainError::InvalidCancellationMetadata);
         }
         Ok((reason.to_owned(), actor.to_owned()))
@@ -270,6 +264,14 @@ mod tests {
             })
         );
         assert_eq!((live.state_version, live.cancelled_at.is_none()), (1, true));
+
+        // 行分隔符不是控制字符，仍不属于单行文本，写入时拒绝。
+        let mut separated = snapshot(AuctionStatus::Preview);
+        assert_eq!(
+            separated.cancel_before_open_with_metadata(now, "first\u{2028}second", "admin"),
+            Err(DomainError::InvalidCancellationMetadata)
+        );
+        assert_eq!(separated.state_version, 1);
 
         preview.cancel_before_open_with_metadata(now, "operator reason", "admin")?;
         assert_eq!(preview.status, AuctionStatus::Cancelled);

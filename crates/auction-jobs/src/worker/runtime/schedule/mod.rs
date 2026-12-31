@@ -15,9 +15,7 @@ use auction_time::{Duration, Timestamp};
 use jiff::civil;
 use serde::Serialize;
 
-use self::mail_gate::{
-    MailDemands, early_bird_pause_identity, reconcile_mailboxes, round_pause_identity,
-};
+use self::mail_gate::{MailDemands, reconcile_mailboxes, record_mail_demand, round_pause_identity};
 use self::stale::cancel_stale_empty_drafts;
 use super::PersistentWorker;
 use super::scheduling::merge_worker_result;
@@ -139,9 +137,20 @@ where
             }
         };
         let round_pause = round_pause_identity(&unopened, now);
+        let early_bird =
+            config.early_bird.as_ref().filter(|calendar| calendar.applies_to(world_id));
         if !world.enabled {
             tracing::debug!(world_id, "业务世界已关闭，跳过当前周拍卖 bootstrap");
-            demands.record(world_id, round_pause);
+            let demand_result = record_mail_demand(
+                &mut demands,
+                worker.schedule.as_ref(),
+                early_bird,
+                world_id,
+                now,
+                round_pause,
+            )
+            .await;
+            merge_worker_result(&mut result, demand_result);
             continue;
         }
         let stale_result = cancel_stale_empty_drafts(
@@ -154,8 +163,6 @@ where
         )
         .await;
         merge_worker_result(&mut result, stale_result);
-        let early_bird =
-            config.early_bird.as_ref().filter(|calendar| calendar.applies_to(world_id));
         // 本周常规时段被早鸟覆盖期替代时改维护当前早鸟场次；全部场次结束后本周不再建轮次。
         let target = match early_bird {
             Some(calendar) if calendar.suppresses(world_id, &generation.times) => {
@@ -194,26 +201,16 @@ where
         if worker.control.is_draining() || tokio::time::Instant::now() >= deadline {
             break;
         }
-        let season_pause = match early_bird {
-            Some(calendar) => {
-                match early_bird_pause_identity(worker.schedule.as_ref(), calendar, world_id, now)
-                    .await
-                {
-                    Ok(pause) => pause,
-                    Err(error) => {
-                        diagnostics::unpersisted_error(
-                            "auction_schedule",
-                            "reconcile_mail_gate",
-                            error.diagnostic_kind(),
-                        );
-                        result = WorkerResult::Error;
-                        continue;
-                    }
-                }
-            }
-            None => None,
-        };
-        demands.record(world_id, round_pause.or(season_pause));
+        let demand_result = record_mail_demand(
+            &mut demands,
+            worker.schedule.as_ref(),
+            early_bird,
+            world_id,
+            now,
+            round_pause,
+        )
+        .await;
+        merge_worker_result(&mut result, demand_result);
     }
     if let Some(mail) = config.mail.as_deref() {
         let mail_result = reconcile_mailboxes(
@@ -444,7 +441,7 @@ mod tests {
         ScheduledRoundBootstrap, ScheduledRoundClaim, ScheduledRoundSnapshot, ScheduledRoundStore,
         UnopenedRound,
     };
-    use auction_domain::{AuctionId, AuctionWeeklySchedule};
+    use auction_domain::{AuctionEarlyBirdConfig, AuctionId, AuctionWeeklySchedule};
     use auction_observability::WorkerResult;
     use auction_time::{Duration, Timestamp};
     use jiff::civil;
@@ -485,6 +482,8 @@ mod tests {
         unopened: Mutex<Option<Vec<UnopenedRound>>>,
         ensure_fails: bool,
         ensured: Mutex<Vec<ScheduledRoundBootstrap>>,
+        /// 早鸟时段键查到的轮次。
+        slot_round: Option<ScheduledRoundSnapshot>,
     }
 
     impl FakeRounds {
@@ -494,6 +493,7 @@ mod tests {
                 unopened: Mutex::new(unopened),
                 ensure_fails: false,
                 ensured: Mutex::new(Vec::new()),
+                slot_round: None,
             }
         }
 
@@ -524,7 +524,8 @@ mod tests {
             _world_id: String,
             _slot_key: String,
         ) -> ApplicationFuture<'_, Option<ScheduledRoundSnapshot>> {
-            Box::pin(async { Ok(None) })
+            let round = self.slot_round.clone();
+            Box::pin(async move { Ok(round) })
         }
 
         fn unopened_rounds(&self, _world_id: String) -> ApplicationFuture<'_, Vec<UnopenedRound>> {
@@ -596,14 +597,17 @@ mod tests {
         }
     }
 
-    struct OneWorld;
+    struct OneWorld {
+        enabled: bool,
+    }
 
     impl WorldReader for OneWorld {
         fn list_worlds(&self) -> ApplicationFuture<'_, Vec<WorldSnapshot>> {
-            Box::pin(async {
+            let enabled = self.enabled;
+            Box::pin(async move {
                 Ok(vec![WorldSnapshot {
                     id: WORLD.to_owned(),
-                    enabled: true,
+                    enabled,
                     availability: "available".to_owned(),
                     policy_revision: 1,
                 }])
@@ -681,7 +685,7 @@ mod tests {
             worker.lifecycle = lifecycle;
         }
         worker.schedule = rounds.clone();
-        worker.worlds = Some(Arc::new(OneWorld));
+        worker.worlds = Some(Arc::new(OneWorld { enabled: true }));
         worker.schedule_runtime = Some(AuctionScheduleRuntimeConfig {
             enabled: true,
             weekly: weekly(),
@@ -692,6 +696,43 @@ mod tests {
             mailboxes: vec![(WORLD.to_owned(), "mm-main".to_owned())],
         });
         run_schedule_bootstrap(&worker).await
+    }
+
+    /// 关闭的世界不建轮次，但赛季前首场草稿仍按持久事实要求暂停收件。
+    #[tokio::test]
+    async fn disabled_world_still_pauses_intake_before_the_season() {
+        let now = inside_bootstrap_window();
+        let calendar = AuctionEarlyBirdConfig {
+            enabled: true,
+            worlds: vec![WORLD.to_owned()],
+            season_starts: vec!["05-01".to_owned()],
+            session_days: vec![1],
+            pre_season_session: false,
+            ..AuctionEarlyBirdConfig::default()
+        }
+        .active_calendar()
+        .expect("早鸟配置合法")
+        .expect("早鸟期已启用");
+        let rounds = Arc::new(FakeRounds {
+            slot_round: Some(unopened_round(now, false).round),
+            ..FakeRounds::new(now, Some(Vec::new()))
+        });
+        let mail = Arc::new(FakeMail::new(None));
+        let mut worker = worker(Arc::new(PausedClock::new(base_time())));
+        worker.schedule = rounds.clone();
+        worker.worlds = Some(Arc::new(OneWorld { enabled: false }));
+        worker.schedule_runtime = Some(AuctionScheduleRuntimeConfig {
+            enabled: true,
+            weekly: weekly(),
+            worlds: vec![WORLD.to_owned()],
+            policy: AuctionPolicyTemplate::default(),
+            early_bird: Some(calendar),
+            mail: Some(mail.clone()),
+            mailboxes: vec![(WORLD.to_owned(), "mm-main".to_owned())],
+        });
+        assert_eq!(run_schedule_bootstrap(&worker).await, WorkerResult::Success);
+        assert_eq!(mail.sent(), [true]);
+        assert_eq!(rounds.ensured(), 0);
     }
 
     /// M01：世界里还有未开拍的 active 轮次时不另建常规周轮次；它开拍（不再属于未开拍）后恢复。

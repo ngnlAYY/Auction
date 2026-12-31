@@ -280,12 +280,15 @@ fn labeled_key_value(line: &str) -> Option<&str> {
             return None;
         }
         let before = &line[..start];
-        if before.chars().next_back().is_some_and(label_word_character) {
+        // `登录key`、`login_key` 这类无空格或带连接符的写法同样是明确标签，先于词边界判定。
+        let login_label =
+            ends_with_login_label(before.trim_end().trim_end_matches(['_', '-']).trim_end());
+        if !login_label && before.chars().next_back().is_some_and(label_word_character) {
             return None;
         }
         let tail = &line[start + 3..];
         let prefix = before.trim_end();
-        if ends_with_login_label(prefix) && !tail.starts_with(char::is_alphanumeric) {
+        if login_label && !tail.starts_with(char::is_alphanumeric) {
             // 明确的 login key / 登录 key 标签后，只要到行尾还有任何字符（含空白与标点），
             // 就遮蔽整段原文，不裁剪、不找分隔符、不设长度门槛。
             return (!tail.is_empty()).then_some(tail);
@@ -307,7 +310,10 @@ fn ends_with_login_label(prefix: &str) -> bool {
         };
         prefix.get(start..).is_some_and(|tail| {
             tail.eq_ignore_ascii_case(label)
-                && !prefix[..start].chars().next_back().is_some_and(label_word_character)
+                // 中文行文不分词：标签前紧接汉字仍算标签，只排除拉丁词的一部分。
+                && !prefix[..start].chars().next_back().is_some_and(|ch| {
+                    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')
+                })
         })
     })
 }
@@ -398,6 +404,14 @@ mod tests {
             MailDisplaySnapshot::from_message(&message).unwrap().body,
             "补充说明：登录 key[REDACTED]\n补充说明：登录 key[REDACTED]\n补充说明：登录 key",
         );
+        for label in ["补充说明：登录key", "我的登录 key", "login_key", "Login-Key"] {
+            message.body = format!("{label}：手工设置的 长密钥 不能按形态识别");
+            assert_eq!(
+                MailDisplaySnapshot::from_message(&message).unwrap().body,
+                format!("{label}[REDACTED]"),
+                "{label}",
+            );
+        }
         message.subject = "rekey".to_owned();
         assert_eq!(
             MailDisplaySnapshot::from_message(&message).unwrap().body,

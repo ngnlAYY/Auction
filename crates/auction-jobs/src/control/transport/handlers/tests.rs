@@ -321,3 +321,35 @@ async fn ready_without_probe_keeps_process_state_semantics_for_skeleton() {
     let (status, _) = envelope(ready(State(starting), HeaderMap::new()).await).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// 探针进行中开始排空的替身。
+struct DrainingProbe(WorkerControlHandle);
+
+impl auction_application::operations::ProcessReadinessPort for DrainingProbe {
+    fn check(&self) -> auction_application::core::ApplicationFuture<'_, ()> {
+        Box::pin(async move {
+            self.0.mark_draining();
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn ready_rechecks_the_drain_gate_after_the_database_probe() {
+    let handle = WorkerControlHandle::new("test", 0);
+    handle.mark_serving();
+    let probed = handle.clone().with_readiness(Arc::new(DrainingProbe(handle.clone())));
+    let (status, body) = envelope(ready(State(probed), HeaderMap::new()).await).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "not_ready");
+}
+
+#[test]
+fn json_content_type_ignores_media_type_case() {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("Application/JSON; charset=utf-8"),
+    );
+    assert!(json_content_type(&headers));
+}

@@ -400,6 +400,7 @@ async fn prepare_failures_settle_by_where_the_conclusion_came_from() {
         (Reason::TemporaryUnavailable, false, TakeRound::Retried, ReturnTakeFailureRoute::Retry),
         (Reason::DeadlineExpired, true, TakeRound::Retried, ReturnTakeFailureRoute::Retry),
         (Reason::RequestInvalid, false, TakeRound::BackedOff, ReturnTakeFailureRoute::Backoff),
+        (Reason::PageUnreadable, false, TakeRound::BackedOff, ReturnTakeFailureRoute::Backoff),
         (Reason::IdentityChanged, false, TakeRound::BackedOff, ReturnTakeFailureRoute::Backoff),
         (Reason::ActionUnavailable, false, TakeRound::BackedOff, ReturnTakeFailureRoute::Backoff),
         (Reason::ManifestChanged, false, TakeRound::BackedOff, ReturnTakeFailureRoute::Backoff),

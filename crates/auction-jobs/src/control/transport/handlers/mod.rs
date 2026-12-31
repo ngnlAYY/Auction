@@ -318,7 +318,11 @@ fn json_request<T: serde::de::DeserializeOwned>(
 fn json_content_type(headers: &HeaderMap) -> bool {
     headers.get(header::CONTENT_TYPE).is_some_and(|value| {
         value.to_str().ok().is_some_and(|value| {
-            value.split(';').next().is_some_and(|value| value.trim() == "application/json")
+            // 媒体类型与子类型大小写不敏感。
+            value
+                .split(';')
+                .next()
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
         })
     })
 }

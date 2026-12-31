@@ -48,6 +48,7 @@ use crate::bootstrap::fulfillment::{
 };
 use crate::bootstrap::hot::spawn_hot_config_watch;
 use crate::bootstrap::mail::configure_mail_poll;
+use crate::bootstrap::mail::consignment::readiness_runtimes;
 use crate::bootstrap::operations_alert::configure_operations_alert;
 use crate::bootstrap::{SettlementPorts, SystemClock};
 
@@ -133,12 +134,7 @@ pub(super) async fn run_connected(
     .await?;
     if consignment.is_some() {
         let mail_readiness = if let Some(reads) = &mail_control_reads {
-            crate::bootstrap::mail::consignment::readiness_runtimes(
-                config,
-                Arc::clone(&store),
-                &reads.gateways,
-            )
-            .await
+            readiness_runtimes(config, Arc::clone(&store), &reads.gateways, &switches).await
         } else {
             Vec::new()
         };

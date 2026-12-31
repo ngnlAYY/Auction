@@ -104,6 +104,11 @@ pub(crate) async fn run_loop<C>(
             isolated = false;
             continue;
         }
+        // 等待日程与维护锁期间可能已开启主动暂停；维护是外部读取，回到循环头等待解除。
+        if worker.external_access_paused() {
+            drop(round);
+            continue;
+        }
         let MaintenanceRound { bulk_permit, guard } = round;
         let iteration = IterationGuard::new(Arc::clone(&worker.metrics), maintenance_loop);
         // 在途 sweep 沿用原预算排空，避免在 discard POST 中途因停止信号另建重试授权。

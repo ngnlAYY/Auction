@@ -1,47 +1,81 @@
 //! 寄售收件就绪心跳的运行时输入读取。
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use auction_application::consignment::MailReadinessPolicy;
+use auction_application::consignment::{MailEvidenceSessionDraft, MailReadinessPolicy};
 use auction_application::core::RequestHash;
+use auction_application::runtime_switches::RuntimeSwitches;
 use auction_config::{AppConfig, MoogleMailWorldConfig};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, MoogleMailGateway, MoogleMailWorld,
 };
-use auction_jobs::consignment::MailEvidenceReadinessRuntime;
+use auction_jobs::consignment::{MailEvidenceReadinessRuntime, MailEvidenceSessionSource};
 use auction_storage::DatabaseStore;
+use tokio::sync::OnceCell;
 
-/// 为已装配 gateway 的世界读取一次认证会话并生成就绪心跳输入。
+/// 单次认证会话读取的上限；启动期按世界均分，运行期重读沿用整额。
+const SESSION_READ_BUDGET: Duration = Duration::from_secs(30);
+
+struct GatewaySessionSource {
+    gateway: Arc<MoogleMailGateway>,
+    world: MoogleMailWorld,
+    switches: RuntimeSwitches,
+}
+
+impl GatewaySessionSource {
+    async fn read(&self, budget: Duration) -> Option<MailEvidenceSessionDraft> {
+        match self.gateway.readiness_session(self.world, Instant::now() + budget).await {
+            Ok(session) => Some(session),
+            Err(error) => {
+                tracing::warn!(
+                    world_id = self.world.as_str(),
+                    failure_code = error.category.as_str(),
+                    "寄售收件就绪会话读取失败，该世界暂不就绪，稍后重读"
+                );
+                None
+            }
+        }
+    }
+}
+
+impl MailEvidenceSessionSource for GatewaySessionSource {
+    fn read_session(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Option<MailEvidenceSessionDraft>> + Send + '_>> {
+        Box::pin(async move {
+            // 主动暂停外部访问期间不发起补读，解除后由下一间隔继续。
+            if self.switches.external_access_paused() {
+                return None;
+            }
+            self.read(SESSION_READ_BUDGET).await
+        })
+    }
+}
+
+/// 为已装配 gateway 的世界读取认证会话并生成就绪心跳输入。
 ///
-/// 读取失败只跳过该世界的就绪注册；读取器本身仍已装配，存量处置继续由调用方判定。
+/// 读取失败时该世界保持未就绪，由心跳循环重读；读取器本身仍已装配，存量处置继续由调用方判定。
 pub async fn readiness_runtimes(
     config: &AppConfig,
     store: Arc<DatabaseStore>,
     gateways: &HashMap<MoogleMailWorld, Arc<MoogleMailGateway>>,
+    switches: &RuntimeSwitches,
 ) -> Vec<MailEvidenceReadinessRuntime> {
     let mut runtimes = Vec::new();
     let worlds = config.worker.mooglemail.configured_worlds();
     let proof_signing_ready = config.consignment_proof_signing_key_ring().is_some();
-    // 单次启动共用一个 30 秒上限，但按候选世界均分：就绪会话只在此处读取一次，
-    // 前一个世界的网络超时不得把后面的世界推到已过期的截止时间，否则整个运行期都不注册。
-    let per_world =
-        std::time::Duration::from_secs(30) / u32::try_from(worlds.len().max(1)).unwrap_or(1);
+    // 启动期共用一个读取上限并按候选世界均分：前一个世界的网络超时不得耗尽后面世界的预算。
+    let per_world = SESSION_READ_BUDGET / u32::try_from(worlds.len().max(1)).unwrap_or(1);
     for world_config in worlds {
         let Some(world) = MoogleMailWorld::parse(&world_config.world_id) else { continue };
         let Some(gateway) = gateways.get(&world) else { continue };
-        let session = match gateway.readiness_session(world, Instant::now() + per_world).await {
-            Ok(session) => session,
-            Err(error) => {
-                tracing::warn!(
-                    world_id = world.as_str(),
-                    failure_code = error.category.as_str(),
-                    "寄售收件就绪会话读取失败，本次不注册该世界"
-                );
-                continue;
-            }
-        };
+        let source =
+            GatewaySessionSource { gateway: gateway.clone(), world, switches: switches.clone() };
+        let session = OnceCell::new_with(source.read(per_world).await);
         let policy = build_readiness_policy(&world_config, proof_signing_ready);
         if policy.detail_ready && !proof_signing_ready {
             tracing::warn!(
@@ -52,6 +86,7 @@ pub async fn readiness_runtimes(
         runtimes.push(MailEvidenceReadinessRuntime {
             store: store.clone(),
             session,
+            session_source: Arc::new(source),
             policy,
             valid_for_seconds: 120,
         });

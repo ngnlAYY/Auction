@@ -186,6 +186,9 @@ fn recipient_subject_and_payload_must_match_the_frozen_facts() {
     guard.recipient = "Another".to_owned();
     assert_eq!(evaluate(&guard), Err(CodReceiptBlocker::RecipientMismatch));
 
+    // HV 玩家名大小写不敏感：Sent 页面只有大小写不同时仍是同一收件人。
+    assert_eq!(snapshot().evaluate_row(uuid(PAYMENT), "BUYER", &subject(), BUYER), Ok(()));
+
     assert_eq!(
         snapshot().evaluate_row(uuid(PAYMENT), "Buyer", "wrong subject", BUYER),
         Err(CodReceiptBlocker::SubjectMismatch)

@@ -41,6 +41,8 @@ pub(super) fn map_mooglemail_message(
         })?;
         return map_unparsed_candidate(candidate);
     };
+    let list_subject =
+        consignment_candidate.as_ref().map(|candidate| candidate.row.subject.clone());
     let consignment_candidate = consignment_candidate.map(map_consignment_candidate).transpose()?;
     let external_mail_id = message.external_mail_id.clone();
     let world_id = message.world.as_str().to_owned();
@@ -72,12 +74,16 @@ pub(super) fn map_mooglemail_message(
         Err(error)
             if !error.temporary
                 && error.category == MoogleMailErrorCategory::ProtocolDrift
-                && consignment_candidate.is_none()
                 && !system_sender =>
         {
-            return summary.quarantine();
+            // 来信不可变，整页失败会逐轮原样重复。有寄售观察时不以隔离记录替换候选证据，
+            // 只交出候选由寄售事务单封落决定（不变量 4、6）。
+            return isolate_unconvertible(
+                summary,
+                consignment_candidate,
+                list_subject.unwrap_or_default(),
+            );
         }
-        // 已有寄售观察时不能以隔离记录替换候选证据；继续整页失败，保留候选供下一轮核对。
         Err(error) => return Err(error),
     };
     let headers_present = !business.sender.is_empty() && !business.subject.is_empty();
@@ -101,6 +107,18 @@ pub(super) fn map_mooglemail_message(
         quarantine: None,
         business: Some(business),
     })
+}
+
+/// 单封无法转换的玩家来信：有寄售观察时交候选，否则只交身份隔离。
+fn isolate_unconvertible(
+    summary: EnvelopeSummary,
+    candidate: Option<MailPollConsignmentCandidate>,
+    list_subject: String,
+) -> Result<MailPollFetchedMessage, MoogleMailError> {
+    match candidate {
+        Some(candidate) => Ok(candidate_only(candidate, list_subject)),
+        None => summary.quarantine(),
+    }
 }
 
 /// 转换失败前可安全持久化的最小身份摘要；不含正文、发件人或附件 key。
@@ -156,12 +174,19 @@ fn map_unparsed_candidate(
     candidate: auction_integrations::mooglemail::MoogleMailConsignmentCandidate,
 ) -> Result<MailPollFetchedMessage, auction_integrations::mooglemail::MoogleMailError> {
     let list_subject = candidate.row.subject.clone();
-    let mut mapped = map_consignment_candidate(candidate)?;
+    Ok(candidate_only(map_consignment_candidate(candidate)?, list_subject))
+}
+
+/// 只带寄售候选、没有业务 envelope 的轮询消息。
+fn candidate_only(
+    mut mapped: MailPollConsignmentCandidate,
+    list_subject: String,
+) -> MailPollFetchedMessage {
     // 详情主题读不出时回落到列表投影，仅供分类判据；发件人不回落，空发件人交隔离。
     if mapped.subject.is_empty() {
         mapped.subject = list_subject;
     }
-    Ok(MailPollFetchedMessage {
+    MailPollFetchedMessage {
         external_mail_id: mapped.external_mail_id.clone(),
         world_id: mapped.world_id.clone(),
         received_at: mapped.received_at,
@@ -177,7 +202,7 @@ fn map_unparsed_candidate(
         consignment_candidate: Some(mapped),
         quarantine: None,
         business: None,
-    })
+    }
 }
 
 fn map_consignment_candidate(
@@ -223,13 +248,19 @@ fn map_consignment_candidate(
 
 #[cfg(test)]
 mod tests {
+    use auction_application::settlement::{MailAccountEvidenceBinding, MailRuntimeBinding};
+    use auction_domain::World;
+    use auction_domain::consignment::deposit::{
+        EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
+    };
     use auction_integrations::mooglemail::{
         MoogleMailMessage, MoogleMailPageMessage, MoogleMailSummary, MoogleMailWorld,
     };
-    use auction_jobs::MailPollQuarantine;
+    use auction_jobs::{MailPollConsignmentCandidate, MailPollQuarantine};
     use auction_time::Timestamp;
+    use uuid::Uuid;
 
-    use super::map_mooglemail_message;
+    use super::{EnvelopeSummary, isolate_unconvertible, map_mooglemail_message};
 
     fn envelope(external_mail_id: &str) -> MoogleMailMessage {
         MoogleMailMessage {
@@ -307,6 +338,72 @@ mod tests {
             assert!(mapped.business.is_none() && mapped.subject.is_empty());
             assert!(map("MoogleMail").is_err(), "{subject:?}");
         }
+    }
+
+    /// 寄售形状的玩家来信转换失败时交出候选单封处理，不带业务 envelope，也不改记隔离。
+    #[test]
+    fn unconvertible_consignment_mail_keeps_the_candidate_instead_of_failing_page() {
+        let received_at = Timestamp::from_timestamp(1_800_000_000, 0).unwrap();
+        let summary = EnvelopeSummary {
+            external_mail_id: "1005".to_owned(),
+            world: MoogleMailWorld::Main,
+            received_at,
+            content_digest: [1; 32],
+            attachment_count: 0,
+        };
+        let candidate = MailPollConsignmentCandidate {
+            world_id: "main".to_owned(),
+            external_mail_id: "1005".to_owned(),
+            world_marker: None,
+            sender: "Player".to_owned(),
+            subject: String::new(),
+            received_minute_raw: "2027-01-15 08:00".to_owned(),
+            received_at,
+            observation: EnvelopeObservation {
+                observation_id: Uuid::from_u128(1),
+                session_binding_digest: [1; 32],
+                manifest_digest: [1; 32],
+                parser_version: "test-parser".to_owned(),
+                subject_is_consign: true,
+                sender_identity: SenderIdentity::Verified,
+                list_detail_consistent: true,
+                asset_count: Some(0),
+                duplicate_raw_eid: false,
+                canonical_alias_ambiguous: false,
+                unknown_attachment: false,
+                credits: Some(0),
+                cod: Some(0),
+                returnable: true,
+                takeable: Some(true),
+                system_rts: false,
+                legacy_auction_owner: None,
+                body_codes: None,
+                items: Vec::new(),
+            },
+            binding: MailAccountEvidenceBinding {
+                credential_id: Uuid::from_u128(2),
+                credential_version: 1,
+                runtime: MailRuntimeBinding { generation: 1 },
+                authenticated_uid: "12345".to_owned(),
+                player_name: "FakeBot".to_owned(),
+                world: World::Main,
+                observed_at: received_at,
+                protocol_version: "",
+                digest: [1; 32],
+            },
+            remote_observation_id: Uuid::from_u128(3),
+            observed_at: received_at,
+            subject_digest: [1; 32],
+            body_digest: [2; 32],
+            raw_count: Some(0),
+            legacy_evidence: LegacyReturnEvidence::default(),
+            recipient: None,
+        };
+        let mapped = isolate_unconvertible(summary, Some(candidate), "consign".to_owned()).unwrap();
+        assert!(mapped.business.is_none() && mapped.quarantine.is_none());
+        assert_eq!(mapped.subject, "consign");
+        assert_eq!(mapped.content_digest, [2; 32]);
+        assert!(mapped.consignment_candidate.is_some());
     }
 
     /// 不变量 4：人工跳过只产生隔离消息，没有业务 envelope、候选或发件人，摘要非零且确定。

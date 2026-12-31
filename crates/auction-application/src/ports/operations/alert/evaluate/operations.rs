@@ -112,16 +112,16 @@ pub(super) fn evaluate_reconciliation(
             OperationsAlertSource::Reconciliation,
         );
     };
-    let (Some(custody_age), Some(solvency_age)) =
-        (snapshot.custody_report_age_seconds, snapshot.solvency_report_age_seconds)
-    else {
+    let custody_age = snapshot.custody_report_age_seconds;
+    let solvency_age = snapshot.solvency_report_age_seconds;
+    if custody_age.is_none() && solvency_age.is_none() {
         // 报告从未追加：没有可评估的差异事实，明确标记来源不可用而不是“无差异”。
         return OperationsAlertSourceObservation::unavailable(
             OperationsAlertSource::Reconciliation,
         );
-    };
-    if custody_age < 0
-        || solvency_age < 0
+    }
+    if custody_age.is_some_and(|age| age < 0)
+        || solvency_age.is_some_and(|age| age < 0)
         || snapshot.worlds.len() != 2
         || snapshot.worlds.iter().any(|world| {
             !World::is_code(world.world)
@@ -137,35 +137,50 @@ pub(super) fn evaluate_reconciliation(
         return Err(OperationsAlertError::Invalid);
     }
     let mut signals = SignalSet::new(OperationsAlertSource::Reconciliation);
-    signals.raise(
-        reached(custody_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
-        OperationsAlertKind::ReconciliationStale,
-        "custody",
-        1,
-        custody_age,
-    )?;
-    signals.raise(
-        reached(solvency_age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
-        OperationsAlertKind::ReconciliationStale,
-        "solvency",
-        1,
-        solvency_age,
-    )?;
-    for world in &snapshot.worlds {
+    if let Some(age) = custody_age {
         signals.raise(
-            world.custody_missing_count > 0,
-            OperationsAlertKind::CustodyDrift,
-            world.world,
-            world.custody_missing_count,
-            custody_age,
+            reached(age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
+            OperationsAlertKind::ReconciliationStale,
+            "custody",
+            1,
+            age,
         )?;
-        signals.raise(
-            world.solvency_shortfall_credits > 0,
-            OperationsAlertKind::SolvencyShortfall,
-            world.world,
-            world.solvency_shortfall_credits,
-            solvency_age,
-        )?;
+        for world in &snapshot.worlds {
+            signals.raise(
+                world.custody_missing_count > 0,
+                OperationsAlertKind::CustodyDrift,
+                world.world,
+                world.custody_missing_count,
+                age,
+            )?;
+        }
     }
-    signals.available()
+    if let Some(age) = solvency_age {
+        signals.raise(
+            reached(age, OPERATIONS_ALERT_RECONCILIATION_STALE_AGE),
+            OperationsAlertKind::ReconciliationStale,
+            "solvency",
+            1,
+            age,
+        )?;
+        for world in &snapshot.worlds {
+            signals.raise(
+                world.solvency_shortfall_credits > 0,
+                OperationsAlertKind::SolvencyShortfall,
+                world.world,
+                world.solvency_shortfall_credits,
+                age,
+            )?;
+        }
+    }
+    if custody_age.is_some() && solvency_age.is_some() {
+        signals.available()
+    } else {
+        // 只缺一类报告时保留另一类的差异事实，同时标记来源不完整。
+        let mut observation =
+            OperationsAlertSourceObservation::unavailable(OperationsAlertSource::Reconciliation)?;
+        observation.signals.extend(signals.into_signals());
+        observation.validate()?;
+        Ok(observation)
+    }
 }

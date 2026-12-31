@@ -99,7 +99,14 @@ pub async fn run_with_lifecycle(
                 deadline,
             })
             .await;
-        if result.is_ok() {
+        // 不变量 5：失租约（`Ok` 与 `Err` 两种形态）时本轮结论没有落库，按未收口释放活动。
+        if matches!(
+            result,
+            Ok(DispositionRound::Applied
+                | DispositionRound::Reconciled
+                | DispositionRound::Retried
+                | DispositionRound::Idle)
+        ) {
             activity.complete();
         }
         let outcome = match result {

@@ -1,4 +1,4 @@
-//! 寄售派发轮的残留草稿：按暂存顺序的前缀匹配、丢弃观察，以及丢弃确认后记录的有界重试。
+//! 寄售派发轮的残留草稿（按暂存顺序的前缀匹配与丢弃观察），以及两类草稿丢弃确认后记录的有界重试。
 //!
 //! 保护不变量 1、4、6：寄售轮只参加“草稿匹配与丢弃”，不进入 Sent 恢复、重排或重发；匹配要求凭据、
 //! 世界、收件人、主题与正文摘要全等，已暂存的资产是冻结身份按暂存顺序（Credits → 装备按文本升序 →
@@ -102,9 +102,18 @@ pub(super) fn consignment_discard_observation(
 
 /// 剩余预算是否还够一次草稿丢弃（读写信页、围栏、丢弃的 GET/POST/GET）：至少剩本轮总预算的三分之一。
 /// 按比例而不是固定秒数，任何合法的 `fetch_timeout_seconds` 下只要前面的阶段不慢就能达到。
-fn discard_budget_remains(started: Instant, now: Instant, deadline: Instant) -> bool {
+pub(super) fn discard_budget_remains(started: Instant, now: Instant, deadline: Instant) -> bool {
     let total = deadline.saturating_duration_since(started);
     deadline.saturating_duration_since(now) >= total / DISCARD_BUDGET_DIVISOR
+}
+
+/// 预算不足、把寄售残留草稿留给下一轮时的统一日志。
+pub(super) fn log_discard_deferred(world_id: &str) {
+    tracing::info!(
+        code = "compose_discard_deferred",
+        world = world_id,
+        "本轮维护剩余预算不足，寄售派发轮的残留草稿留给下一轮处理"
+    );
 }
 
 /// 记录尚无结论时落下的守卫：重试耗尽、任务被取消或被运行时中止，都留下同一条 error 日志。
@@ -125,7 +134,7 @@ impl Drop for RecordConclusion {
             world = %self.world_id,
             delivery_id = %self.delivery_id,
             fencing_version = self.fencing_version,
-            "寄售派发轮的残留草稿已确认丢弃，但丢弃记录未能写入（重试耗尽或记录被中断）；该轮停在发送中，需人工核对"
+            "残留草稿已确认丢弃，但丢弃记录未能写入（重试耗尽或记录被中断）；投递停在原状态，需人工核对"
         );
     }
 }
@@ -155,7 +164,7 @@ async fn record_with_retry(
             }
             Err(error) => error,
         };
-        record_unpersisted_error("record_consignment_discard", &conclusion.world_id, &error);
+        record_unpersisted_error("record_compose_discard", &conclusion.world_id, &error);
         // 重试耗尽：守卫落下时输出 `compose_discard_record_failed`，不 complete。
         let Some(delay) = delays.next() else { return Err(error) };
         wait(*delay).await;
@@ -175,11 +184,7 @@ impl MailboxMaintenanceService {
         deadline: Instant,
     ) -> Vec<MoogleMailboxUnprovenSend> {
         if !discard_budget_remains(started, Instant::now(), deadline) {
-            tracing::info!(
-                code = "compose_discard_deferred",
-                world = world_id,
-                "本轮维护剩余预算不足，寄售派发轮的残留草稿留给下一轮处理"
-            );
+            log_discard_deferred(world_id);
             return Vec::new();
         }
         match self.store.consignment_draft_candidates(world_id, DRAFT_CANDIDATES_PER_SWEEP).await {
@@ -200,7 +205,7 @@ impl MailboxMaintenanceService {
     /// 即使本轮维护已超时、任务不再被调用方等待。关键段预算关闭
     /// （`critical_write_timeout_seconds = 0`）时活动不被跟踪，停机不等待，任务可能被运行时
     /// 中止并由守卫留下 `compose_discard_record_failed`；关键段预算耗尽或二次信号同理。
-    pub(super) async fn record_consignment_discard(
+    pub(super) async fn record_discard(
         &self,
         world_id: &str,
         matched: &MoogleMailboxUnprovenSend,
@@ -233,7 +238,7 @@ impl MailboxMaintenanceService {
         let result = outcome.lock().ok().and_then(|mut slot| slot.take());
         // 任务没有给出结论（异常结束）同样按记录失败处理，失败关闭。
         let result =
-            result.unwrap_or_else(|| Err(repository_error("寄售草稿丢弃记录任务没有给出结论")));
+            result.unwrap_or_else(|| Err(repository_error("草稿丢弃记录任务没有给出结论")));
         if result.is_err() {
             report.compose_failure = Some(ComposeCleanupFailure::RecordDiscard);
         }

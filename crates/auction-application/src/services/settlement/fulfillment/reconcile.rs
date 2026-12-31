@@ -317,6 +317,7 @@ mod tests {
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
+    use self::super::super::evidence::validate_sent_evidence;
     use self::super::super::intent::{
         build_canonical_delivery, build_delivery_intent, stable_delivery_id,
         stable_prepare_command_id,
@@ -625,6 +626,27 @@ mod tests {
         let deferred = store.deferred.lock().expect("延期记录").clone();
         assert_eq!(deferred.len(), 1, "每次对账只写一次延期");
         deferred[0].clone()
+    }
+
+    /// Sent 证明的收件人按 HV 玩家名口径忽略 ASCII 大小写；换了名字仍拒绝。
+    #[test]
+    fn sent_evidence_recipient_ignores_ascii_case_only() {
+        let claim = sent_payout(None);
+        let mut evidence = SettlementFulfillmentSentEvidence {
+            external_mail_id: MAIL_ID.to_owned(),
+            world: World::Main,
+            recipient: claim.recipient.to_ascii_uppercase(),
+            subject: canonical_settlement_fulfillment_subject(claim.kind, claim.obligation_id)
+                .expect("货款主题"),
+            remaining_credits: claim.amount,
+            cod_pending: 0,
+            remaining_equipment_ids: Vec::new(),
+            collected: false,
+            observed_at: observed_at(),
+        };
+        assert!(validate_sent_evidence(&claim, MAIL_ID, &evidence).is_ok());
+        evidence.recipient = "someone-else".to_owned();
+        assert!(validate_sent_evidence(&claim, MAIL_ID, &evidence).is_err());
     }
 
     /// 已读到未领取：寄出不足 24 小时保持 5 分钟追踪窗口，满 24 小时每小时一次，满 7 天每 6 小时；

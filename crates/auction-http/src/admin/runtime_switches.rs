@@ -57,18 +57,21 @@ pub(crate) async fn get(
                 Ok(Ok(_)) => ("validate_switch_read", SafeErrorKind::DEPENDENCY_MISMATCH),
             };
             diagnostics::warn_plain("admin_runtime_switches", phase, safe_kind);
-            drop(other);
-            return Err((
-                StatusCode::SERVICE_UNAVAILABLE,
-                no_store_headers(),
-                api_error(
+            // 损坏记录需人工介入，与写入路径一样报 500；其余失败才是可重试的 503。
+            let failed = if matches!(other, Ok(Err(RuntimeSwitchError::Corrupt))) {
+                pause_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "运行时开关存储记录损坏",
+                )
+            } else {
+                pause_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "storage_unavailable",
                     "运行时开关读取失败",
-                ),
-            )
-                .into_response()
-                .into());
+                )
+            };
+            return Err(failed.into());
         }
     };
     let status = switches.status();
@@ -519,6 +522,37 @@ mod tests {
             write_error(RuntimeSwitchError::Unavailable).status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    #[tokio::test]
+    async fn corrupt_switch_record_on_read_is_an_internal_error() {
+        use std::sync::Arc;
+
+        use auction_application::runtime_switches::{
+            RuntimeSwitchFuture, RuntimeSwitchRead, RuntimeSwitchStore, RuntimeSwitches,
+        };
+
+        use crate::server::contract_fixtures::{admin_get, admin_state};
+
+        struct CorruptSwitches;
+
+        impl RuntimeSwitchStore for CorruptSwitches {
+            fn read(&self) -> RuntimeSwitchFuture<'_, RuntimeSwitchRead> {
+                Box::pin(async { Err(RuntimeSwitchError::Corrupt) })
+            }
+
+            fn write(
+                &self,
+                _command: RuntimeSwitchCommand,
+            ) -> RuntimeSwitchFuture<'_, RuntimeSwitchEvent> {
+                Box::pin(async { Err(RuntimeSwitchError::Unavailable) })
+            }
+        }
+
+        let state = admin_state()
+            .with_runtime_switches(Arc::new(CorruptSwitches), RuntimeSwitches::default());
+        let response = admin_get(state, "/api/v1/admin/runtime-switches").await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[tokio::test]

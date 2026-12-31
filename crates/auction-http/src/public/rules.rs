@@ -77,13 +77,21 @@ async fn read_document(
         });
     };
     if document.validate().is_err() {
-        return Err(storage_unavailable_error("规则内容暂不可用"));
+        return Err(storage_unavailable_error(unreadable_message(kind)));
     }
 
     // 站点文档只在管理端发布新修订时变化；响应自带 revision 与发布时间，旧副本可以识别。
     let mut headers = HeaderMap::new();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(LOW_FREQUENCY_CACHE_CONTROL));
     Ok((headers, Json(ApiResponse::ok("文档已加载", map_document(document)))))
+}
+
+/// 已读到但无法投影的站点文档按种类给出提示，避免把“关于”的问题指向规则。
+fn unreadable_message(kind: SiteDocumentKind) -> &'static str {
+    match kind {
+        SiteDocumentKind::Rules => "规则内容暂不可用",
+        SiteDocumentKind::About => "关于内容暂不可用",
+    }
 }
 
 fn map_document(document: PublicRulesDocument) -> PublicRulesResponse {
@@ -93,5 +101,18 @@ fn map_document(document: PublicRulesDocument) -> PublicRulesResponse {
         markdown: document.markdown,
         revision: document.revision,
         published_at: public_timestamp(document.published_at),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::public::SiteDocumentKind;
+
+    use super::unreadable_message;
+
+    #[test]
+    fn unreadable_document_message_names_its_kind() {
+        assert_eq!(unreadable_message(SiteDocumentKind::Rules), "规则内容暂不可用");
+        assert_eq!(unreadable_message(SiteDocumentKind::About), "关于内容暂不可用");
     }
 }

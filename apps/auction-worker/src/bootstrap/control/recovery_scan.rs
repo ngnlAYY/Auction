@@ -158,6 +158,9 @@ impl WorkerRemoteReads {
             let pages = maximum_pages.min(gateway.maximum_pages());
             match gateway.scan_read_mail_since(world, request.cutoff_at, observed_at, pages).await {
                 Ok(scan) => {
+                    response.pages_scanned = response
+                        .pages_scanned
+                        .saturating_add(u32::try_from(scan.pages_scanned).unwrap_or(u32::MAX));
                     response.read_mail_complete &= scan.covers_cutoff;
                     let mut entries = scan.entries.into_iter();
                     let remaining = maximum_entries.saturating_sub(response.read_mail.len());

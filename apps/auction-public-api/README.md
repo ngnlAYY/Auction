@@ -51,4 +51,4 @@ mise run run-public                                             # 等价的 mise
 
 ## 数据库连接档位
 
-profiled 模式使用 `auction-public`；`[database_pool]` 默认物理上限 16，本角色长期预留 1（realtime consumer 所有权，会话断开后重取时先归还旧名额再申请新连接），扣除后至少剩 1 个普通工作连接。服务超时的启用条件、修改方式与 legacy 回退见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
+profiled 模式使用 `auction-public`；`[database_pool]` 默认物理上限 16，本角色长期预留 1（realtime consumer 所有权，会话断开后重取时先归还旧名额再申请新连接），另为 readiness 探针保留 1，扣除后至少剩 1 个普通工作连接，因此上限不得小于 3。服务超时的启用条件、修改方式与 legacy 回退见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。

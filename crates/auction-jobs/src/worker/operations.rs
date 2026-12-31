@@ -13,12 +13,13 @@ use auction_application::mail::{
     MailNotificationTemplate,
 };
 use auction_application::operations::{
-    CriticalWriteKind, ExternalWriteLifecycle, MAX_OPERATIONS_ALERT_WEBHOOK_ATTEMPTS,
-    OperationsAlertCollectionOverdueRead, OperationsAlertDispatchErrorCode, OperationsAlertError,
-    OperationsAlertObserveCommand, OperationsAlertPolicy, OperationsAlertSource,
-    OperationsAlertSourceReader, OperationsAlertStore, OperationsAlertTarget,
-    OperationsAlertWebhookClaimRequest, OperationsAlertWebhookFinish,
-    OperationsAlertWebhookOutcome, OperationsAlertWebhookSender, evaluate_snapshot, request_hash,
+    CriticalWriteKind, ExternalWriteLifecycle, MAX_OPERATIONS_ALERT_BODY_BYTES,
+    MAX_OPERATIONS_ALERT_WEBHOOK_ATTEMPTS, OperationsAlertCollectionOverdueRead,
+    OperationsAlertDispatchErrorCode, OperationsAlertError, OperationsAlertObserveCommand,
+    OperationsAlertPolicy, OperationsAlertSource, OperationsAlertSourceReader,
+    OperationsAlertStore, OperationsAlertTarget, OperationsAlertWebhookClaimRequest,
+    OperationsAlertWebhookFinish, OperationsAlertWebhookOutcome, OperationsAlertWebhookSender,
+    evaluate_snapshot, request_hash,
 };
 use auction_domain::CommandId;
 use auction_time::{TimeDelta, Timestamp};
@@ -173,7 +174,9 @@ impl OperationsAlertRuntime {
         let Some(claim) = self.store.claim_due_batch(request).await? else {
             return Ok(());
         };
-        claim.validate(self.policy.max_body_bytes).map_err(ApplicationError::from)?;
+        // 已持久化批次按不变量上限校验：策略上限可热更新收窄，只约束新批次渲染，
+        // 不能让历史批次在租约里耗尽尝试次数后记成终态失败。
+        claim.validate(MAX_OPERATIONS_ALERT_BODY_BYTES).map_err(ApplicationError::from)?;
         let expected_request_hash = request_hash(
             claim.batch_id,
             claim.delivery_id,
@@ -321,8 +324,9 @@ fn alert_mail_command(
 
 fn unavailable_observations()
 -> Vec<auction_application::operations::OperationsAlertSourceObservation> {
-    // 来源闭集由应用层唯一维护；新增来源只需扩展闭集，这里不再重复名单。
-    OperationsAlertSource::ALL
+    // 只覆盖 Worker 来源闭集：观察命令按该闭集校验数量与顺序，主机侧来源由 CLI 另行提交，
+    // 混入任何一项都会让整条命令被拒绝，来源故障反而不落任何告警。
+    OperationsAlertSource::WORKER
         .into_iter()
         .filter_map(|source| {
             match auction_application::operations::OperationsAlertSourceObservation::unavailable(
@@ -360,7 +364,18 @@ mod tests {
     use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::alert_mail_command;
+    use super::{alert_mail_command, unavailable_observations};
+
+    /// 来源读取失败时的回退观察必须仍能通过观察命令校验，否则故障期间没有任何告警落库。
+    #[test]
+    fn unavailable_observations_form_a_valid_observe_command() {
+        let command = auction_application::operations::OperationsAlertObserveCommand {
+            observations: unavailable_observations(),
+            now: Timestamp::now(),
+            batch_window: std::time::Duration::from_secs(120),
+        };
+        assert_eq!(command.validate(), Ok(()));
+    }
 
     /// 告警通知命令落在统一投递判定内：规范批次 UUID 同时派生 origin_id 与邮件 ID。
     #[test]

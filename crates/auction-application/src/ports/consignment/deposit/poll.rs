@@ -41,6 +41,8 @@ pub struct EnvelopePreflight {
     pub season_window_id: Option<Uuid>,
     /// 系统 RTS 按定位线索唯一指认的寄售原轮；只用于定位与取锁，接管写端在锁内按持久派发事实复判。
     pub consignment_rts: Option<TrustedConsignmentRts>,
+    /// 旧入站路径已为该原信写入领取或退回意图：寄售不得再为同一封信作第二个资产决定。
+    pub legacy_disposition: bool,
 }
 
 /// 系统 RTS 的寄售来源定位线索：主题证明的原义务与正文末行的派发引用原文。

@@ -24,7 +24,8 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 
 use crate::middleware::method_strict;
-use crate::middleware::{boundary, response_cache};
+use crate::middleware::security::AnonymousReadGate;
+use crate::middleware::{boundary, read_gate, response_cache};
 use crate::session::session_guard;
 use crate::state::PublicApiState;
 use cookie::BrowserCookie;
@@ -43,18 +44,25 @@ pub struct RightsCapabilities {
     pub service: Option<Arc<RightsService>>,
 }
 
-/// 将六条受限权利路由放入给定路由器，并沿用严格方法与无缓存边界。
-pub(crate) fn mount(router: Router<PublicApiState>) -> Router<PublicApiState> {
-    let routes = Router::new()
-        .route("/api/v2/consignment/rights/locators", method_strict::post(locate))
-        .route("/api/v2/consignment/rights/challenges", method_strict::post(challenge))
-        .route("/api/v2/consignment/rights/verify", method_strict::post(verify))
+/// 将六条受限权利路由放入给定路由器，并沿用严格方法与无缓存边界。两条读取路由没有登录会话，
+/// 伪造 Cookie 同样会查库，因此受匿名读闸门约束。
+pub(crate) fn mount(
+    router: Router<PublicApiState>,
+    anonymous_read_gate: AnonymousReadGate,
+) -> Router<PublicApiState> {
+    let reads = Router::new()
         .route("/api/v2/consignment/rights/current", method_strict::get(current))
-        .route("/api/v2/consignment/rights/current/claim", method_strict::post(claim))
         .route(
             "/api/v2/consignment/rights/current/commands/{command_id}",
             method_strict::get(command_receipt),
         )
+        .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
+    let routes = Router::new()
+        .route("/api/v2/consignment/rights/locators", method_strict::post(locate))
+        .route("/api/v2/consignment/rights/challenges", method_strict::post(challenge))
+        .route("/api/v2/consignment/rights/verify", method_strict::post(verify))
+        .route("/api/v2/consignment/rights/current/claim", method_strict::post(claim))
+        .merge(reads)
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(routes)

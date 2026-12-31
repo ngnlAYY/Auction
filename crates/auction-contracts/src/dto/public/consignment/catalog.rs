@@ -54,6 +54,11 @@ impl ConsignmentStatus {
         {
             return Err("登记未就绪时不得提供可登记模式和世界");
         }
+        if self.registration_ready
+            && (self.registration_modes.is_empty() || self.registration_worlds.is_empty())
+        {
+            return Err("登记就绪时必须给出至少一个模式与世界");
+        }
         Ok(())
     }
 }

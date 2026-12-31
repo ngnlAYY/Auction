@@ -97,7 +97,9 @@ where
     let capacity = usize::from(worker.fulfillment.batch_limit);
     let mut processed = 0_usize;
     let mut batch_result = WorkerResult::Success;
-    while processed < capacity && !worker.control.is_draining() {
+    // 主动暂停期间不发起新的证据读取与 compose：每个波次领取前复核，已在执行的波次照常收口。
+    while processed < capacity && !worker.control.is_draining() && !worker.external_access_paused()
+    {
         let wave_limit = usize::from(worker.fulfillment.concurrency).min(capacity - processed);
         let wave_limit = u16::try_from(wave_limit).unwrap_or(worker.fulfillment.concurrency);
         let now = worker.clock.now();
@@ -182,4 +184,164 @@ where
         worker.metrics.observe_batch(WorkerLoop::AuctionFulfillment, processed, capacity);
     }
     batch_result
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use auction_application::core::{ApplicationFuture, RequestHash};
+    use auction_application::settlement::{
+        InternalEvidenceFuture, InternalEvidenceRequest, PreparedSettlementInternalEvidence,
+        SettlementDeliveryPreparation, SettlementFulfillmentActivationResult,
+        SettlementFulfillmentBalanceEvidence, SettlementFulfillmentClaim,
+        SettlementFulfillmentCustodyReader, SettlementFulfillmentEvidenceReader,
+        SettlementFulfillmentProof, SettlementFulfillmentRecipientReader,
+        SettlementFulfillmentRecipientSnapshot, SettlementFulfillmentReconcileResult,
+        SettlementFulfillmentResult, SettlementFulfillmentSentEvidence,
+        SettlementFulfillmentService, SettlementFulfillmentStore,
+        SettlementInternalEvidenceSnapshot,
+    };
+    use auction_domain::{CommandId, World};
+    use auction_observability::WorkerResult;
+    use auction_time::{Duration, Timestamp};
+    use uuid::Uuid;
+
+    use super::run_batch;
+    use crate::worker::runtime::test_fixture::{PausedClock, base_time, install_pause, worker};
+
+    /// 只记录领取次数；领取结果恒为空，其余端口不会被调用。
+    #[derive(Default)]
+    struct CountingStore(AtomicUsize);
+
+    impl SettlementFulfillmentStore for CountingStore {
+        fn claim_due(
+            &self,
+            _: String,
+            _: Timestamp,
+            _: Timestamp,
+            _: u16,
+        ) -> ApplicationFuture<'_, Vec<SettlementFulfillmentClaim>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn prepare_delivery<'a>(
+            &'a self,
+            _: SettlementFulfillmentClaim,
+            _: SettlementDeliveryPreparation,
+            _: Timestamp,
+            _: Option<(&'a SettlementInternalEvidenceSnapshot, std::time::Instant)>,
+        ) -> ApplicationFuture<'a, SettlementFulfillmentResult> {
+            unreachable!()
+        }
+
+        fn activate_delivery<'a>(
+            &'a self,
+            _: SettlementFulfillmentClaim,
+            _: CommandId,
+            _: RequestHash,
+            _: Timestamp,
+            _: Option<(&'a SettlementInternalEvidenceSnapshot, std::time::Instant)>,
+        ) -> ApplicationFuture<'a, SettlementFulfillmentActivationResult> {
+            unreachable!()
+        }
+
+        fn satisfy(
+            &self,
+            _: SettlementFulfillmentClaim,
+            _: SettlementFulfillmentProof,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentReconcileResult> {
+            unreachable!()
+        }
+
+        fn manual_reconcile(
+            &self,
+            _: SettlementFulfillmentClaim,
+            _: String,
+        ) -> ApplicationFuture<'_, ()> {
+            unreachable!()
+        }
+
+        fn mark_failed(
+            &self,
+            _: SettlementFulfillmentClaim,
+            _: String,
+        ) -> ApplicationFuture<'_, ()> {
+            unreachable!()
+        }
+
+        fn fail(
+            &self,
+            _: SettlementFulfillmentClaim,
+            _: Duration,
+            _: String,
+        ) -> ApplicationFuture<'_, ()> {
+            unreachable!()
+        }
+    }
+
+    struct UnusedReaders;
+
+    impl SettlementFulfillmentRecipientReader for UnusedReaders {
+        fn read_recipient(
+            &self,
+            _: Uuid,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentRecipientSnapshot> {
+            unreachable!()
+        }
+    }
+
+    impl SettlementFulfillmentCustodyReader for UnusedReaders {
+        fn read_custody(
+            &self,
+            _: InternalEvidenceRequest,
+        ) -> InternalEvidenceFuture<'_, PreparedSettlementInternalEvidence> {
+            unreachable!()
+        }
+    }
+
+    impl SettlementFulfillmentEvidenceReader for UnusedReaders {
+        fn read_sent(
+            &self,
+            _: World,
+            _: String,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
+            unreachable!()
+        }
+
+        fn read_balance(
+            &self,
+            _: World,
+            _: Timestamp,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
+            unreachable!()
+        }
+    }
+
+    /// 外部访问暂停期间批次不领取新波次；解除后照常领取。
+    #[tokio::test]
+    async fn paused_batch_claims_nothing() {
+        let clock = Arc::new(PausedClock::new(base_time()));
+        let store = Arc::new(CountingStore::default());
+        let readers = Arc::new(UnusedReaders);
+        let mut worker = worker(clock.clone());
+        worker.fulfillment_store = Some(store.clone());
+        worker.fulfillment_commands = Some(Arc::new(SettlementFulfillmentService::new(
+            store.clone(),
+            readers.clone(),
+            readers.clone(),
+            readers,
+            clock,
+        )));
+
+        install_pause(&worker.switches, true);
+        assert_eq!(run_batch(&worker).await, WorkerResult::Success);
+        assert_eq!(store.0.load(Ordering::SeqCst), 0);
+
+        install_pause(&worker.switches, false);
+        assert_eq!(run_batch(&worker).await, WorkerResult::Success);
+        assert_eq!(store.0.load(Ordering::SeqCst), 1);
+    }
 }

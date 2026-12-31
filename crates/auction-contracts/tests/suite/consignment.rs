@@ -460,6 +460,12 @@ fn status_capabilities_fail_closed() {
             "不能宣告被禁用的能力",
         );
     }
+    for field in ["registration_modes", "registration_worlds"] {
+        assert_rejects::<ConsignmentStatus>(
+            with_field(status, field, json!([])),
+            "登记就绪时不能缺少可登记项",
+        );
+    }
     let mut status: ConsignmentStatus = serde_json::from_value(status.clone()).unwrap();
     status.purchasable = true;
     assert!(serde_json::to_value(status).is_err());

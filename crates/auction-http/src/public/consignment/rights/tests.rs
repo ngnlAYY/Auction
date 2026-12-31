@@ -32,6 +32,7 @@ use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::public::consignment::tests::capture::Capture;
 use crate::public::consignment::tests::sessions::public_state;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
+use crate::state::PublicApiState;
 
 const ORIGIN: &str = "https://fixture.invalid";
 const VALID_CODE: &str = "0123456789ABCDEFGHJKMNPQRS";
@@ -233,7 +234,12 @@ fn app(store: &Arc<FakeRights>) -> Router {
         ConsignmentCapabilities::without_database(false, FeeBps::DEFAULT_CONSIGNED),
     );
     assert!(!ConsignmentState::consignment(&state).enabled);
-    mount(Router::new())
+    app_with(state)
+}
+
+fn app_with(state: PublicApiState) -> Router {
+    let gate = state.anonymous_read_gate();
+    mount(Router::new(), gate)
         .with_state(state)
         .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
 }
@@ -533,4 +539,22 @@ async fn rights_flow_works_with_consignment_soft_closed_and_claim_maps_outcomes(
     let stale = post(&app, "current/claim", Some(&both), claim_body()).await;
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.json()["code"], "stale_version");
+}
+
+/// 伪造 Cookie 的读取在查库前受匿名读闸门约束。
+#[tokio::test]
+async fn right_reads_are_bounded_by_the_anonymous_read_gate() {
+    let service = RightsService::new(FakeRights::new(), Some(Arc::new(FakeCrypto)));
+    let state = public_state(None, 1000).with_rights(Some(Arc::new(service)));
+    let gate = state.anonymous_read_gate();
+    let app = app_with(state);
+    let address = std::net::IpAddr::from([192, 0, 2, 22]);
+    while gate.allow(address).is_none() {}
+    let both = format!("hv_right={}; {BROWSER_COOKIE}", session_text());
+    let receipt = format!("current/commands/{}", command(501));
+    for path in ["current", receipt.as_str()] {
+        let uri = format!("/api/v2/consignment/rights/{path}");
+        let wire = send(&app, Method::GET, &uri, Some(&both), None).await;
+        assert_eq!(wire.status, StatusCode::TOO_MANY_REQUESTS, "{uri}");
+    }
 }

@@ -30,7 +30,8 @@ pub enum RightNoticeStoreError {
 }
 
 /// 一次领取的租约身份：令牌与单调围栏共同证明持有权。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `Debug` 隐去 `claim_token`，避免通过日志泄露领取令牌。
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct RightNoticeLease {
     pub work_id: Uuid,
     /// 本次领取的随机令牌。
@@ -38,6 +39,12 @@ pub struct RightNoticeLease {
     /// 本次领取的围栏；每次重新领取加一。
     pub claim_fence: i64,
 }
+
+auction_domain::redacted_debug!(RightNoticeLease {
+    work_id,
+    "claim_token" => "[REDACTED]",
+    claim_fence,
+});
 
 /// 解封所需的密文与 AAD；AAD 取自挑战行，绑定 challenge、权利、冻结身份与权利版本。
 pub struct RightNoticeSecret {

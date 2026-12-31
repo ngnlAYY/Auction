@@ -75,8 +75,10 @@ impl FinalScanSchedule {
     /// 持有），此时丢弃不晚于那次领取的排期，以免循环按下限空转；本轮没有发起领取时以结束
     /// 时刻为界。最后一次领取领到了主题时，其他已到期主题可能只是没轮到，即使本轮随后出错
     /// 退出也全部保留，已过期的排期返回零，由论坛循环的下限尽快开始下一轮。领取调用失败时
-    /// 同样保留，但至少等待 Final 最短间隔，数据库故障期间不按下限空转。
+    /// 同样保留，但至少等待 Final 最短间隔，数据库故障期间不按下限空转；此时即使没有任何
+    /// 排期（如进程刚启动）也按最短间隔唤醒，因为到期的 Final 主题可能尚未读到。
     fn finish_cycle(&mut self, now: Timestamp) -> Option<std::time::Duration> {
+        let claim_failed = matches!(self.last_claim, Some(LastClaim::Failed));
         let minimum_wait = match self.last_claim.take() {
             Some(LastClaim::Topic) => std::time::Duration::ZERO,
             Some(LastClaim::Failed) => CLAIM_FAILURE_RETRY,
@@ -89,7 +91,9 @@ impl FinalScanSchedule {
                 std::time::Duration::ZERO
             }
         };
-        let earliest = self.next_scans.values().min()?;
+        let Some(earliest) = self.next_scans.values().min() else {
+            return claim_failed.then_some(CLAIM_FAILURE_RETRY);
+        };
         Some((*earliest - now).to_std().unwrap_or_default().max(minimum_wait))
     }
 }
@@ -466,6 +470,16 @@ mod tests {
         // 回到常规节奏的主题移除提示。
         schedule.record(auction_id, None);
         assert_eq!(schedule.finish_cycle(at(15)), None);
+    }
+
+    #[test]
+    fn failed_claim_retries_soon_even_without_any_schedule() {
+        let mut schedule = FinalScanSchedule {
+            last_claim: Some(LastClaim::Failed),
+            ..FinalScanSchedule::default()
+        };
+        assert_eq!(schedule.finish_cycle(at(0)), Some(CLAIM_FAILURE_RETRY));
+        assert_eq!(schedule.finish_cycle(at(0)), None);
     }
 
     #[test]

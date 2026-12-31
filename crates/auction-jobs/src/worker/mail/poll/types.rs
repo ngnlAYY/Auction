@@ -69,7 +69,7 @@ auction_domain::closed_enum! {
 }
 
 /// 寄售候选在同一详情文档上的观察与列表原始投影。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct MailPollConsignmentCandidate {
     pub world_id: String,
     pub external_mail_id: String,
@@ -89,6 +89,17 @@ pub struct MailPollConsignmentCandidate {
     /// 详情页观察到的收件人原文；读不出为 `None`（不得为空串）。
     pub recipient: Option<String>,
 }
+
+auction_domain::redacted_debug!(MailPollConsignmentCandidate |v| {
+    world_id,
+    external_mail_id,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "recipient" => v.recipient.as_deref().map(|_| "[PRESENT]"),
+    received_at,
+    observed_at,
+    ..
+});
 
 impl MailPollConsignmentCandidate {
     /// 候选必须与同封通用解析结果指向同一身份，且绑定与观察摘要不是占位值。

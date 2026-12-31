@@ -49,7 +49,7 @@ pub use downstream_rounds::{
     DownstreamRoundRuntime, DownstreamRoundSource, PendingDownstreamRound,
     run as run_downstream_rounds,
 };
-pub use heartbeat::MailEvidenceReadinessRuntime;
+pub use heartbeat::{MailEvidenceReadinessRuntime, MailEvidenceSessionSource};
 pub use loop_kind::ConsignmentLoop;
 pub(crate) use loop_kind::observe_worker_iteration;
 pub use order_recheck::{

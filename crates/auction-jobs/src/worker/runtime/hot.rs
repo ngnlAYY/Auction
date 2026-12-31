@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use auction_application::admin::WorkerHotConfig;
+use auction_application::admin::{AdminRuntimeMailDeliveryBudget, WorkerHotConfig};
 use auction_application::mail::{MailReplyPolicy, MailReplyPolicySource};
 
 use super::config::{DeliveryWorkerRuntimeConfig, ForumWorkerRuntimeConfig};
@@ -82,9 +82,9 @@ impl WorkerHotBaseline {
         }
     }
 
-    /// 按组检查候选与仅重启字段的组合，判定与各消费端的采用判定相同：消费端会回退的组改用
-    /// `current` 中该组的旧值，其余组照常采用候选。返回可发布的快照与保留旧值的组；
-    /// 不整体拒绝，避免一组冲突挡住发送间隔等无关修改。
+    /// 按组检查候选与仅重启字段的组合（另查收件与投递的跨组预算），判定与各消费端的采用判定相同：
+    /// 消费端会回退的组改用 `current` 中该组的旧值，其余组照常采用候选。返回可发布的快照与保留
+    /// 旧值的组；不整体拒绝，避免一组冲突挡住发送间隔等无关修改。
     pub fn reconcile(
         &self,
         current: &WorkerHotConfig,
@@ -113,6 +113,25 @@ impl WorkerHotBaseline {
         {
             effective.delivery = current.delivery;
             retained.push(WorkerHotGroup::Delivery);
+        }
+        // 跨组不变量与启动装配同一判定：收件启用时投递请求超时须大于读取超时的两倍，
+        // 否则运行中的组合在下次启动时会被拒绝。只回退改动了预算字段的组；`current` 满足该不变量。
+        let budget = AdminRuntimeMailDeliveryBudget {
+            mail_enabled: self.mail.is_some(),
+            mail_fetch_timeout_seconds: effective.mail.fetch_timeout_seconds,
+            delivery_request_timeout_seconds: effective.delivery.request_timeout_seconds,
+        };
+        if !budget.is_valid() {
+            if effective.mail.fetch_timeout_seconds != current.mail.fetch_timeout_seconds {
+                effective.mail = current.mail;
+                retained.push(WorkerHotGroup::Mail);
+            }
+            if effective.delivery.request_timeout_seconds
+                != current.delivery.request_timeout_seconds
+            {
+                effective.delivery = current.delivery;
+                retained.push(WorkerHotGroup::Delivery);
+            }
         }
         (effective, retained)
     }
@@ -254,5 +273,20 @@ mod tests {
         let (effective, retained) = without_mail.reconcile(&current, candidate);
         assert!(retained.is_empty());
         assert_eq!(effective, candidate);
+    }
+
+    #[test]
+    fn delivery_budget_must_cover_two_mail_fetches() {
+        let current = config(1);
+        let mut candidate = config(2);
+        // 两组各自可采用，组合后请求超时 180 秒不大于读取超时 90 秒的两倍。
+        candidate.mail.fetch_timeout_seconds = 90;
+        candidate.mail.batch_timeout_seconds = 3_600;
+        candidate.mail.item_timeout_seconds = 300;
+        let (effective, retained) = baseline().reconcile(&current, candidate);
+        assert_eq!(retained, [WorkerHotGroup::Mail]);
+        assert_eq!(effective.mail, current.mail);
+        // 未改请求超时的 delivery 组照常采用。
+        assert_eq!(effective.delivery, candidate.delivery);
     }
 }

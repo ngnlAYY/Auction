@@ -12,6 +12,9 @@ pub(super) struct AdminLoginDefense {
     state: Arc<Mutex<LoginWindow>>,
 }
 
+/// 单次失败退避上限（秒）。
+const MAX_BACKOFF_SECONDS: u64 = 60;
+
 struct LoginWindow {
     started: Instant,
     attempts: u32,
@@ -54,7 +57,9 @@ impl AdminLoginDefense {
         // 退避仍在生效时不得清空失败历史：窗口可配置到 1 秒，而退避最多 60 秒；
         // 提前清零会让攻击者在退避到期前重新开始连续失败计数。
         if state.blocked_until.is_none_or(|until| now >= until)
-            && state.last_failure.is_some_and(|last| now.duration_since(last) >= self.window)
+            && state
+                .last_failure
+                .is_some_and(|last| now.duration_since(last) >= self.failure_memory())
         {
             state.failures = 0;
             state.blocked_until = None;
@@ -69,6 +74,12 @@ impl AdminLoginDefense {
         // 在调用会话端口前领取额度，故并发无效请求也无法绕过共享窗口。
         state.attempts = state.attempts.saturating_add(1);
         None
+    }
+
+    /// 连续失败记录需要的静默期。不短于最长退避：窗口配置很短时，若退避一到期就清零，指数
+    /// 退避永远停在首档；同时保证仍在退避中的记录不会被清零。
+    fn failure_memory(&self) -> Duration {
+        self.window.max(Duration::from_secs(MAX_BACKOFF_SECONDS))
     }
 
     pub(super) fn failed(&self) {
@@ -86,14 +97,15 @@ impl AdminLoginDefense {
 
     // 每轮连续失败只在进入退避时告警；不输出 actor、地址或凭据。
     fn failed_at(&self, state: &mut LoginWindow, now: Instant) -> bool {
-        if state.last_failure.is_some_and(|last| now.duration_since(last) >= self.window) {
+        if state.last_failure.is_some_and(|last| now.duration_since(last) >= self.failure_memory())
+        {
             state.failures = 0;
         }
         state.last_failure = Some(now);
         state.failures = state.failures.saturating_add(1);
         if state.failures >= 5 {
             let seconds = 1_u64 << (state.failures - 5).min(6);
-            state.blocked_until = Some(now + Duration::from_secs(seconds.min(60)));
+            state.blocked_until = Some(now + Duration::from_secs(seconds.min(MAX_BACKOFF_SECONDS)));
         }
         state.failures == 5
     }
@@ -168,5 +180,21 @@ mod tests {
         assert_eq!(defense.allow_at(&mut state, start + Duration::from_secs(1)), Some(1));
         assert_eq!(state.failures, 6);
         assert_eq!(defense.allow_at(&mut state, start + Duration::from_secs(2)), None);
+    }
+
+    // 1 秒窗口下，退避到期后的下一次失败仍应继续升级，不能从头计数。
+    #[test]
+    fn short_window_keeps_escalating_after_each_backoff() {
+        let defense = AdminLoginDefense::new(100, Duration::from_secs(1));
+        let mut state = defense.state.lock().unwrap();
+        let start = state.started;
+        for _ in 0..5 {
+            defense.failed_at(&mut state, start);
+        }
+        let expired = start + Duration::from_secs(1);
+        assert_eq!(defense.allow_at(&mut state, expired), None);
+        defense.failed_at(&mut state, expired);
+        assert_eq!(state.failures, 6);
+        assert_eq!(defense.allow_at(&mut state, expired), Some(2));
     }
 }

@@ -102,6 +102,8 @@ pub(super) async fn process(
     // 围栏调用一旦开始，取消时的事务提交结果可能未知。
     fence_started.store(true, std::sync::atomic::Ordering::SeqCst);
     if !runtime.store.start_sending(claim.clone(), sender.clone()).await? {
+        // false 表示存储已把该行提交为 suppressed 且没有外写，本地结果已确认收口。
+        activity.complete();
         return Ok(());
     }
     claim.sender = Some(sender);

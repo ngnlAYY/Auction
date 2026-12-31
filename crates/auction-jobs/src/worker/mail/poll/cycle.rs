@@ -108,6 +108,14 @@ pub(crate) async fn run_loop<C>(
                 }
             };
             let Some(force) = force else { continue };
+            // 等待可长达一个完整轮询间隔，期间可能已开启主动暂停：回到循环头等待解除，不领取。
+            if worker.external_access_paused() {
+                if force {
+                    // 手动触发已被本次唤醒消费，放回后由解除暂停的下一轮领取，不丢失。
+                    runtime.wakeup.notify_one();
+                }
+                continue;
+            }
             // 手动触发或到期时再读一次，让本轮使用醒来的那一时刻的模式与日程。
             isolated = runtime.switches.mooglemail_poll_isolation_enabled();
             schedule = poll_schedule(&runtime, isolated);

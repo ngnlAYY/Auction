@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use auction_application::forum::{
@@ -13,6 +14,7 @@ use auction_application::forum::{
 use auction_application::lot_watch_pm::{
     LotWatchPmClaim, LotWatchPmClaimRequest, LotWatchPmWorkStore,
 };
+use auction_application::operations::{ExternalWriteActivity, ExternalWriteActivityPort};
 use auction_application::public::LotWatchFuture;
 use auction_application::runtime_switches::RuntimeSwitches;
 use uuid::Uuid;
@@ -410,4 +412,104 @@ async fn reconcile_read_failure_keeps_manual_check_intent() {
 #[tokio::test(start_paused = true)]
 async fn reconcile_clean_miss_finishes_without_receipt() {
     assert_eq!(reconcile_finish_record(false).await, Some(None));
+}
+
+/// 围栏事务把来源已失效的行收口为 suppressed 的队列替身。
+struct SuppressingStore(Mutex<Option<LotWatchPmClaim>>);
+
+impl LotWatchPmWorkStore for SuppressingStore {
+    fn claim(
+        &self,
+        _request: LotWatchPmClaimRequest,
+    ) -> LotWatchFuture<'_, Option<LotWatchPmClaim>> {
+        let claim = self.0.lock().expect("claim lock").take();
+        Box::pin(async move { Ok(claim) })
+    }
+
+    fn start_sending(&self, _claim: LotWatchPmClaim, _sender: String) -> LotWatchFuture<'_, bool> {
+        Box::pin(async { Ok(false) })
+    }
+
+    fn release_unsent(&self, _claim: LotWatchPmClaim) -> LotWatchFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn finish(
+        &self,
+        _claim: LotWatchPmClaim,
+        _receipt: Option<ForumPmReceipt>,
+    ) -> LotWatchFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// 只记录是否确认收口的活动替身。
+#[derive(Default)]
+struct CompletionProbe(AtomicBool);
+
+impl ExternalWriteActivityPort for CompletionProbe {
+    fn enter_critical(&self) -> bool {
+        true
+    }
+    fn complete(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    fn poll_cancelled(&self, _context: &mut Context<'_>) -> Poll<()> {
+        Poll::Pending
+    }
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn suppressed_fence_completes_the_write_activity() {
+    let store = Arc::new(SuppressingStore(Mutex::new(Some(LotWatchPmClaim {
+        message: ForumPmMessage {
+            notification_id: Uuid::new_v4(),
+            recipient_forum_account_id: "54321".to_owned(),
+            title: "Outbid test".to_owned(),
+            body: "Notification: test.".to_owned(),
+        },
+        lot_id: Uuid::new_v4(),
+        world: auction_domain::World::Main,
+        digest: vec![1],
+        token: Uuid::new_v4(),
+        fence: 1,
+        sender: None,
+        reconcile: false,
+    }))));
+    let sends = Arc::new(AtomicUsize::new(0));
+    let runtime = LotWatchPmRuntime::new(
+        store,
+        Arc::new(ConfirmedFenceForum { sends: sends.clone() }),
+        Duration::from_secs(1),
+        Duration::ZERO,
+        Duration::from_secs(5),
+        Duration::from_secs(30),
+    )
+    .expect("valid PM runtime");
+    let (_drain_sender, drain) = tokio::sync::watch::channel(false);
+    let probe = Arc::new(CompletionProbe::default());
+    let activity = ExternalWriteActivity::new(probe.clone());
+
+    super::process_with_item_deadline(
+        &runtime,
+        LotWatchPmClaimRequest {
+            worker_id: "worker-test".to_owned(),
+            lease_seconds: 30,
+            reconcile: false,
+            available_worlds: vec![auction_domain::World::Main],
+        },
+        &drain,
+        tokio::time::Instant::now() + Duration::from_secs(5),
+        &activity,
+        &Mutex::new(None),
+    )
+    .await
+    .expect("item finishes before its deadline")
+    .expect("suppressed row is a normal outcome");
+
+    assert!(probe.0.load(Ordering::SeqCst), "确定未外写的收口必须确认活动");
+    assert_eq!(sends.load(Ordering::SeqCst), 0);
 }

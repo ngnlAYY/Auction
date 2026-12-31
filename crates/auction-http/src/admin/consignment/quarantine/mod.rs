@@ -28,6 +28,7 @@ use super::boundary::{accepted, deposit_error as error, disabled, ok, receipt_ok
 use super::input::{
     delist_request, deposit_detail_query, deposit_path, deposit_target, deposit_write,
 };
+use crate::diagnostics;
 use crate::errors::Reject;
 use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
@@ -115,7 +116,16 @@ async fn detail<S: AdminDepositState>(
     let result = match tokio::time::timeout(READ_TIMEOUT, port.quarantine(query)).await {
         Ok(Ok(Some(detail))) => mapping::detail_dto(detail, quarantine_id),
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-        _ => Err(ConsignmentError::Unavailable),
+        // 端口的分类原样保留：游标不属于本隔离是请求错误，不是依赖不可用。
+        Ok(Err(failure)) => Err(failure),
+        Err(elapsed) => {
+            diagnostics::warn_plain(
+                "admin_consignment",
+                "quarantine_detail_timeout",
+                diagnostics::timeout_kind(&elapsed),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
     };
     Ok(result
         .and_then(|detail| ok("隔离详情已加载", detail))

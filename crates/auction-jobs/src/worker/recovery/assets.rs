@@ -21,7 +21,12 @@ pub(super) async fn reconcile_assets<C>(
     if worker.external_access_paused() {
         return;
     }
-    match reconciliation.run_once(worker.clock.now()).await {
+    // 对账只读外部事实且不含外写子项：进入排空时直接放弃本轮读取，不拖住有界停机。
+    let run = reconciliation.run_once(worker.clock.now());
+    let Some(outcome) = worker.write_lifecycle.background(run).await else {
+        return;
+    };
+    match outcome {
         Ok(true) => tracing::info!("asset reconciliation report appended"),
         Ok(false) => {}
         Err(error) => {

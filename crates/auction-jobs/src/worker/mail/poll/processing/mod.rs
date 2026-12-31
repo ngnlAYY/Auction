@@ -63,7 +63,8 @@ where
     let work = process_claim_inner(context, claim);
     tokio::pin!(work);
 
-    loop {
+    // 租约过期与续租失败同样是本次处理的失败出口，统一收口上报；守卫的 Drop 只代表任务被取消。
+    let result = loop {
         let renewal_sleep = tokio::time::sleep(renew_timeout);
         tokio::pin!(renewal_sleep);
         tokio::select! {
@@ -73,7 +74,7 @@ where
                     mailbox_key = %renewal_claim.mailbox_key,
                     "MoogleMail 租约已过期，取消当前陈旧处理"
                 );
-                return WorkerResult::Error;
+                break WorkerResult::Error;
             }
             result = std::future::poll_fn(|context| {
                 if tokio::time::Instant::now() >= lease_deadline {
@@ -81,8 +82,7 @@ where
                 }
                 work.as_mut().poll(context)
             }) => {
-                progress.finish(&result);
-                return result;
+                break result;
             },
             () = &mut renewal_sleep => {
                 let renewal_started = tokio::time::Instant::now();
@@ -91,14 +91,14 @@ where
                         mailbox_key = %renewal_claim.mailbox_key,
                         "MoogleMail 续租开始前租约已过期"
                     );
-                    return WorkerResult::Error;
+                    break WorkerResult::Error;
                 }
                 let renewal_deadline = lease_deadline.min(renewal_started + renew_timeout);
                 let renewed_deadline = renewal_started + lease_span;
                 let now = clock.now();
                 let Some(lease_until) = now.checked_add_signed(lease_duration) else {
                     tracing::error!(mailbox_key = %renewal_claim.mailbox_key, "MoogleMail 续租截止时间溢出");
-                    return WorkerResult::Error;
+                    break WorkerResult::Error;
                 };
                 // 新期限锚定续租发起时刻；等待和回执都不能越过已知旧租约。
                 match tokio::time::timeout_at(
@@ -117,7 +117,7 @@ where
                                 mailbox_key = %renewal_claim.mailbox_key,
                                 "MoogleMail 续租未在原租约内确认有效新期限"
                             );
-                            return WorkerResult::Error;
+                            break WorkerResult::Error;
                         }
                         renewal_claim = updated;
                         lease_deadline = renewed_deadline;
@@ -132,15 +132,17 @@ where
                                 ..Default::default()
                             },
                         );
-                        return WorkerResult::Error;
+                        break WorkerResult::Error;
                     }
                     Err(error) => {
                         worker_diagnostics::unpersisted_error("mail_poll", "lease_renew_timeout", worker_diagnostics::timeout_kind(&error));
 
-                        return WorkerResult::Error;
+                        break WorkerResult::Error;
                     }
                 }
             }
         }
-    }
+    };
+    progress.finish(&result);
+    result
 }

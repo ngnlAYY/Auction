@@ -60,10 +60,40 @@ pub(super) fn round_pause_identity(unopened: &[UnopenedRound], now: Timestamp) -
         })
 }
 
+/// 记录一个世界读全事实后的暂停期望：当前轮次与赛季前首场草稿任一要求暂停即暂停。世界是否启用
+/// 不参与判断（不变量 5）。赛季事实读取失败时不记录该世界，它的邮箱本周期不动作。
+pub(super) async fn record_mail_demand(
+    demands: &mut MailDemands,
+    schedule: &dyn ScheduledRoundStore,
+    calendar: Option<&AuctionEarlyBirdCalendar>,
+    world_id: &str,
+    now: Timestamp,
+    round_pause: Option<String>,
+) -> WorkerResult {
+    let season_pause = match calendar {
+        Some(calendar) => {
+            match early_bird_pause_identity(schedule, calendar, world_id, now).await {
+                Ok(pause) => pause,
+                Err(error) => {
+                    diagnostics::unpersisted_error(
+                        "auction_schedule",
+                        "reconcile_mail_gate",
+                        error.diagnostic_kind(),
+                    );
+                    return WorkerResult::Error;
+                }
+            }
+        }
+        None => None,
+    };
+    demands.record(world_id, round_pause.or(season_pause));
+    WorkerResult::Success
+}
+
 /// 赛季会清空异世界资产：下一赛季的首场早鸟草稿已建立、赛季尚未开始时要求暂停收件。
 /// 赛季开始后该期望消失，Worker 发起的暂停随之恢复，玩家可在首场预览前投稿新赛季装备。
 /// 安排赛季前场次（序号 0）时，首场草稿在它开拍时才作为后继建立，旧赛季投稿仍可进入赛季前场次。
-pub(super) async fn early_bird_pause_identity(
+async fn early_bird_pause_identity(
     schedule: &dyn ScheduledRoundStore,
     calendar: &AuctionEarlyBirdCalendar,
     world_id: &str,

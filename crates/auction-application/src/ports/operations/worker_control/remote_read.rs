@@ -400,6 +400,7 @@ pub struct WorkerRecoveryScanResponse {
     pub paused: bool,
     pub sent_complete: bool,
     pub read_mail_complete: bool,
+    /// Sent 与 Read Mail 列表实际读取的页数合计；论坛主题读取不计页。
     pub pages_scanned: u32,
     pub errors: Vec<String>,
     pub sent: Vec<WorkerRecoverySentEntry>,

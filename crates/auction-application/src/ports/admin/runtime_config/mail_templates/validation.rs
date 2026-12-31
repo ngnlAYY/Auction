@@ -17,6 +17,9 @@ pub(super) fn validate_template(key: &str, body: &str) -> Result<(), MailTemplat
         "lot_watch_pm" if !body.contains("Notification: {notification_id}.") => {
             Err(MailTemplateError::MissingNotificationIdentity)
         }
+        // 私信线格式只收不含 `[]<>` 的 ASCII 可打印字符、至多 2048 字节；固定文字不满足时每封
+        // 通知都会静默回落默认正文，因此在校验时拒绝。
+        "lot_watch_pm" if !pm_static_text_sendable(body) => Err(MailTemplateError::InvalidBody),
         // 被超提醒在创建时冻结正文，必须先满足投递正文上限，否则每封新通知都会回落默认正文。
         "lot_watch" | "lot_watch_pm"
             if !crate::ports::mail::valid_notification_body(Some(body)) =>
@@ -25,6 +28,24 @@ pub(super) fn validate_template(key: &str, body: &str) -> Result<(), MailTemplat
         }
         _ => Ok(()),
     }
+}
+
+/// 模板固定文字（占位符之外）能否进入论坛私信。换行与缩进在冻结前折叠，只按可见字符计下限；
+/// 占位符展开后的长度与字符仍由创建时的私信摘要校验。
+fn pm_static_text_sendable(body: &str) -> bool {
+    let mut visible_bytes = 0_usize;
+    let mut in_placeholder = false;
+    for character in body.chars() {
+        match character {
+            '{' => in_placeholder = true,
+            '}' => in_placeholder = false,
+            _ if in_placeholder || character.is_ascii_whitespace() => {}
+            '[' | ']' | '<' | '>' => return false,
+            _ if character.is_ascii_graphic() => visible_bytes += 1,
+            _ => return false,
+        }
+    }
+    visible_bytes <= 2048
 }
 
 /// 返回模板键的 `(必需占位符, 允许占位符)`；键集合由 `AdminRuntimeMailTemplatesConfig::KEYS` 封闭。

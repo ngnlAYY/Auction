@@ -209,7 +209,8 @@ impl MailEquipmentFilter {
 }
 
 fn allowed_value(allowed: &[String], value: &str) -> bool {
-    allowed.is_empty() || allowed.iter().any(|candidate| candidate == value)
+    // 与品质同一口径：Admin 手填的词缀与类别大小写和解析结果不同时，不应把整类装备全部退回。
+    allowed.is_empty() || allowed.iter().any(|candidate| candidate.eq_ignore_ascii_case(value))
 }
 
 fn quality_allowed(allowed: &[String], value: &str) -> bool {
@@ -282,6 +283,14 @@ mod tests {
             ..MailEquipmentFilter::default()
         };
         assert_eq!(filter.evaluate_with(&snapshot(attributes()), None), None, "全部维度命中时接受");
+        let lowercase = MailEquipmentFilter {
+            prefixes: vec!["ethereal".to_owned()],
+            suffixes: vec!["of the vampire".to_owned()],
+            categories: vec!["two-handed".to_owned()],
+            equipment_types: vec!["TWO-HANDED".to_owned()],
+            ..filter.clone()
+        };
+        assert_eq!(lowercase.evaluate_with(&snapshot(attributes()), None), None, "大小写不敏感");
 
         let mut untradeable = snapshot(attributes());
         untradeable.tradeable = false;

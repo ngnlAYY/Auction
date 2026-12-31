@@ -280,6 +280,18 @@ mod tests {
         }
     }
 
+    /// 漏传 `body` 不能被当成恢复默认；只有显式 `null` 才是。
+    #[test]
+    fn missing_body_is_rejected_while_explicit_null_resets() {
+        let missing = serde_json::json!({"command_id": Uuid::from_u128(7), "expected_revision": 1});
+        assert!(serde_json::from_value::<AdminMailTemplateUpdateRequest>(missing).is_err());
+        let reset = serde_json::json!({
+            "command_id": Uuid::from_u128(7), "expected_revision": 1, "body": null
+        });
+        let request = serde_json::from_value::<AdminMailTemplateUpdateRequest>(reset).unwrap();
+        assert_eq!(request.body, None);
+    }
+
     #[test]
     fn invalid_requests_fail_closed_before_reaching_the_store() {
         let key = "settlement_seller_payout".to_owned();

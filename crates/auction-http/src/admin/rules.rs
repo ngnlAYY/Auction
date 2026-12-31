@@ -267,7 +267,9 @@ fn map_error(error: ApplicationError) -> Response {
             api_response(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
-        ApplicationError::Serialization(_) => internal_error(),
+        // 与读取路径一致：账本里的损坏结果需人工介入，不是可重试的存储故障。
+        ApplicationError::Serialization(_)
+        | ApplicationError::AdminRules(AdminRulesError::StoredResultCorrupt) => internal_error(),
         _ => {
             api_response(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "文档内容暂不可用")
         }
@@ -313,6 +315,14 @@ mod tests {
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let error: ApiErrorResponse = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(error.code, "invalid_locale");
+    }
+
+    #[test]
+    fn corrupt_stored_result_is_an_internal_error() {
+        let response = map_error(auction_application::core::ApplicationError::AdminRules(
+            auction_application::admin::AdminRulesError::StoredResultCorrupt,
+        ));
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     struct FixtureDocuments;

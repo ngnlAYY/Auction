@@ -331,6 +331,8 @@ impl SettlementFulfillmentService {
                     ..claim_context(&claim)
                 },
             );
+            // 延后要走数据库事务，先归还独占会话。
+            drop(prepared);
             return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
         }
         if prepared.snapshot().identity.player_name != claim.recipient {
@@ -359,6 +361,7 @@ impl SettlementFulfillmentService {
                     ..claim_context(&claim)
                 },
             );
+            drop(prepared);
             return self.defer_internal(claim, run.retry_delay, "internal_evidence_wait").await;
         }
         let guard = match prepared.begin_commit() {

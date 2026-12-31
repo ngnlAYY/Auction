@@ -49,6 +49,10 @@ pub(crate) async fn update(
     else {
         return Err(invalid_command().into());
     };
+    // PostgreSQL 时间戳只到微秒，策略快照 JSON 里的文本转换时却是四舍五入；入口统一截断到微秒，
+    // 保证快照、列与返回值始终是同一时刻。
+    let [preview_scheduled_at, scheduled_open_at, scheduled_end_at] =
+        [preview_scheduled_at, scheduled_open_at, scheduled_end_at].map(|at| at.trunc_subsecs(6));
     if input.expected_state_version <= 0 {
         return Err(invalid_command().into());
     }
@@ -143,4 +147,69 @@ fn map_schedule_error(error: ApplicationError) -> Response {
         diagnostic_kind,
         response,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use auction_application::admin::{
+        AdminAuctionSchedulePort, AdminAuctionSummary, AdminUpdateAuctionScheduleCommand,
+    };
+    use auction_application::core::{ApplicationFuture, CompetitionTransactionError};
+    use auction_time::Timestamp;
+    use axum::body::Bytes;
+    use axum::extract::{ConnectInfo, Path, State};
+    use axum::http::{StatusCode, Uri};
+    use axum::response::IntoResponse;
+    use serde_json::json;
+
+    use super::super::commands::tests::{VALID_UUID, assert_code, headers};
+    use super::update;
+    use crate::server::contract_fixtures::admin_state;
+
+    #[derive(Default)]
+    struct CapturingSchedulePort(Mutex<Vec<[Timestamp; 3]>>);
+
+    impl AdminAuctionSchedulePort for CapturingSchedulePort {
+        fn update_schedule(
+            &self,
+            command: AdminUpdateAuctionScheduleCommand,
+        ) -> ApplicationFuture<'_, AdminAuctionSummary> {
+            self.0.lock().unwrap().push([
+                command.preview_scheduled_at,
+                command.scheduled_open_at,
+                command.scheduled_end_at,
+            ]);
+            Box::pin(async { Err(CompetitionTransactionError::NotFound.into()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn admin_schedule_times_are_truncated_to_microseconds_before_the_port() {
+        let port = Arc::new(CapturingSchedulePort::default());
+        let state = State(admin_state().with_auction_schedule(port.clone()));
+        let body = json!({
+            "command_id": VALID_UUID,
+            "preview_scheduled_at": "2027-01-01T00:00:00.123456789Z",
+            "scheduled_open_at": "2027-01-01T01:00:00.000000999Z",
+            "scheduled_end_at": "2027-01-01T02:00:00.999999999Z",
+            "expected_state_version": 1,
+        });
+        let response = update(
+            state,
+            ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+            Path(VALID_UUID.to_owned()),
+            headers(),
+            Uri::default(),
+            Bytes::from(body.to_string()),
+        )
+        .await
+        .into_response();
+        assert_code(response, StatusCode::NOT_FOUND, "not_found").await;
+        let expected =
+            ["2027-01-01T00:00:00.123456Z", "2027-01-01T01:00:00Z", "2027-01-01T02:00:00.999999Z"]
+                .map(|text| Timestamp::parse_from_rfc3339(text).unwrap());
+        assert_eq!(*port.0.lock().unwrap(), [expected]);
+    }
 }

@@ -252,9 +252,7 @@ impl QuarantineRecheckService {
             .await
         {
             Ok(receipt) => receipt,
-            Err(ConsignmentError::Business(_))
-            | Err(ConsignmentError::CommandIdConflict)
-            | Err(ConsignmentError::OutcomeUnknown) => {
+            Err(ConsignmentError::Business(_)) | Err(ConsignmentError::CommandIdConflict) => {
                 return self.evidence_conflict(&claim).await;
             }
             // 不变量 5：隔离已解除或不存在，这条重检不会再有结果；收口后不再重领、不再重读。
@@ -281,7 +279,9 @@ impl QuarantineRecheckService {
                     .await?;
                 return Ok(QuarantineRecheckRound::Retried);
             }
-            Err(ConsignmentError::Unavailable) => {
+            // 不变量 1、4、5：追加命令 ID 由隔离记录与远端观察派生、请求摘要不含观察时刻，提交结果
+            // 未知时下一轮原样重放落在同一条命令上，不能按证据冲突收终态。
+            Err(ConsignmentError::Unavailable | ConsignmentError::OutcomeUnknown) => {
                 self.work
                     .release_for_retry(
                         &claim,

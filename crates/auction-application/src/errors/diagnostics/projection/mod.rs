@@ -191,6 +191,8 @@ impl SafeErrorKind {
     pub const EVIDENCE_UNPROVEN: Self = Self("evidence_unproven");
     pub const EVIDENCE_UNSUPPORTED: Self = Self("evidence_unsupported");
     pub const FORUM_IDENTITY_REJECTED: Self = Self("forum_identity_rejected");
+    /// 论坛主题本轮未处理完；具体原因可能在本地或远端，由产生处另记分类。
+    pub const FORUM_TOPIC_FAILED: Self = Self("forum_topic_failed");
     pub const FUNDING_CONFLICT: Self = Self("funding_conflict");
     pub const FUNDING_INVALID: Self = Self("funding_invalid");
     pub const FUNDING_SERIALIZATION_CONFLICT: Self = Self("funding_serialization_conflict");

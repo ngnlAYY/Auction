@@ -76,7 +76,7 @@ impl MailboxMaintenanceService {
             world_id,
             &batch.candidates,
             &consignment,
-            deadline,
+            (started, deadline),
             activity,
             &mut report,
         )
@@ -1224,7 +1224,7 @@ mod tests {
                 "main",
                 &[MoogleMailboxSweepCandidate { delivery_id, send: Some(send) }],
                 &[],
-                Instant::now() + std::time::Duration::from_secs(60),
+                (Instant::now(), Instant::now() + std::time::Duration::from_secs(60)),
                 &ExternalWriteActivity::default(),
                 &mut report,
             ))
@@ -1730,7 +1730,7 @@ mod tests {
             "main",
             &[],
             &run.store.consignment,
-            Instant::now() + std::time::Duration::from_secs(60),
+            (Instant::now(), Instant::now() + std::time::Duration::from_secs(60)),
             &ExternalWriteActivity::new(run.activity.clone()),
             &mut report,
         ));
@@ -1742,6 +1742,35 @@ mod tests {
             [200, 1_000, 2_000, 4_000].map(std::time::Duration::from_millis)
         );
         assert!(run.sweep().is_err(), "整轮同样报错");
+    }
+
+    /// 不变量 4：通用草稿的丢弃记录同样有界重试，一次瞬时失败不丢掉唯一的丢弃证据。
+    #[test]
+    fn generic_discard_record_is_retried() {
+        let run = consignment_cleanup(|maintenance, store| {
+            let draft = maintenance.dirty_compose.as_mut().expect("草稿");
+            draft.equipment_ids = vec!["41".to_owned(), "42".to_owned()];
+            draft.attachment_count = 2;
+            draft.cod = Some(500);
+            let send = store.consignment.pop().expect("候选");
+            store.candidates.push(MoogleMailboxSweepCandidate {
+                delivery_id: send.delivery_id,
+                send: Some(send),
+            });
+            store.record_failures = AtomicUsize::new(1);
+        });
+        let mut report = MailboxMaintenanceReport::default();
+        block_on(run.service.clean_compose(
+            "main",
+            &run.store.candidates,
+            &[],
+            (Instant::now(), Instant::now() + std::time::Duration::from_secs(60)),
+            &ExternalWriteActivity::new(run.activity.clone()),
+            &mut report,
+        ))
+        .expect("记录重试后成功");
+        assert_eq!(run.calls(), (1, 1, 2, 1), "围栏、丢弃、记录、complete");
+        assert!(report.discarded && report.compose_clean);
     }
 
     /// 不变量 4：记录重试期间整轮维护被截止时间取消（调用方 future 被丢弃）时，独立的记录任务仍把
@@ -1819,13 +1848,25 @@ mod tests {
             "main",
             &[],
             &short,
-            now + std::time::Duration::from_secs(10),
+            (started, now + std::time::Duration::from_secs(10)),
             &ExternalWriteActivity::new(run.activity.clone()),
             &mut report,
         ))
         .expect("没有候选不是错误");
         assert_eq!(run.calls(), (0, 0, 0, 0), "不消费围栏");
         assert_eq!((report.compose_matches, report.compose_clean), (0, false));
+        // 候选读出时预算还够、读完写信页后不足：匹配成立也不取围栏。
+        block_on(run.service.clean_compose(
+            "main",
+            &[],
+            &run.store.consignment,
+            (started, now + std::time::Duration::from_secs(10)),
+            &ExternalWriteActivity::new(run.activity.clone()),
+            &mut report,
+        ))
+        .expect("留给下一轮不是错误");
+        assert_eq!(run.calls(), (0, 0, 0, 0), "不消费围栏");
+        assert_eq!(report.compose_matches, 1);
         let enough = block_on(run.service.consignment_draft_candidates(
             "main",
             now,
@@ -1896,7 +1937,7 @@ mod tests {
             "main",
             &double.store.candidates,
             &double.store.consignment,
-            Instant::now() + std::time::Duration::from_secs(60),
+            (Instant::now(), Instant::now() + std::time::Duration::from_secs(60)),
             &ExternalWriteActivity::new(double.activity.clone()),
             &mut report,
         ))

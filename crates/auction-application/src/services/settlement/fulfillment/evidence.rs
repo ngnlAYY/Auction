@@ -22,7 +22,8 @@ pub(super) fn validate_sent_evidence(
         if evidence.collected { (0, 0, Vec::new()) } else { expected_remaining(claim)? };
     if evidence.external_mail_id != external_mail_id
         || evidence.world != claim.world
-        || evidence.recipient != claim.recipient
+        // HV 玩家名大小写不敏感，发送证明与 Sent 检索同此口径；其余字段仍要求逐字相等。
+        || !evidence.recipient.eq_ignore_ascii_case(&claim.recipient)
         || evidence.subject != expected_subject
         || evidence.remaining_credits != remaining_credits
         || evidence.cod_pending != remaining_cod

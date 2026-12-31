@@ -176,9 +176,8 @@ fn map_sent_proof_error(error: ApplicationError) -> Response {
         ),
         // 持久化结果损坏是确定性内部错误，不能报成可重试的依赖不可用；命令记录不可读沿用
         // 交付管理边界的冲突分类，避免客户端无限重试。
-        ApplicationError::DeliveryAdmin(DeliveryAdminError::StoredResultCorrupt) => {
-            internal_error()
-        }
+        ApplicationError::DeliveryAdmin(DeliveryAdminError::StoredResultCorrupt)
+        | ApplicationError::Serialization(_) => internal_error(),
         ApplicationError::DeliveryAdmin(DeliveryAdminError::CommandSnapshotUnreadable) => {
             api_response(
                 StatusCode::CONFLICT,
@@ -222,8 +221,8 @@ mod tests {
             ),
             (
                 ApplicationError::Serialization(invalid_time),
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
             ),
         ] {
             let response = map_sent_proof_error(error);

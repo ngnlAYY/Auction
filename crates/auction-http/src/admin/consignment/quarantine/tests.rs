@@ -335,7 +335,18 @@ impl DepositRead for Backend {
             .as_ref()
             .filter(|detail| detail.quarantine_id == query.quarantine_id)
             .cloned();
-        Box::pin(async move { Ok(value) })
+        // 与存储一致：游标不属于本隔离的观察时按请求错误返回。
+        let foreign_cursor = query.cursor.is_some_and(|cursor| {
+            value.as_ref().is_some_and(|detail| {
+                detail.observations.iter().all(|observation| observation.observation_id != cursor)
+            })
+        });
+        Box::pin(async move {
+            if foreign_cursor {
+                return Err(ConsignmentError::InvalidQuery);
+            }
+            Ok(value)
+        })
     }
 }
 
@@ -739,6 +750,23 @@ async fn missing_quarantine_and_bad_query_use_safe_404_and_400() {
         let response = send(&app, get(&path)).await;
         failure(response, StatusCode::BAD_REQUEST, "invalid_request").await;
     }
+    let foreign = send(&app, get(&format!("{DETAIL}/{QUARANTINE}?cursor={COMMAND}"))).await;
+    failure(foreign, StatusCode::BAD_REQUEST, "invalid_query").await;
+}
+
+#[tokio::test]
+async fn downgraded_unknown_items_do_not_fail_the_detail() {
+    let backend = Arc::new(Backend::default());
+    {
+        let mut detail = backend.detail.lock().expect("隔离详情");
+        let detail = detail.as_mut().expect("隔离详情");
+        detail.observations[0].items[0].kind = EnvelopeItemKind::Unknown;
+    }
+    let app = router(setup(&backend, true));
+    let body = json(send(&app, get(&format!("{DETAIL}/{QUARANTINE}"))).await, StatusCode::OK).await;
+    let item = &body["data"]["observations"][0]["items"][0];
+    assert_eq!(item["kind"], "unknown");
+    assert!(item["external_equipment_id"].is_null());
 }
 
 #[tokio::test]
