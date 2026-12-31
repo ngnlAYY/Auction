@@ -102,8 +102,10 @@ impl MoogleMailAccountBusy {
     /// 观察到战斗页：升级退避档位并延长窗口。
     /// 不重置探测额度：若本次失败来自探测，即使窗口自然到期后再次命中，也不能立即再次探测。
     pub(crate) fn record_busy(&self, world: MoogleMailWorld, now: Instant) {
-        *self.generations().entry(world).or_insert(0) += 1;
+        // 代次自增与窗口装入同在 `states` 锁内（锁序 states → generations），与
+        // `record_success` 的比较、移除互斥。
         let mut states = self.states();
+        *self.generations().entry(world).or_insert(0) += 1;
         let state = states.entry(world).or_default();
         let probe_used = match &state.window {
             Some(window) if now >= window.until => {
@@ -119,10 +121,11 @@ impl MoogleMailAccountBusy {
 
     /// 只读请求成功证明账号已退出战斗：仅当期间没有再出现新的战斗页时才结束忙碌期。
     pub(crate) fn record_success(&self, world: MoogleMailWorld, observed_generation: u64) {
+        let mut states = self.states();
         if self.generation(world) != observed_generation {
             return;
         }
-        self.states().remove(&world);
+        states.remove(&world);
     }
 
     /// 同一忙碌期只允许保存首份战斗页证据；写入未知等其他证据不受影响。
@@ -140,6 +143,13 @@ impl MoogleMailAccountBusy {
         } else {
             state.evidence_saved = true;
             true
+        }
+    }
+
+    /// 首份战斗页确认没有保存时归还名额，同一忙碌期的下一次命中仍可留证。
+    pub(crate) fn release_busy_evidence(&self, world: MoogleMailWorld) {
+        if let Some(state) = self.states().get_mut(&world) {
+            state.evidence_saved = false;
         }
     }
 }
@@ -245,5 +255,16 @@ mod tests {
         breaker.record_success(MAIN, breaker.generation(MAIN));
         busy(&breaker, MAIN, now + Duration::from_secs(2));
         assert!(breaker.retain_busy_evidence(MAIN, now + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn failed_busy_evidence_returns_the_slot() {
+        let breaker = MoogleMailAccountBusy::default();
+        let now = Instant::now();
+        busy(&breaker, MAIN, now);
+        assert!(breaker.retain_busy_evidence(MAIN, now));
+        breaker.release_busy_evidence(MAIN);
+        assert!(breaker.retain_busy_evidence(MAIN, now));
+        assert!(!breaker.retain_busy_evidence(MAIN, now));
     }
 }

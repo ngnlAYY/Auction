@@ -28,7 +28,7 @@ pub(super) fn incoming_window_rows(
     let anchor = cursor.and_then(auction_application::mail::numeric_mail_scan_id);
     // 同分钟内远端不保证 MID 顺序，MID 更小的行后面仍可能跟着更新的邮件：
     // 命中游标行后仍须扫完游标所在分钟，直到严格更早分钟才停止，避免漏掉同分钟后续更大 MID。
-    let mut window = VecDeque::with_capacity(limit.min(rows.len()));
+    let mut window: VecDeque<&MoogleMailSummary> = VecDeque::with_capacity(limit.min(rows.len()));
     let mut cursor_observed_at = None;
     for summary in rows {
         if cursor_observed_at.is_some_and(|cursor_at| summary.received_at < cursor_at) {
@@ -44,12 +44,12 @@ pub(super) fn incoming_window_rows(
         }) {
             continue;
         }
-        window.push_back(summary.clone());
+        window.push_back(summary);
         if window.len() > limit {
             window.pop_front();
         }
     }
-    window
+    window.into_iter().cloned().collect()
 }
 
 /// 被游标挡在窗口外、仍可能尚未处理的行：MID 不大于游标的玩家来信，以及列表投影是结算退件的
@@ -115,6 +115,28 @@ impl RecoveryRows {
             Self::Full(list) => &list.summaries,
         }
     }
+}
+
+/// 恢复读取的一次列表枚举；`whole` 为假时止于最低待读 MID。
+#[derive(Clone, Copy)]
+pub(super) struct RecoveryPass {
+    pub(super) read_mail: bool,
+    pub(super) whole: bool,
+}
+
+static RECOVERY_PASSES: [RecoveryPass; 4] = [
+    RecoveryPass { read_mail: false, whole: false },
+    RecoveryPass { read_mail: true, whole: false },
+    RecoveryPass { read_mail: false, whole: true },
+    RecoveryPass { read_mail: true, whole: true },
+];
+
+/// 恢复待读行时依次枚举的列表：先查 Inbox，再查 Read Mail；调用方在待读行全部定位后停止。
+///
+/// MID 不随到达时间单调：比最低待读 MID 更早到达、MID 却更大的待读行不在前缀里。门控打开时寄售
+/// 分流必须拿到它的原主题，否则整页一直停在 pending，所以再完整枚举两表。
+pub(super) fn recovery_passes(consignment_candidates: bool) -> &'static [RecoveryPass] {
+    if consignment_candidates { &RECOVERY_PASSES } else { &RECOVERY_PASSES[..2] }
 }
 
 /// 目标已知的最小 MID 是自然下界：读到它即可停止，更新邮件仍在本前缀中。

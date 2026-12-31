@@ -133,6 +133,8 @@ auction_domain::closed_enum! {
         WriteNotStarted => "write_not_started",
         /// 会话或请求形状不可用。
         RequestInvalid => "request_invalid",
+        /// 没有读到可判定的原信页面（协议漂移、响应超限）；仍未发送，不是对原信的结论。
+        PageUnreadable => "page_unreadable",
         /// 临时限流、战斗或网络失败；仍未发送，稍后可重试。
         TemporaryUnavailable => "temporary_unavailable",
     }

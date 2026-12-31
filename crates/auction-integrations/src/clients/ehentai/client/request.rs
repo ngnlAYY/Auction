@@ -105,7 +105,7 @@ impl EhentaiClient {
                 return Err(EhentaiError::rate_limited(operation, false));
             }
             if status.is_server_error() {
-                return Err(EhentaiError::remote_temporary(operation, false));
+                return Err(classify_server_error(operation, &body.0));
             }
             if status == StatusCode::FORBIDDEN {
                 return Err(classify_forbidden(operation, &body.0));
@@ -301,10 +301,23 @@ impl EhentaiClient {
     }
 }
 
+// HTTP 错误页只匹配 ASCII 协议标记，不复制或转码整页敏感正文。
+fn contains_marker(body: &[u8], marker: &[u8]) -> bool {
+    body.windows(marker.len()).any(|value| value.eq_ignore_ascii_case(marker))
+}
+
+/// Cloudflare 质询页也会以 503 返回。只认质询页标题：代理报告源站故障的页面同样带
+/// `cloudflare` 字样，那仍是暂时故障。
+fn classify_server_error(operation: EhentaiOperation, body: &[u8]) -> EhentaiError {
+    if contains_marker(body, b"just a moment") || contains_marker(body, b"attention required") {
+        EhentaiError::cloudflare(operation)
+    } else {
+        EhentaiError::remote_temporary(operation, false)
+    }
+}
+
 fn classify_forbidden(operation: EhentaiOperation, body: &[u8]) -> EhentaiError {
-    // HTTP 错误页只匹配 ASCII 协议标记，不复制或转码整页敏感正文。
-    let contains =
-        |marker: &[u8]| body.windows(marker.len()).any(|value| value.eq_ignore_ascii_case(marker));
+    let contains = |marker: &[u8]| contains_marker(body, marker);
     if [b"cloudflare".as_slice(), b"cf-ray", b"attention required", b"just a moment"]
         .iter()
         .any(|marker| contains(marker))
@@ -317,5 +330,23 @@ fn classify_forbidden(operation: EhentaiOperation, body: &[u8]) -> EhentaiError 
         EhentaiError::topic_locked(operation)
     } else {
         EhentaiError::permission_denied(operation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_server_error;
+    use crate::clients::ehentai::error::{EhentaiErrorCategory, EhentaiOperation};
+
+    #[test]
+    fn server_error_challenge_page_is_cloudflare_and_origin_failure_is_temporary() {
+        for (body, expected) in [
+            ("<title>Just a moment...</title>", EhentaiErrorCategory::Cloudflare),
+            ("<title>Attention Required! | Cloudflare</title>", EhentaiErrorCategory::Cloudflare),
+            ("Error 522 cloudflare", EhentaiErrorCategory::RemoteTemporary),
+        ] {
+            let error = classify_server_error(EhentaiOperation::FetchTopic, body.as_bytes());
+            assert_eq!(error.category(), expected, "{body}");
+        }
     }
 }

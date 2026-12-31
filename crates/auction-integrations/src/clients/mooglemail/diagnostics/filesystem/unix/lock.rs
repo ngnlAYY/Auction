@@ -1,10 +1,12 @@
-//! 跨进程目录锁：私有 `.lock` 文件加非阻塞 flock，并用探针文件核对预存目录属主。
+//! 跨进程目录锁：私有 `.lock` 文件加有界重试的 flock，并用探针文件核对预存目录属主。
 
 use std::{
-    fs::File,
+    fs::{File, TryLockError},
     io,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use auction_application::mail::MailDiagnosticError;
@@ -16,6 +18,10 @@ use super::{
 };
 use crate::clients::mooglemail::diagnostics::failure::diagnostic_failure;
 use crate::safe_diagnostics;
+
+/// 等锁上限须小于调用方两秒的留证预算。
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(10);
 
 pub(super) struct LockedDirectory {
     pub(super) path: PathBuf,
@@ -91,11 +97,11 @@ pub(super) fn locked_directory(
         return Err(MailDiagnosticError::Io);
     }
     drop(current_lock);
-    lock.try_lock().map_err(diagnostic_failure("lock_directory", MailDiagnosticError::Io))?;
+    wait_for_lock(&lock)?;
 
     // Probe ownership using descriptor-relative creation and cleanup.
     // 探针名不落入受管的 `.<uuid>.tmp` 临时证据模式：unlink 失败残留会作为未识别目录项
-    // 暴露给保留快照，而不是被静默计为在途临时文件。
+    // 暴露给保留快照，而不是被静默计为在途临时文件；下一次持锁归并记录时清除。
     let probe_name = format!(".lock-probe-{}", Uuid::new_v4());
     let probe = super::path::openat_file(
         &directory,
@@ -116,4 +122,21 @@ pub(super) fn locked_directory(
         return Err(MailDiagnosticError::Io);
     }
     Ok(LockedDirectory { path, owner, directory, _chain: chain, _lock: lock })
+}
+
+/// 并发落盘与保留清理按目录锁串行：被占用时有界重试，超时仍失败关闭。
+/// 只在阻塞线程或 CLI 同步路径调用。
+fn wait_for_lock(lock: &File) -> Result<(), MailDiagnosticError> {
+    let started = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+                thread::sleep(LOCK_RETRY_INTERVAL);
+            }
+            Err(cause) => {
+                return Err(diagnostic_failure("lock_directory", MailDiagnosticError::Io)(cause));
+            }
+        }
+    }
 }

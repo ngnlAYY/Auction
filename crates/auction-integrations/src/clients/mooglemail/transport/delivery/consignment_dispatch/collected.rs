@@ -3,7 +3,8 @@
 //!
 //! 不变量 4、6、7：
 //! - 本入口只读：取只读会话读 Sent 详情，不取写锁、不 POST、不 Take、不改 compose。
-//! - 收件人、主题与“回执前的原正文摘要”须逐字等于起写冻结值（无回执块时为整页正文摘要）；仍有剩余资产为“未领取”；
+//! - 主题与“回执前的原正文摘要”须逐字等于起写冻结值（无回执块时为整页正文摘要），收件人只忽略 ASCII 大小写
+//!   （玩家名大小写不敏感，Sent 页按账号的规范写法显示）；仍有剩余资产为“未领取”；
 //!   读取失败、会话失效或身份不符一律“无法确定”，调用方照旧等待。
 //! - 资产全空时还须有服务端回执块且逐项相符：装备回执条数等于冻结件数（带 EID 的须属冻结集合且不重复），
 //!   Credits 回执恰一条且金额等于冻结 Credits（冻结无 Credits 则不得有），`CoD Paid` 等于冻结 COD（冻结无 COD 则不得有），
@@ -55,7 +56,7 @@ auction_domain::redacted_debug!(ConsignmentCollectionTarget { world, sent_mid, .
 /// 观察结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsignmentCollection {
-    /// 身份逐字相符、资产已全部领取。
+    /// 身份相符、资产已全部领取。
     Collected {
         /// 产出观察的验证器版本。
         validator_version: &'static str,
@@ -154,7 +155,7 @@ impl MoogleMailDeliveryTransport {
     }
 }
 
-/// 身份逐字相符才判定；仍有剩余只有“整页摘要等于冻结摘要且无回执块”才是未领取；全空且回执逐项相符才是已领取
+/// 身份相符才判定；仍有剩余只有“整页摘要等于冻结摘要且无回执块”才是未领取；全空且回执逐项相符才是已领取
 /// （不变量 6：任何不清即无法确定，只读）。
 fn classify(
     target: &ConsignmentCollectionTarget,
@@ -170,7 +171,7 @@ fn classify(
         _ => None,
     };
     if observation.external_mail_id != target.sent_mid
-        || observation.recipient != target.recipient
+        || !observation.recipient.eq_ignore_ascii_case(&target.recipient)
         || observation.subject != target.subject
         || original_digest != Some(target.body_digest)
     {
@@ -352,6 +353,19 @@ mod tests {
             mismatch(&mut seen);
             assert_eq!(classify(&target(), &seen), ConsignmentCollection::Unavailable);
         }
+    }
+
+    /// 收件人仅大小写不同仍是同一玩家：照常判定，证据摘要只取冻结值，因此与原写法相同。
+    #[test]
+    fn recipient_case_does_not_change_the_conclusion() {
+        let mut pending = observation(false);
+        pending.recipient = "fakebuyer".to_owned();
+        assert_eq!(classify(&target(), &pending), ConsignmentCollection::Pending);
+        let mut collected = receipted();
+        collected.recipient = "FAKEBUYER".to_owned();
+        let outcome = classify(&target(), &collected);
+        assert!(matches!(outcome, ConsignmentCollection::Collected { .. }));
+        assert_eq!(outcome, classify(&target(), &receipted()));
     }
 
     /// 身份相符、仍有剩余资产且无回执：未领取；资产未清却已有回执（Parsed 或 Malformed）无法确定。

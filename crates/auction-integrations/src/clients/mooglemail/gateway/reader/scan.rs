@@ -14,7 +14,7 @@ use auction_time::Timestamp;
 use super::super::super::client::MoogleMailReadRound;
 use super::error::read_journal_unavailable;
 use super::window::{
-    RecoveryRows, admissible_rows_behind_cursor, incoming_window_rows,
+    RecoveryPass, RecoveryRows, admissible_rows_behind_cursor, incoming_window_rows,
     incoming_window_with_behind_cursor, new_mail_ids,
 };
 use super::{MoogleMailGateway, ReadJournalContext};
@@ -78,16 +78,20 @@ impl MoogleMailGateway {
     }
 
     /// 目标已知的恢复读取：读到最低待读 MID 即停；锚点缺失时回退完整枚举并保持失败关闭。
+    ///
+    /// `pass.whole` 只为找回前缀之外的行：不用锚点，超过页数上限时交出已读到的行，仍缺的行由
+    /// 调用方按缺少列表证据处理。
     pub(super) async fn recovery_rows(
         &self,
         world: MoogleMailWorld,
         cookie: &MoogleMailCookie,
         round: &MoogleMailReadRound,
-        read_mail: bool,
+        pass: RecoveryPass,
         anchor: Option<&MailScanAnchor>,
     ) -> Result<RecoveryRows, MoogleMailError> {
+        let RecoveryPass { read_mail, whole } = pass;
         let stream = if read_mail { MailScanStream::ReadMail } else { MailScanStream::Inbox };
-        if let Some(anchor) = anchor {
+        if let Some(anchor) = anchor.filter(|_| !whole) {
             let scan = self
                 .client
                 .observe_incoming_prefix(
@@ -128,17 +132,14 @@ impl MoogleMailGateway {
             .client
             .observe_incoming_list(cookie, round, self.config.maximum_pages, read_mail)
             .await?;
-        if !list.complete {
+        let (outcome, reason) = if list.complete {
+            (MailScanOutcome::Complete, MailScanReason::RequestedFull)
+        } else if whole {
+            (MailScanOutcome::PageLimit, MailScanReason::PageLimit)
+        } else {
             return Err(protocol_error(world, MoogleMailOperation::Inbox));
-        }
-        self.observe_scan(
-            world,
-            MailScanEvent::Verification {
-                stream,
-                outcome: MailScanOutcome::Complete,
-                reason: MailScanReason::RequestedFull,
-            },
-        );
+        };
+        self.observe_scan(world, MailScanEvent::Verification { stream, outcome, reason });
         Ok(RecoveryRows::Full(list))
     }
 

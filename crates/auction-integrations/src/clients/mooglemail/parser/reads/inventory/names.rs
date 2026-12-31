@@ -84,15 +84,13 @@ impl InventoryNames {
                 1
             };
         let before = self.declared;
-        self.include(
-            str::from_utf8(bytes).map_err(safe_diagnostics::warn_map(
-                "mooglemail_inventory",
-                "decode_name_script",
-                fail,
-            ))?,
-            wanted,
-            world,
-        )?;
+        let source = str::from_utf8(bytes).map_err(safe_diagnostics::warn_map(
+            "mooglemail_inventory",
+            "decode_name_script",
+            fail,
+        ))?;
+        // 外部脚本文件可能带 UTF-8 BOM；它不是空白字符，会让首个声明失配。
+        self.include(source.strip_prefix('\u{feff}').unwrap_or(source), wanted, world)?;
         if before[expected]
             || !self.declared[expected]
             || self.declared[1 - expected] != before[1 - expected]

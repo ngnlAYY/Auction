@@ -3,6 +3,7 @@
 use std::{collections::HashSet, mem::size_of};
 
 use auction_application::sent_baseline::SentBaselineReason;
+use auction_time::Timestamp;
 use tokio::time::Instant;
 
 use super::{SentBoundary, SentBoundaryScan, SentOrder};
@@ -57,8 +58,10 @@ impl MoogleMailClient {
                     MoogleMailParser.scan_sent_page(&document, world, page, &mut HashSet::new()),
                 )
                 .await?;
-            if boundary.is_none() && minute.is_none() {
-                minute = parsed.summaries.first().map(|summary| summary.sent_at);
+            if page == 0
+                && let Some(first) = parsed.summaries.first()
+            {
+                minute = stop_minute(boundary, first.sent_at);
             }
             let previous_capacity = result.summaries.capacity();
             let payload = payload_bytes(&parsed.summaries);
@@ -101,5 +104,38 @@ impl MoogleMailClient {
         }
         self.check_read_round(cookie, round).await?;
         Ok(result)
+    }
+}
+
+/// 扫描停止分钟。锚点邮件可能已从 Sent 消失、最新分钟组早于锚点分钟：取两者中较早的一个，
+/// 保证最新分钟组跨页时也整组读完，发送前边界的最大 MID 不被低估。`Empty` 边界不设停止分钟，
+/// 必须读到末页。
+fn stop_minute(boundary: Option<&SentBoundary>, newest: Timestamp) -> Option<Timestamp> {
+    match boundary {
+        None => Some(newest),
+        Some(boundary) => boundary.sent_at().map(|anchor| anchor.min(newest)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+
+    use super::stop_minute;
+    use crate::clients::mooglemail::client::SentBoundary;
+
+    #[test]
+    fn stop_minute_never_skips_past_the_newest_minute_group() {
+        let at = |minute| Timestamp::from_ymd_hms(2026, 11, 2, 4, minute, 0).expect("time");
+        let anchor = SentBoundary::Mail {
+            mail_id: "3125364".to_owned(),
+            numeric_mid: 3125364,
+            sent_at: at(25),
+        };
+        assert_eq!(stop_minute(None, at(34)), Some(at(34)));
+        assert_eq!(stop_minute(Some(&anchor), at(34)), Some(at(25)));
+        // 锚点已消失：当前最新分钟组早于锚点，仍须读完该组。
+        assert_eq!(stop_minute(Some(&anchor), at(10)), Some(at(10)));
+        assert_eq!(stop_minute(Some(&SentBoundary::Empty), at(34)), None);
     }
 }

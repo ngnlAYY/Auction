@@ -209,7 +209,7 @@ impl MoogleMailGateway {
 /// 清单不符时，页面上的清单本身是否读得出来（不符才算对页面的否定结论）。
 ///
 /// 不直接用 `frozen_manifest().is_some()`：主题变化会让 `list_detail_consistent` 为假，而那正是
-/// 一种确凿的不符。这里要求页面的世界声明读得出且就是本世界、动作区、收发件人与正文可读
+/// 一种确凿的不符。这里要求页面的世界声明读得出且就是本世界、动作区、收发件人、主题与正文可读
 /// （寄售派发与系统退件的正文从不为空，读不出的正文记为空串），未判标记全清，Credits 与 COD
 /// 都有值。世界声明文案漂移、装备键脚本读不出、数量对不上之类的解析降级都落在“读不出”，
 /// 不得被当成“信变了”（不变量 6）；写前重读的列表侧世界声明由冻结清单合成，不必另查。
@@ -218,6 +218,7 @@ fn manifest_judgeable(observation: &ConsignmentDetailObservation) -> bool {
         && observation.actions_proven
         && !observation.sender.is_empty()
         && !observation.recipient.is_empty()
+        && !observation.subject.is_empty()
         && !observation.body.is_empty()
         && !observation.unknown_attachment
         && !observation.asset_count_unknown
@@ -333,16 +334,25 @@ fn map_identity_error(error: InternalEvidenceError) -> NotSentReason {
     }
 }
 
+/// 读取失败时尚未发出任何写请求。依赖暂时不可用与页面读不完整分开表示：两者都可重试，但退件接管
+/// 的 Take 对后者走长退避；请求或身份本身不可用不可重试。逐类列出、不设通配臂。
 fn map_disposition_read_error(error: crate::clients::mooglemail::MoogleMailError) -> NotSentReason {
+    use crate::clients::mooglemail::MoogleMailErrorCategory as Category;
     match error.category {
-        crate::clients::mooglemail::MoogleMailErrorCategory::RateLimited
-        | crate::clients::mooglemail::MoogleMailErrorCategory::AccountBusy
-        | crate::clients::mooglemail::MoogleMailErrorCategory::RemoteTemporary
-        | crate::clients::mooglemail::MoogleMailErrorCategory::SessionExpired
-        | crate::clients::mooglemail::MoogleMailErrorCategory::CredentialUnavailable => {
-            NotSentReason::TemporaryUnavailable
-        }
-        _ => NotSentReason::RequestInvalid,
+        Category::RateLimited
+        | Category::AccountBusy
+        | Category::RemoteTemporary
+        | Category::SessionExpired
+        | Category::CredentialUnavailable
+        | Category::PersistenceUnavailable
+        | Category::SentScanTimeout => NotSentReason::TemporaryUnavailable,
+        Category::ResponseTooLarge | Category::ProtocolDrift => NotSentReason::PageUnreadable,
+        Category::Configuration
+        | Category::IdentityMismatch
+        | Category::IdentityUnproven
+        | Category::NotObserved
+        | Category::SentScanPageLimit
+        | Category::WriteUnknown => NotSentReason::RequestInvalid,
     }
 }
 
@@ -401,10 +411,55 @@ fn write_text(output: &mut Vec<u8>, value: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConsignmentReadPending, pending_reason};
+    use auction_test_support::mooglemail::consign_fixture;
+
+    use super::{
+        ConsignmentReadPending, manifest_judgeable, map_disposition_read_error, pending_reason,
+    };
+    use crate::clients::mooglemail::parser::{
+        parse_consignment_detail, parse_consignment_list_row,
+    };
+    use crate::clients::mooglemail::transport::NotSentReason;
     use crate::clients::mooglemail::{
         MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailWorld,
     };
+
+    #[test]
+    fn unreadable_detail_pages_are_not_reported_as_invalid_requests() {
+        for (category, expected) in [
+            (MoogleMailErrorCategory::ResponseTooLarge, NotSentReason::PageUnreadable),
+            (MoogleMailErrorCategory::ProtocolDrift, NotSentReason::PageUnreadable),
+            (MoogleMailErrorCategory::PersistenceUnavailable, NotSentReason::TemporaryUnavailable),
+            (MoogleMailErrorCategory::NotObserved, NotSentReason::RequestInvalid),
+        ] {
+            let error = MoogleMailError::terminal(
+                MoogleMailOperation::Detail,
+                MoogleMailWorld::Main,
+                category,
+            );
+            assert_eq!(map_disposition_read_error(error), expected, "{category:?}");
+        }
+    }
+
+    /// 主题读不出是解析降级，不能当作“信变了”的页面结论。
+    #[test]
+    fn missing_subject_is_not_a_page_verdict() {
+        let row = parse_consignment_list_row(
+            consign_fixture("consign-list-main").as_bytes(),
+            MoogleMailWorld::Main,
+            "900001",
+        )
+        .expect("固定列表页")
+        .expect("列表含候选行");
+        let page = include_str!(
+            "../../../../../../tests/fixtures/mooglemail/consign-detail-main-single.html"
+        );
+        let mut observation =
+            parse_consignment_detail(page.as_bytes(), MoogleMailWorld::Main, &row);
+        assert!(manifest_judgeable(&observation));
+        observation.subject.clear();
+        assert!(!manifest_judgeable(&observation));
+    }
 
     fn reason(category: MoogleMailErrorCategory) -> ConsignmentReadPending {
         pending_reason(MoogleMailError::terminal(

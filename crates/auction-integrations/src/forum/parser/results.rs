@@ -63,6 +63,11 @@ pub(super) fn normalize_lot_code(raw: &str) -> Option<String> {
     if !raw.is_ascii() {
         return None;
     }
+    // 编号内部的 '-' 是区间写法（如 Hea01-02），吞掉会拼成另一个编号并记成它的出价，必须拒绝。
+    let digits_start = raw.bytes().position(|byte| byte.is_ascii_digit())?;
+    if raw[digits_start..].trim_end_matches('-').contains('-') {
+        return None;
+    }
     // 三字母分类前缀加正 i32 编号；两位是最小显示宽度，不是分类数量上限。
     let mut bytes = [0_u8; 13];
     let mut length = 0;

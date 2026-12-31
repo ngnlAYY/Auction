@@ -46,6 +46,8 @@ pub(super) fn parse(
     let route_ok = pairs.iter().all(|(key, value)| match key.as_str() {
         "act" => value.eq_ignore_ascii_case("msg"),
         "CODE" => value == "04",
+        // 收件人账号只能是本次 GET 目标里的 MID：动作不得把 POST 改投到另一个账号。
+        "MID" if !target.query_pairs().any(|(k, v)| k == "MID" && v == value.as_str()) => false,
         "MID" | "MSID" => {
             !value.is_empty()
                 && value.len() <= 32
@@ -289,6 +291,7 @@ mod tests {
             page(&form_attrs("index.php?act=Other"), &good),
             page(&form_attrs("index.php?CODE=05"), &good),
             page(&form_attrs("index.php?MID=12a"), &good),
+            page(&form_attrs("index.php?act=Msg&CODE=04&MID=999"), &good),
             page(&form_attrs("https://evil.example/index.php"), &good),
             page(&form_attrs("index.php?extra=1"), &good),
             page(r#"name="other" method="post" action="index.php""#, &good),

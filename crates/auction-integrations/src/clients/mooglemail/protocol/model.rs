@@ -87,7 +87,7 @@ impl MoogleMailCookie {
     /// 校验 Cookie 行并建立脱敏值对象。
     pub fn new(value: impl Into<String>) -> Result<Self, MoogleMailError> {
         // Cookie 头首尾空白不参与语义；导入时粘贴的空格/制表符在此收口，内部空行仍失败关闭。
-        let mut value = value.into();
+        let value = value.into();
         if !valid_secret(value.trim(), MAX_COOKIE_BYTES) {
             let mut bytes = value.into_bytes();
             zeroize_bytes(&mut bytes);
@@ -97,14 +97,13 @@ impl MoogleMailCookie {
                 MoogleMailErrorCategory::CredentialUnavailable,
             ));
         }
-        // 未裁剪时直接移交原缓冲；需要裁剪时也清理含完整 Cookie 的旧分配。
-        if value.trim().len() != value.len() {
-            let trimmed = value.trim().to_owned();
-            let mut bytes = std::mem::replace(&mut value, trimmed).into_bytes();
-            zeroize_bytes(&mut bytes);
-        }
+        // 复制到恰好大小的分配后清零原缓冲：容量大于长度时直接 into_boxed_str 会隐式重分配，
+        // 裁剪前后的旧分配都含完整 Cookie。
+        let owned = Box::<str>::from(value.trim());
+        let mut bytes = value.into_bytes();
+        zeroize_bytes(&mut bytes);
         Ok(Self(Arc::new(MoogleMailCookieValue {
-            value: value.into_boxed_str(),
+            value: owned,
             observation_key: uuid::Uuid::new_v4(),
             persisted: OnceLock::new(),
             revoked: AtomicBool::new(false),

@@ -34,6 +34,10 @@ pub(super) fn managed_name(name: &str, temporary: bool) -> Option<Uuid> {
     (!id.is_nil() && id.to_string() == raw).then_some(id)
 }
 
+fn stale_lock_probe(name: &str) -> bool {
+    name.strip_prefix(".lock-probe-").is_some_and(|raw| Uuid::parse_str(raw).is_ok())
+}
+
 pub(super) fn remove_file(
     directory: &LockedDirectory,
     path: &Path,
@@ -145,6 +149,12 @@ pub(super) fn collect_records(
             private_file_at(directory, &name, false)?;
             continue;
         }
+        // 持有目录独占锁时不会有在途探针：残留的只可能是创建后、删除前中断留下的。
+        if stale_lock_probe(&name) {
+            let metadata = private_file_at(directory, &name, false)?;
+            unlink_file_if_same(directory, &name, &metadata, false)?;
+            continue;
+        }
         if let Some(id) = managed_name(&name, true) {
             private_file_at(directory, &name, true)?;
             temporary.push((name, id));
@@ -232,12 +242,14 @@ pub(super) fn write_unknown_evidence(directory: &LockedDirectory, path: &Path) -
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
     use std::{fs, io::Write, mem::DropGuard};
 
     use auction_application::mail::MailDiagnosticError;
     use uuid::Uuid;
 
     use super::collect_records;
+    use crate::clients::mooglemail::diagnostics::MoogleMailDiagnosticArchiveConfig;
     use crate::clients::mooglemail::diagnostics::payload::{
         ContextWire, OutcomeWire, PublicHeader,
     };
@@ -308,6 +320,66 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn crash_leftovers_do_not_block_snapshot_read_or_append() {
+        let root =
+            std::env::temp_dir().join(format!("auction-diagnostic-leftover-{}", Uuid::new_v4()));
+        fs::create_dir(&root).expect("create test root");
+        let _guard = DropGuard::new(root.clone(), |path| {
+            let _ = fs::remove_dir_all(path);
+        });
+        let config = MoogleMailDiagnosticArchiveConfig {
+            directory: root.join("archive"),
+            retention: Duration::from_secs(86_400),
+            maximum_total_bytes: 16 * 1024 * 1024,
+            key_source: "mail_diagnostics".to_owned(),
+        };
+        let evidence_id = Uuid::new_v4();
+        let temporary_name = format!(".{}.tmp", Uuid::new_v4());
+        let probe_name = format!(".lock-probe-{}", Uuid::new_v4());
+        {
+            let directory = super::super::lock::locked_directory(&config.directory, true)
+                .expect("lock archive");
+            let mut bytes = serde_json::to_vec(&test_header(evidence_id)).expect("encode header");
+            bytes.push(b'\n');
+            for name in [&temporary_name, &probe_name] {
+                let mut file = super::super::path::openat_file(
+                    &directory.directory,
+                    name,
+                    libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW,
+                    0o600,
+                )
+                .expect("create leftover");
+                file.write_all(&bytes).expect("write header");
+            }
+            super::super::path::linkat(
+                &directory.directory,
+                &temporary_name,
+                format!("{evidence_id}.evidence"),
+            )
+            .expect("simulate crash after hard link");
+        }
+
+        let snapshot = super::super::retention::retention_snapshot(
+            &config.directory,
+            config.retention,
+            config.retention,
+            SystemTime::now(),
+        )
+        .expect("snapshot tolerates an unrecovered pair");
+        assert_eq!(snapshot.total_files, 1);
+        super::super::store::read(&config, evidence_id).expect("read recovers the pair");
+        assert!(!config.directory.join(&temporary_name).exists());
+        assert!(!config.directory.join(&probe_name).exists());
+
+        let export = config.directory.join("export.json");
+        assert_eq!(
+            super::super::store::write_private_export(&config.directory, &export, b"{}"),
+            Err(MailDiagnosticError::InvalidContext)
+        );
+        assert!(!export.exists());
     }
 
     #[test]

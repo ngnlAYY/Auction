@@ -335,6 +335,8 @@ async fn account_busy_rejects_writes_before_any_network_request() {
 #[derive(Default)]
 struct CountingRecorder {
     retained: std::sync::atomic::AtomicUsize,
+    /// 为真时保存永不返回，模拟慢磁盘超出留证预算。
+    stall: bool,
 }
 
 impl auction_application::mail::MailDiagnosticRecorder for CountingRecorder {
@@ -384,6 +386,9 @@ impl auction_application::mail::MailDiagnosticRecorder for CountingRecorder {
     > {
         use std::sync::atomic::Ordering;
         self.retained.fetch_add(1, Ordering::SeqCst);
+        if self.stall {
+            return Box::pin(std::future::pending());
+        }
         Box::pin(async {
             Ok(auction_application::mail::MailDiagnosticReceipt {
                 evidence_id: uuid::Uuid::nil(),
@@ -448,6 +453,24 @@ async fn repeated_read_failures_keep_only_a_few_evidence_samples() {
     }
     assert_eq!(recorder.retained.load(Ordering::SeqCst), 3);
     assert_eq!(statuses[3..], ["suppressed", "suppressed"]);
+}
+
+#[tokio::test]
+async fn timed_out_evidence_saves_keep_their_quota() {
+    use std::sync::{Arc, atomic::Ordering};
+
+    let server = MailDouble::start().await.unwrap();
+    let recorder = Arc::new(CountingRecorder { stall: true, ..Default::default() });
+    let client = client(&server).with_diagnostics(recorder.clone());
+    let target = client.sent_page(MoogleMailWorld::Main, 0).unwrap();
+    server.set_fault(Some(Fault::Timeout(Duration::from_secs(1))));
+
+    let mut statuses = Vec::new();
+    for _ in 0..4 {
+        statuses.push(client.get(&target, &cookie()).await.unwrap_err().evidence_status);
+    }
+    assert_eq!(recorder.retained.load(Ordering::SeqCst), 3);
+    assert_eq!(statuses, ["save_failed", "save_failed", "save_failed", "suppressed"]);
 }
 
 #[tokio::test]

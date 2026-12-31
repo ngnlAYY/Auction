@@ -67,13 +67,17 @@ pub(super) fn parse_catalog(input: &str) -> Result<CatalogParse, ()> {
         };
         let (seller, current_bidder, current_price) =
             seller_and_bid(description, &lower_description)?;
+        // 物料标记只看物品名；`(seller:` 之后是卖家与领先者名称。
+        let item_name = lower_description
+            .find("(seller:")
+            .map_or(lower_description.as_str(), |end| &lower_description[..end]);
         lots.push(AdminForumLot {
             code,
             category: category.to_owned(),
             description: description.to_owned(),
             seller,
             start_price,
-            material: is_material(&lower_description),
+            material: is_material(item_name),
             current_bidder,
             current_price,
         });

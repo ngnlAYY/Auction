@@ -183,21 +183,22 @@ pub fn parsed_message(message: &MailMessage) -> Result<SensitiveBytes, MailDiagn
             ))?;
         value.attachments.push((attachment.external_equipment_id.clone(), key));
     }
-    // JSON 包装（键名、转义与附件键）一定大于原始正文字节；预留头部与转义余量，
-    // 避免常规写入扩容时把已含明文的旧缓冲释放而不清零。
+    // 缓冲一旦扩容，已含明文的旧缓冲会不经清零就释放；因此按 JSON 转义的最坏膨胀
+    // （单字节写成 `\u00XX`）一次预留，写入器以 MAX_PAYLOAD 封顶，截断后同样不会扩容。
+    let escaped = |len: usize| len.saturating_mul(6);
     let overhead = 512_usize
-        .saturating_add(value.sender.len())
-        .saturating_add(value.subject.len())
+        .saturating_add(escaped(value.sender.len()))
+        .saturating_add(escaped(value.subject.len()))
         .saturating_add(
             value
                 .attachments
                 .iter()
                 .map(|(external_id, key)| {
-                    external_id.len().saturating_add(key.len()).saturating_add(8)
+                    escaped(external_id.len().saturating_add(key.len())).saturating_add(8)
                 })
                 .sum::<usize>(),
         );
-    let capacity = message.body.len().saturating_add(overhead).min(MAX_PAYLOAD);
+    let capacity = escaped(message.body.len()).saturating_add(overhead).min(MAX_PAYLOAD);
     let mut encoded = SensitiveBytes(Vec::with_capacity(capacity));
     if let Err(error) = serde_json::to_writer(&mut LimitedPayloadWriter(&mut encoded.0), &value) {
         return Err(if error.is_io() {

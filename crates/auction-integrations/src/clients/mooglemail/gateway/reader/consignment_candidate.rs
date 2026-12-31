@@ -3,8 +3,10 @@
 //! 门控关闭时本模块不参与任何判定；打开后仍先按列表投影挑选候选，并在详情完整主题上
 //! 排除既有拍卖可识别的系统结算退件，避免寄售接管旧 owner 的邮件。
 
+use std::collections::HashSet;
 use std::time::Instant;
 
+use auction_application::mail::MAIL_POLL_SUBJECT_DIGEST_PREFIX;
 use auction_application::settlement::{
     InternalEvidenceError, system_returned_settlement_obligation_id,
 };
@@ -16,6 +18,7 @@ use super::MoogleMailGateway;
 use super::consignment::{
     BoundConsignmentObservation, ConsignmentReadPending, remote_observation_id,
 };
+use super::operator_skip::{LiveListIdentities, warn_page_aborted};
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
 use crate::clients::mooglemail::gateway::model::MoogleMailConsignmentCandidate;
 use crate::clients::mooglemail::parser::{
@@ -50,6 +53,54 @@ pub(crate) fn row_from_summary(summary: &MoogleMailSummary) -> ConsignmentListRo
         received_minute_raw: summary.received_minute_raw.clone(),
         received_at: summary.received_at,
     }
+}
+
+/// 待读行主题只存摘要；寄售分流与列表/详情一致性判定必须使用本轮列表行的原主题。
+pub(crate) fn with_live_subject(
+    mut summary: MoogleMailSummary,
+    live: &LiveListIdentities,
+) -> MoogleMailSummary {
+    if summary.subject.starts_with(MAIL_POLL_SUBJECT_DIGEST_PREFIX)
+        && let Some((_, subject)) = live.get(&summary.external_mail_id)
+    {
+        summary.subject.clone_from(subject);
+    }
+    summary
+}
+
+/// 本轮两表都没有待读行时只能靠详情主题判断形状。不变量 6：寄售形状的邮件缺少列表证据时
+/// 保持 pending，绝不落到旧路径（旧路径会把带资产的未知来信直接退回）。
+pub(crate) fn ensure_not_unlisted_candidate(
+    world: MoogleMailWorld,
+    consignment_candidates: bool,
+    summary: &MoogleMailSummary,
+    sender: &str,
+    subject: &str,
+) -> Result<(), MoogleMailError> {
+    if summary.subject.starts_with(MAIL_POLL_SUBJECT_DIGEST_PREFIX)
+        && detail_route(sender, subject, consignment_candidates) == DetailRoute::Consignment
+    {
+        let error = pending_error(world, ConsignmentReadPending::TransientReadUnavailable);
+        warn_page_aborted(world, &summary.external_mail_id, error.category);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// 旧版待读行没有列表字段。门控打开且候选无法从本轮列表补证时失败关闭为 pending，
+/// 下一轮仍会先读列表，找到同一行后即可原样恢复。
+pub(crate) fn ensure_legacy_candidates_listed<'a>(
+    world: MoogleMailWorld,
+    missing: &HashSet<String>,
+    window: impl IntoIterator<Item = &'a MoogleMailSummary>,
+) -> Result<(), MoogleMailError> {
+    if window.into_iter().any(|summary| {
+        missing.contains(&summary.external_mail_id)
+            && list_is_candidate(&summary.sender, &summary.subject)
+    }) {
+        return Err(pending_error(world, ConsignmentReadPending::TransientReadUnavailable));
+    }
+    Ok(())
 }
 
 /// 详情完整主题的最终分流；可识别的旧结算退件始终走旧解析。

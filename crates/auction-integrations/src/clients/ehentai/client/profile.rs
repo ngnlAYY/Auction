@@ -183,9 +183,14 @@ fn parse_target_profile(
             "resolve_identity_link",
             || fail(ProfileStage::MidLayout),
         ))?;
+        // 只有撰写私信的动作码（论坛写作 `4` 或 `04`）才是候选；好友名单等其它带 MID 的链接
+        // 不参与目标绑定。
         let is_target_action = anchor.text().collect::<String>().trim()
             == "Send a Personal Message"
-            || url.query_pairs().any(|(key, _)| key == "MID");
+            || url.query_pairs().any(|(key, _)| key == "MID")
+                && url
+                    .query_pairs()
+                    .any(|(key, value)| key == "CODE" && matches!(value.as_ref(), "4" | "04"));
         if !is_target_action {
             continue;
         }
@@ -207,6 +212,9 @@ fn parse_target_profile(
         }
         // 旧论坛 session query 只在当前内存剥离，永不作为后续请求参数或证据字段。
         pairs.remove("s");
+        if pairs.get("CODE").is_some_and(|code| code == "04") {
+            pairs.insert("CODE".to_owned(), "4".to_owned());
+        }
         if pairs
             != BTreeMap::from([
                 ("act".to_owned(), "Msg".to_owned()),
@@ -225,4 +233,38 @@ fn parse_target_profile(
         return Err(error);
     }
     Ok(full_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::settlement::InternalEvidenceError;
+    use url::Url;
+
+    use super::parse_target_profile;
+
+    fn parse(links: &str) -> Result<String, InternalEvidenceError> {
+        let page = format!(
+            "<div class=\"page\"><div><div class=\"borderwrap\"><div id=\"profilename\">FixturePlayer</div>\
+             <div id=\"profile-options\"></div></div>{links}</div></div>"
+        );
+        let target = Url::parse("https://forums.e-hentai.org/index.php?showuser=100").unwrap();
+        parse_target_profile(&page, &target, "100")
+    }
+
+    #[test]
+    fn compose_link_accepts_both_action_code_forms_and_ignores_other_mid_links() {
+        for code in ["4", "04"] {
+            let links = format!(
+                "<a href=\"index.php?act=Msg&amp;CODE={code}&amp;MID=100\">PM</a>\
+                 <a href=\"index.php?CODE=02&amp;act=Msg&amp;MID=100\">Add to Buddies</a>"
+            );
+            assert_eq!(parse(&links).as_deref(), Ok("FixturePlayer"), "{code}");
+        }
+        for links in [
+            "<a href=\"index.php?act=Msg&amp;CODE=04&amp;MID=101\">PM</a>",
+            "<a href=\"index.php?CODE=02&amp;act=Msg&amp;MID=100\">Add to Buddies</a>",
+        ] {
+            assert_eq!(parse(links), Err(InternalEvidenceError::Unproven), "{links}");
+        }
+    }
 }

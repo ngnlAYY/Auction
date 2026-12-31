@@ -14,7 +14,8 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::frozen_manifest::{
-    ConsignmentNotSent, DispositionReconcileReason, DispositionWorkClaim, disposition_retry_at,
+    ConsignmentNotSent, ConsignmentNotSentReason, DispositionReconcileReason, DispositionWorkClaim,
+    disposition_retry_at,
 };
 use crate::ports::consignment::{ConsignmentFuture, DispositionAction};
 
@@ -41,7 +42,10 @@ pub enum ReturnTakeFailureRoute {
 /// 响应、身份未证明、凭据撤换、请求形状不合法都不能说明“信变了”，只多读几次（可逆方向）。
 #[must_use]
 pub fn route_return_take_failure(not_sent: &ConsignmentNotSent) -> ReturnTakeFailureRoute {
-    if not_sent.reason.is_retryable() {
+    // 读不出页面多半是远端形状变了而非瞬时抖动：普通退避会每 5 分钟重读并各留一条 attempt。
+    if not_sent.reason == ConsignmentNotSentReason::PageUnreadable {
+        ReturnTakeFailureRoute::Backoff
+    } else if not_sent.reason.is_retryable() {
         ReturnTakeFailureRoute::Retry
     } else if not_sent.page_verdict {
         ReturnTakeFailureRoute::Reconcile(not_sent.reason.reconcile_reason())
@@ -152,7 +156,7 @@ mod tests {
         ConsignmentNotSent, ConsignmentNotSentReason, DispositionReconcileReason,
     };
 
-    const REASONS: [ConsignmentNotSentReason; 8] = [
+    const REASONS: [ConsignmentNotSentReason; 9] = [
         ConsignmentNotSentReason::ManifestChanged,
         ConsignmentNotSentReason::IdentityChanged,
         ConsignmentNotSentReason::ActionUnavailable,
@@ -160,6 +164,7 @@ mod tests {
         ConsignmentNotSentReason::PermitMismatch,
         ConsignmentNotSentReason::WriteNotStarted,
         ConsignmentNotSentReason::RequestInvalid,
+        ConsignmentNotSentReason::PageUnreadable,
         ConsignmentNotSentReason::TemporaryUnavailable,
     ];
 
@@ -171,7 +176,8 @@ mod tests {
         })
     }
 
-    /// 八个原因 × 是否页面结论的全表：暂时性原因恒为普通退避；其余只有页面结论才转人工核对。
+    /// 全部原因 × 是否页面结论的全表：暂时性原因恒为普通退避，读不出页面恒为长退避；其余只有页面
+    /// 结论才转人工核对。
     #[test]
     fn failure_routes_cover_every_reason_and_verdict() {
         use ConsignmentNotSentReason as Reason;
@@ -182,6 +188,10 @@ mod tests {
                 Reason::TemporaryUnavailable | Reason::DeadlineExpired => {
                     assert_eq!(unread, ReturnTakeFailureRoute::Retry, "{reason:?}");
                     ReturnTakeFailureRoute::Retry
+                }
+                Reason::PageUnreadable => {
+                    assert_eq!(unread, ReturnTakeFailureRoute::Backoff, "{reason:?}");
+                    ReturnTakeFailureRoute::Backoff
                 }
                 Reason::ManifestChanged => {
                     ReturnTakeFailureRoute::Reconcile(Reconcile::ManifestChanged)

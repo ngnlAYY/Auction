@@ -2,8 +2,8 @@
 //! 邮件，供订单复核经既有证据写口补记 Sent 绑定。
 //!
 //! 不变量 4、6、7：本入口只读——取只读会话、扫描 Sent 摘要并读详情，不取写锁、不 POST、不改 compose；
-//! 只有恰好一封详情的收件人、主题与正文摘要逐字等于冻结值、资产（Credits、COD 与附件）为冻结形状或已全部
-//! 领取时才算找到；
+//! 只有恰好一封详情的收件人等于冻结值（玩家名忽略 ASCII 大小写，Sent 页按账号的规范写法显示）、主题与
+//! 正文摘要逐字等于冻结值、资产（Credits、COD 与附件）为冻结形状或已全部领取时才算找到；
 //! 列表未覆盖到 `sending_at`、候选过多或多封相符一律“无法确定”，不补记。收件人、主题只进入本次比对，
 //! 日志只记世界与固定分类码。
 //!
@@ -70,7 +70,7 @@ pub(super) fn same_credential(
 /// 复核结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsignmentDispatchRecheck {
-    /// 恰好一封 Sent 邮件与冻结身份逐字相符。
+    /// 恰好一封 Sent 邮件与冻结身份相符。
     Found(ConsignmentDispatchSent),
     /// 列表已覆盖到 `sending_at`，没有相符的邮件。
     NotFound,
@@ -223,8 +223,9 @@ fn conclude(
     }
 }
 
-/// 详情逐字相符：收件人、主题、正文摘要；资产（剩余 Credits、待付 COD 与附件）仍是冻结形状，或已全部
-/// 领取且回执逐项证明被领取的正是冻结金额与 EID。
+/// 详情相符：主题与正文摘要逐字相同，收件人只忽略 ASCII 大小写（玩家名大小写不敏感，仅大小写不同仍是
+/// 同一账号）；资产（剩余 Credits、待付 COD 与附件）仍是冻结形状，或已全部领取且回执逐项证明被领取的
+/// 正是冻结金额与 EID。
 fn matches_target(
     observation: &MoogleMailSentObservation,
     target: &ConsignmentDispatchRecheckTarget,
@@ -238,7 +239,7 @@ fn matches_target(
     // 已领取时只凭回执行证明：原正文摘要、被移除的 Credits / 装备与 COD 必须逐项等于冻结值。
     let collected = observation.collected && receipt_matches_target(observation, target);
     let digest_matches = observation.body_digest == target.body_digest || collected;
-    observation.recipient == target.recipient
+    observation.recipient.eq_ignore_ascii_case(&target.recipient)
         && observation.subject == target.subject
         && digest_matches
         && (intact || collected)
@@ -269,9 +270,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget, conclude, same_credential,
+        ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget, conclude, matches_target,
+        same_credential,
     };
-    use crate::clients::mooglemail::MoogleMailWorld;
+    use crate::clients::mooglemail::{
+        MoogleMailSentObservation, MoogleMailSentReceipt, MoogleMailWorld,
+    };
 
     fn binding(id: u128, version: i64, generation: i64) -> DeliverySendCredentialBinding {
         DeliverySendCredentialBinding {
@@ -307,6 +311,27 @@ mod tests {
             equipment_ids: vec!["42".to_owned()],
             credential: None,
         }
+    }
+
+    /// Sent 页可能按账号的规范大小写显示收件人：仅大小写不同仍是同一封；其他玩家或主题大小写不同不算。
+    #[test]
+    fn recipient_case_is_ignored_but_other_identity_fields_stay_exact() {
+        let seen = |recipient: &str, subject: &str| MoogleMailSentObservation {
+            external_mail_id: "9001".to_owned(),
+            recipient: recipient.to_owned(),
+            subject: subject.to_owned(),
+            remaining_credits: 0,
+            cod_pending: 100,
+            remaining_equipment_ids: vec!["42".to_owned()],
+            collected: false,
+            body_digest: [1; 32],
+            receipt: MoogleMailSentReceipt::None,
+            returned_notice: false,
+        };
+        assert!(matches_target(&seen("FakeBuyer", "Fake subject"), &target()));
+        assert!(matches_target(&seen("fakebuyer", "Fake subject"), &target()));
+        assert!(!matches_target(&seen("OtherBuyer", "Fake subject"), &target()));
+        assert!(!matches_target(&seen("FakeBuyer", "fake subject"), &target()));
     }
 
     /// 已覆盖时恰好一封才找到；多封相符无法确定，不能挑一封补记。

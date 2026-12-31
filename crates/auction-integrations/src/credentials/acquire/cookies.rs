@@ -32,7 +32,12 @@ pub(super) fn normalize(
     let mut member_id = None;
     let mut pass_hash = None;
     for pair in header.split(';') {
-        let (name, value) = cookie_pair(pair.trim_matches(' ')).ok_or_else(invalid)?;
+        let pair = pair.trim_matches(' ');
+        // 复制得到的 header 常带尾部分号；空段不携带任何字段。
+        if pair.is_empty() {
+            continue;
+        }
+        let (name, value) = cookie_pair(pair).ok_or_else(invalid)?;
         if names.len() >= MAXIMUM_COOKIE_FIELDS || names.contains(&name) {
             return Err(invalid());
         }
@@ -95,11 +100,14 @@ impl LoginCookies {
                 return Err(unavailable());
             }
             let mut parts = value.split(';');
-            let (name, value) = parts.next().and_then(cookie_pair).ok_or_else(unavailable)?;
-            let Some(index) = COOKIE_NAMES.iter().position(|candidate| *candidate == name) else {
-                // 不建立通用 Cookie jar，也不让其他 Cookie 成为认证成功的证据。
+            let pair = parts.next().unwrap_or_default().trim_matches(' ');
+            // 先按名字筛选：不建立通用 Cookie jar，其他 Cookie 整条忽略，其值的形状不影响登录。
+            let Some(index) = pair.split_once('=').and_then(|(name, _)| {
+                COOKIE_NAMES.iter().position(|candidate| *candidate == name.trim_matches(' '))
+            }) else {
                 continue;
             };
+            let (_, value) = cookie_pair(pair).ok_or_else(unavailable)?;
             result.updated |= 1 << index;
             let deleted = validate_attributes(parts, endpoint)?;
             if deleted {
@@ -200,7 +208,7 @@ fn validate_attributes<'a>(
     for part in parts {
         let part = part.trim_matches(' ');
         if part.is_empty() {
-            return Err(unavailable());
+            continue;
         }
         let (name, value) =
             part.split_once('=').map_or((part, None), |(name, value)| (name, Some(value)));
@@ -357,4 +365,37 @@ fn valid_auth_value(index: usize, value: &str) -> bool {
 
 fn visible_ascii(value: &str) -> bool {
     value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::admin::{AdminCredentialKind, AdminCredentialSecret};
+    use reqwest::header::{self, HeaderMap, HeaderValue};
+    use url::Url;
+
+    use super::{LoginCookies, normalize};
+
+    #[test]
+    fn pasted_header_tolerates_empty_segments() {
+        let header = "ipb_member_id=1; ipb_pass_hash=0123456789abcdef0123456789abcdef; ";
+        let secret = AdminCredentialSecret::new(header.to_owned()).expect("测试 Cookie 必须合法");
+        let normalized = normalize(AdminCredentialKind::ForumCookie, secret)
+            .expect("尾部分号不得使整段 Cookie 无效");
+        assert_eq!(normalized.as_bytes(), header.as_bytes());
+    }
+
+    #[test]
+    fn set_cookie_ignores_unrelated_values_and_empty_attributes() {
+        let mut headers = HeaderMap::new();
+        for value in [
+            "unrelated=\"a,b\"; Path=/",
+            "ipb_member_id=1; path=/;",
+            "ipb_pass_hash=0123456789abcdef0123456789abcdef ; path=/; HttpOnly;",
+        ] {
+            headers.append(header::SET_COOKIE, HeaderValue::from_static(value));
+        }
+        let endpoint = Url::parse("https://forums.e-hentai.org/index.php").expect("固定地址");
+        let cookies = LoginCookies::from_headers(&headers, &endpoint).expect("无害形状必须接受");
+        assert!(cookies.has_authentication());
+    }
 }

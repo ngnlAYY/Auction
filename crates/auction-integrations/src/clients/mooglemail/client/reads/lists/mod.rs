@@ -34,7 +34,10 @@ pub(super) trait ListRow {
 
 impl ListRow for MoogleMailSummary {
     fn heap_bytes(&self) -> usize {
-        self.external_mail_id.capacity() + self.sender.capacity() + self.subject.capacity()
+        self.external_mail_id.capacity()
+            + self.sender.capacity()
+            + self.subject.capacity()
+            + self.received_minute_raw.capacity()
     }
 }
 
@@ -115,6 +118,7 @@ pub(crate) struct MoogleMailSentPrefix {
 
 pub(crate) struct MoogleMailIncomingList {
     pub(crate) summaries: Vec<MoogleMailSummary>,
+    pub(crate) pages_scanned: usize,
     pub(crate) complete: bool,
     _bytes: ListBytes,
 }

@@ -8,7 +8,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use auction_application::mail::MailDiagnosticError;
@@ -32,6 +32,11 @@ pub(super) fn normalized_target(target: &Path) -> Result<PathBuf, MailDiagnostic
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err(MailDiagnosticError::Io);
         }
+    }
+    // 不含 `..` 时字面路径已逐级核对且即规范形式；再次解析会跟随核对后才换上的符号链接，
+    // 保留字面路径让随后的 O_NOFOLLOW 逐级打开失败关闭。
+    if parent.components().all(|component| component != Component::ParentDir) {
+        return Ok(parent.join(name));
     }
     let parent = fs::canonicalize(parent)
         .map_err(diagnostic_failure("canonicalize_parent", MailDiagnosticError::Io))?;
@@ -58,8 +63,8 @@ pub(super) fn open_directory_chain(path: &Path) -> io::Result<Vec<File>> {
     // SAFETY：fd 已确认非负且刚由 open 返回，无其他持有者，由进入 chain 的 File 独占并关闭。
     chain.push(unsafe { File::from_raw_fd(fd) });
     for component in path.components() {
-        let std::path::Component::Normal(name) = component else {
-            if matches!(component, std::path::Component::RootDir) {
+        let Component::Normal(name) = component else {
+            if matches!(component, Component::RootDir) {
                 continue;
             }
             return Err(io::Error::new(

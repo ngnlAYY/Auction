@@ -101,8 +101,14 @@ impl MoogleMailGateway {
                 let observed_at = observed_at.min(round.observed_at());
                 let covers_cutoff = list.complete;
                 let entries = list.summaries.clone();
+                let pages_scanned = list.pages_scanned;
                 self.client.check_read_round(session.cookie(), &round).await?;
-                Ok(MoogleMailInboundRecoveryScan { entries, covers_cutoff, observed_at })
+                Ok(MoogleMailInboundRecoveryScan {
+                    entries,
+                    covers_cutoff,
+                    pages_scanned,
+                    observed_at,
+                })
             })
             .await
             .map_err(safe_diagnostics::warn_map_world(
@@ -169,19 +175,95 @@ async fn settle_recovery_session<T>(
                     fetch_budget_exhausted(world, operation)
                 },
             )??;
+            // timeout_at 可能直接接受已就绪的结果，超预算的扫描不能当作成功。
+            if tokio::time::Instant::now() >= deadline {
+                return Err(fetch_budget_exhausted(world, operation));
+            }
             Ok(value)
         }
         Err(error) if error.is_session_expired() => {
-            if let Err(diagnostic_cause) = session.invalidate_current().await {
-                safe_diagnostics::warn(
+            // 超过截止只放弃等待：失效回写在独立任务中继续完成。
+            match tokio::time::timeout_at(deadline, session.invalidate_current()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(diagnostic_cause)) => safe_diagnostics::warn(
                     "mooglemail_read",
                     "recovery_invalidate_session",
                     safe_diagnostics::project(&diagnostic_cause),
                     world_context(),
-                );
+                ),
+                Err(diagnostic_cause) => safe_diagnostics::warn(
+                    "mooglemail_read",
+                    "recovery_invalidate_session_timeout",
+                    safe_diagnostics::project(&diagnostic_cause),
+                    world_context(),
+                ),
             }
             Err(error)
         }
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use auction_application::admin::AdminCredentialRuntimeWriter;
+    use auction_application::core::ApplicationFuture;
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::settle_recovery_session;
+    use crate::clients::mooglemail::{
+        MoogleMailCookie, MoogleMailCredentialSet, MoogleMailError, MoogleMailErrorCategory,
+        MoogleMailOperation, MoogleMailRuntimeCredential, MoogleMailWorld,
+    };
+
+    /// 永不返回的失效回写。
+    struct HangingInvalidation;
+
+    impl AdminCredentialRuntimeWriter for HangingInvalidation {
+        fn mark_invalid(&self, _id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    fn credentials() -> MoogleMailCredentialSet {
+        MoogleMailCredentialSet::from_runtime_credentials(
+            vec![MoogleMailRuntimeCredential {
+                credential_id: Uuid::new_v4(),
+                state_version: 1,
+                world: None,
+                player_name: None,
+                cookie: MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
+                    .expect("fixture cookie"),
+            }],
+            Arc::new(HangingInvalidation),
+            None,
+        )
+        .expect("runtime credential set")
+    }
+
+    #[tokio::test]
+    async fn settlement_of_recovery_reads_respects_the_deadline() {
+        let credentials = credentials();
+        let (world, operation) = (MoogleMailWorld::Main, MoogleMailOperation::Sent);
+        let session = credentials.begin_read(world, operation).await.expect("read session");
+        let expired = tokio::time::Instant::now();
+        let late = settle_recovery_session(&session, expired, world, operation, Ok(())).await;
+        assert!(late.is_err(), "超预算的扫描不能当作成功");
+
+        let error =
+            MoogleMailError::terminal(operation, world, MoogleMailErrorCategory::SessionExpired);
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
+        let settled = tokio::time::timeout(
+            Duration::from_secs(5),
+            settle_recovery_session::<()>(&session, deadline, world, operation, Err(error)),
+        )
+        .await
+        .expect("失效回写挂起时仍须在截止后返回");
+        let error = settled.expect_err("失效错误须原样返回");
+        assert!(error.is_session_expired());
     }
 }

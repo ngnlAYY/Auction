@@ -257,7 +257,11 @@ async fn exchange(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .is_some_and(|value| matches!(value.trim(), "text/html" | "application/xhtml+xml"));
+        .is_some_and(|value| {
+            let value = value.trim();
+            value.eq_ignore_ascii_case("text/html")
+                || value.eq_ignore_ascii_case("application/xhtml+xml")
+        });
     let capacity = response
         .content_length()
         .and_then(|length| usize::try_from(length).ok())
