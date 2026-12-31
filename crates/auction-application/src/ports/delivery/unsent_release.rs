@@ -149,7 +149,7 @@ pub struct UnsentReleaseSnapshot {
 }
 
 /// 准入通过时确定的释放目标。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UnsentReleaseTarget {
     pub obligation_id: Uuid,
     pub allocation_id: Uuid,
@@ -158,6 +158,16 @@ pub struct UnsentReleaseTarget {
     pub fulfillment_state_version: i64,
     pub dispatch_no: i32,
 }
+
+// 不变量 7：资金账户 UID 不随调试输出进入日志。
+auction_domain::redacted_debug!(UnsentReleaseTarget |v| {
+    obligation_id,
+    allocation_id,
+    "uid" => "[REDACTED]",
+    amount,
+    fulfillment_state_version,
+    dispatch_no,
+});
 
 /// 准入结论；预览与提交事务共用同一判定。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -459,6 +469,7 @@ mod tests {
         let target = admission.target.expect("准入通过必须给出释放目标");
         assert_eq!((target.allocation_id, target.amount), (ALLOCATION, 90));
         assert_eq!((target.fulfillment_state_version, target.dispatch_no), (7, 1));
+        assert!(!format!("{target:?}").contains("7321"));
         // 冻结账户与买方退款同样在范围内；预览不比较版本。
         let mut refund = snapshot();
         refund.account_status = Some("frozen".to_owned());

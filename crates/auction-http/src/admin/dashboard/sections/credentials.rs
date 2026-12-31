@@ -20,14 +20,17 @@ pub(crate) fn map_credentials(
     let observed_at = timestamp(snapshot.observed_at);
     // 本 section 只报告 MailCookie 可用性；状态也必须只看 MailCookie，否则论坛凭据故障会
     // 无对应数据地降级，或空 MailCookie 快照反被论坛凭据撑成 ok。
-    let has_active = snapshot
-        .scopes
-        .iter()
-        .any(|scope| scope.kind == AdminCredentialKind::MailCookie && scope.active_count > 0);
-    let has_invalid = snapshot
-        .scopes
-        .iter()
-        .any(|scope| scope.kind == AdminCredentialKind::MailCookie && scope.invalid_count > 0);
+    // 未配置世界的残留范围不在展示列表里，也不参与状态判定；Shared 对所有世界有效。
+    let counted = || {
+        snapshot.scopes.iter().filter(|scope| {
+            scope.kind == AdminCredentialKind::MailCookie
+                && (dashboard_worlds.is_empty()
+                    || scope.world == AdminCredentialWorld::Shared
+                    || dashboard_worlds.contains(&scope.world))
+        })
+    };
+    let has_active = counted().any(|scope| scope.active_count > 0);
+    let has_invalid = counted().any(|scope| scope.invalid_count > 0);
     let restart_required = credential_restart_required(&snapshot, process);
     let default_worlds = [AdminCredentialWorld::Main, AdminCredentialWorld::Isekai];
     let availability_worlds =
@@ -136,4 +139,45 @@ fn credential_restart_required(
         last_admin_change_at >= first_worker_start
             || worker_starts.any(|started_at| last_admin_change_at >= started_at),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::admin::{
+        AdminCredentialHealthScope, AdminCredentialHealthSnapshot, AdminCredentialKind,
+        AdminCredentialWorld,
+    };
+    use auction_observability::{DashboardSection, DashboardStatus};
+    use auction_time::Timestamp;
+
+    use super::map_credentials;
+
+    #[test]
+    fn unconfigured_world_credentials_do_not_degrade_section() {
+        let observed_at = Timestamp::from_ymd_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let scope = |world, active_count, invalid_count| AdminCredentialHealthScope {
+            kind: AdminCredentialKind::MailCookie,
+            world,
+            active_count,
+            disabled_count: 0,
+            invalid_count,
+            updated_at: Some(observed_at),
+        };
+        let snapshot = AdminCredentialHealthSnapshot {
+            observed_at,
+            last_admin_change_at: None,
+            scopes: vec![
+                scope(AdminCredentialWorld::Main, 1, 0),
+                scope(AdminCredentialWorld::Isekai, 0, 1),
+            ],
+        };
+        let process = DashboardSection {
+            status: DashboardStatus::Ok,
+            observed_at: None,
+            error_code: None,
+            data: None,
+        };
+        let section = map_credentials(snapshot, &process, &[AdminCredentialWorld::Main]);
+        assert_eq!(section.status, "ok");
+    }
 }

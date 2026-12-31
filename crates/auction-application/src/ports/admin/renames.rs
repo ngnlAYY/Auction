@@ -80,7 +80,8 @@ pub struct AdminRenamePage {
 }
 
 impl AdminRenamePage {
-    /// 校验存储 owner 返回的分页形状、筛选命中和稳定排序。
+    /// 校验存储 owner 返回的分页形状、用户筛选和稳定排序。名称筛选的大小写折叠由存储
+    /// 查询单独决定（与总数同口径），这里不用另一套规则复核。
     #[must_use]
     pub fn validate(&self, request: &AdminRenameListRequest) -> bool {
         request.validate()
@@ -88,26 +89,49 @@ impl AdminRenamePage {
             && self.limit == request.limit
             && self.offset == request.offset
             && i64::try_from(self.entries.len()).is_ok_and(|entry_count| entry_count <= self.limit)
-            && {
-                // 名称筛选对整页相同；保留 Unicode 小写语义，只归一化一次。
-                let needle = request.name.as_deref().map(str::to_lowercase);
-                self.entries.iter().enumerate().all(|(index, entry)| {
-                    entry.validate()
-                        && request.user_id.is_none_or(|user_id| entry.user_id == user_id)
-                        && needle.as_deref().is_none_or(|needle| {
-                            entry.previous_username.to_lowercase().contains(needle)
-                                || entry.next_username.to_lowercase().contains(needle)
-                        })
-                        && self.entries.get(index + 1).is_none_or(|next| {
-                            entry.created_at > next.created_at
-                                || entry.created_at == next.created_at && entry.id > next.id
-                        })
-                })
-            }
+            && self.entries.iter().enumerate().all(|(index, entry)| {
+                entry.validate()
+                    && request.user_id.is_none_or(|user_id| entry.user_id == user_id)
+                    && self.entries.get(index + 1).is_none_or(|next| {
+                        entry.created_at > next.created_at
+                            || entry.created_at == next.created_at && entry.id > next.id
+                    })
+            })
     }
 }
 
 /// Admin 改名历史读取端口。
 pub trait AdminRenameReader: Send + Sync {
     fn list(&self, request: AdminRenameListRequest) -> ApplicationFuture<'_, AdminRenamePage>;
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::{AdminRenameListRequest, AdminRenamePage, AdminRenameRecord};
+
+    /// 名称命中以存储查询的大小写折叠为准：读模型不得按另一套规则拒绝整页。
+    #[test]
+    fn page_validation_leaves_name_matching_to_the_store() {
+        let request = AdminRenameListRequest {
+            user_id: None,
+            name: Some("σ".to_owned()),
+            limit: 10,
+            offset: 0,
+        };
+        let entry = AdminRenameRecord {
+            id: Uuid::from_u128(1),
+            user_id: Uuid::from_u128(2),
+            user_state_version: 1,
+            previous_username: "ΟΔΟΣ".to_owned(),
+            next_username: "road".to_owned(),
+            actor: "admin".to_owned(),
+            created_at: Timestamp::now(),
+            reverted_at: None,
+        };
+        let page = AdminRenamePage { entries: vec![entry], total: 1, limit: 10, offset: 0 };
+        assert!(page.validate(&request));
+    }
 }

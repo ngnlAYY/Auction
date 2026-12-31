@@ -303,7 +303,7 @@ impl CollectionRuntime {
                 Some(prepared.observation)
             }
         };
-        let _commit_guard =
+        let commit_guard =
             match evidence_holder.as_mut().map(PreparedSettlementInternalEvidence::begin_commit) {
                 Some(Ok(guard)) => Some(guard),
                 Some(Err(error)) => {
@@ -312,7 +312,19 @@ impl CollectionRuntime {
                 }
                 None => None,
             };
-        match self.funding.certify_cod(certify_cod_command(facts, evidence, cash)).await {
+        let outcome = self.funding.certify_cod(certify_cod_command(facts, evidence, cash)).await;
+        // 守卫未确认即销毁会使进程级内部证据 owner 永久失效，只留给提交结果未知（存储失败）的情形；
+        // 成功是确定提交，其余拒绝与序列化冲突是确定回滚。
+        if let Some(guard) = commit_guard {
+            if outcome.is_ok() {
+                guard.confirm_committed();
+            } else if matches!(outcome, Err(FundingError::Storage)) {
+                drop(guard);
+            } else {
+                guard.confirm_rolled_back();
+            }
+        }
+        match outcome {
             Ok(receipt) => Ok(Some(usize::from(!receipt.replayed))),
             Err(error) => {
                 tracing::warn!(code = error.safe_kind(), "收款认证未成，等待下一轮");
@@ -455,20 +467,27 @@ mod tests {
     struct RevokedLease {
         check_fails: bool,
         calls: AtomicUsize,
+        /// 有值时会话持续当前，并记录撤销次数。
+        revokes: Option<Arc<AtomicUsize>>,
     }
     impl InternalEvidenceLease for RevokedLease {
         fn is_current(&self) -> bool {
-            self.calls.fetch_add(1, Ordering::SeqCst) == 0
+            self.calls.fetch_add(1, Ordering::SeqCst) == 0 || self.revokes.is_some()
         }
         fn check_current(&self, _deadline: Instant) -> InternalEvidenceFuture<'_, ()> {
             let res = if self.check_fails { Err(InternalEvidenceError::Revoked) } else { Ok(()) };
             Box::pin(async move { res })
         }
-        fn revoke(&self) {}
+        fn revoke(&self) {
+            if let Some(revokes) = &self.revokes {
+                revokes.fetch_add(1, Ordering::SeqCst);
+            }
+        }
     }
 
     struct TestObserver {
         check_fails: bool,
+        revokes: Option<Arc<AtomicUsize>>,
     }
     impl CollectionObserver for TestObserver {
         fn validator_version(&self) -> &str {
@@ -486,6 +505,7 @@ mod tests {
             uid: &'a str,
         ) -> ConsignmentFuture<'a, Option<PreparedFreshCash>> {
             let check_fails = self.check_fails;
+            let revokes = self.revokes.clone();
             let now = Timestamp::now();
             let mut binding = MailAccountEvidenceBinding {
                 credential_id: Uuid::from_u128(0x11),
@@ -517,7 +537,7 @@ mod tests {
             snapshot.digest = snapshot.compute_digest();
             let evidence = PreparedSettlementInternalEvidence::new(
                 snapshot,
-                Box::new(RevokedLease { check_fails, calls: AtomicUsize::new(0) }),
+                Box::new(RevokedLease { check_fails, calls: AtomicUsize::new(0), revokes }),
                 Instant::now() + std::time::Duration::from_secs(30),
             )
             .expect("构造会话");
@@ -609,7 +629,7 @@ mod tests {
             let funding = Arc::new(CountingFunding(AtomicUsize::new(0)));
             let runtime = CollectionRuntime {
                 source: Arc::new(OnePendingSource(pending.clone())),
-                observer: Arc::new(TestObserver { check_fails }),
+                observer: Arc::new(TestObserver { check_fails, revokes: None }),
                 service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
                 funding: funding.clone(),
                 paused: Arc::new(|| false),
@@ -622,6 +642,47 @@ mod tests {
                 0,
                 "提交守卫/当前性失败不得进入 certify_cod"
             );
+        }
+
+        // 确定拒绝不撤销内部证据 owner；提交结果未知才撤销。
+        for (funding, expected_revokes) in [
+            (Arc::new(CountingFunding(AtomicUsize::new(0))) as Arc<dyn ConsignmentFundingStore>, 0),
+            (Arc::new(StorageFailingFunding), 1),
+        ] {
+            let revokes = Arc::new(AtomicUsize::new(0));
+            let runtime = CollectionRuntime {
+                source: Arc::new(OnePendingSource(pending.clone())),
+                observer: Arc::new(TestObserver {
+                    check_fails: false,
+                    revokes: Some(revokes.clone()),
+                }),
+                service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
+                funding,
+                paused: Arc::new(|| false),
+                page_size: 10,
+            };
+            let round = runtime.run_once().await;
+            assert_eq!(round.failed, expected_revokes == 1);
+            assert_eq!(revokes.load(Ordering::SeqCst), expected_revokes);
+        }
+    }
+
+    struct StorageFailingFunding;
+    impl ConsignmentFundingStore for StorageFailingFunding {
+        fn register_opening_attribution(
+            &self,
+            _: RegisterOpeningAttribution,
+        ) -> FundingFuture<'_, AttributionReceipt> {
+            panic!("不应调 register_opening_attribution")
+        }
+        fn certify_cod(&self, _: CertifyCod) -> FundingFuture<'_, CertifyReceipt> {
+            Box::pin(async { Err(FundingError::Storage) })
+        }
+        fn settle_cash(&self, _: SettleCash) -> FundingFuture<'_, CashReceipt> {
+            panic!("不应调 settle_cash")
+        }
+        fn convert_refund(&self, _: ConvertRefund) -> FundingFuture<'_, RefundReceipt> {
+            panic!("不应调 convert_refund")
         }
     }
 
@@ -692,7 +753,7 @@ mod tests {
             });
             let runtime = CollectionRuntime {
                 source: source.clone(),
-                observer: Arc::new(TestObserver { check_fails: false }),
+                observer: Arc::new(TestObserver { check_fails: false, revokes: None }),
                 service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
                 funding: Arc::new(CountingFunding(AtomicUsize::new(0))),
                 paused: Arc::new(|| false),
@@ -706,7 +767,7 @@ mod tests {
         let endless = Arc::new(EndlessAdvancingSource { calls: AtomicUsize::new(0), base });
         let runtime = CollectionRuntime {
             source: endless.clone(),
-            observer: Arc::new(TestObserver { check_fails: false }),
+            observer: Arc::new(TestObserver { check_fails: false, revokes: None }),
             service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
             funding: Arc::new(CountingFunding(AtomicUsize::new(0))),
             paused: Arc::new(|| false),

@@ -22,7 +22,7 @@ use crate::ports::mail::maintenance::strip_list_truncation;
 
 /// 恢复核对回执格式；CLI 输出文件与文档共用。
 pub const EXTERNAL_RECOVERY_RECEIPT_FORMAT: &str = "auction-external-recovery.v1";
-/// 单轮读取的投递预期上限；超过时只处理前 N 条并在回执标记截断。
+/// 单轮读取的投递预期上限；超过时整次读取失败关闭，恰好达到上限时回执标记截断并拒绝 `--apply`。
 pub const MAX_EXTERNAL_RECOVERY_DELIVERIES: usize = 1_000;
 /// 单轮论坛主题上限；与 Worker control 请求上限一致。
 pub const MAX_EXTERNAL_RECOVERY_FORUM_THREADS: u16 = 20;

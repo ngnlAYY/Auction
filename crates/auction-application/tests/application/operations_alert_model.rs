@@ -867,6 +867,37 @@ fn reconciliation_reports_drive_drift_shortfall_and_staleness_signals() {
 }
 
 #[test]
+fn single_reconciliation_report_keeps_its_drift_signals() {
+    let snapshot = OperationsAlertSnapshot {
+        reconciliation: Some(OperationsAlertReconciliationSnapshot {
+            custody_report_age_seconds: Some(600),
+            solvency_report_age_seconds: None,
+            worlds: ["main", "isekai"]
+                .into_iter()
+                .map(|world| OperationsAlertReconciliationWorld {
+                    world,
+                    custody_missing_count: i64::from(world == "main"),
+                    custody_in_transit_count: 0,
+                    solvency_shortfall_credits: 0,
+                    solvency_in_transit_count: 0,
+                    solvency_in_transit_credits: 0,
+                })
+                .collect(),
+        }),
+        ..quiet_snapshot()
+    };
+    let observations = evaluate_snapshot(&snapshot, &policy()).expect("对账快照必须可评估");
+    let reconciliation = observations
+        .iter()
+        .find(|observation| observation.source == OperationsAlertSource::Reconciliation)
+        .expect("必须包含资产对账来源");
+    assert!(!reconciliation.available);
+    let kinds = reconciliation.signals.iter().map(|signal| signal.kind).collect::<Vec<_>>();
+    assert!(kinds.contains(&OperationsAlertKind::SourceUnavailable));
+    assert!(kinds.contains(&OperationsAlertKind::CustodyDrift));
+}
+
+#[test]
 fn missing_reconciliation_reports_are_reported_as_unavailable() {
     let observations = evaluate_snapshot(&quiet_snapshot(), &policy()).expect("空水位必须可评估");
     let reconciliation = observations

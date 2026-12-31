@@ -106,7 +106,9 @@ fn business_error(error: SettlementReturnError) -> Response {
             "settlement_return_observation_required",
             "再次领回需要最近一次观察证明原资产完整仍在且可领取",
         ),
-        SettlementReturnError::StoredResultCorrupt | SettlementReturnError::Unavailable => {
+        // 持久化结果损坏是确定性内部错误，不能报告为可重试的依赖不可用。
+        SettlementReturnError::StoredResultCorrupt => return crate::session::internal_error(),
+        SettlementReturnError::Unavailable => {
             (StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
         }
     };
@@ -129,8 +131,8 @@ mod tests {
         (status, serde_json::from_slice(&body).expect("错误响应是 JSON"))
     }
 
-    /// 业务资格、版本与来源拒绝都是类型化的 400/404/409，各有独立错误码；只有依赖暂不可用与
-    /// 持久化结果损坏才是 503，资格错误不会退化为泛化不可用。
+    /// 业务资格、版本与来源拒绝都是类型化的 400/404/409，各有独立错误码；只有依赖暂不可用才是
+    /// 503，持久化结果损坏是 500，资格错误不会退化为泛化不可用。
     #[tokio::test]
     async fn business_errors_map_to_typed_status_codes() {
         for (error, status, code) in [
@@ -181,8 +183,8 @@ mod tests {
             ),
             (
                 SettlementReturnError::StoredResultCorrupt,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
             ),
             (
                 SettlementReturnError::Unavailable,

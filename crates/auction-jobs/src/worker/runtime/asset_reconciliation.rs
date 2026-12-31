@@ -84,9 +84,7 @@ impl AssetReconciliationRuntime {
                     "reconcile_timeout",
                     SafeErrorKind::TIMEOUT,
                 );
-                ApplicationError::Repository(RepositoryError::Failed(
-                    "资产对账超出单轮预算".to_owned(),
-                ))
+                ApplicationError::Repository(RepositoryError::Timeout)
             },
         )??;
         Ok(true)

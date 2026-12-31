@@ -42,6 +42,10 @@ pub(crate) async fn create(
     else {
         return Err(invalid_create_command().into());
     };
+    // PostgreSQL 时间戳只到微秒，策略快照 JSON 里的文本转换时却是四舍五入；入口统一截断到微秒，
+    // 保证快照、列与返回值始终是同一时刻。
+    let [preview_scheduled_at, scheduled_open_at, scheduled_end_at] =
+        [preview_scheduled_at, scheduled_open_at, scheduled_end_at].map(|at| at.trunc_subsecs(6));
     let request_hash = match RequestHash::from_request("admin_auction_create", auction_id, &input) {
         Ok(hash) => hash,
         Err(diagnostic_cause) => {

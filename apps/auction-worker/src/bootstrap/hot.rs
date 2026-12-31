@@ -84,7 +84,7 @@ fn reload(
     for group in retained {
         tracing::warn!(
             group = group.as_str(),
-            "Worker runtime 热读取参数与启动时的仅重启字段冲突，该组保留上一次有效参数，需重启 Worker 生效"
+            "Worker runtime 热读取参数与启动时的仅重启字段或跨组预算冲突，该组保留上一次有效参数，需重启 Worker 生效"
         );
     }
     if candidate == *current {

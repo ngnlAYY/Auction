@@ -97,7 +97,7 @@ impl DiagnosticError for WorkerError {
             | Self::InvalidForumSyncConfiguration
             | Self::InvalidForumReplyConfiguration
             | Self::InvalidForumConfiguration => SafeErrorKind::CONFIGURATION_INVALID,
-            Self::ForumTopicProcessingFailed => SafeErrorKind::REMOTE_REJECTED,
+            Self::ForumTopicProcessingFailed => SafeErrorKind::FORUM_TOPIC_FAILED,
             _ => SafeErrorKind::TASK_JOIN,
         }
     }

@@ -47,6 +47,14 @@ pub async fn rename_user<S: AdminUserStore>(
     // 仅用于输出 before 并提前失败关闭；权威的版本栅栏仍在写事务内。
     let preview = store.preview_rename(command.user_id, expected_username.clone()).await?;
     if preview.user.state_version != command.expected_state_version {
+        // 不变量 1：同一命令的并发提交可能在首次查账之后、预演之前入账；先复查账本，命中即重放。
+        if let Some(result) = store
+            .find_command(command.command_id, AdminUserCommandKind::Rename, request_hash)
+            .await?
+        {
+            let after = checked_after(result, command_user_id, &expected_username, next_version)?;
+            return Ok(AdminUserRenameOutcome { before: None, after, replayed: true });
+        }
         return Err(AdminUserError::VersionConflict {
             current_version: preview.user.state_version,
         }
@@ -89,4 +97,121 @@ fn checked_after(
         return Err(AdminUserError::StoredResultCorrupt.into());
     }
     Ok(result.user)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::rename_user;
+    use crate::errors::ApplicationError;
+    use crate::ports::admin::{
+        AdminRenameRevertWrite, AdminUser, AdminUserCommandKind, AdminUserCommandResult,
+        AdminUserCreateWrite, AdminUserKeyStatus, AdminUserListRequest, AdminUserMutationAction,
+        AdminUserMutationCommand, AdminUserMutationWrite, AdminUserPage, AdminUserRenamePreview,
+        AdminUserStatus, AdminUserStore,
+    };
+    use crate::ports::core::{ApplicationFuture, RequestHash};
+    use crate::ports::test_support::block_on;
+
+    /// 首次查账未命中，预演已读到并发提交后的版本，复查账本命中。
+    struct RacingStore {
+        lookups: AtomicUsize,
+        user: AdminUser,
+    }
+
+    fn unexpected<T: 'static>() -> ApplicationFuture<'static, T> {
+        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("测试未使用")) })
+    }
+
+    impl AdminUserStore for RacingStore {
+        fn list(&self, _: AdminUserListRequest) -> ApplicationFuture<'_, AdminUserPage> {
+            unexpected()
+        }
+
+        fn find_command(
+            &self,
+            _: Uuid,
+            _: AdminUserCommandKind,
+            _: RequestHash,
+        ) -> ApplicationFuture<'_, Option<AdminUserCommandResult>> {
+            let result = (self.lookups.fetch_add(1, Ordering::SeqCst) > 0).then(|| {
+                AdminUserCommandResult { user: self.user.clone(), response_envelope: None }
+            });
+            Box::pin(async move { Ok(result) })
+        }
+
+        fn create(&self, _: AdminUserCreateWrite) -> ApplicationFuture<'_, AdminUserCommandResult> {
+            unexpected()
+        }
+
+        fn mutate(
+            &self,
+            _: AdminUserMutationWrite,
+        ) -> ApplicationFuture<'_, AdminUserCommandResult> {
+            unexpected()
+        }
+
+        fn revert_rename(
+            &self,
+            _: AdminRenameRevertWrite,
+        ) -> ApplicationFuture<'_, AdminUserCommandResult> {
+            unexpected()
+        }
+
+        fn preview_rename(
+            &self,
+            _: Uuid,
+            _: String,
+        ) -> ApplicationFuture<'_, AdminUserRenamePreview> {
+            let preview = AdminUserRenamePreview {
+                user: self.user.clone(),
+                name_available: false,
+                open_settlement_obligations: Vec::new(),
+                open_deliveries: Vec::new(),
+                leading_open_lots: 0,
+            };
+            Box::pin(async move { Ok(preview) })
+        }
+    }
+
+    #[test]
+    fn concurrent_commit_of_the_same_command_replays_instead_of_conflicting() {
+        let now = Timestamp::now();
+        let user_id = Uuid::from_u128(1);
+        let store = RacingStore {
+            lookups: AtomicUsize::new(0),
+            user: AdminUser {
+                id: user_id,
+                username: "NewName".to_owned(),
+                forum_account_id: None,
+                status: AdminUserStatus::Active,
+                key_status: AdminUserKeyStatus::Active,
+                state_version: 2,
+                created_at: now,
+                updated_at: now,
+            },
+        };
+        let command = AdminUserMutationCommand {
+            command_id: Uuid::from_u128(2),
+            user_id,
+            expected_state_version: 1,
+            action: AdminUserMutationAction::Rename,
+            username: Some("NewName".to_owned()),
+            forum_account_id: None,
+            public_reason: None,
+            refuse_open_obligations: true,
+            actor_id: "cli".to_owned(),
+            request_id: None,
+            now,
+        };
+
+        let outcome = block_on(rename_user(&store, command)).expect("并发重复提交应重放");
+        assert!(outcome.replayed);
+        assert!(outcome.before.is_none());
+        assert_eq!(outcome.after.state_version, 2);
+    }
 }

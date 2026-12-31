@@ -2018,7 +2018,7 @@ async fn closed_commands_are_not_replayed_on_later_scans() {
     assert_eq!(scene.outcome(LATER_REPLY_ID).unwrap().0, ForumCommandStatus::Rejected);
 }
 
-/// 出价已应用但附带的订阅没有收口时仍要重放，补上订阅后才不再处理。
+/// 出价已应用但附带的订阅没有收口时只补订阅、不再重放出价，补上后才不再处理。
 #[tokio::test(start_paused = true)]
 async fn applied_bid_is_replayed_until_its_notify_is_closed() {
     let mut post = reply_with(FIRST_REPLY_ID, "A01", "bid");
@@ -2036,6 +2036,7 @@ async fn applied_bid_is_replayed_until_its_notify_is_closed() {
     *scene.store.notify_available.lock().unwrap() = true;
     assert!(scene.scan().await);
     assert_eq!(statuses(), [bid, ("notify".to_owned(), ForumCommandStatus::Applied)]);
+    assert_eq!(scene.bids().len(), 1);
 
     let begun = scene.store.begun.lock().unwrap().len();
     assert!(scene.scan().await);

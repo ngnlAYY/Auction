@@ -254,6 +254,11 @@ async fn consume_replies(
             && let Err(failure) = consume_post(runtime, replies, post, post_number).await
         {
             let PostFailure { entry, error } = *failure;
+            consumed.processed_through_post_number = watermark_before_failure(
+                consumed.processed_through_post_number,
+                topic.processed_through_post_number,
+                post_number,
+            );
             consumed.pending_entries.push(entry);
             consumed.error = Some(error);
             break;
@@ -270,6 +275,13 @@ async fn consume_replies(
         consumed.processed_through_post_number = post_number;
     }
     Ok(consumed)
+}
+
+/// 停在失败楼层时的水位。增量读取跳过了中间分页，本轮最后读到的楼层可能远低于已持久水位；
+/// 失败楼层之前、此前已处理过的楼层仍算已处理，不让水位和系统日志无故倒退。
+fn watermark_before_failure(consumed: usize, persisted: i32, failing_post_number: usize) -> usize {
+    let persisted = usize::try_from(persisted).unwrap_or(0);
+    consumed.max(persisted.min(failing_post_number.saturating_sub(1)))
 }
 
 /// 单帖暂时失败：错误用于重试收口，提示投影到系统日志。经 `Box` 返回，成功路径不为它预留栈空间。
@@ -483,5 +495,14 @@ mod tests {
         };
 
         assert!(!requires_bidder_identity(&post));
+    }
+
+    #[test]
+    fn failure_keeps_the_watermark_below_the_failing_post() {
+        // 增量读取在游标页第一帖失败：保留到失败楼层之前，不退回固定楼层。
+        assert_eq!(watermark_before_failure(3, 100, 101), 100);
+        assert_eq!(watermark_before_failure(3, 100, 90), 89);
+        // 完整读取时已消费楼层更高或持久水位更低，结果不变。
+        assert_eq!(watermark_before_failure(42, 10, 43), 42);
     }
 }

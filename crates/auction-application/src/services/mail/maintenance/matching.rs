@@ -1,6 +1,7 @@
 //! Sent/Take 恢复的纯比对：冻结发送、恢复后状态、通知主题与领取资产是否与原尝试一致。
 
 use crate::ports::delivery::DeliverySendExpectation;
+use crate::ports::mail::maintenance::strip_list_truncation;
 use crate::ports::mail::{
     MoogleMailboxInboxAssets, MoogleMailboxSentEntry, MoogleMailboxSentState,
     MoogleMailboxUnprovenSend, mail_recipient_is_list_projection, sent_list_minute_start,
@@ -102,7 +103,8 @@ pub(super) fn sent_matches(
 pub(super) fn reference_is_subject_projection(subject: &str, reference: &str) -> bool {
     let Some(start) = subject.find('[') else { return false };
     let tail = &subject[start + 1..];
-    let prefix = tail.split(']').next().unwrap_or(tail).trim();
+    // 列表页按字节截断时末尾可能残留替换符或省略号，它们不属于可证明的引用前缀。
+    let prefix = strip_list_truncation(tail.split(']').next().unwrap_or(tail).trim()).trim_end();
     prefix.len() >= 6 && reference.starts_with(prefix)
 }
 
@@ -130,4 +132,34 @@ pub(super) fn take_assets_match(
     present: &MoogleMailboxInboxAssets,
 ) -> bool {
     !candidate.attachment_ids.is_empty() && return_take_assets_match(candidate, present)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reference_is_subject_projection;
+
+    const REFERENCE: &str = "3f2a1b9c-0000-4000-8000-000000000001";
+
+    #[test]
+    fn truncated_list_subject_still_projects_the_reference() {
+        for subject in [
+            "Auction payment request [3f2a1b9c\u{2026}",
+            "Auction payment request [3f2a1b9c...",
+            "Auction payment request [3f2a1b9c\u{FFFD}\u{2026}",
+            // 列表页固定长度截断、不带任何标记的写法。
+            "Auction payment request [3f2a1b9c-0",
+            "Auction payment request [3f2a1b9c-0000-4000-8000-000000000001]",
+        ] {
+            assert!(reference_is_subject_projection(subject, REFERENCE), "{subject}");
+        }
+        // 剥离标记后不足 6 字节或前缀不符时仍不匹配。
+        assert!(!reference_is_subject_projection(
+            "Auction payment request [3f2a\u{2026}",
+            REFERENCE
+        ));
+        assert!(!reference_is_subject_projection(
+            "Auction payment request [aaaaaaaa\u{2026}",
+            REFERENCE
+        ));
+    }
 }

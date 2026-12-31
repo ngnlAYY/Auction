@@ -297,8 +297,10 @@ fn public_feature_routes(
     let router = public_handlers::consignment::orders::mount(router);
     let router = public_handlers::consignment::recovery::mount(router);
     let router = public_handlers::consignment::command_receipts::mount(router);
-    let router = public_handlers::consignment::interaction::mount(router, anonymous_read_gate);
-    session_probe::guard(public_handlers::consignment::rights::mount(router), session_gate)
+    let router =
+        public_handlers::consignment::interaction::mount(router, anonymous_read_gate.clone());
+    let router = public_handlers::consignment::rights::mount(router, anonymous_read_gate);
+    session_probe::guard(router, session_gate)
 }
 
 /// 注册已冻结的 Admin 路径。

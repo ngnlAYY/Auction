@@ -15,6 +15,9 @@ use auction_application::admin::AdminMailPollState;
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RepositoryError};
 use auction_application::mail::{MailPollBatch, MailPollClaim, MailPollCompletion, MailPollStore};
+use auction_application::mail::{
+    MailPollProgressObserver, MailPollProgressOutcome, MailPollProgressStage,
+};
 use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::scheduling::RecurringSchedule;
 use auction_domain::MailIntakeStatus;
@@ -23,7 +26,7 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::maintenance::run_loop as run_maintenance_loop;
-use super::poll::cycle::run_cycle;
+use super::poll::cycle::{run_cycle, run_loop as run_poll_loop};
 use super::poll::{
     MailPollFetchRequest, MailPollFetchedMessage, MailPollGateway, MailPollGatewayError,
     MailPollPage, MailPollQuarantine, MailPollRuntime, MailPollRuntimeBindings,
@@ -32,7 +35,7 @@ use super::poll::{
 use crate::worker::PersistentWorker;
 use crate::worker::runtime::WorkerConnectionQuota;
 use crate::worker::runtime::test_fixture::{
-    PausedClock, RecordingMetrics, base_time, unavailable, worker,
+    PausedClock, RecordingMetrics, base_time, install_pause, unavailable, worker,
 };
 
 /// 每分钟触发一次的日程；只决定唤醒时刻。
@@ -431,6 +434,52 @@ async fn legacy_poll_and_isolated_maintenance_share_lock_order_on_single_permit(
     tokio::time::timeout(Duration::from_secs(30), maintenance).await.unwrap().unwrap();
 }
 
+/// 等待下一次触发期间开启的主动暂停同样拦住这次领取。
+#[tokio::test(start_paused = true)]
+async fn pause_enabled_while_waiting_prevents_the_next_claim() {
+    let switches = RuntimeSwitches::default();
+    let worker = Arc::new(PersistentWorker {
+        switches: switches.clone(),
+        ..worker(Arc::new(PausedClock::new(base_time())))
+    });
+    let mailbox = Arc::new(ScriptedMailbox { page: vec!["1001"], ..ScriptedMailbox::default() });
+    let (shutdown, receiver) = tokio::sync::watch::channel(false);
+    let poll = tokio::spawn(run_poll_loop(worker, mail_runtime(mailbox.clone()), receiver));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    install_pause(&switches, true);
+    tokio::time::sleep(Duration::from_secs(180)).await;
+
+    assert!(mailbox.unclaimed(), "暂停后不得领取");
+    shutdown.send_replace(true);
+    tokio::time::timeout(Duration::from_secs(30), poll).await.unwrap().unwrap();
+}
+
+/// 暂停期间的手动触发不领取也不丢失：解除后先于下一个日程时刻执行。
+#[tokio::test(start_paused = true)]
+async fn manual_trigger_during_pause_runs_right_after_resume() {
+    let switches = RuntimeSwitches::default();
+    let worker = Arc::new(PersistentWorker {
+        switches: switches.clone(),
+        ..worker(Arc::new(PausedClock::new(base_time())))
+    });
+    let mailbox = Arc::new(ScriptedMailbox { page: vec!["1001"], ..ScriptedMailbox::default() });
+    let runtime = mail_runtime(mailbox.clone());
+    let (shutdown, receiver) = tokio::sync::watch::channel(false);
+    let poll = tokio::spawn(run_poll_loop(worker, runtime.clone(), receiver));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    install_pause(&switches, true);
+    runtime.trigger();
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert!(mailbox.unclaimed(), "暂停期间手动触发也不得领取");
+
+    install_pause(&switches, false);
+    // 日程间隔为一分钟，此时只有保留下来的手动触发能带来领取。
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(!mailbox.unclaimed(), "解除暂停后应执行暂停期间的手动触发");
+    shutdown.send_replace(true);
+    tokio::time::timeout(Duration::from_secs(30), poll).await.unwrap().unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn rejected_renewal_cancels_stale_processing_without_any_commit() {
     let mailbox = Arc::new(ScriptedMailbox {
@@ -450,6 +499,39 @@ async fn rejected_renewal_cancels_stale_processing_without_any_commit() {
     assert!(mailbox.prefix_failures().is_empty());
     assert!(mailbox.failures().is_empty());
     assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Error)]);
+}
+
+/// 只记录进度收口结果的观测替身。
+#[derive(Default)]
+struct FinishedOutcomes(Mutex<Vec<MailPollProgressOutcome>>);
+
+impl MailPollProgressObserver for FinishedOutcomes {
+    fn begin(&self, _: &MailPollClaim, _: &str) {}
+
+    fn update(&self, _: &MailPollClaim, _: MailPollProgressStage, _: Option<&str>) {}
+
+    fn finish(&self, _: &MailPollClaim, outcome: MailPollProgressOutcome) {
+        self.0.lock().unwrap().push(outcome);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn rejected_renewal_reports_failed_progress() {
+    let mailbox = Arc::new(ScriptedMailbox {
+        page: vec!["1001"],
+        fetch_hold: Duration::from_secs(25),
+        renew_rejected: true,
+        ..ScriptedMailbox::default()
+    });
+    let outcomes = Arc::new(FinishedOutcomes::default());
+    let worker = worker(Arc::new(PausedClock::new(base_time())));
+    let runtime = mail_runtime(mailbox).with_progress_observer(outcomes.clone());
+    let (_shutdown, mut receiver) = tokio::sync::watch::channel(false);
+    let schedule: Arc<dyn RecurringSchedule> = Arc::new(EveryMinute);
+
+    run_cycle(&worker, &runtime, true, true, schedule, &mut receiver).await.unwrap();
+
+    assert_eq!(*outcomes.0.lock().unwrap(), vec![MailPollProgressOutcome::Failed]);
 }
 
 #[tokio::test(start_paused = true)]

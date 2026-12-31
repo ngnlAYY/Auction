@@ -248,7 +248,8 @@ impl CodReceiptSnapshot {
         if buyer <= 0 {
             return Err(CodReceiptBlocker::BuyerNonpositive);
         }
-        if self.recipient != sent_recipient {
+        // HV 玩家名大小写不敏感；冻结载荷仍在下方按原文逐字核对。
+        if !self.recipient.eq_ignore_ascii_case(sent_recipient) {
             return Err(CodReceiptBlocker::RecipientMismatch);
         }
         if crate::ports::settlement::canonical_settlement_fulfillment_subject(

@@ -188,6 +188,30 @@ fn oversized_lot_watch_template_body_is_rejected() {
     );
 }
 
+#[test]
+fn lot_watch_pm_fixed_text_must_fit_the_forum_wire_format() {
+    let validate = |fixed: &str| {
+        AdminRuntimeMailTemplatesConfig::validate_body(
+            "lot_watch_pm",
+            &format!(
+                "{{item_name}} {{lot_code}} {{amount}}\n{fixed}\nNotification: {{notification_id}}."
+            ),
+        )
+    };
+    assert_eq!(validate("Bid again:\n\tnow"), Ok(()));
+    for fixed in ["请重新出价", "[b]Bid[/b]", "<now>", &"x".repeat(2048)] {
+        assert_eq!(validate(fixed), Err(MailTemplateError::InvalidBody), "{fixed}");
+    }
+    // 只限 PM：同样的固定文字在 MoogleMail 被超提醒里照常接受。
+    assert_eq!(
+        AdminRuntimeMailTemplatesConfig::validate_body(
+            "lot_watch",
+            "请重新出价 {item_name} {lot_code} {amount}"
+        ),
+        Ok(())
+    );
+}
+
 /// runtime 文档的历史模板区块由回退到的旧程序以 `deny_unknown_fields` 读取，区块里不能出现
 /// 模板迁入数据库之后才新增的键；读回时这些键取内置默认正文。
 #[test]

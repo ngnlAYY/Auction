@@ -1609,21 +1609,27 @@ mod tests {
 
     #[test]
     fn temporary_prepare_failure_releases_the_work_for_retry() {
-        let (fake, work, transport, service) =
-            setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
-        transport.push_prepare(PrepareReply::NotSent(ConsignmentNotSent {
-            reason: ConsignmentNotSentReason::TemporaryUnavailable,
-            observed_manifest_digest: None,
-            page_verdict: false,
-        }));
-        assert_eq!(
-            block_on(service.run_once(request())).expect("临时失败"),
-            DispositionRound::Retried
-        );
-        assert!(fake.snapshot().ledger.is_empty());
-        assert_eq!(fake.counters().permits_issued, 0);
-        assert_eq!(work.counts().retried, 1);
-        assert_eq!(work.queued(), 1);
+        for reason in [
+            ConsignmentNotSentReason::TemporaryUnavailable,
+            ConsignmentNotSentReason::PageUnreadable,
+        ] {
+            let (fake, work, transport, service) =
+                setup(vec![claim(Uuid::from_u128(1), 7, Uuid::from_u128(2))]);
+            transport.push_prepare(PrepareReply::NotSent(ConsignmentNotSent {
+                reason,
+                observed_manifest_digest: None,
+                page_verdict: false,
+            }));
+            assert_eq!(
+                block_on(service.run_once(request())).expect("临时失败"),
+                DispositionRound::Retried,
+                "{reason:?}"
+            );
+            assert!(fake.snapshot().ledger.is_empty());
+            assert_eq!(fake.counters().permits_issued, 0);
+            assert_eq!(work.counts().retried, 1);
+            assert_eq!(work.queued(), 1);
+        }
     }
 
     #[test]
@@ -2107,6 +2113,7 @@ mod tests {
                 QuarantineRecheckRound::Retried,
                 (0, 0, 1),
             ),
+            (ConsignmentError::OutcomeUnknown, QuarantineRecheckRound::Retried, (0, 0, 1)),
             (ConsignmentError::Unavailable, QuarantineRecheckRound::Retried, (0, 0, 1)),
             (ConsignmentError::LeaseLost, QuarantineRecheckRound::LeaseLost, (0, 0, 0)),
             (ConsignmentError::CommandIdConflict, QuarantineRecheckRound::Reconciled, (0, 1, 0)),

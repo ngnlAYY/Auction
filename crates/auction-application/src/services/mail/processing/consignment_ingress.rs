@@ -202,6 +202,11 @@ impl ConsignmentIngressService {
                 rts,
             )
             .await?;
+        // 不变量 4：旧路径先提交处置意图、后提交入站事实，两步之间中断会留下待读行。意图已在而寄售
+        // 尚无决定时交回旧路径，由它以同一命令重放收口；寄售另作决定会让同一封信被处置两次。
+        if preflight.legacy_disposition && preflight.existing_decision.is_none() {
+            return Ok(ConsignmentIngressOutcome::NotApplicable);
+        }
         let origin = preflight.consignment_rts;
         let plan = self
             .mail
@@ -293,7 +298,10 @@ mod tests {
     use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::{ConsignmentIngressRequest, ConsignmentIngressService, ConsignmentMailCandidate};
+    use super::{
+        ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,
+        ConsignmentMailCandidate,
+    };
     use crate::ports::consignment::{
         ConsignmentFuture, ConsignmentRtsLocator, EnvelopeDisposition, EnvelopePreflight,
         EnvelopeReceipt, PollEnvelopeStore, PollEnvelopeWrite,
@@ -308,6 +316,7 @@ mod tests {
     /// 只保留交给存储端口的首次写入，不连数据库。
     struct CapturingStore {
         writes: Mutex<Vec<PollEnvelopeWrite>>,
+        legacy_disposition: bool,
     }
 
     impl PollEnvelopeStore for CapturingStore {
@@ -318,7 +327,8 @@ mod tests {
             _sender: Option<String>,
             _rts: Option<ConsignmentRtsLocator>,
         ) -> ConsignmentFuture<'_, EnvelopePreflight> {
-            Box::pin(async {
+            let legacy_disposition = self.legacy_disposition;
+            Box::pin(async move {
                 Ok(EnvelopePreflight {
                     seller_user_id: None,
                     reservations: Vec::new(),
@@ -331,6 +341,7 @@ mod tests {
                     now: Timestamp::UNIX_EPOCH,
                     season_window_id: None,
                     consignment_rts: None,
+                    legacy_disposition,
                 })
             })
         }
@@ -388,8 +399,10 @@ mod tests {
         }
     }
 
-    fn first_write_recipient(candidate: &ConsignmentMailCandidate) -> Option<String> {
-        let store = Arc::new(CapturingStore { writes: Mutex::new(Vec::new()) });
+    fn process(
+        store: &Arc<CapturingStore>,
+        candidate: &ConsignmentMailCandidate,
+    ) -> ConsignmentIngressOutcome {
         let service = ConsignmentIngressService::new(
             Arc::new(ConsignmentMailService::planner()),
             store.clone(),
@@ -411,10 +424,26 @@ mod tests {
             polled_at: Timestamp::UNIX_EPOCH,
             next_poll_at: Timestamp::UNIX_EPOCH,
         }))
-        .expect("首次决定应交给存储端口");
+        .expect("候选应得到处理结果")
+    }
+
+    fn first_write_recipient(candidate: &ConsignmentMailCandidate) -> Option<String> {
+        let store =
+            Arc::new(CapturingStore { writes: Mutex::new(Vec::new()), legacy_disposition: false });
+        assert!(matches!(process(&store, candidate), ConsignmentIngressOutcome::Committed(_)));
         let writes = store.writes.lock().expect("写入记录");
         assert_eq!(writes.len(), 1);
         writes[0].raw.as_ref().expect("首次决定必带原始观察").recipient.clone()
+    }
+
+    /// 不变量 4：旧路径已写入退回或领取意图的原信交回旧路径，寄售不写任何决定。
+    #[test]
+    fn legacy_disposition_intent_keeps_the_mail_on_the_old_route() {
+        let store =
+            Arc::new(CapturingStore { writes: Mutex::new(Vec::new()), legacy_disposition: true });
+        let candidate = quarantine_candidate(Some("FakeBot"));
+        assert_eq!(process(&store, &candidate), ConsignmentIngressOutcome::NotApplicable);
+        assert!(store.writes.lock().expect("写入记录").is_empty());
     }
 
     /// 观察行只追加：入口须把候选观察到的收件人原样写进首次观察。

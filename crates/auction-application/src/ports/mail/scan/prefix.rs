@@ -116,6 +116,10 @@ impl MailPrefixScan {
             // 同分钟可能跨页边界，必须见到严格更早分钟才返回 `Done`。
             return Ok(MailPrefixPage::Continue);
         }
+        // 同分钟并列时远端不保证 MID 顺序：更小的 MID 可以排在锚点行之前，继续向后找锚点。
+        if self.anchor.observed_at.is_some_and(|anchor_at| observed_at >= anchor_at) {
+            return Ok(MailPrefixPage::Continue);
+        }
         // 已经读到比锚点更旧的邮件却从未看到锚点行：前缀缺口不能猜测补齐。
         Err(MailScanReason::AnchorMissing)
     }

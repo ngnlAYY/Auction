@@ -145,6 +145,20 @@ fn prefix_falls_back_when_anchor_is_missing_before_crossing() {
 }
 
 #[test]
+fn prefix_accepts_lower_mid_before_anchor_in_same_minute() {
+    let mut scan = MailPrefixScan::new(watermark("100", 6).anchor());
+    assert_eq!(scan.observe("99", at(6)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.observe("100", at(6)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.observe("98", at(5)).unwrap(), MailPrefixPage::Done);
+    assert_eq!(scan.finish(false, false), MailPrefixOutcome::Complete { newest: None });
+
+    // 跨过锚点分钟仍未见锚点行，照旧按缺口回退。
+    let mut scan = MailPrefixScan::new(watermark("100", 6).anchor());
+    assert_eq!(scan.observe("99", at(6)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.observe("98", at(5)), Err(MailScanReason::AnchorMissing));
+}
+
+#[test]
 fn prefix_falls_back_on_page_limit_and_duplicate_rows() {
     let mut scan = MailPrefixScan::new(MailScanAnchor::from_cursor("100").unwrap());
     assert_eq!(scan.observe("110", at(9)).unwrap(), MailPrefixPage::Continue);

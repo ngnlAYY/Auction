@@ -132,6 +132,29 @@ pub(in crate::database) async fn refuse_scheduled_return(
     })
 }
 
+/// 旧入站路径是否已为世界 `world_id` 的原信 `external_mail_id` 写入领取或退回意图。
+///
+/// 不变量 4：意图先于入站批次落库且随即可领取，批次未提交时同一封信会重放。寄售首决据此让出原信；
+/// 终态意图同样算数，远端结果可能未知。
+pub(in crate::database) async fn intake_disposition_scheduled(
+    connection: &mut sqlx::PgConnection,
+    world_id: &str,
+    external_mail_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM public.deliveries
+            WHERE origin_kind = 'mail_intake' AND payload_world = $1
+              AND payload->>'external_mail_id' = $2
+              AND payload_operation IN ('take', 'return')
+         )",
+    )
+    .bind(world_id)
+    .bind(external_mail_id)
+    .fetch_one(connection)
+    .await
+}
+
 pub(super) async fn guard_disposition(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command: &MailDeliveryCommand,

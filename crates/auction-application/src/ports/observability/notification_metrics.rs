@@ -166,7 +166,10 @@ impl NotificationFailure {
             },
             "recipient_not_found" => Self::RecipientNotFound,
             "recipient_is_sender" => Self::RecipientIsSender,
-            "write_unknown" => Self::WriteUnknown,
+            // 进入发送围栏后超时、失租或成功结果无效时，Worker 写这两个码：远端结果未知。
+            "write_unknown" | "gateway_outcome_unknown" | "invalid_gateway_result" => {
+                Self::WriteUnknown
+            }
             "preflight_unproven" => Self::ProtocolDrift,
             DELIVERY_PREFLIGHT_TIMEOUT | "preflight_blocked" => Self::PreflightBlocked,
             "lease_expired" | "lease_expired_outcome_unknown" => Self::LeaseExpiredOutcomeUnknown,
@@ -320,5 +323,12 @@ mod tests {
             NotificationFailure::from_delivery_failure("unknown_code", None, None),
             NotificationFailure::Other
         );
+        for code in ["write_unknown", "gateway_outcome_unknown", "invalid_gateway_result"] {
+            assert_eq!(
+                NotificationFailure::from_delivery_failure(code, None, Some("gateway_error")),
+                NotificationFailure::WriteUnknown,
+                "{code}"
+            );
+        }
     }
 }

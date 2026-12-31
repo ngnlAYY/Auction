@@ -47,7 +47,8 @@ pub struct AdminMailTemplateUpdateRequest {
     pub command_id: String,
     /// 读取到的最新版本；从未修订过为零。
     pub expected_revision: i64,
-    /// 新正文；`null` 表示恢复内置默认正文。
+    /// 新正文；`null` 表示恢复内置默认正文。字段本身必填：漏传不得被当成恢复默认。
+    #[serde(deserialize_with = "Option::deserialize")]
     pub body: Option<String>,
 }
 

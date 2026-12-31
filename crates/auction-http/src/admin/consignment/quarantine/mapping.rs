@@ -115,12 +115,9 @@ fn item_dto(item: AdminObservationItem) -> Result<QuarantineObservationItem, Con
             };
             (QuarantineObservationItemKind::Cod, None, Some(amount))
         }
-        EnvelopeItemKind::Unknown => {
-            if item.canonical_eid.is_some() || item.amount.is_some() {
-                return Err(ConsignmentError::Unavailable);
-            }
-            (QuarantineObservationItemKind::Unknown, None, None)
-        }
+        // 解析器把存不下的装备降级为 unknown 时保留规范 EID；wire 的 unknown 项不带编号与金额，
+        // 按协议丢弃。整份详情失败会让这条隔离无法取得版本号，也就无法人工处置。
+        EnvelopeItemKind::Unknown => (QuarantineObservationItemKind::Unknown, None, None),
     };
     Ok(QuarantineObservationItem { ordinal, kind, external_equipment_id, amount })
 }

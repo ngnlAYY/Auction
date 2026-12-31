@@ -266,8 +266,10 @@ fn normalize_action_fields(
         | DeliveryAdminAction::ReconcileRetry => {
             external_reference.is_none() && failure_code.is_none()
         }
+        // 外部引用写入投递与履约证明，只接受有界的单行文本。
         DeliveryAdminAction::ReconcileSucceeded => {
-            is_trimmed_non_empty(external_reference.as_deref()) && failure_code.is_none()
+            external_reference.as_deref().is_some_and(|value| valid_text(value, 512))
+                && failure_code.is_none()
         }
         // 新判失败只接受固定原因码，避免无语义自由文本进入投递与履约失败码。
         DeliveryAdminAction::ReconcileFailed => {
@@ -283,10 +285,6 @@ fn normalize_action_fields(
 
 fn normalize_empty(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.is_empty())
-}
-
-fn is_trimmed_non_empty(value: Option<&str>) -> bool {
-    value.is_some_and(|value| !value.is_empty() && value == value.trim())
 }
 
 fn delivery_action_message(action: DeliveryAdminAction) -> &'static str {
@@ -310,11 +308,28 @@ fn reconcile_action(value: &str) -> Option<DeliveryAdminAction> {
 
 #[cfg(test)]
 mod tests {
-    use auction_application::delivery::DeliveryDispositionCommandError;
+    use auction_application::delivery::{DeliveryAdminAction, DeliveryDispositionCommandError};
     use axum::http::StatusCode;
 
-    use super::disposition_error;
+    use super::{disposition_error, normalize_action_fields};
     use crate::server::contract_fixtures::assert_http;
+
+    #[test]
+    fn reconcile_reference_must_be_bounded_single_line_text() {
+        let accepts = |reference: &str| {
+            normalize_action_fields(
+                DeliveryAdminAction::ReconcileSucceeded,
+                Some(reference.to_owned()),
+                None,
+            )
+            .is_some()
+        };
+        assert!(accepts("308001"));
+        assert!(accepts("已核对 外部记录 #1"));
+        for reference in ["ref\0x", "a\nb", " ref", &"x".repeat(513)] {
+            assert!(!accepts(reference), "{reference:?}");
+        }
+    }
 
     #[tokio::test]
     async fn delivery_disposition_error_contract_fixtures() {

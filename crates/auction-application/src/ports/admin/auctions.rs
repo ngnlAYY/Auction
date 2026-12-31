@@ -157,13 +157,85 @@ fn valid_cancellation(auction: &SettlementAuctionSnapshot) -> bool {
     match auction.status.as_str() {
         "cancelled" => {
             auction.cancelled_at.is_some()
-                && auction.cancelled_by.as_deref().is_some_and(|value| valid_text(value, 128))
-                && auction.cancelled_reason.as_deref().is_some_and(|value| valid_text(value, 2048))
+                && auction
+                    .cancelled_by
+                    .as_deref()
+                    .is_some_and(|value| valid_stored_cancellation_text(value, 128))
+                && auction
+                    .cancelled_reason
+                    .as_deref()
+                    .is_some_and(|value| valid_stored_cancellation_text(value, 2048))
         }
         _ => {
             auction.cancelled_at.is_none()
                 && auction.cancelled_by.is_none()
                 && auction.cancelled_reason.is_none()
+        }
+    }
+}
+
+/// 已落库取消元数据的读取边界：与 `valid_text` 相同，但容忍 U+2028/U+2029。
+///
+/// 取消写入曾只拒绝控制字符，终态行里可能留有行分隔符且不再改写；在读取侧拒绝会让整页列表失败。
+fn valid_stored_cancellation_text(value: &str, maximum: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= maximum
+        && value == value.trim()
+        && !value.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::AuctionId;
+    use auction_time::{Duration, Timestamp};
+    use uuid::Uuid;
+
+    use super::{AdminAuctionListRequest, AdminAuctionPage, AdminAuctionSummary};
+    use crate::ports::settlement::SettlementAuctionSnapshot;
+
+    fn cancelled(reason: &str) -> AdminAuctionSummary {
+        let preview = Timestamp::from_timestamp(1_800_000_000, 0).unwrap();
+        AdminAuctionSummary {
+            auction: SettlementAuctionSnapshot {
+                id: AuctionId::from_uuid(Uuid::new_v4()),
+                world_id: "main".to_owned(),
+                sequence: 1,
+                status: "cancelled".to_owned(),
+                preview_scheduled_at: preview,
+                scheduled_open_at: preview + Duration::hours(1),
+                preview_opened_at: None,
+                preview_manual_open: false,
+                preview_revision: 0,
+                opened_at: None,
+                final_phase_at: None,
+                settled_at: None,
+                cancelled_at: Some(preview),
+                cancelled_reason: Some(reason.to_owned()),
+                cancelled_by: Some("admin".to_owned()),
+                state_version: 2,
+                scheduled_end_at: Some(preview + Duration::hours(2)),
+                effective_end_at: None,
+                created_at: preview,
+                updated_at: preview,
+            },
+            scheduled_ends_at: None,
+            lot_count: 0,
+        }
+    }
+
+    #[test]
+    fn stored_line_separators_in_a_cancellation_do_not_fail_the_whole_page() {
+        let request =
+            AdminAuctionListRequest { world_id: None, status: None, limit: 50, offset: 0 };
+        let page = |reasons: &[&str]| AdminAuctionPage {
+            entries: reasons.iter().map(|reason| cancelled(reason)).collect(),
+            total: 2,
+            limit: 50,
+            offset: 0,
+        };
+        assert!(page(&["operator reason", "first\u{2028}second\u{2029}third"]).validate(&request));
+        for reason in ["", " padded", "first\nsecond"] {
+            assert!(!page(&["operator reason", reason]).validate(&request), "{reason:?}");
         }
     }
 }

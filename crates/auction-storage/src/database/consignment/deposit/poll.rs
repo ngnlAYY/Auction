@@ -31,6 +31,7 @@ use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::outcome::{DepositStep, MAIL_REJECTION_CODE, replay};
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::mail::delivery::disposition::intake_disposition_scheduled;
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::observations;
 use crate::database::mail::originals::quarantine::{
@@ -311,6 +312,13 @@ impl PollEnvelopeStore for DatabaseStore {
                 locate_consignment_rts(&mut connection, &key, &observation, rts.as_ref())
                     .await
                     .map_err(WriteError::into_application)?;
+            let legacy_disposition = intake_disposition_scheduled(
+                &mut connection,
+                key.world().as_str(),
+                key.external_mid(),
+            )
+            .await
+            .map_err(preflight_unavailable)?;
             let capabilities = EnvelopeCapabilities {
                 safe_original_return: readiness
                     .try_get("return_ready")
@@ -326,6 +334,7 @@ impl PollEnvelopeStore for DatabaseStore {
                 now,
                 season_window_id: binding.season_window_id,
                 consignment_rts,
+                legacy_disposition,
             })
         })
     }
@@ -403,6 +412,17 @@ impl PollEnvelopeStore for DatabaseStore {
                             }
                             advance_poll_prefix(tx, input).await?;
                             return Ok(receipt);
+                        }
+                        // 预读之后旧路径仍可能补写处置意图；锁内重读，已有意图时整体回滚，下一轮
+                        // 预读再交回旧路径。
+                        if intake_disposition_scheduled(
+                            tx.connection(),
+                            key.world().as_str(),
+                            key.external_mid(),
+                        )
+                        .await?
+                        {
+                            return Err(WriteError::from(ConsignmentError::Unavailable));
                         }
                         let receipt = match &input.command {
                             Some(command) => {

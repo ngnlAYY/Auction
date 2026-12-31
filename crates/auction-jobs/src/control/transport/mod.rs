@@ -293,14 +293,16 @@ impl WorkerControlHandle {
             Some(readiness) => readiness.check().await.is_ok(),
             None => true,
         };
-        ReadyResult { ready: database_ready }
+        // 探针等待期间可能已进入排空或致命；排空不可逆，取结果后必须再核对一次。
+        ReadyResult { ready: database_ready && self.is_ready() }
     }
 
     /// 状态里的 ready 与 `/v1/health/ready`、心跳同一口径：进程 serving 且已装配的
     /// 数据库探针通过；只报进程标志会让 Dashboard 在数据库未就绪时显示 ready。
     async fn status(&self) -> StatusResult {
-        let state = self.operational_state();
         let ready = self.ready().await.ready;
+        // 在探针之后取状态，使 state 与 ready 反映同一时刻的排空门禁。
+        let state = self.operational_state();
         StatusResult {
             mail_pollers: self.inner.mail_pollers,
             ready,

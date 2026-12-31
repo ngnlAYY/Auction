@@ -95,13 +95,11 @@ pub(super) async fn process_command(
     }
     let command_id = start.command_id;
     if !start.should_run {
-        // 竞价命令已经完成时仍需重放安全的应用命令，以便恢复此前入账但通知失败的场景。
-        // 应用端口以同一 command_id 返回既有结果，不会重复写入竞价事实。
+        // 出价已入账但订阅可能没有收口：只补做订阅。`applied` 已证明竞价事实存在（不变量 1），
+        // 不再重放出价；论坛账号改绑后重放会以命令冲突失败，挡住整个主题的后续楼层。
         if start.status == ForumCommandStatus::Applied
             && command.notify.as_deref().is_some_and(|mode| !mode.is_empty())
         {
-            execute_command(runtime, command_kind, lot_id, bidder.user_id, command_id, amount)
-                .await?;
             process_notification(runtime, context, post_number).await?;
         }
         return Ok(());

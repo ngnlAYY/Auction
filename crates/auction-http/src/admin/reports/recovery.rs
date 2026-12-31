@@ -214,6 +214,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
             || !(1..=10).contains(&recovery.cod_return_limit)
             || recovery.cod_return_count < 0
             || recovery.cod_return_count > recovery.cod_return_limit
+            || recovery.custody_proof_observed_at.is_some_and(|at| !valid_report_time(at))
             || recovery.payment_default_at.is_some_and(|at| !valid_report_time(at))
             || !valid_report_time(recovery.updated_at)
             || recovery.blocking_code.as_ref().is_some_and(std::string::String::is_empty)
@@ -245,6 +246,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
                 || action.delivery_id.is_some_and(SettlementId::is_nil)
                 || action.failure_code.as_ref().is_some_and(std::string::String::is_empty)
                 || action.proof_kind.as_ref().is_some_and(String::is_empty)
+                || action.proof_observed_at.is_some_and(|at| !valid_report_time(at))
                 || !valid_report_time(action.updated_at)
                 || !action_ids.insert(action.id.as_uuid())
             {
@@ -384,6 +386,15 @@ mod tests {
             Some("send_without_sent_mid".into())
         );
         assert_eq!(baseline, extended);
+    }
+
+    #[test]
+    fn proof_time_outside_nanosecond_range_is_rejected() {
+        let mut source = report(None);
+        source.recoveries[0].custody_proof_observed_at =
+            auction_time::Timestamp::from_ymd_hms(3000, 1, 1, 0, 0, 0);
+        assert!(source.recoveries[0].custody_proof_observed_at.is_some());
+        assert!(!valid_recovery_report(&source, Uuid::from_u128(0x4000_8000_0000_0000_0002)));
     }
 
     /// 发送归属原因只在显式 `include=send_attribution` 时输出；缺省响应的 JSON 不带该键，旧页面

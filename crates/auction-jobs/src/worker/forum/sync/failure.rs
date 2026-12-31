@@ -6,7 +6,7 @@ use auction_application::core::{ApplicationError, Clock, RepositoryError};
 use auction_application::forum::{
     ForumRenderError, ForumSyncClaim, ForumSyncStore, ForumWriteProgress,
 };
-use auction_time::Duration;
+use auction_time::{Duration, Timestamp};
 
 const RETRY_DELAY: Duration = Duration::minutes(1);
 /// 需要人工先处置的失败不做周期重试；Worker 重启时由启动恢复水位重新领取一次。
@@ -28,7 +28,14 @@ where
     }
     let now = clock.now();
     let unscoped_code = failure_code.trim_prefix("reconcile_");
-    let delay = if matches!(unscoped_code, "write_unknown" | "publish_proof_failed") {
+    // 已开始写入的可重试远端错误（如 POST 后超时）同样是结果未知。下一轮领取带 reconcile_ 前缀、
+    // 不持有布局写权限（不变量 4：不自动重发），短退避只做读回对账。
+    let unknown_write = matches!(unscoped_code, "write_unknown" | "publish_proof_failed")
+        || matches!(
+            &error,
+            ApplicationError::ForumRemote(remote) if remote.write_started() && remote.retryable()
+        );
+    let delay = if unknown_write {
         // 带 reconcile_ 的未知结果同样只能 GET 对账，不能误用一年退避使已成功的编辑永久搁置。
         RETRY_DELAY
     } else if is_manual_failure(&error, &failure_code) {
@@ -46,6 +53,24 @@ where
     store.fail(claim, retry_at, failure_code, safe_detail).await?;
     write_progress.confirm_write();
     Ok(())
+}
+
+/// 停机打断了尚未发起任何 POST 的领取：按领取前的失败码释放。
+///
+/// 只留着租约会让过期的 `publishing` 行按结果未知处理，从未建过的主题因此要人工授权才能发布。
+/// 不变量 4：只在确认没有外写时调用；历史未知结果与人工授权码原样带回，不会放宽重发。
+pub(super) async fn release_unwritten_claim(
+    store: &dyn ForumSyncStore,
+    now: Timestamp,
+    claim: ForumSyncClaim,
+) -> Result<(), ApplicationError> {
+    let failure_code = match (&claim.previous_failure_code, &claim.existing_thread_id) {
+        (Some(code), _) => code.clone(),
+        (None, None) => "topic_processing_cancelled".to_owned(),
+        // 主题已存在而没有前序失败码时无从证明可走创建路径，保留租约按原规则恢复。
+        (None, Some(_)) => return Ok(()),
+    };
+    store.fail(claim, now, failure_code, "停机时尚未发起外部写入，已释放领取".to_owned()).await
 }
 
 pub(super) fn forum_failure_code(error: &ApplicationError) -> &'static str {
@@ -93,6 +118,11 @@ fn is_manual_failure(error: &ApplicationError, failure_code: &str) -> bool {
 }
 
 pub(super) fn requires_reconciliation(claim: &ForumSyncClaim) -> bool {
+    // 不变量 4：已持久化 thread_id 即远端主题已存在。无论前序失败码如何都只能只读对账，
+    // 查不到（被删、移出版面或旧标题不在候选内）时等人工授权，不自动再发一个新主题。
+    if claim.existing_thread_id.is_some() {
+        return true;
+    }
     claim.previous_failure_code.as_deref().is_some_and(|code| {
         // 固定楼层冲突只会在主题已存在之后出现；即使历史行没有 reconcile_ 前缀也不得再走创建路径。
         matches!(
@@ -132,7 +162,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        create_failure_code, record_failure, render_failure_code, requires_reconciliation,
+        create_failure_code, record_failure, release_unwritten_claim, render_failure_code,
+        requires_reconciliation,
     };
     use crate::worker::runtime::test_fixture::{PausedClock, base_time, unavailable};
 
@@ -234,12 +265,62 @@ mod tests {
         for code in [None, Some("protocol_drift"), Some("body_too_large")] {
             assert!(!requires_reconciliation(&claim(code)), "{code:?}");
         }
+        let mut published = claim(None);
+        published.existing_thread_id = Some("5000".to_owned());
+        assert!(requires_reconciliation(&published));
     }
 
     #[test]
     fn render_failure_code_maps_each_render_error() {
         assert_eq!(render_failure_code(ForumRenderError::InvalidSnapshot), "invalid_snapshot");
         assert_eq!(render_failure_code(ForumRenderError::BodyTooLarge), "body_too_large");
+    }
+
+    /// POST 之后的可重试错误是结果未知，按分钟做只读对账；确定性的写后失败仍等人工。
+    #[tokio::test(start_paused = true)]
+    async fn started_retryable_write_is_reconciled_within_a_minute() {
+        let store = Arc::new(FailureStore::default());
+        let clock = Arc::new(PausedClock::new(base_time()));
+        for (code, retryable) in
+            [("reconcile_http_status", true), ("reconcile_fixed_layout_conflict", false)]
+        {
+            record_failure(
+                &ForumWriteProgress::default(),
+                store.clone(),
+                Arc::clone(&clock),
+                claim(None),
+                code.to_owned(),
+                ApplicationError::from(ForumRemoteError::new("http_status", retryable, true)),
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(
+            *store.0.lock().unwrap(),
+            [
+                ("reconcile_http_status".to_owned(), base_time() + Duration::minutes(1)),
+                ("reconcile_fixed_layout_conflict".to_owned(), base_time() + Duration::days(365)),
+            ]
+        );
+    }
+
+    /// 停机释放保持领取前的处置路径：新主题仍可创建，历史码原样保留。
+    #[tokio::test]
+    async fn released_claim_keeps_its_previous_route() {
+        let store = FailureStore::default();
+        for previous in [None, Some("write_retry_authorized")] {
+            release_unwritten_claim(&store, base_time(), claim(previous)).await.unwrap();
+        }
+        let mut published = claim(None);
+        published.existing_thread_id = Some("5000".to_owned());
+        release_unwritten_claim(&store, base_time(), published).await.unwrap();
+        assert_eq!(
+            *store.0.lock().unwrap(),
+            [
+                ("topic_processing_cancelled".to_owned(), base_time()),
+                ("write_retry_authorized".to_owned(), base_time()),
+            ]
+        );
     }
 
     #[test]

@@ -138,7 +138,7 @@ impl AdminApiState {
         self
     }
 
-    /// 注入 Admin v2 收件能力；停用或没有数据库时读写端口都保持缺失。
+    /// 注入 Admin v2 收件能力；没有数据库时读写端口缺失。停用只截止新承诺，读取与处置仍可用。
     pub fn with_deposit(
         mut self,
         enabled: bool,

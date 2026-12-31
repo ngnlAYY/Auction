@@ -68,7 +68,8 @@ impl ProxyUsageContext {
                 DiagnosticLevel::Error,
                 "competition_history",
                 "validate_authorization",
-                || CompetitionTransactionError::Failed("代理授权历史包含无效快照".to_owned()),
+                // 持久快照非法与序号不连续同为确定性损坏，不得按瞬时故障重试。
+                || CompetitionTransactionError::CorruptProxyHistory,
             ))?;
             if authorization.lot_id != lot_id
                 || authorization.user_id != user_id
@@ -426,7 +427,13 @@ pub(crate) fn canonical_equipment_lock_identity(
 
 #[cfg(test)]
 mod tests {
-    use super::canonical_equipment_lock_identity;
+    use auction_domain::{
+        BidAmount, CommandId, LotId, ProxyAuthorization, ProxyAuthorizationId, ProxyMode, UserId,
+    };
+
+    use super::{
+        CompetitionTransactionError, ProxyUsageContext, canonical_equipment_lock_identity,
+    };
 
     #[test]
     fn equipment_lock_identity_uses_the_same_alias_rule_as_the_database() {
@@ -450,5 +457,27 @@ mod tests {
             canonical_equipment_lock_identity("main", &"9".repeat(33)).is_none(),
             "超过寄售身份上限的旧编号不取锁"
         );
+    }
+
+    #[test]
+    fn invalid_stored_authorization_is_a_non_retryable_corruption() {
+        let lot_id = LotId::new();
+        let user_id = UserId::new();
+        let mut authorization = ProxyAuthorization::new(
+            ProxyAuthorizationId::new(),
+            lot_id,
+            user_id,
+            CommandId::new(),
+            1,
+            1,
+            BidAmount::new(1_000).expect("金额"),
+            ProxyMode::Fast,
+        )
+        .expect("授权");
+        authorization.usage_number = 0;
+
+        let result = ProxyUsageContext::from_owner_history(lot_id, user_id, &[authorization]);
+
+        assert!(matches!(result, Err(CompetitionTransactionError::CorruptProxyHistory)));
     }
 }

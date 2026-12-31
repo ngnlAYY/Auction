@@ -327,7 +327,7 @@ pub struct SettlementReturnCommandResult {
 }
 
 /// 结算退件 Admin 读写的稳定业务错误；只携带闭集分类。HTTP 映射：`Invalid` 400，`NotFound`
-/// 404，`Unavailable`/`StoredResultCorrupt` 503，其余 409。
+/// 404，`Unavailable` 503，`StoredResultCorrupt` 500，其余 409。
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum SettlementReturnError {
     #[error("结算退件命令参数无效")]

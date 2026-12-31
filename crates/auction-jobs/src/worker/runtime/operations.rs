@@ -168,6 +168,7 @@ async fn run_dispatch_round(
     lifecycle: &ExternalWriteLifecycle,
     webhook_budget: std::time::Duration,
 ) -> WorkerResult {
+    let round_started = tokio::time::Instant::now();
     let mail_result = if runtime.target.is_some() {
         let attempt =
             tokio::time::timeout(runtime.config.dispatch_timeout, runtime.dispatch_mail(now)).await;
@@ -176,9 +177,12 @@ async fn run_dispatch_round(
         WorkerResult::Success
     };
     let webhook_result = if runtime.webhook.is_some() && !control.is_draining() {
+        // webhook 领取租约须从本阶段起算：沿用轮次起点会让邮件阶段的耗时吃掉租约，慢发送的终态
+        // 随后被租约围栏拒绝，投递滞留 sending（不变量 4、5）。
+        let webhook_now = advanced_by(now, round_started.elapsed());
         let attempt = tokio::time::timeout(
             webhook_budget,
-            runtime.dispatch_webhook_with_lifecycle(now, lifecycle),
+            runtime.dispatch_webhook_with_lifecycle(webhook_now, lifecycle),
         )
         .await;
         observe_dispatch_channel(attempt)
@@ -190,6 +194,17 @@ async fn run_dispatch_round(
     } else {
         WorkerResult::Success
     }
+}
+
+/// 轮次起点加已耗时间；不可表示时保留起点。
+fn advanced_by(
+    now: auction_time::Timestamp,
+    elapsed: std::time::Duration,
+) -> auction_time::Timestamp {
+    auction_time::TimeDelta::from_std(elapsed)
+        .ok()
+        .and_then(|delta| now.checked_add_signed(delta))
+        .unwrap_or(now)
 }
 
 fn observe_dispatch_channel(
@@ -270,14 +285,17 @@ mod tests {
         MailNoticeEnqueue, MailNoticeLimit,
     };
     use auction_application::operations::{
-        ExternalWriteLifecycle, OperationsAlertBatchClaim, OperationsAlertCollectionOverdueRead,
-        OperationsAlertDispatchErrorCode, OperationsAlertEnqueuedBatch, OperationsAlertHealth,
-        OperationsAlertHostObserveCommand, OperationsAlertKind, OperationsAlertObserveCommand,
-        OperationsAlertPolicy, OperationsAlertRuntimeStatus, OperationsAlertSnapshot,
-        OperationsAlertSourceReader, OperationsAlertStore, OperationsAlertTarget,
-        OperationsAlertWebhookClaimRequest, OperationsAlertWebhookDispatch,
+        ExternalWriteLifecycle, MAX_OPERATIONS_ALERT_BODY_BYTES, OperationsAlertBatchClaim,
+        OperationsAlertBatchItem, OperationsAlertCollectionOverdueRead,
+        OperationsAlertDispatchErrorCode, OperationsAlertEnqueuedBatch, OperationsAlertError,
+        OperationsAlertHealth, OperationsAlertHostObserveCommand, OperationsAlertKind,
+        OperationsAlertObserveCommand, OperationsAlertPolicy, OperationsAlertRuntimeStatus,
+        OperationsAlertSnapshot, OperationsAlertSourceReader, OperationsAlertStore,
+        OperationsAlertTarget, OperationsAlertWebhookClaimRequest, OperationsAlertWebhookDispatch,
         OperationsAlertWebhookFinish, OperationsAlertWebhookOutcome, OperationsAlertWebhookSender,
+        body_digest, canonical_summary, request_hash,
     };
+    use auction_domain::CommandId;
     use auction_observability::WorkerResult;
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -302,6 +320,9 @@ mod tests {
     struct SlowMailStore {
         mail_delay: Duration,
         finished: Mutex<Vec<OperationsAlertWebhookOutcome>>,
+        claim: Mutex<Option<OperationsAlertBatchClaim>>,
+        claim_failures: Mutex<Vec<OperationsAlertDispatchErrorCode>>,
+        webhook_claimed_at: Mutex<Option<Timestamp>>,
     }
 
     impl OperationsAlertStore for SlowMailStore {
@@ -325,9 +346,10 @@ mod tests {
             _: auction_application::operations::OperationsAlertClaimRequest,
         ) -> ApplicationFuture<'_, Option<OperationsAlertBatchClaim>> {
             let delay = self.mail_delay;
+            let claim = self.claim.lock().expect("锁").take();
             Box::pin(async move {
                 tokio::time::sleep(delay).await;
-                Ok(None)
+                Ok(claim)
             })
         }
         fn mark_enqueued(
@@ -340,10 +362,11 @@ mod tests {
         fn mark_claim_failed(
             &self,
             _: OperationsAlertBatchClaim,
-            _: OperationsAlertDispatchErrorCode,
+            code: OperationsAlertDispatchErrorCode,
             _: Duration,
         ) -> ApplicationFuture<'_, ()> {
-            unreachable!()
+            self.claim_failures.lock().expect("锁").push(code);
+            Box::pin(async { Ok(()) })
         }
         fn list_enqueued(
             &self,
@@ -361,8 +384,9 @@ mod tests {
         }
         fn claim_due_webhook(
             &self,
-            _: OperationsAlertWebhookClaimRequest,
+            request: OperationsAlertWebhookClaimRequest,
         ) -> ApplicationFuture<'_, Option<OperationsAlertWebhookDispatch>> {
+            *self.webhook_claimed_at.lock().expect("锁") = Some(request.now);
             Box::pin(async {
                 Ok(Some(OperationsAlertWebhookDispatch {
                     delivery_id: Uuid::from_u128(1),
@@ -433,6 +457,9 @@ mod tests {
         let store = Arc::new(SlowMailStore {
             mail_delay: Duration::from_millis(60),
             finished: Mutex::default(),
+            claim: Mutex::default(),
+            claim_failures: Mutex::default(),
+            webhook_claimed_at: Mutex::default(),
         });
         let sender = Arc::new(SlowWebhookSender(AtomicUsize::new(0)));
         let runtime = OperationsAlertRuntime::new(
@@ -477,9 +504,10 @@ mod tests {
         .expect("构造 runtime");
 
         let control = WorkerControlHandle::new("test", 0);
+        let round_now = Timestamp::now();
         let result = run_dispatch_round(
             &runtime,
-            Timestamp::now(),
+            round_now,
             &control,
             &ExternalWriteLifecycle::default(),
             Duration::from_millis(90),
@@ -491,6 +519,120 @@ mod tests {
         assert_eq!(
             store.finished.lock().expect("锁").as_slice(),
             &[OperationsAlertWebhookOutcome::Unknown]
+        );
+        // webhook 租约从本阶段起算，不沿用已被邮件阶段消耗掉 50ms 的轮次起点。
+        let claimed_at = store.webhook_claimed_at.lock().expect("锁").expect("应领取 webhook");
+        assert!(
+            claimed_at.signed_duration_since(round_now) >= auction_time::Duration::milliseconds(50)
+        );
+    }
+
+    struct RejectingEnqueuer;
+    impl MailDeliveryEnqueuer for RejectingEnqueuer {
+        fn enqueue(&self, _: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
+            Box::pin(async { Err(OperationsAlertError::Invalid.into()) })
+        }
+        fn enqueue_within_limit(
+            &self,
+            _: MailDeliveryCommand,
+            _: MailNoticeLimit,
+        ) -> ApplicationFuture<'_, MailNoticeEnqueue> {
+            unreachable!()
+        }
+        fn prepare_recovery(
+            &self,
+            _: MailDeliveryCommand,
+        ) -> ApplicationFuture<'_, MailDeliveryResult> {
+            unreachable!()
+        }
+        fn activate_recovery(
+            &self,
+            _: MailDeliveryActivation,
+        ) -> ApplicationFuture<'_, MailDeliveryResult> {
+            unreachable!()
+        }
+    }
+
+    /// 策略正文上限收窄后，已持久化的较长批次仍照常入队，不在校验处中断。
+    #[tokio::test]
+    async fn persisted_batch_longer_than_the_narrowed_policy_is_still_enqueued() {
+        let target =
+            OperationsAlertTarget { world_id: "main".to_owned(), recipient: "Ops".to_owned() };
+        let items = vec![OperationsAlertBatchItem {
+            fingerprint: [1; 32],
+            signal_version: 1,
+            ordinal: 1,
+            summary: "x".repeat(300),
+        }];
+        let summary = canonical_summary(&items, MAX_OPERATIONS_ALERT_BODY_BYTES).expect("摘要有效");
+        let (batch_id, command_id, delivery_id) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let claim = OperationsAlertBatchClaim {
+            batch_id,
+            command_id,
+            delivery_id,
+            request_hash: request_hash(
+                batch_id,
+                delivery_id,
+                CommandId::from_uuid(command_id),
+                &target,
+                &summary,
+            )
+            .expect("请求摘要"),
+            body_digest: body_digest(&summary),
+            summary,
+            items,
+            claim_token: Uuid::from_u128(4),
+            claim_fencing: 1,
+            lease_until: Timestamp::now(),
+            attempt_count: 1,
+        };
+        let store = Arc::new(SlowMailStore {
+            mail_delay: Duration::ZERO,
+            finished: Mutex::default(),
+            claim: Mutex::new(Some(claim)),
+            claim_failures: Mutex::default(),
+            webhook_claimed_at: Mutex::default(),
+        });
+        let runtime = OperationsAlertRuntime::new(
+            Arc::new(DummySource),
+            store.clone(),
+            Some(Arc::new(RejectingEnqueuer)),
+            OperationsAlertPolicy {
+                source_timeout: Duration::from_secs(1),
+                batch_window: Duration::from_secs(120),
+                cooldown: Duration::from_secs(1_800),
+                claim_lease: Duration::from_secs(5),
+                retry_delay: Duration::from_secs(300),
+                max_signals_per_scan: 64,
+                max_batch_items: 20,
+                max_body_bytes: 256,
+                delivery_pending_count_threshold: 1,
+                delivery_pending_age_threshold: Duration::from_secs(900),
+                delivery_manual_reconcile_count_threshold: 1,
+                fulfillment_backlog_count_threshold: 1,
+                fulfillment_backlog_age_threshold: Duration::from_secs(900),
+                fulfillment_collection_overdue_age_threshold: Duration::from_secs(259_200),
+                recovery_overdue_count_threshold: 1,
+                recovery_overdue_age_threshold: Duration::from_secs(900),
+            },
+            Some(target),
+            None,
+            OperationsAlertRuntimeConfig {
+                poll_interval: Duration::from_secs(1),
+                jitter: Duration::ZERO,
+                scan_timeout: Duration::from_secs(1),
+                dispatch_timeout: Duration::from_secs(1),
+                reconcile_timeout: Duration::from_secs(1),
+                reconcile_limit: 10,
+            },
+        )
+        .expect("构造 runtime");
+
+        runtime.dispatch_mail(Timestamp::now()).await.expect("入队失败按批次重试收口");
+        assert_eq!(
+            store.claim_failures.lock().expect("锁").as_slice(),
+            &[OperationsAlertDispatchErrorCode::Persistence]
         );
     }
 }

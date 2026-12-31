@@ -18,7 +18,12 @@ pub(crate) fn validate_create(command: &AdminUserCreateCommand) -> Result<(), Ap
     ) || !valid_text(&command.username, 256)
         || command.forum_account_id.as_deref().is_some_and(|value| !valid_forum_account_id(value))
         || match command.key_mode {
-            AdminUserKeyMode::Manual => command.manual_key.is_none(),
+            // 会话登录拒绝首尾带空白的 key；建号时同样拒绝，避免生成永远无法登录的账号。
+            // 不收进 `MailLoginKey::from_admin_manual`：它还用于解密读取已落库的旧 key。
+            AdminUserKeyMode::Manual => command
+                .manual_key
+                .as_ref()
+                .is_none_or(|key| key.with_encoded(|value| value != value.trim())),
             AdminUserKeyMode::Generated => command.manual_key.is_some(),
         }
     {
@@ -116,6 +121,10 @@ mod tests {
         let manual = MailLoginKey::from_admin_manual(&"a".repeat(32)).unwrap();
         assert!(validate_create(&command(AdminUserKeyMode::Manual, Some(manual))).is_ok());
         assert!(validate_create(&command(AdminUserKeyMode::Manual, None)).is_err());
+        for padded in [format!(" {}", "a".repeat(31)), format!("{}\u{a0}", "a".repeat(32))] {
+            let manual = MailLoginKey::from_admin_manual(&padded).unwrap();
+            assert!(validate_create(&command(AdminUserKeyMode::Manual, Some(manual))).is_err());
+        }
         assert!(validate_create(&command(AdminUserKeyMode::Generated, None)).is_ok());
         let manual = MailLoginKey::from_admin_manual(&"b".repeat(32)).unwrap();
         assert!(validate_create(&command(AdminUserKeyMode::Generated, Some(manual))).is_err());

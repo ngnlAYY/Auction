@@ -460,6 +460,7 @@ mod tests {
                     now: Timestamp::UNIX_EPOCH,
                     season_window_id: None,
                     consignment_rts: None,
+                    legacy_disposition: false,
                 })
             })
         }

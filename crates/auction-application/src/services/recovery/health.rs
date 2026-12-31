@@ -69,11 +69,10 @@ impl RecoveryHealthService {
                 .observes_cash(),
             None => true,
         };
-        // 记账模式不读取任何外部余额，两个结算世界都只投影 not_applicable 并重算积压，
-        // 与是否配置邮箱无关；现金模式只观察已配置邮箱的世界，未配置世界保持未知以便告警。
-        const ALL_WORLDS: [World; 2] = [World::Main, World::Isekai];
-        let worlds: &[World] = if observe_cash { &self.config.worlds } else { &ALL_WORLDS };
-        for world in worlds.iter().copied() {
+        // 两个结算世界每轮都重算积压。记账模式不读取任何外部余额，只投影 not_applicable，
+        // 与是否配置邮箱无关；现金模式只读取已配置邮箱的世界，未配置世界写回未知以便告警，
+        // 不让邮箱移除前或记账模式下留下的状态与计数停在旧值。
+        for world in [World::Main, World::Isekai] {
             let mut update = RecoveryHealthUpdate {
                 world,
                 balance_credits: None,
@@ -88,6 +87,16 @@ impl RecoveryHealthService {
                 update.balance_status = RecoveryBalanceStatus::NotApplicable;
                 update.evidence_status = RecoveryEvidenceStatus::NotApplicable;
                 // 不写新余额或成功时间；原历史值由存储保留，状态明确其已不参与当前健康。
+                update.validate().map_err(|message| {
+                    ApplicationError::Repository(RepositoryError::Failed(message.to_owned()))
+                })?;
+                self.store.refresh_world_health(update).await?;
+                continue;
+            }
+
+            if !self.config.worlds.contains(&world) {
+                update.balance_status = RecoveryBalanceStatus::Unknown;
+                update.evidence_status = RecoveryEvidenceStatus::Unknown;
                 update.validate().map_err(|message| {
                     ApplicationError::Repository(RepositoryError::Failed(message.to_owned()))
                 })?;
@@ -144,5 +153,81 @@ impl RecoveryHealthService {
             self.store.refresh_world_health(update).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use auction_domain::World;
+    use auction_time::Timestamp;
+
+    use super::RecoveryHealthService;
+    use crate::ports::core::ApplicationFuture;
+    use crate::ports::recovery::{
+        RecoveryBalanceStatus, RecoveryEvidenceStatus, RecoveryHealthConfig, RecoveryHealthStore,
+        RecoveryHealthUpdate,
+    };
+    use crate::ports::settlement::{
+        SettlementFulfillmentBalanceEvidence, SettlementFulfillmentEvidenceReader,
+        SettlementFulfillmentSentEvidence,
+    };
+    use crate::ports::test_support::block_on;
+
+    #[derive(Default)]
+    struct Updates(Mutex<Vec<RecoveryHealthUpdate>>);
+
+    impl RecoveryHealthStore for Updates {
+        fn refresh_world_health(&self, update: RecoveryHealthUpdate) -> ApplicationFuture<'_, ()> {
+            self.0.lock().expect("记录更新").push(update);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct UnreadableBalances;
+
+    impl SettlementFulfillmentEvidenceReader for UnreadableBalances {
+        fn read_sent(
+            &self,
+            _world: World,
+            _external_mail_id: String,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
+            Box::pin(async { Err(crate::errors::ApplicationError::FulfillmentAccountBusy) })
+        }
+
+        fn read_balance(
+            &self,
+            world: World,
+            _observed_at: Timestamp,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
+            assert_eq!(world, World::Main, "未配置邮箱的世界不得读取余额");
+            Box::pin(async { Err(crate::errors::ApplicationError::FulfillmentAccountBusy) })
+        }
+    }
+
+    #[test]
+    fn unconfigured_world_is_refreshed_as_unknown() {
+        let store = Arc::new(Updates::default());
+        let service = RecoveryHealthService::new(
+            RecoveryHealthConfig {
+                worlds: vec![World::Main],
+                low_balance_threshold: 0,
+                evidence_stale_after: Duration::from_secs(60),
+            },
+            store.clone(),
+            Arc::new(UnreadableBalances),
+        )
+        .expect("健康配置");
+
+        block_on(service.refresh(Timestamp::now())).expect("刷新");
+
+        let updates = store.0.lock().expect("读取更新");
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].balance_status, RecoveryBalanceStatus::Busy);
+        assert_eq!(updates[1].world, World::Isekai);
+        assert_eq!(updates[1].balance_status, RecoveryBalanceStatus::Unknown);
+        assert_eq!(updates[1].evidence_status, RecoveryEvidenceStatus::Unknown);
     }
 }
