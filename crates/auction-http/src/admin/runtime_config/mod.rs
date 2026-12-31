@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use auction_application::admin::{
     AdminRuntimeAlertsConfig, AdminRuntimeCommandError, AdminRuntimeConfigError,
     AdminRuntimeDocument, AdminRuntimeFileError, AdminRuntimeMailConfig, AdminRuntimeSnapshot,
-    AdminRuntimeUpdateCommand, WorkerRestartState,
+    AdminRuntimeTracingConfig, AdminRuntimeUpdateCommand, WorkerRestartState,
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
@@ -287,6 +287,7 @@ fn map_error(error: ApplicationError) -> Response {
                     AdminRuntimeAlertsConfig::WORKER_CONFIG_REQUIRED_HINT,
                     AdminRuntimeAlertsConfig::WORKER_CONFIG_UNREADABLE_HINT,
                     AdminRuntimeAlertsConfig::WORKER_CONFIG_CHANGED_HINT,
+                    AdminRuntimeTracingConfig::HEADER_ENDPOINT_HINT,
                 ]
                 .into_iter()
                 .find(|hint| *hint == reason.as_str())
@@ -305,8 +306,15 @@ fn map_error(error: ApplicationError) -> Response {
         | ApplicationError::AdminRuntimeCommand(AdminRuntimeCommandError::Conflict) => {
             api_response(StatusCode::CONFLICT, "state_conflict", "runtime 配置版本或命令已发生变化")
         }
+        // 账本里有未收口的旧命令时，随后无关的保存请求也走这里；文案不能说成本次结果未知。
+        ApplicationError::AdminRuntime(AdminRuntimeConfigError::ReconciliationRequired) => {
+            api_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "reconciliation_required",
+                "有 runtime 配置命令需要人工核对，处理前不能保存新配置",
+            )
+        }
         ApplicationError::AdminRuntime(AdminRuntimeConfigError::OutcomeUnknown)
-        | ApplicationError::AdminRuntime(AdminRuntimeConfigError::ReconciliationRequired)
         | ApplicationError::AdminRuntime(AdminRuntimeConfigError::StoredResultCorrupt)
         | ApplicationError::AdminRuntimeFile(AdminRuntimeFileError::OutcomeUnknown) => {
             api_response(

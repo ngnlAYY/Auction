@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use auction_application::admin::{AdminRuntimeConfigPort, AdminRuntimeConfigService};
+use auction_application::admin::{
+    AdminRuntimeCommandStore, AdminRuntimeConfigPort, AdminRuntimeConfigService,
+};
 use auction_config::{AppConfig, TomlRuntimeFileStore};
 use auction_storage::DatabaseStore;
 
@@ -20,7 +22,7 @@ pub(super) async fn runtime_config_service(
     let files = Arc::new(
         TomlRuntimeFileStore::new(
             path,
-            config.tracing_headers().is_some(),
+            config.tracing_headers().map(|_| config.tracing.endpoint.clone()),
             config.runtime_worker_budget.clone(),
         )
         .map_err(|error| anyhow::Error::msg(error.to_string()))?,
@@ -31,10 +33,15 @@ pub(super) async fn runtime_config_service(
             .with_worker_cold_configs(store.clone()),
     );
     // 恢复失败可能发生在候选文件已经替换之后；结果未知时不得带旧安全配置监听。
-    service
-        .recover()
-        .await
-        .context("恢复 runtime 配置失败；停止启动，请按恢复手册核对文件与命令账本")?;
+    if let Err(error) = service.recover().await {
+        // 命令 ID 不是秘密，带上便于按手册处理；账本读不到时只少这个标识。
+        let pending = store.list_unresolved().await.ok().and_then(|rows| rows.into_iter().next());
+        let command =
+            pending.map_or_else(|| "未知".to_owned(), |row| row.command_id.as_uuid().to_string());
+        return Err(anyhow::Error::new(error).context(format!(
+            "恢复 runtime 配置失败（未完成命令：{command}）；停止启动，请按恢复手册核对文件与命令账本"
+        )));
+    }
     let restored = service.current().await.context("读取恢复后的 runtime 配置")?;
     if config
         .admin_runtime

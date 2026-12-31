@@ -73,15 +73,14 @@ impl PoolMetrics {
 
 /// 出价队列会话锁连接的进程内配额。
 ///
-/// 取普通配额的四分之一、至少 1、至多 4，且不超过物理池给普通业务之外的剩余位（长期 owner 与
-/// readiness 的保留位）。持锁连接只是在事务进行期间多占一条物理连接；不越过物理上限就不必让
-/// readiness 探针等连接。
-pub(crate) fn bid_queue_capacity(ordinary_capacity: usize, max_connections: u32) -> usize {
+/// 取扣除保留位后容量的四分之一、至少 1、至多 4，且不超过长期 owner 与 readiness 的保留位数。
+/// 这部分从普通业务配额中划出（见 [`TrackedPool::new`]），两者之和不越过扣除保留位后的容量。
+pub(crate) fn bid_queue_capacity(unreserved_capacity: usize, max_connections: u32) -> usize {
     let spare = usize::try_from(max_connections)
         .unwrap_or(usize::MAX)
-        .saturating_sub(ordinary_capacity)
+        .saturating_sub(unreserved_capacity)
         .max(1);
-    (ordinary_capacity / 4).clamp(1, 4).min(spare)
+    (unreserved_capacity / 4).clamp(1, 4).min(spare)
 }
 
 /// acquisition 使用的配额类别；出价队列的连接不占普通业务配额。
@@ -136,11 +135,14 @@ impl<DB> TrackedPool<DB>
 where
     DB: Database,
 {
-    /// 普通业务配额必须小于物理池上限，为 readiness 留出始终可用的连接。
-    pub(crate) fn new(pool: Pool<DB>, ordinary_capacity: u32) -> Self {
-        let ordinary_capacity = usize::try_from(ordinary_capacity).unwrap_or(usize::MAX).max(1);
+    /// `unreserved_capacity` 是物理池扣除长期 owner 与 readiness 保留位后的连接数。出价队列的
+    /// 锁连接从中划出，剩下的才是普通业务配额，使两类连接同时打满时保留位仍然空着。最小池只剩
+    /// 1 个时两类配额各为 1：持锁连接还需要一条事务连接，不能降到 0，超出的那条由 acquire 时限收口。
+    pub(crate) fn new(pool: Pool<DB>, unreserved_capacity: u32) -> Self {
+        let unreserved_capacity = usize::try_from(unreserved_capacity).unwrap_or(usize::MAX).max(1);
         let bid_queue_capacity =
-            bid_queue_capacity(ordinary_capacity, pool.options().get_max_connections());
+            bid_queue_capacity(unreserved_capacity, pool.options().get_max_connections());
+        let ordinary_capacity = unreserved_capacity.saturating_sub(bid_queue_capacity).max(1);
         Self {
             pool,
             metrics: Arc::new(PoolMetrics::default()),
@@ -151,7 +153,7 @@ where
         }
     }
 
-    /// 普通业务可同时持有的连接上限；readiness 与长期 owner 不占此配额。
+    /// 普通业务可同时持有的连接上限；readiness、长期 owner 与出价队列锁连接不占此配额。
     #[cfg(test)]
     pub(crate) const fn ordinary_capacity(&self) -> usize {
         self.ordinary_capacity

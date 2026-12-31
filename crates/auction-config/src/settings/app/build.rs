@@ -1,6 +1,6 @@
 //! 敏感快照、runtime 覆盖和全部配置不变量的最终构建。
 
-use auction_application::admin::AdminRuntimeDocument;
+use auction_application::admin::{AdminRuntimeDocument, AdminRuntimeTracingConfig};
 use auction_application::log_filter::parse_log_filter;
 use auction_domain::DataKeyDomain;
 
@@ -21,7 +21,7 @@ use crate::settings::validation::{
         MAX_ANONYMOUS_READ_CONCURRENCY, resolve_http_security_origins, validate_http_security,
         validate_realtime, validate_role_session,
     },
-    tracing::validate_tracing,
+    tracing::{same_endpoint, validate_tracing},
 };
 use crate::settings::worker_validation::{
     auction::validate_auction_worker, control::validate_worker_control,
@@ -30,7 +30,8 @@ use crate::settings::worker_validation::{
     operations::validate_operations_alert_worker, recovery::validate_recovery_worker,
 };
 use crate::settings::{
-    HttpListenMode, HttpSecurityConfig, MetricsConfig, Role, RoleSessionConfig, WorkerConfig,
+    HttpListenMode, HttpSecurityConfig, MetricsConfig, Role, RoleSessionConfig, TracingSettings,
+    WorkerConfig,
 };
 
 /// 冷配置目标沿用启动校验，但 Admin 无需打开 Worker 的敏感文件。
@@ -141,7 +142,7 @@ impl AppConfig {
             enabled: runtime.metrics.enabled,
             ..metrics
         });
-        let tracing = admin_runtime.as_ref().map_or(tracing, runtime_tracing);
+        let tracing = effective_tracing(tracing, admin_runtime.as_ref(), &secrets)?;
 
         if secrets.equipment_data_key_id.is_some() != secrets.equipment_data_key.is_some() {
             return Err(ConfigError::InvalidEquipmentDataKeyConfiguration);
@@ -336,6 +337,28 @@ impl AppConfig {
             secrets,
         })
     }
+}
+
+/// Admin 有 runtime 文档时以其 tracing 为准。OTLP 头是部署密钥，只能发往部署配置指定的地址，
+/// runtime 改了地址即拒绝启动与预检。只有 Admin 持有 runtime 覆盖，Public 与 Worker 的地址和
+/// 头同出部署配置。
+fn effective_tracing(
+    deployment: TracingSettings,
+    admin_runtime: Option<&AdminRuntimeDocument>,
+    secrets: &AppSecrets,
+) -> Result<TracingSettings, ConfigError> {
+    let Some(runtime) = admin_runtime else {
+        return Ok(deployment);
+    };
+    if secrets.admin_otlp_headers.is_some()
+        && runtime.tracing.enabled
+        && !same_endpoint(&runtime.tracing.endpoint, &deployment.endpoint)
+    {
+        return Err(ConfigError::InvalidTracingConfig(
+            AdminRuntimeTracingConfig::HEADER_ENDPOINT_HINT,
+        ));
+    }
+    Ok(runtime_tracing(runtime))
 }
 
 fn validate_worker_credentials(

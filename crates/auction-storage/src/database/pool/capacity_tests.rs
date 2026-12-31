@@ -12,16 +12,36 @@ fn lazy_pool() -> Pool<sqlx::Postgres> {
         .unwrap_or_else(|error| panic!("惰性连接池只解析 URL：{error}"))
 }
 
-/// 出价队列连接配额是普通配额的四分之一（1..=4），且不超过物理池的剩余位。
+/// 出价队列连接配额是扣除保留位后容量的四分之一（1..=4），且不超过保留位数。
 #[test]
 fn bid_queue_capacity_is_bounded_by_a_quarter_and_by_spare_connections() {
     assert_eq!(super::bid_queue_capacity(1, 16), 1);
     assert_eq!(super::bid_queue_capacity(3, 16), 1);
-    // 普通 14 + 长期 owner 1 + readiness 1 = 物理 16，只余 2 位。
+    // 扣除保留位后 14 + 长期 owner 1 + readiness 1 = 物理 16，保留位只有 2 个。
     assert_eq!(super::bid_queue_capacity(14, 16), 2);
     assert_eq!(super::bid_queue_capacity(64, 128), 4);
-    // 物理池没有余位（非标准档）时仍保留 1 条，最坏由 acquire 时限收口。
+    // 物理池没有保留位（非标准档）时仍给 1 条，最坏由 acquire 时限收口。
     assert_eq!(super::bid_queue_capacity(16, 16), 1);
+}
+
+/// 出价队列配额从扣除保留位后的容量里划出；最小池上两类配额仍各至少为 1。
+#[tokio::test]
+async fn ordinary_capacity_excludes_the_bid_queue_share() {
+    let pool_of = |max_connections, unreserved| {
+        let raw = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(max_connections)
+            .connect_lazy("postgres://auction@127.0.0.1:1/auction")
+            .unwrap_or_else(|error| panic!("惰性连接池只解析 URL：{error}"));
+        TrackedPool::new(raw, unreserved)
+    };
+    // (物理上限, 扣除保留位后, 普通配额, 队列配额)：Public/Admin/Worker 默认档与各自下限。
+    for (max, unreserved, ordinary, queue) in
+        [(16, 14, 12, 2), (16, 15, 14, 1), (16, 12, 9, 3), (3, 1, 1, 1), (2, 1, 1, 1)]
+    {
+        let pool = pool_of(max, unreserved);
+        assert_eq!(pool.ordinary_capacity(), ordinary, "max={max}");
+        assert_eq!(pool.bid_queue.available_permits(), queue, "max={max}");
+    }
 }
 
 /// 普通业务配额耗尽后必须停在上限处；readiness 不等待该配额，直接走真实池。

@@ -198,6 +198,11 @@ pub struct AdminRuntimeTracingConfig {
     pub shutdown_timeout_seconds: u64,
 }
 
+impl AdminRuntimeTracingConfig {
+    /// 部署配置了 OTLP 头、runtime 却指向另一个地址时允许公开的固定指引。
+    pub const HEADER_ENDPOINT_HINT: &'static str = "配置了 admin_otlp_headers 时，runtime 的 tracing.endpoint 必须与部署配置的 tracing.endpoint 一致";
+}
+
 impl Default for AdminRuntimeTracingConfig {
     fn default() -> Self {
         Self {

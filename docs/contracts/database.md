@@ -53,7 +53,7 @@
 | `schema_migration_compatibility` | 迁移兼容声明，只追加、永久保留；缺行失败关闭 |
 | `worlds` | 业务世界（`main`、`isekai`）及启用状态 |
 | `rules_documents`、`rules_admin_commands` | 站点文档（`kind`：`rules` 规则、`about` 关于）与发布命令账本；表名是历史名称。文档身份为（`kind`，`locale`），每篇独立做版本 CAS；账本记录带 `document_kind`，同一 `command_id` 不能跨文档种类重放。迁移 `000107` 为还没有规则的语言预置五种语言的规则文档（版本 1，发布者 `system`）；迁移 `000169`（`compatible`）只对正文与 `000107` 原文逐字节相同、版本 1 且发布者为 `system` 的行更正措辞并升到版本 2，不改结构与权限；迁移 `000179`（`compatible`）按同样口径为韩语文档补上漏掉的半句并升到版本 3 |
-| `runtime_config_admin_commands` | runtime 配置更新命令账本（文件写入的恢复依据）。`digest_version` 为 2 的行，`request_digest` 是原始请求的摘要：请求省略兼容字段与显式写出该字段（含显式写出默认值）是不同请求，落成的候选只经 `new_fingerprint` 绑定，同一 `command_id` 只有原样重试才返回原结果。升级前写入的 1 版行摘要按落成候选计算，不改写、不回填，同 ID 重试仍以该行候选补回请求省略的字段后比较。迁移 `000110` 把版本闭集放宽为 1、2 |
+| `runtime_config_admin_commands` | runtime 配置更新命令账本（文件写入的恢复依据）。`digest_version` 为 2 的行，`request_digest` 是原始请求的摘要：请求省略兼容字段与显式写出该字段（含显式写出默认值）是不同请求，落成的候选只经 `new_fingerprint` 绑定，同一 `command_id` 只有原样重试才返回原结果。升级前写入的 1 版行摘要按落成候选计算，不改写、不回填，同 ID 重试仍以该行候选补回请求省略的字段后比较。迁移 `000110` 把版本闭集放宽为 1、2。恢复时若文件仍是旧内容、而未完成命令的候选确定通不过校验，不写任何事实，启动与保存都按需要人工核对拒绝，处理见[ops/deploy/RECOVERY.md#runtime-配置命令需要人工核对](../../ops/deploy/RECOVERY.md#runtime-配置命令需要人工核对)；部署配置读不到或已变化时无法判定，照常重试 |
 | `runtime_switch_events` | 行为开关的只追加事实兼命令账本；最新事实解析、期限与重放见下文 |
 | `mail_template_events` | 出站通知模板的只追加修订事实兼命令账本；生效规则与重放见[出站通知模板](#出站通知模板) |
 
@@ -634,7 +634,7 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 - **为什么不是 `pg_advisory_xact_lock`**：Serializable 的快照在 `BEGIN` 之后第一条语句取得；先等锁再读取会用到早于持锁方提交的快照，SSI 仍以 40001 中止。会话锁必须在 `BEGIN` 之前取得。
 - **不变的部分**：隔离级别、`FOR SHARE OF world/auction` 与 `FOR UPDATE OF l`、`auction_commands` 幂等仲裁、事实/实时事件/审计的同事务写入、提交后补号与 `lot_watch_events` 处理顺序全部不变。lot 行锁仍是唯一的价格串行化依据；队列只保证同一场次不会有两个写事务同时处于 SSI 冲突窗口。
 - **取得顺序与死锁**：命令只在进入事务**之前**取得**一把**场次门（进程内 → 跨实例会话锁），取得后不再申请第二把场次门；跨场次写入（如开拍/取消创建后继场次）在同一事务内完成，后继场次在提交前不存在、也无人能对它排队。因此不存在“持 A 门等 B 门”与反向形成的环：竞价队列与生命周期/Admin 写入之间只有先后，没有交叉等待。世界行的 `FOR UPDATE`（生命周期）与 `FOR SHARE`（竞价）仍按 world → auction → lot 的既有顺序取得。
-- **连接配额**：队列凭证的连接取自独立信号量，不占普通业务配额——持锁连接随后还要申请事务连接，共用同一配额会互相等待。上限为普通配额的 1/4（至少 1、至多 4），且不超过物理池在长驻 owner 与 readiness 保留位之外的剩余位（默认档 16 物理、普通 12 → 队列 2）。
+- **连接配额**：队列凭证的连接取自独立信号量，不占普通业务配额——持锁连接随后还要申请事务连接，共用同一配额会互相等待。上限为物理池扣除长驻 owner 与 readiness 保留位后容量的 1/4（至少 1、至多 4），且不超过保留位数；这部分从普通业务配额中划出，保留位在两类连接同时打满时仍空着（默认档 16 物理：Public 队列 2、普通 12，Admin 队列 1、普通 14，Worker 队列 3、普通 9）。扣除后只剩 1 个时两类配额各为 1，超出的一条由 acquire 时限收口。
 - **释放**：正常路径 `release()` 先 `pg_advisory_unlock` 并校验返回 true，再把连接归还池；取消、panic 与解锁失败一律关闭该会话（会话结束即释放全部会话锁），绝不把可能仍持锁的连接放回池中。进程内凭证与场次互斥量条目在同一时刻回收。
 - **预算与错误**：进程内等待与跨实例等待共用一个 5 秒截止时间；用尽返回 `CompetitionTransactionError::QueueWaitTimeout`，HTTP 映射为既有的 `temporarily_unavailable`（503），不进入 `serialization_conflict` 重试。命令账本此时没有任何写入，客户端可用同一 `command_id` 原样重试。
 - **观测**：`auction_bid_queue_wait_seconds{stage}`（`in_process`/`cross_instance`）与 `auction_bid_queue_requests_total{outcome}`（`acquired`/`timed_out`/`canceled`/`failed`）。

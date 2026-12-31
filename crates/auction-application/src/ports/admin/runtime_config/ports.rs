@@ -39,6 +39,17 @@ pub trait AdminRuntimeFileStore: Send + Sync {
         self.validate_candidate(document, now)
     }
 
+    /// 账本里未完成的候选是否确定通不过校验。部署基值读不到、已变化，或当前文件在同一份部署下
+    /// 也通不过时无法归因到候选，返回 false，留给下一次恢复重试。
+    fn rejects_candidate(
+        &self,
+        _current: &AdminRuntimeSnapshot,
+        _document: &AdminRuntimeDocument,
+        _now: Timestamp,
+    ) -> bool {
+        false
+    }
+
     fn current(&self) -> ApplicationFuture<'_, AdminRuntimeSnapshot>;
 
     /// 用已读取的文档计算启动摘要；部署基值不可用时返回 None。

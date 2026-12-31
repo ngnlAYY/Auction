@@ -6,6 +6,15 @@ use url::Url;
 use crate::settings::TracingSettings;
 use crate::settings::errors::ConfigError;
 
+/// 两个地址解析后相同即视为同一导出目标（默认端口、主机大小写等写法差异不算）。
+pub(crate) fn same_endpoint(left: &str, right: &str) -> bool {
+    left == right
+        || Url::parse(left)
+            .ok()
+            .zip(Url::parse(right).ok())
+            .is_some_and(|(left, right)| left == right)
+}
+
 pub(crate) fn validate_tracing(
     config: &TracingSettings,
     headers: Option<&str>,
