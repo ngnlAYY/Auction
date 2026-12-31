@@ -60,6 +60,11 @@ fn first_run_disables_consignment_while_omitted_section_defaults_to_enabled() {
         0o750,
         "published config directory must be traversable by the service account"
     );
+    assert_eq!(
+        fs::metadata(config_dir.join("runtime")).unwrap().mode() & 0o777,
+        0o750,
+        "runtime directory must be traversable by the service account"
+    );
     let common_path = config_dir.join("common.toml");
     let mut common: toml::Table =
         toml::from_str(&fs::read_to_string(&common_path).unwrap()).unwrap();

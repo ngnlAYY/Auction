@@ -314,7 +314,8 @@ fn permitted(
         return false;
     };
     if let Some(remote) = &policy.remote {
-        peer.ip() == remote.proxy_ip
+        // 双栈监听把 IPv4 对端报告为映射地址，两侧归一化后比较。
+        peer.ip().to_canonical() == remote.proxy_ip.to_canonical()
             && header("x-forwarded-proto") == Some("https")
             && header("host") == remote.origin.strip_prefix("https://")
             && (matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD)
@@ -558,6 +559,14 @@ mod tests {
                 headers(&[proxied[0], proxied[1], ("origin", b"https://evil.example")]),
                 &post,
                 false,
+            ),
+            (
+                "远程代理经双栈监听呈现为映射地址",
+                &remote,
+                "[::ffff:10.0.0.2]:50000".parse().unwrap(),
+                headers(&proxied),
+                &get,
+                true,
             ),
             ("远程 peer 不是代理", &remote, loopback, headers(&proxied), &get, false),
             ("远程缺转发协议", &remote, proxy, headers(&[proxied[1]]), &get, false),

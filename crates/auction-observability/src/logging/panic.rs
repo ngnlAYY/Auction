@@ -15,7 +15,7 @@ const TARGET: &str = "auction::panic";
 const REDACTED_PAYLOAD: &str = "<non-static panic payload redacted>";
 static INSTALL: Once = Once::new();
 
-/// panic 事件不附带当前 span；其余 JSON 日志沿用原格式。
+/// panic 事件与去重窗口汇总不附带当前 span；其余 JSON 日志沿用原格式。
 pub(crate) struct PanicSafeJson;
 
 impl<S, N> FormatEvent<S, N> for PanicSafeJson
@@ -30,7 +30,8 @@ where
         event: &Event<'_>,
     ) -> fmt::Result {
         // JSON formatter 会回退到当前 span；仅 parent: None 不能排除上下文字段。
-        let with_spans = event.metadata().target() != TARGET;
+        // 汇总可能在任意请求的 span 内被触发，附带它会把无关请求的动态字段写进汇总。
+        let with_spans = !matches!(event.metadata().target(), TARGET | super::SUMMARY_TARGET);
         let format = tracing_subscriber::fmt::format()
             .json()
             .with_current_span(with_spans)

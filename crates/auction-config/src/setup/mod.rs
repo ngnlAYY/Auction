@@ -342,9 +342,14 @@ impl FirstRunConfig {
         }
         write_toml(directory.join("worker.toml"), &worker, 0o640)?;
 
+        let runtime_directory = directory.join("runtime");
         fs::DirBuilder::new()
             .mode(0o750)
-            .create(directory.join("runtime"))
+            .create(&runtime_directory)
+            .map_err(|_| FirstRunError::Io)?;
+        // mkdir 的权限受 umask 掩码，077 下会落到 0700，服务账号无法读取其中的 runtime 配置；
+        // 与临时根目录和文件一样显式固定契约权限。
+        fs::set_permissions(&runtime_directory, fs::Permissions::from_mode(0o750))
             .map_err(|_| FirstRunError::Io)?;
         let mut runtime =
             template(include_str!("../../../../ops/config/examples/runtime/admin.toml"))?;

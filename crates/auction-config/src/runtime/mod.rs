@@ -242,7 +242,14 @@ impl TomlRuntimeFileStore {
             drop(temporary);
             let latest = fs::symlink_metadata(&stable_path).map_err(io_message)?;
             validate_runtime_file(&latest, Some(owner_uid))?;
-            if latest.dev() != current.dev() || latest.ino() != current.ino() {
+            // 就地改写（如 `cp` 覆盖）沿用同一 inode，须连同长度与改动时间一起比较；不持锁的
+            // 外部写入方仍可能落在本次检查与 rename 之间。
+            if latest.dev() != current.dev()
+                || latest.ino() != current.ino()
+                || latest.len() != current.len()
+                || latest.ctime() != current.ctime()
+                || latest.ctime_nsec() != current.ctime_nsec()
+            {
                 return Err(RuntimeFileStoreError::Io(
                     "runtime 配置文件在替换前发生变化".to_owned(),
                 ));

@@ -66,9 +66,13 @@ impl DatabasePoolConfig {
         role: Role,
         request_timeout_seconds: u64,
     ) -> Result<(), ConfigError> {
+        // 与存储 `ordinary_capacity` 同口径：长期 owner 与 readiness 探针都要在普通配额之外。
+        // Public 出价、Admin 排期与生命周期命令在事务期间另持一条场次队列锁连接，Public 只有 2 个或
+        // Admin 只有 1 个连接时永远取不到事务连接，每次都等到超时失败，因此直接拒绝而不是告警。
         let reserved = match role {
-            Role::Public => 1,
-            Role::Admin => 0,
+            // 实时消费者所有权长期占用 1 个连接。
+            Role::Public => 1 + READINESS_CONNECTION_RESERVE,
+            Role::Admin => READINESS_CONNECTION_RESERVE,
             // 与 `worker_bulk_connection_budget` 同口径：长期预留、关键循环保留与 readiness
             // 探针保留都必须在批量配额之外，否则配额会侵占这些连接。
             Role::Worker => {
@@ -79,7 +83,7 @@ impl DatabasePoolConfig {
         };
         if self.max_connections <= reserved {
             return Err(invalid(
-                "服务池扣除 Public 1、Admin 0、Worker 8 个长期/关键/探针连接后须至少剩 1 个",
+                "服务池扣除 Public 2、Admin 1、Worker 8 个长期/关键/探针连接后须至少剩 1 个",
             ));
         }
         if profiles.mode == DatabaseProfileMode::Legacy
@@ -130,5 +134,25 @@ impl DatabaseProfilesConfig {
             return Err(invalid("连接预算须非零，保留连接合计须小于 max_connections"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Role;
+    use crate::settings::database::DatabasePoolConfig;
+    use crate::settings::database::DatabaseProfilesConfig;
+
+    fn accepts(role: Role, max_connections: u32) -> bool {
+        let pool = DatabasePoolConfig { max_connections, ..DatabasePoolConfig::default() };
+        pool.validate(DatabaseProfilesConfig::default(), role, 30).is_ok()
+    }
+
+    #[test]
+    fn service_pool_must_exceed_owner_and_readiness_reserves() {
+        for (role, reserved) in [(Role::Public, 2), (Role::Admin, 1), (Role::Worker, 8)] {
+            assert!(!accepts(role, reserved), "{role:?}");
+            assert!(accepts(role, reserved + 1), "{role:?}");
+        }
     }
 }
