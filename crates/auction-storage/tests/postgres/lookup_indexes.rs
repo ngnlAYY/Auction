@@ -1,4 +1,5 @@
-//! 迁移 `000160` 的保留期查找索引与 `000166` 的投递未收口索引：结构（首列、部分谓词）与规划器可用性。
+//! 迁移 `000160` 的保留期查找索引、`000166` 的投递未收口索引与 `000178` 的资金分录来源索引：结构
+//! （首列、部分谓词）与规划器可用性。
 //!
 //! 三个 realtime 外键列索引服务演练/清理的 `NOT EXISTS` 与 RESTRICT 检查；两个 `audit_records`
 //! 表达式部分索引服务文件回执判重。EXPLAIN 在小表上必须禁用顺序扫描才稳定，只断言计划出现索引名。
@@ -21,9 +22,12 @@ async fn index_def(pool: &PgPool, name: &str) -> String {
 
 /// 禁用顺序扫描后取 JSON 计划文本；语句与生产同形，仅把参数换成字面量。
 async fn plan_of(pool: &PgPool, statement: &str) -> String {
-    let script = format!(
-        "BEGIN; SET LOCAL enable_seqscan = off; EXPLAIN (FORMAT JSON) {statement}; COMMIT;"
-    );
+    explain(pool, "FORMAT JSON", statement).await
+}
+
+async fn explain(pool: &PgPool, options: &str, statement: &str) -> String {
+    let script =
+        format!("BEGIN; SET LOCAL enable_seqscan = off; EXPLAIN ({options}) {statement}; COMMIT;");
     let rows = sqlx::raw_sql(AssertSqlSafe(script)).fetch_all(pool).await.expect("EXPLAIN");
     rows.iter()
         .find_map(|row| row.try_get::<sqlx::types::Json<Value>, _>(0).ok())
@@ -113,4 +117,19 @@ async fn postgres_delivery_watermark_reads_only_unsettled_deliveries() {
     .await;
     assert!(plan.contains("deliveries_unsettled_idx"), "{plan}");
     assert_eq!(plan.matches("\"Relation Name\":\"deliveries\"").count(), 1, "{plan}");
+}
+
+/// 退回来源唯一性（分录守卫触发器，迁移 153）与寄售实收的新发行合计（迁移 136）都按来源读分录。
+/// PL/pgSQL 以参数执行并可能缓存通用计划，因此用 `GENERIC_PLAN` 证明参数形态也满足部分谓词。
+#[tokio::test]
+async fn postgres_funding_source_lookup_uses_partial_index() {
+    let (_database, store) = support::TestDatabase::owner().await;
+    for statement in [
+        "SELECT 1 FROM public.settlement_funding_entries AS entry WHERE entry.source_id = $1",
+        "SELECT COALESCE(sum(entry.amount), 0) FROM public.settlement_funding_entries AS entry
+         WHERE entry.source_id = $1 AND entry.kind = 'issue'",
+    ] {
+        let plan = explain(store.postgres_pool(), "GENERIC_PLAN, FORMAT JSON", statement).await;
+        assert!(plan.contains("settlement_funding_entries_source_idx"), "{plan}");
+    }
 }

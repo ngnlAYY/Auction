@@ -95,9 +95,12 @@ async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
             .await
             .expect("公开读取")
             .unwrap_or_else(|| panic!("{locale} 应有预置规则"));
-        // 预置文档就是该语言自己的文档（不是英文回退），经措辞更正后为版本 2，正文以一级标题开头。
+        // 预置文档就是该语言自己的文档（不是英文回退），正文以一级标题开头。措辞更正（迁移 169）后为
+        // 版本 2；韩语另由迁移 179 补上漏掉的半句，为版本 3。
         assert_eq!(document.locale, *locale);
-        assert_eq!(document.revision, 2, "locale={locale}");
+        let korean = *locale == "ko";
+        assert_eq!(document.revision, if korean { 3 } else { 2 }, "locale={locale}");
+        assert!(!korean || document.markdown.contains("Slow로 되돌아가지 않아요"), "韩语未补全");
         document.validate().expect("预置文档应通过应用层校验");
         assert!(document.markdown.starts_with("# "), "locale={locale}");
         // 迁移 169 的 replace() 找不到片段时会静默保留原文而版本照升，所以逐语言核对两处更正。
@@ -295,4 +298,27 @@ async fn postgres_preset_rules_wording_is_corrected_only_for_unedited_documents(
         assert!(new.2.contains(cumulative) && new.2.contains(intake_pause), "{}", new.0);
         assert!(!new.2.contains(stale), "{} 仍含 {stale}", new.0);
     }
+}
+
+/// 迁移 179 只补全从未编辑过的韩语预置规则；运营者发布过的韩语文档（正文恰好相同也算）逐字节不变。
+#[tokio::test]
+async fn postgres_korean_preset_rules_are_completed_only_when_unedited() {
+    let database = support::TestDatabase::create_empty().await.expect("创建未迁移测试库");
+    let owner = database.maintenance_store().await.expect("连接测试库 owner");
+    let pool = owner.postgres_pool();
+    postgres_migrate_to(pool, 178).await.expect("迁移到 178");
+    sqlx::query(
+        "UPDATE public.rules_documents SET published_by = 'ops'
+         WHERE kind = 'rules' AND locale = 'ko'",
+    )
+    .run(pool, "改为运营者发布过的韩语规则")
+    .await;
+    let snapshot = "SELECT locale, revision, markdown, published_by FROM public.rules_documents
+                    WHERE kind = 'rules' ORDER BY locale";
+    let before: Vec<(String, i64, String, String)> =
+        sqlx::query_as(snapshot).all(pool, "读取补全前规则").await;
+    postgres_migrate_to(pool, 179).await.expect("迁移 179");
+    let after: Vec<(String, i64, String, String)> =
+        sqlx::query_as(snapshot).all(pool, "读取补全后规则").await;
+    assert_eq!(after, before, "运营者发布过的韩语文档与其余语言都不得改动");
 }
