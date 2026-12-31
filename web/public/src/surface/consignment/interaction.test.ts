@@ -22,6 +22,7 @@ import {
 import {
   controlEvent,
   DOMText,
+  failure,
   fakeFetch,
   LISTING_A,
   LISTING_B,
@@ -465,4 +466,109 @@ test("NoteField 超限/非法时更新计数器错误类，OfferPrice 关联提�
       String(node.attributes.class).includes("public-consignment-note__counter--invalid"),
     ),
   ).not.toBeNull();
+});
+
+test("拒绝结果未知时撤下说明输入框，资格拒绝按当前账号与对方提示", async () => {
+  const { ListingOffersPanel } = await loadOffersPanel();
+  let writes = 0;
+  fakeFetch((request) => {
+    if (isWrite(request)) {
+      writes += 1;
+      return writes === 1
+        ? failure(503, "outcome_unknown")
+        : failure(403, "participant_ineligible");
+    }
+    return response({
+      listing_id: LISTING_A,
+      offers: [
+        {
+          offer_id: OFFER_ID,
+          listing_id: LISTING_A,
+          world_id: "main",
+          external_equipment_id: "42",
+          equipment_name: "Fake Oak Staff",
+          listing_mode: "consigned",
+          listing_price: 101,
+          buyer_user_id: BUYER_ID,
+          buyer_name: "Buyer",
+          seller_user_id: ALICE.user_id,
+          seller_name: "Alice",
+          offered_price: 90,
+          note: null,
+          state: "pending",
+          decision_note: null,
+          cancel_reason: null,
+          contract_id: null,
+          expires_at: TS,
+          created_at: TS,
+          decided_at: null,
+        },
+      ],
+    });
+  });
+  const page = await mountConsignment(
+    `/consignment/listings/${LISTING_A}`,
+    () =>
+      createComponent(ListingOffersPanel, {
+        userId: ALICE.user_id,
+        listingId: LISTING_A,
+        listingPrice: 101,
+        allowOffers: true,
+        canCreateOffer: false,
+        isSeller: true,
+        canUse: () => true,
+        onMutated: () => {},
+      }),
+    true,
+  );
+  await settle();
+  controlEvent(page.button("Reject"), "onClick");
+  controlEvent(
+    page.find((node) => node.tag === "textarea"),
+    "onInput",
+    "价格太低",
+  );
+  controlEvent(page.button("Confirm rejection"), "onClick");
+  await settle();
+  expect(page.find((node) => node.tag === "textarea")).toBeNull();
+  // 状态播报只挂在文案上，重试按钮不在 live region 内。
+  expect(page.find((node) => node.tag === "div" && node.attributes.role === "status")).toBeNull();
+  controlEvent(page.button("Retry"), "onClick");
+  await settle();
+  expect(writes).toBe(2);
+  expect(page.text()).toContain("You or the other party are not eligible for this action.");
+});
+
+test("通知偏好保存后读回新版本前停用表单", async () => {
+  const reread = Promise.withResolvers<Response>();
+  const saved = {
+    global_enabled: false,
+    offers: true,
+    comments: false,
+    sales: false,
+    version: 2,
+  };
+  let written = false;
+  fakeFetch((request) => {
+    if (request.url.pathname !== "/api/v2/me/consignment/notification-preference") {
+      return response({ received: [], sent: [] });
+    }
+    if (request.init?.method === "PUT") {
+      written = true;
+      return response(saved);
+    }
+    return written ? reread.promise : response({ ...saved, offers: false, version: 1 });
+  });
+  const page = await mountPrivate("/consignment/offers");
+  await settle();
+  await settle();
+  const checkbox = () => page.find((node) => node.attributes.id === "mm-notify-offers");
+  controlEvent(checkbox(), "onChange", true);
+  controlEvent(page.form("Save notification settings"), "onSubmit");
+  await settle();
+  expect(checkbox()?.attributes.disabled).toBe(true);
+  expect(page.button("Save notification settings")?.attributes.disabled).toBe(true);
+  reread.resolve(response(saved));
+  await settle();
+  expect(checkbox()?.attributes.disabled).toBe(false);
 });

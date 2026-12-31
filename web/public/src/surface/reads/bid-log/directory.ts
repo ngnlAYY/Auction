@@ -285,7 +285,8 @@ export function useReadRoundDirectory(
     },
     choose(select: HTMLSelectElement) {
       const id = select.value;
-      const exists = currentSnapshot()?.options.some((auction) => auction.id === id) === true;
+      // 与下拉展示同源：新代际目录返回前仍可切换到已展示的场次。
+      const exists = options().some((auction) => auction.id === id);
       // 原生下拉先改变选中项；地址写入成功才提交场次、lot 与页码。
       if (!exists || !commitSelection(id)) {
         select.value = selected()?.id ?? "";

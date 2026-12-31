@@ -81,6 +81,22 @@ describe("Admin 初始化接口", () => {
     });
   });
 
+  test("setup_requests_that_never_left_report_bare_codes", async () => {
+    await withSetupRequests(async () => {
+      const aborted = new AbortController();
+      aborted.abort();
+      expect(await verifyFirstRun("deploy-token", aborted.signal)).toEqual({
+        ok: false,
+        error: "network_error",
+      });
+      // 未发出的保存请求不能报成结果未知。
+      expect(await submitFirstRun("deploy-token", FORM, true, null, aborted.signal)).toEqual({
+        ok: false,
+        error: "network_error",
+      });
+    });
+  });
+
   test("setup_validation_contract_fixture", async () => {
     const errorBody = adminFixtureText("setup-validate-invalid");
     await withSetupRequests(async (fetch) => {

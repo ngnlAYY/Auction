@@ -295,7 +295,10 @@ export function useCountdownDisplay(endsAt: Accessor<string>): Accessor<Countdow
     }
     if (expiredDeadline === targetEnd) {
       // 已到点后文案与 urgent 状态恒定，截止变化前不再读取秒针，避免无效秒级重算。
-      return countdownDisplay(targetEnd, untrack(estimatedNow));
+      const settled = countdownDisplay(targetEnd, untrack(estimatedNow));
+      // 服务端时钟校准可能回退到截止之前：此时恢复按秒重算，不能冻结在未到点的读数上。
+      if (settled.expired) return settled;
+      expiredDeadline = null;
     }
     const currentTick = tick();
     const now = estimatedNow();

@@ -5,6 +5,7 @@ import { createTaskResource, type TaskResource } from "@auction/web-shared/react
 import { createRoot, onCleanup, runWithOwner } from "solid-js";
 
 import { type ConsignmentReadError, fetchConsignmentStatus } from "../../api/consignment-status";
+import { useConsignmentRefresh } from "./refresh";
 
 /** 最近一次能力结果。首读完成前由访问器返回 undefined。 */
 export type ConsignmentCapability =
@@ -29,8 +30,8 @@ let shared: CapabilityOwner | null = null;
 export function useConsignmentCapability(): ConsignmentCapabilityReader {
   // 资源由订阅计数持有，不能随创建它的第一个组件卸载。
   shared ??= runWithOwner(null, () =>
-    createRoot((dispose) => ({
-      resource: createTaskResource(
+    createRoot((dispose) => {
+      const resource = createTaskResource(
         () => null,
         async (_, context): Promise<ConsignmentCapability> => {
           const result = await fetchConsignmentStatus(context.signal);
@@ -39,10 +40,14 @@ export function useConsignmentCapability(): ConsignmentCapabilityReader {
           if (!status.enabled) return { kind: "disabled", status };
           return { kind: status.registration_ready ? "ready" : "read-only", status };
         },
-      ),
-      dispose,
-      readers: 0,
-    })),
+      );
+      // 读取失败时导航里没有入口可供重试：页面可见时定时、以及恢复焦点时重读，读到结果即停。
+      const failed = () => resource()?.kind === "failed";
+      useConsignmentRefresh(failed, () => {
+        if (failed()) resource.restart();
+      });
+      return { resource, dispose, readers: 0 };
+    }),
   );
   const owner = shared;
 

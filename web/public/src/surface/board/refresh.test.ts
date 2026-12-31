@@ -10,7 +10,11 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource, type ResourceState } from "@auction/web-shared/reactive/resource";
 import { ok } from "@auction/web-shared/result";
 import { RouterContext } from "@auction/web-shared/router";
-import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import {
   type Context,
@@ -602,4 +606,34 @@ test("jittered_window_spans_base_to_exclusive_upper_bound：抖动窗口覆盖�
     expect(window).toBeGreaterThanOrEqual(100);
     expect(window).toBeLessThan(upper);
   }
+});
+
+test("关闭期间的场次通知在重新启用后不再补排重读", async () => {
+  let restarts = 0;
+  const enabled = createCell(true);
+  const refresh = createPublicBidRefresh();
+  overrideContext(PublicBidRefreshContext, refresh);
+  const dispose = createRoot((rootDispose) => {
+    useBidRefresh(
+      {
+        state: () => "ready",
+        restart: () => {
+          restarts += 1;
+        },
+      } as unknown as Parameters<typeof useBidRefresh>[0],
+      () => enabled(),
+      () => "auction-1",
+    );
+    return rootDispose;
+  });
+  cleanupAfterTest(dispose);
+  flush();
+  enabled.set(false);
+  flush();
+  refresh.notify("auction-1", [LOT_ID]);
+  flush();
+  enabled.set(true);
+  flush();
+  await Bun.sleep(BID_REFRESH_COALESCE_MILLIS + BID_REFRESH_JITTER_MILLIS + 50);
+  expect(restarts).toBe(0);
 });

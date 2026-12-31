@@ -12,6 +12,8 @@ interface DivProps {
   readonly onKeyDown?: (event: {
     readonly key: string;
     readonly isComposing?: boolean;
+    readonly repeat?: boolean;
+    readonly target?: unknown;
     preventDefault: () => void;
     stopPropagation: () => void;
   }) => void;
@@ -74,6 +76,34 @@ test("组合态（isComposing: true）按 Escape 不关闭弹窗且不拦截输�
   expect(closed).toBe(1);
   expect(prevented).toBe(1);
   expect(stopped).toBe(1);
+});
+
+test("按住 Enter 或空格产生的重复按键不激活弹窗内按钮", () => {
+  class ButtonStub {
+    closest(): ButtonStub {
+      return this;
+    }
+  }
+  stubGlobal("Element", ButtonStub);
+  const root = mountDialog(false, () => {});
+  let prevented = 0;
+  const press = (key: string, repeat: boolean): void => {
+    root.onKeyDown?.({
+      key,
+      repeat,
+      target: new ButtonStub(),
+      preventDefault: () => {
+        prevented += 1;
+      },
+      stopPropagation: () => {},
+    });
+  };
+
+  press("Enter", false);
+  expect(prevented).toBe(0);
+  press("Enter", true);
+  press(" ", true);
+  expect(prevented).toBe(2);
 });
 
 test("busy 为 true 时非组合态 Escape 拦截冒泡但不触发 onClose", () => {

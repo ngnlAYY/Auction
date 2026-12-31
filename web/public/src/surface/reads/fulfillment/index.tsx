@@ -11,7 +11,7 @@
 import { WORLDS } from "@auction/contracts/dto/world";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import type { Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
@@ -129,14 +129,13 @@ export function Fulfillment(): JSX.Element {
         return null;
       }
       const [auctionId, , world, lotId, page, size] = dependencies.request;
-      const result = await fetchFulfillmentPage(
-        auctionId,
-        world,
-        lotId,
-        page,
-        size,
-        context.signal,
-      );
+      let result: Result<FulfillmentRead, string>;
+      try {
+        result = await fetchFulfillmentPage(auctionId, world, lotId, page, size, context.signal);
+      } catch {
+        // 读取抛出时按稳定失败收尾；否则任务停在 stopped，页面会永久显示加载中。
+        result = err("network_error");
+      }
       return context.alive() ? { request: dependencies.request, result } : null;
     },
   );
@@ -172,11 +171,14 @@ export function Fulfillment(): JSX.Element {
     if (worldScope() === null) return { kind: "invalid-filter" };
     if (rounds.invalidAuction()) return { kind: "invalid-auction" };
     const progressResult = currentResult();
-    if (bounds.failed("page") || rounds.failed() || progressResult?.ok === false) {
+    // 场次纠偏写址被拒时同样给出错误与重试，不留空白正文。
+    if (
+      bounds.failed("page") ||
+      rounds.failed() ||
+      rounds.correctionFailed() ||
+      progressResult?.ok === false
+    ) {
       return { kind: "error" };
-    }
-    if (rounds.correctionFailed()) {
-      return { kind: "unselected" };
     }
     if (rounds.empty()) {
       return { kind: "empty-auctions" };

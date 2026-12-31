@@ -76,6 +76,12 @@ test("activity_can_renew_once_then_idle_and_stale_input_cannot_renew：可续期
   expect(activityDelay(timing, 500, 65_000, expiresAt, 0)).toBeNull();
 });
 
+test("input_recorded_during_a_renewal_keeps_its_window：续期在途时的输入仍安排下一次续期", () => {
+  const timing = { sinceMillis: 61_000, intervalMillis: 60_000 };
+  expect(activityDelay(timing, 60_500, 61_000, 900_000, 0)).toBe(60_000);
+  expect(activityDelay(timing, 60_500, 121_020, 900_000, 0)).toBe(0);
+});
+
 test("rate_limited_activity_waits_for_retry_after_and_new_input：限流活动等待重试时间与新输入", () => {
   const timing = { sinceMillis: 1_000, intervalMillis: 5_000 };
   expect(activityDelay(timing, null, 9_000, 90_000, 12_000)).toBeNull();

@@ -53,6 +53,7 @@ export class ElementFixture extends EventTarget {
         this.attributes.get("role") === "dialog" && this.attributes.get("aria-modal") === "true"
       );
     }
+    if (selector === ".ui-dialog") return this.attributes.get("class") === "ui-dialog";
     if (selector === "a[href]") return this.tag === "a" && this.attributes.has("href");
     return (
       selector === "button:not([disabled])" &&

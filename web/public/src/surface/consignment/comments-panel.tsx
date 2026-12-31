@@ -26,7 +26,7 @@ import {
 } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { PendingRetryPanel } from "./pending-view";
-import { consignmentErrorMessage, PrivateReadError } from "./private-page";
+import { interactionErrorMessage, PrivateReadError } from "./private-page";
 import { NoteField } from "./registration-controls";
 
 interface CommentThread {
@@ -187,7 +187,7 @@ export function ListingCommentsPanel(props: {
     >
       <h3>{t("consignment-comments-section")}</h3>
       <Show when={feedback()}>
-        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
+        {(error) => <Notice tone="danger">{interactionErrorMessage(error())}</Notice>}
       </Show>
       <Show when={pending()}>
         {(frozen) => (

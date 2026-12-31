@@ -27,6 +27,7 @@ import {
   type DeliveryCommandSnapshot,
   deliveryListUrl,
   executeDelivery,
+  fetchDeliveries,
   prepareDeliveryCommandOnce,
 } from "./queue";
 
@@ -224,6 +225,28 @@ test("list_url_requests_the_settlement_returns_projection", () => {
   expect(deliveryListUrl("manual_reconcile", filters, 0, 20)).toBe(
     `/api/v1/admin/deliveries?page=1&page_size=20&status=manual_reconcile&reference=${RUST_DELIVERY_ID}&world=isekai&include=settlement_returns`,
   );
+});
+
+test("recipient_filter_limit_counts_characters_not_bytes", async () => {
+  const filters = {
+    recipient: "",
+    reference: "",
+    template: "",
+    category: "",
+    world: "",
+    createdFrom: "",
+    createdTo: "",
+  };
+  await withAdminFetch(async (host, mock) => {
+    const signal = new AbortController().signal;
+    const tooLong = { ...filters, recipient: "字".repeat(257) };
+    expect(await fetchDeliveries(host, "", tooLong, 1, 50, signal)).toEqual(
+      err("invalid_delivery_filter"),
+    );
+    expect(mock.requests).toHaveLength(0);
+    await fetchDeliveries(host, "", { ...filters, recipient: "字".repeat(256) }, 1, 50, signal);
+    expect(mock.requests).toHaveLength(1);
+  });
 });
 
 test("queue_reconcile_checks_target_and_new_fence", async () => {

@@ -84,16 +84,15 @@ export function MobileSortControl(props: {
   readonly sort: string;
   readonly direction: SortDirection;
   readonly onSortChange: (value: [string, SortDirection]) => void;
-  /** 显示未指定列时的顺序。提供标签的列表仅在有选定列时允许切换方向。 */
+  /** 显示未指定列时的顺序。方向键仅在有选定列时可用。 */
   readonly defaultOrderLabel?: string;
 }): JSX.Element {
-  const directionDisabled = createValueMemo(
-    () => props.sort === "" && props.defaultOrderLabel !== undefined,
-  );
+  // 方向只对选定列有意义：未选列时地址栏不保存方向，数据按服务端原始顺序展示。
+  const directionDisabled = createValueMemo(() => props.sort === "");
   const defaultOption = createValueMemo(() => props.defaultOrderLabel ?? t("value-empty"));
   const directionHint = createValueMemo(() => {
     if (directionDisabled()) {
-      return defaultOption();
+      return props.defaultOrderLabel ?? t("admin-sort-inactive-hint");
     }
     return props.direction === "asc"
       ? t("admin-sort-ascending-hint")

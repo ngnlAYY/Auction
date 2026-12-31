@@ -44,11 +44,14 @@ function installFakeDocument() {
   class FakeElement {
     readonly parentElement = null;
     readonly isConnected = true;
+    /** 可见性被检查的次数：处理器每轮轮询检查一次。 */
+    probes = 0;
     constructor(
       readonly id: string,
       private readonly doc: FakeDocument,
     ) {}
     getClientRects() {
+      this.probes += 1;
       return [{}];
     }
     focus() {
@@ -96,4 +99,28 @@ test("用户已把焦点移到别处时不抢焦点", async () => {
   (handler as () => void)();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(doc.activeElement).toBe(other);
+});
+
+test("筛选控件接手焦点后，用户点空白处不再被抢回", async () => {
+  const { doc, target, trigger } = installFakeDocument();
+  let handler: (() => void) | null = null;
+  mountReadPage("/", () => {
+    handler = useClearFiltersWithFocus(["focus-test-target"], () => {
+      doc.activeElement = doc.body;
+    });
+  });
+  if (handler === null) throw new Error("未创建清除处理器");
+  const polled = async (rounds: number) => {
+    while (target.probes < rounds) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  trigger.focus();
+  (handler as () => void)();
+  // 第二轮轮询看到控件已持有焦点。
+  await polled(2);
+  expect(doc.activeElement).toBe(target);
+  // 控件仍在文档中而焦点落到 body：是用户点了空白处，不是区域重新挂载。
+  doc.activeElement = doc.body;
+  await polled(3);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(doc.activeElement).toBe(doc.body);
 });

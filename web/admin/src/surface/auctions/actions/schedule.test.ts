@@ -144,3 +144,12 @@ test("untouched_prefill_keeps_original_utc_precision", () =>
     expect(page.field(`${PREVIEW_ID}-error`).textContent).toBe("请填写此字段。");
     expect(submitted).toHaveLength(1);
   }));
+
+test("restored_prefill_text_reuses_original_utc_precision", () =>
+  withSchedule(async (page, draft, _schedule, submitted) => {
+    const initial = present(draft.peek(), "初始排期草稿").preview.value;
+    await editField(page.field(PREVIEW_ID), "2099-04-01T11:05");
+    await editField(page.field(PREVIEW_ID), initial);
+    await submitForm(page.form());
+    expect(submitted[0]?.[1]).toBe(PREVIEW);
+  }));

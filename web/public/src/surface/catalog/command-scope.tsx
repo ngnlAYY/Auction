@@ -333,12 +333,16 @@ function CatalogCommandDialog(props: {
     if (next === null || next.action === action || pending() !== null || !targetAllowsBid()) {
       return;
     }
+    // 失败回执只属于发出它的页签；成功回执保留，它同时阻止重复提交。
+    if (feedback.peek()?.error != null) feedback.set(null);
     props.dialog.set({ ...next, action });
   };
+  // 有在途或未知命令时以命令类型为准：恢复入口的页签固定为直接出价。
+  const titleKind = () => pending()?.payload.kind ?? input().action;
   const title = () =>
     confirming()
       ? t("bid-confirm-title")
-      : pending() !== null || input().action === "bid"
+      : titleKind() === "bid"
         ? t("bid-dialog-title", { code: input().lotCode })
         : t("proxy-dialog-title", { code: input().lotCode });
   const canBid = () => targetAllowsBid() && input().canBid && commandSession().authenticated;

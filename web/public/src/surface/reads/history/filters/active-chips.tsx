@@ -3,7 +3,7 @@
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { For, flush, Show } from "solid-js";
 
 import type { PriceHistoryQuery } from "../../../../api/model";
 import { worldLabel } from "../../../board/world";
@@ -61,12 +61,37 @@ export function HistoryActiveFilterChips(props: {
   readonly valid: boolean;
   readonly onRemove: (paramKey: string) => void;
   readonly onClearAll: () => void;
+  /** 最后一个标签移除、整条卸载后接手焦点。 */
+  readonly onEmptied: () => void;
 }): JSX.Element {
   const chips = createValueMemo(() => activeHistoryFilterChips(props.query, props.valid));
+  let group: HTMLDivElement | undefined;
+  const removeButtons = (): HTMLButtonElement[] =>
+    Array.from(
+      group?.querySelectorAll<HTMLButtonElement>(".public-history-filter-chip__remove") ?? [],
+    );
+  // 被点的标签连同按钮一起卸载：焦点交给原位置的下一个移除按钮（末位则清空按钮），避免掉回 body。
+  const remove = (paramKey: string, button: HTMLButtonElement): void => {
+    const index = removeButtons().indexOf(button);
+    props.onRemove(paramKey);
+    flush();
+    if (index < 0) return;
+    if (chips().length === 0) {
+      props.onEmptied();
+      return;
+    }
+    const next =
+      removeButtons()[index] ??
+      group?.querySelector<HTMLButtonElement>(".public-history-active-filters__clear");
+    next?.focus();
+  };
   return (
     <Show when={chips().length > 0}>
       {/* biome-ignore lint/a11y/useSemanticElements: 条件标签组按视觉条排布，不适合 fieldset 边框。 */}
       <div
+        ref={(element) => {
+          group = element;
+        }}
         class="public-history-active-filters"
         role="group"
         aria-label={t("history-active-filters-label")}
@@ -82,7 +107,7 @@ export function HistoryActiveFilterChips(props: {
                 class="public-history-filter-chip__remove"
                 aria-label={t("history-filter-remove", { label: chip().label })}
                 title={t("history-filter-remove", { label: chip().label })}
-                onClick={() => props.onRemove(chip().paramKey)}
+                onClick={(event) => remove(chip().paramKey, event.currentTarget)}
               >
                 <span aria-hidden="true">×</span>
               </button>

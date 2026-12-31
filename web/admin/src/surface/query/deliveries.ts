@@ -142,7 +142,8 @@ export function useDeliveriesQueryState(): QueryState<DeliveriesQuery> {
     DELIVERIES_KEYS,
     (pairs) => ({
       status: parseChoice(pairs, "status", DELIVERY_STATUS_VALUES),
-      recipient: parseText(pairs, "recipient", 256),
+      // 收件人上限按字符数定义，与服务端一致，多字节角色名刷新后不能被丢弃。
+      recipient: parseText(pairs, "recipient", 256, (value) => Array.from(value).length),
       reference: parseUuidText(pairs, "reference"),
       template: parseTemplateText(pairs),
       category: parseChoice(pairs, "category", DELIVERY_CATEGORIES),

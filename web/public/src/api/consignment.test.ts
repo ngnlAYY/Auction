@@ -1,6 +1,7 @@
 // 寄售公开状态 GET 的 HTTP 契约、严格解码、结果分类和取消测试。
 
 import { expect, test } from "bun:test";
+import { ConsignmentStatusSchema } from "@auction/contracts/dto/public/consignment/status";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
@@ -12,7 +13,12 @@ import {
   STATUS_PATH,
   status,
 } from "../surface/consignment/read-fixture";
-import { clearConsignmentReadCacheForTests, fetchConsignmentStatus } from "./consignment-status";
+import {
+  CONSIGNMENT_ETAG_CACHE_LIMIT,
+  clearConsignmentReadCacheForTests,
+  fetchConsignmentStatus,
+  readPublicConsignment,
+} from "./consignment-status";
 
 test("公开状态读取匿名、启用目录缓存与 ETag 再验证且成功严格解码", async () => {
   clearConsignmentReadCacheForTests();
@@ -65,6 +71,8 @@ test.each([
   [404, "listing_not_found", "not-found"],
   [400, "invalid_query", "invalid-query"],
   [503, "consignment_unavailable", "unavailable"],
+  [429, "rate_limited", "unavailable"],
+  [429, "read_busy", "unavailable"],
   [404, "invalid_query", "invalid-response"],
   [400, "consignment_disabled", "invalid-response"],
   [500, "listing_not_found", "invalid-response"],
@@ -74,6 +82,30 @@ test.each([
     ok: false,
     error: { kind },
   });
+});
+
+test("ETag 缓存超过上限时淘汰最早写入的条目", async () => {
+  clearConsignmentReadCacheForTests();
+  const transport = fakeFetch(
+    () =>
+      new Response(envelopeText(status(true), "ok", "ok"), {
+        status: 200,
+        headers: { ETag: '"v1"' },
+      }),
+  );
+  cleanupAfterTest(clearConsignmentReadCacheForTests);
+  const read = (index: number) =>
+    readPublicConsignment(
+      `${STATUS_PATH}?case=${index}`,
+      ConsignmentStatusSchema,
+      new AbortController().signal,
+    );
+  for (let index = 0; index <= CONSIGNMENT_ETAG_CACHE_LIMIT; index += 1) await read(index);
+  await read(CONSIGNMENT_ETAG_CACHE_LIMIT);
+  await read(0);
+  const [newest, oldest] = transport.requests.slice(-2);
+  expect(new Headers(newest?.init?.headers).get("If-None-Match")).toBe('"v1"');
+  expect(new Headers(oldest?.init?.headers).get("If-None-Match")).toBeNull();
 });
 
 test.each([

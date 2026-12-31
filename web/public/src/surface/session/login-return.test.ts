@@ -38,6 +38,11 @@ test.each([
   "javascript:alert(1)",
   "/\\example.test/",
   "/me#login-duration",
+  "/login",
+  "/login/",
+  "/foo/../login",
+  "/%2e%2e/login?page=2",
+  "/%6Cogin",
 ])("拒绝不符合现有回跳规则的地址 %s", (target) => {
   const result = resolveRoute(ROUTES, `/login?return_to=${encodeURIComponent(target)}`);
   const returnTo = result.match.kind === "matched" ? (result.match.query.return_to ?? null) : null;

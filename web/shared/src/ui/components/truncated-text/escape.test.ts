@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createRoot, flush } from "solid-js";
+import { topModal } from "../../../platform/a11y/escape";
 import { createCell } from "../../../reactive/cell";
 import { createTaskScope } from "../../../reactive/tasks";
 import { cleanupAfterTest, stubGlobal } from "../../../testing/cleanup-fixture";
@@ -129,11 +130,49 @@ test("悬停提示响应外部焦点的 Escape，浮层有焦点时还给链接"
   expect(hint.popup()).toBeNull();
   expect(page.dom.activeElement).toBe(outside);
   const popup = hint.hover();
+  // 入口不可聚焦时，传送门浮层也不能在 Tab 顺序里多出一个停靠点。
+  expect(popup.attributes.has("tabindex")).toBe(false);
   popup.focus();
   expect(page.dom.escape(popup)).toBe(true);
   expect(hint.popup()).toBeNull();
   expect(page.dom.activeElement).toBe(hint.link);
   expect(page.dom.escape(hint.link)).toBe(false);
+});
+
+test("抽屉经 Portal 排在页面弹窗之后时，顶层模态仍是居中弹窗", () => {
+  const page = mountPage();
+  const overlay = page.element("div");
+  overlay.setAttribute("class", "ui-dialog");
+  const dialog = page.element("div", overlay);
+  const drawer = page.element("div");
+  for (const modal of [dialog, drawer]) {
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+  }
+  expect(topModal(page.dom as unknown as Document) as unknown).toBe(dialog);
+});
+
+test("关闭浮层后不保留拒绝标记，之后的键盘聚焦照常展示", () => {
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const interaction = createTooltipInteraction(
+      {
+        position: createCell<TooltipPosition | null>(null),
+        focused: createCell(false),
+        hovered: createCell(false),
+        popupHovered: createCell(false),
+        popupFocused: createCell(false),
+        pinned: createCell(false),
+        dismissed: createCell(false),
+        closeRevision: createCell(0),
+        portal: createCell<HTMLElement | null>(null),
+      },
+      createTaskScope(),
+      "closed-tooltip",
+    );
+    interaction.close();
+    expect(interaction.dismissed.peek()).toBe(false);
+  });
 });
 
 test("展开的提示跟随同序号锚点，静止和亚像素抖动不写位置", () => {
@@ -227,6 +266,7 @@ test("静止与跨半像素边界的抖动都不写状态，放置方向保持�
       tooltipId: "stationary-tooltip",
       className: "ui-truncated-text__tooltip",
       portal: false,
+      focusable: true,
     });
     const opened = writes;
     const position = interaction.position.peek();
@@ -438,6 +478,7 @@ test("浮层在视口右缘回退，并补偿 contain: layout 祖先造成的包
         tooltipId: "edge-tooltip",
         className: "ui-truncated-text__tooltip",
         portal: false,
+        focusable: true,
       });
       const position = interaction.position.peek();
       interaction.setAnchorTracking(null);

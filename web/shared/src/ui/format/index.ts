@@ -23,7 +23,7 @@ export function formatCreditAmountFull(value: number): string {
   return formatThousands(value);
 }
 
-/** 已持有时间：天、时、分、秒只保留最高两级；负数按零处理。 */
+/** 已持有时间：按天时分、时分、整分钟、秒取最高的一档，更小的单位舍去；负数按零处理。 */
 export function formatHeldDuration(nanoseconds: number): string {
   const clamped = Math.max(0, nanoseconds);
   const seconds = Math.trunc(clamped / 1_000_000_000);

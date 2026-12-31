@@ -122,6 +122,8 @@ export function useOfferDecision(
     hasPending: () => pending() !== null,
     /** 条目动作在发送中或有未决决定时一律停用。 */
     locked: () => busy() || pending() !== null,
+    /** 结果未知、等待原样重送。 */
+    unresolved: () => pending() !== null && !busy(),
     retry: () => {
       const draft = pending.peek();
       if (draft !== null) act(draft.offerId, draft.action);
@@ -203,7 +205,14 @@ export function OfferTail(props: {
             </button>
           </Show>
         </div>
-        <Show when={props.isSeller && props.decision.rejectOpen(props.offer.offer_id)}>
+        {/* 不变量 1：结果未知时重送的是冻结说明，撤下仍可编辑的输入框，避免所见与所发不一致。 */}
+        <Show
+          when={
+            props.isSeller &&
+            props.decision.rejectOpen(props.offer.offer_id) &&
+            !props.decision.unresolved()
+          }
+        >
           <div class="public-consignment-offers__reject-box">
             <NoteField
               id={`${props.noteIdPrefix}-${props.offer.offer_id}`}

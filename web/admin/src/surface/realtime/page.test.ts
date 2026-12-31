@@ -397,3 +397,20 @@ test("a_single_valid_filter_restores_and_queries_without_an_edit", async () => {
     });
   }
 });
+
+test("failure_text_filters_ignore_the_state_filter：状态筛选不阻止文本提交也不清空草稿", async () => {
+  await withRealtime("failure_state=bogus&failure_consumer=initial", async (page) => {
+    const form = byId(page.document, "realtime-failure-filters");
+    const control = byId(page.document, "realtime-failure-consumer");
+    await input(control, "draft");
+    const address = new URLSearchParams(page.address());
+    address.set("failure_state", "completed");
+    await page.restore(address);
+    expect(control.value).toBe("draft");
+    address.set("failure_state", "bogus");
+    await page.restore(address);
+    await submit(form);
+    expect(page.address()).toContainEqual(["failure_consumer", "draft"]);
+    expect(page.address()).toContainEqual(["failure_state", "bogus"]);
+  });
+});

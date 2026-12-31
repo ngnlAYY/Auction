@@ -315,6 +315,8 @@ function RelistSummary(props: {
 function relistMessage(error: ConsignmentPrivateError): string {
   const key = relistErrorKey(error.code);
   if (key !== null) return t(key);
+  // 本地存储失败时命令未发出或记录未能清除，不能按“结果未知”提示。
+  if (error.code === STORAGE_FAILURE.code) return consignmentErrorMessage(error);
   // 结果未知的错误统一提示重送原请求，避免暗示命令已失败。
   if (commandErrorOutcomeUncertain(error)) return t("consignment-pending");
   return consignmentErrorMessage(error);

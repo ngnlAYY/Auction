@@ -259,6 +259,8 @@ export function useBidRefresh<T>(
       if (!current.enabled) {
         // 闭合的代理面板不订阅竞价或资源状态，避免每行随通知执行空刷新。
         consumedGlobal.set(refresh.revision.peek());
+        // 重新启用时资源自身会重读，按场次记录的旧游标不能再补排一次。
+        consumedByAuction.clear();
         return;
       }
       if (auctionId !== undefined && current.auctionId !== null) {

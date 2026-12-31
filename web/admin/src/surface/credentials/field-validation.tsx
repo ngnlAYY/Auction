@@ -130,6 +130,8 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
         const issue = next[field] ?? null;
         if (issue !== null) {
           announced.set(field, issue);
+        } else {
+          announced.delete(field);
         }
       }
     },
@@ -140,6 +142,10 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
         const issue = credentialFieldIssue(field, value);
         if (issue !== previous) {
           errors.update((current) => ({ ...current, [field]: issue }));
+          // 错误消除后同一条再次出现属于新错误，离焦时需要重新播报。
+          if (issue === null) {
+            announced.delete(field);
+          }
           announcer.clearField(credentialFieldId(field));
         }
       }
@@ -149,7 +155,8 @@ export function useCredentialFields(announcer: FieldAnnouncer): CredentialFieldF
         return;
       }
       // 离焦时提示；仍有效的服务端错误保留至输入发生变化。
-      const issue = credentialFieldIssue(field, value);
+      // 值一旦改动 edited 就会重算已展示的错误，本地无错时仍留着的只能是服务端拒绝。
+      const issue = credentialFieldIssue(field, value) ?? errors.peek()[field] ?? null;
       if ((errors.peek()[field] ?? null) !== issue) {
         errors.update((current) => ({ ...current, [field]: issue }));
       }

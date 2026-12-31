@@ -48,6 +48,17 @@ function filledForm(document: TestDocument, username: string) {
   return { actor, secret, form };
 }
 
+test("账号首尾空白在提交前裁剪并回写输入框", async () => {
+  await withLogin(async (document, requests) => {
+    const { actor, form } = filledForm(document, " admin ");
+    form.submit();
+    await settleAuth();
+    expect(actor.value).toBe("admin");
+    expect(requests.post.calls).toBe(1);
+    expect(requests.loginAuthorizations).toEqual([`Basic ${btoa("admin:fixture-password")}`]);
+  });
+});
+
 test("账号只有空格时，从密码框提交会显示本地错误并聚焦账号框", async () => {
   await withLogin(async (document, requests) => {
     const { actor, secret, form } = filledForm(document, " ");

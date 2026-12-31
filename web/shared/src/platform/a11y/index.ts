@@ -8,9 +8,10 @@ import { type Accessor, createEffect, onSettled } from "solid-js";
 import { createValueMemo } from "../../reactive/memo";
 import { createTaskScope } from "../../reactive/tasks";
 import { sleep } from "../timer";
+import { topAriaModal } from "./escape";
 
 const FOCUSABLE_SELECTOR =
-  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
 
 /** SPA 路由真正变化后把键盘焦点移入主内容；首次挂载与同路由数据刷新不抢占用户焦点。 */
 export function useRouteFocus(routeToken: Accessor<string>, targetId: string): void {
@@ -92,34 +93,10 @@ function matches(element: HTMLElement, selector: string): boolean {
   }
 }
 
-/** 居中弹窗（`.ui-dialog` 遮罩内）在层级上高于抽屉与底部面板（--z-dialog 对 --z-drawer）。 */
-function dialogRank(dialog: Element): number {
-  try {
-    return dialog.closest(".ui-dialog") === null ? 0 : 1;
-  } catch {
-    return 0;
-  }
-}
-
-/**
- * 最内层、当前可见的模态对话框：先看层级，再取 DOM 中最靠后者。
- * 抽屉经 Portal 挂在 body 末尾，而页面里的弹窗就地渲染在页面树内，DOM 顺序反映不了谁在上面；
- * 只按顺序判断会让抽屉内再开的弹窗拿不到焦点，Escape 也会落到抽屉上。
- */
+/** 最内层、当前可见的模态对话框；选择器不受支持时按没有弹窗处理。 */
 function topDialog(document: Document): Element | null {
   try {
-    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-    let top: Element | null = null;
-    let topRank = -1;
-    for (let index = 0; index < dialogs.length; index += 1) {
-      const candidate = dialogs.item(index);
-      const rank = dialogRank(candidate);
-      if (rank >= topRank) {
-        top = candidate;
-        topRank = rank;
-      }
-    }
-    return top;
+    return topAriaModal(document);
   } catch {
     return null;
   }

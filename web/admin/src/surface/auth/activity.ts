@@ -9,6 +9,8 @@ export const LOGOUT_BUTTON_CLASS = "admin-shell__logout";
 
 const MAX_RENEWAL_INTERVAL_MS = 60_000;
 const MIN_RENEWAL_INTERVAL_MS = 5_000;
+/** 续期定时器允许的触发迟到；在途输入按窗口上限排期，没有余量会在触发瞬间被判为陈旧。 */
+const TIMER_LATENESS_MS = 1_000;
 
 /** 最近一次登录或续期确定的合并间隔与单调时钟基准。 */
 export interface RenewalTiming {
@@ -37,7 +39,8 @@ export function estimatedExpirationMillis(session: AdminSession): number {
 /**
  * 在截止前安排一次续期。
  * 没有输入时不续期；限流未解除时等到最早重试时间。普通输入必须能在最新活动后
- * 一个合并窗口内到期，避免陈旧输入跨越截止时间触发续期。
+ * 一个合并窗口内到期，避免陈旧输入跨越截止时间触发续期。续期在途时记录的输入早于本次回执
+ * 基准，它的窗口从回执基准起算，不能因回执晚到而丢弃。
  */
 export function activityDelay(
   timing: RenewalTiming | null,
@@ -61,10 +64,11 @@ export function activityDelay(
   // Rust `f64::max` 在任一参数为 NaN 时取另一个；`Math.max` 会把 NaN 传播到截止比较。
   const delay = Math.ceil(f64Max(scheduled - now, 0));
   const dueAt = now + delay;
+  const windowStart = timing === null ? latestInput : f64Max(latestInput, timing.sinceMillis);
   // 限流可能要求等待超过 60 秒。已排队的新输入只要赶得上会话截止就仍可派发。
   if (
     dueAt < expiresAt &&
-    (deferredByRateLimit || dueAt - latestInput <= MAX_RENEWAL_INTERVAL_MS)
+    (deferredByRateLimit || dueAt - windowStart <= MAX_RENEWAL_INTERVAL_MS + TIMER_LATENESS_MS)
   ) {
     return saturatingU32(delay);
   }

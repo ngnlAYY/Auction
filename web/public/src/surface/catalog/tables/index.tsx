@@ -29,6 +29,8 @@ export function CatalogTable(props: {
   readonly activeCategory: string;
   readonly activeEquipmentGroup: string;
   readonly categoryFocusRequest: Cell<boolean>;
+  /** 桌面分类条的待归还焦点按钮 ID。 */
+  readonly desktopCategoryFocus: Cell<string | null>;
   readonly levelFiltered: boolean;
   readonly pageNumber: number;
   readonly onCategoryChange: (category: string) => boolean;
@@ -105,6 +107,7 @@ export function CatalogTable(props: {
         <DesktopCategoryFilter
           active={props.activeCategory}
           counts={counts()}
+          focusRequest={props.desktopCategoryFocus}
           onChange={props.onCategoryChange}
         />
         <MobileCategoryFilter

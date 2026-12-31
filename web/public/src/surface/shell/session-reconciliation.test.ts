@@ -13,7 +13,7 @@ import {
 } from "../../api/session";
 import { setSessionPreference } from "../../api/session-preference";
 import { currentSessionConfirmation } from "./session-authority";
-import { ALICE, BOB, fixture, reject, success } from "./session-fixture";
+import { ALICE, BOB, brokenBody, fixture, reject, success } from "./session-fixture";
 
 const DEADLINE = "2090-01-01T12:01:00Z";
 const FINITE = { ...ALICE, expires_at: DEADLINE, absolute_expires_at: DEADLINE };
@@ -301,4 +301,24 @@ test("在途会话读取失败期间，另一标签页换号通知 cookie_change
   await settle();
   expect(mounted.commandOwner()).toBe(ALICE.user_id);
   expect(mounted.session()).toEqual(ok(ALICE));
+});
+
+test("Cookie 持久期同步返回 401 时立即复核身份", async () => {
+  const mounted = fixture(ALICE);
+  mounted.server.synchronize = () => {
+    mounted.server.identity = null;
+    return reject("authentication_required", 401);
+  };
+  await settle();
+  await settle();
+  expect(mounted.commandOwner.peek()).toBeNull();
+  expect(mounted.session()).toEqual(ok(null));
+});
+
+test("退出收到 409 但正文读取失败时按结果未知记录", async () => {
+  const mounted = fixture(ALICE);
+  await settle();
+  mounted.server.mutate = () => brokenBody(409);
+  expect((await logoutPublic(ALICE.user_id, mounted.signal)).ok).toBe(false);
+  expect(mounted.browser.storage.has("hv.public.session-logout-unknown-revision")).toBe(true);
 });

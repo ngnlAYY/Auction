@@ -229,3 +229,39 @@ test("重复类型的证据条目无键碰撞，且同键条目刷新后响应�
     expect(updatedRows[2]?.textContent).toContain("是");
   });
 });
+
+test("证据翻页读取期间分页按钮保留；失败页可退回上一页", async () => {
+  await withOrderDetail(async (tree, mount) => {
+    let evidenceReads = 0;
+    const secondPage = Promise.withResolvers<Response>();
+    cleanupAfterTest(() => secondPage.resolve(reply(failure(503, "storage_unavailable"))));
+    const firstPage = {
+      items: [{ kind: "cash_use", purpose: "seller", state: "reserved", amount: 500 }],
+      total: 40,
+      page: 1,
+      page_size: 20,
+    };
+    serveRoutes(tree.requests, {
+      [ORDER]: () => reply(success(ORDER_JSON.data)),
+      [EVIDENCE]: () => {
+        evidenceReads += 1;
+        return evidenceReads === 2 ? secondPage.promise : reply(success(firstPage));
+      },
+    });
+    mount();
+    await settle();
+    const next = requireElement(button(tree, "下一页"), "下一页");
+    next.click();
+    await settle();
+    expect(evidenceReads).toBe(2);
+    expect(button(tree, "下一页")).toBe(next);
+
+    secondPage.resolve(reply(failure(503, "storage_unavailable")));
+    await settle();
+    expect(button(tree, "下一页")).toBeNull();
+    requireElement(button(tree, "上一页"), "上一页").click();
+    await settle();
+    expect(evidenceReads).toBe(3);
+    expect(button(tree, "下一页")).not.toBeNull();
+  });
+});

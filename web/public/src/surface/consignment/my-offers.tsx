@@ -19,7 +19,7 @@ import { NotificationPreferencePanel } from "./notification-preference";
 import { type OfferDecision, OfferTail, useOfferDecision } from "./offer-actions";
 import { PendingRetryPanel } from "./pending-view";
 import {
-  consignmentErrorMessage,
+  interactionErrorMessage,
   ownedConsignmentHref,
   PrivateConsignmentPage,
   PrivateReadError,
@@ -58,7 +58,7 @@ function MyOffersView(props: {
   return (
     <>
       <Show when={decision.feedback()}>
-        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
+        {(error) => <Notice tone="danger">{interactionErrorMessage(error())}</Notice>}
       </Show>
       <Show when={decision.statusBanner()}>
         {(message) => <Notice tone="info">{message()}</Notice>}

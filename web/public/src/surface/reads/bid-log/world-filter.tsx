@@ -3,7 +3,7 @@
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show, useContext } from "solid-js";
+import { For, flush, Show, useContext } from "solid-js";
 
 import { WorldTabs, worldOptionLabel } from "../../board/world";
 import type { PublicBoardQuery } from "../../query";
@@ -26,6 +26,7 @@ export function RoundWorldFilter(props: {
     const enabled = worldSwitch.options().filter(({ disabled }) => !disabled);
     return enabled.length === 0 ? [{ value: "all", disabled: false }] : enabled;
   };
+  let toolbar: HTMLDivElement | undefined;
   const recover = (value: string) => {
     if (
       !props.routeStillOnPage() ||
@@ -37,11 +38,26 @@ export function RoundWorldFilter(props: {
     const keys = ["world", "auction", "lot", "page"];
     if (publicQueryPage(props.state) === "BidLog") keys.push("bidlog_page");
     // 范围、场次和分页随同一次地址提交生效；拒写时保持无可读范围。
-    updatePublicQueryPairs(props.state, keys, value === "all" ? [] : [["world", value]], "push");
+    const written = updatePublicQueryPairs(
+      props.state,
+      keys,
+      value === "all" ? [] : [["world", value]],
+      "push",
+    );
+    if (written) {
+      // 恢复按钮组随即卸载，把焦点交给原位置出现的当前世界按钮，避免掉回 body。
+      flush();
+      toolbar?.querySelector<HTMLButtonElement>('button[aria-current="true"]')?.focus();
+    }
   };
   return (
     <>
-      <div class="public-auction-group-toolbar public-world-toolbar">
+      <div
+        class="public-auction-group-toolbar public-world-toolbar"
+        ref={(element) => {
+          toolbar = element;
+        }}
+      >
         <Show when={props.state().invalidWorld} fallback={<WorldTabs />}>
           <nav class="public-auction-filter public-world-filter" aria-label={t("common-world")}>
             <span class="public-auction-filter__label">{t("common-world")}</span>

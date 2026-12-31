@@ -29,7 +29,7 @@ export interface TooltipInteraction extends TooltipInteractionState {
   setAnchorTracking(stop: (() => void) | null): void;
 }
 
-/** 由既有信号创建浮层交互；关闭会清空固定与悬停状态并标记本次拒绝。 */
+/** 由既有信号创建浮层交互；关闭会清空固定与悬停状态。 */
 export function createTooltipInteraction(
   state: TooltipInteractionState,
   tasks: TaskScope,
@@ -46,7 +46,6 @@ export function createTooltipInteraction(
     state.pinned.set(false);
     state.popupHovered.set(false);
     state.popupFocused.set(false);
-    state.dismissed.set(true);
     hideTooltip(state.position, state.portal);
   };
   const dismiss = (previousParent: Element | null = null): boolean => {
@@ -59,7 +58,12 @@ export function createTooltipInteraction(
           (previousParent?.isConnected ? previousParent : null))
         : null;
     close();
-    if (trigger !== null) focusClosestControl(trigger);
+    if (trigger !== null) {
+      // 只抑制本次还焦（focus 事件同步派发）引起的重开；之后的聚焦照常展示。
+      state.dismissed.set(true);
+      focusClosestControl(trigger);
+      state.dismissed.set(false);
+    }
     return true;
   };
   const deferClose = (): void => {

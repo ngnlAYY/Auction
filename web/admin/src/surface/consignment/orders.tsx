@@ -26,7 +26,7 @@ import { SelectFilter } from "../fields";
 import { FilterEmptyState } from "../filter-empty";
 import { PageStates } from "../page-states";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
-import { advanceCommandReload, createCommandReload } from "../pending/sources";
+import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import { parseChoice, parsePage, pushPage, pushText } from "../query/primitives";
 import { useSectionReads } from "../section-reads";
@@ -71,6 +71,8 @@ export function page(): JSX.Element {
     LISTING_MAX_OFFSET,
   );
   const refresh = createCommandReload();
+  // 订单处置命令在本页停留期间了结时重读列表，避免旧订单态被当作尚未处置。
+  usePendingCommands(refresh, (entity) => entity.startsWith("order:"));
   const orders = useAdminPage(
     pagination,
     () => {

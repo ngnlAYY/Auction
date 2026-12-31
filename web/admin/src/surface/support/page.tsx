@@ -146,6 +146,7 @@ export function page(): JSX.Element {
               if (invalidUser.peek() && !playerSupportUserTooLong(rustTrim(value))) {
                 invalidUser.set(false);
               }
+              invalid.set(false);
               userInput.set(value);
             }}
           />
@@ -166,9 +167,12 @@ export function page(): JSX.Element {
             class="ui-input"
             id="support-reference"
             type="text"
-            maxlength="36"
+            // 不设 maxlength：浏览器会在提交时的 trim 之前截断带首尾空白的粘贴值。
             value={referenceInput()}
-            onInput={(event) => referenceInput.set(event.currentTarget.value)}
+            onInput={(event) => {
+              invalid.set(false);
+              referenceInput.set(event.currentTarget.value);
+            }}
           />
         </div>
         <button class="ui-button ui-button--primary" type="submit">

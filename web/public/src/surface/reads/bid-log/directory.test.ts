@@ -1,6 +1,7 @@
 // 出价、履约页面的目录门禁、按需翻页与地址写入失败恢复。
 
 import { expect, jest, onTestFinished, test } from "bun:test";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest, stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { settleTurns } from "@auction/web-shared/testing/settle-fixture";
@@ -16,12 +17,15 @@ import {
   waitFor,
 } from "../../commands/competition-fixture";
 import { mountReadPage } from "../../pagination/browser-fixture";
+import { usePublicQueryState } from "../../query";
 import { success } from "../../shell/session-fixture";
 import { Fulfillment } from "../fulfillment";
 import { LotFilterToolbar } from "../lot-filter";
 import { RoundSelect } from "../round-select";
 import { BidLog } from ".";
+import { useReadRoundDirectory } from "./directory";
 import { mountRoundPage } from "./page-tree-fixture";
+import { createScopeSelection } from "./scope-selection";
 
 type MountedElement = Parameters<NonNullable<Parameters<typeof mountReadPage>[2]>>[0];
 
@@ -175,6 +179,9 @@ test.each(
   choose.click();
   await settleTurns(3);
   expect(error()).toBeNull();
+  // 恢复按钮组已卸载，焦点交给原位置的当前世界按钮。
+  const focused = page.find((node) => node.tag === "button" && node.attributes.focused === true);
+  expect(focused?.attributes["aria-current"]).toBe("true");
   expect(page.location.searchParams.getAll("world")).toEqual(selected === null ? [] : [selected]);
   expect(page.location.search).toContain("keep=%2b%20x");
   expect(directory().map((url) => url.searchParams.get("world"))).toEqual(
@@ -379,7 +386,7 @@ test.each(pages)(
     const error = mounted.elements.find(
       ({ props }) => props.id === input?.props["aria-describedby"],
     );
-    expect(error?.props.role).toBe("status");
+    expect(error?.props.role).toBe("alert");
     expect(
       mounted.elements.some(
         ({ tag, children }) => tag === "bdi" && children.includes('"One\\n12"'),
@@ -545,4 +552,47 @@ test.each(pages)("%s 单场自动替换被拒后结束加载，手动选择可�
   expect(reads.urls.some((url) => url.pathname === `/api/v1/auctions/${LATEST.id}/${api}`)).toBe(
     true,
   );
+});
+
+test.each(pages)("%s 场次自动纠偏写址被拒时给出错误与重试", async (path) => {
+  mockReadRequests([LATEST], undefined, 1);
+  const page = await mountRoundPage(path, path === "/bidlog");
+  page.rejectWrites(true);
+  await settleTurns(3);
+  const retry = () =>
+    page.find((node) => node.tag === "button" && renderedText(node) === t("data-retry"));
+  const button = retry();
+  if (button === null) throw new Error("纠偏失败后没有重试按钮");
+  page.rejectWrites(false);
+  button.click();
+  await settleTurns(3);
+  expect(page.location.searchParams.get("auction")).toBe(LATEST.id);
+});
+
+test("刷新代际的目录返回前，仍可切换到下拉里已展示的场次", async () => {
+  mockReadRequests([LATEST, OLDER], undefined, 2);
+  const generation = createCell(0);
+  const probe: { rounds?: ReturnType<typeof useReadRoundDirectory> } = {};
+  const mounted = mountReadPage("/fulfillment", () => {
+    probe.rounds = useReadRoundDirectory(
+      "fulfillment",
+      createScopeSelection(() => "all"),
+      generation,
+      usePublicQueryState().state,
+      () => true,
+    );
+  });
+  await settleTurns(3);
+  expect(mounted.location.searchParams.get("auction")).toBe(LATEST.id);
+  const pending = Promise.withResolvers<Response>();
+  cleanupAfterTest(() => pending.resolve(directoryPage([LATEST, OLDER], 1, 2)));
+  resetStoreForTest();
+  stubFetch(() => pending.promise);
+  generation.set(1);
+  await settleTurns(1);
+  const select = { value: OLDER.id } as HTMLSelectElement;
+  mounted.run(() => probe.rounds?.choose(select));
+  flush();
+  expect(select.value).toBe(OLDER.id);
+  expect(mounted.location.searchParams.get("auction")).toBe(OLDER.id);
 });

@@ -9,6 +9,9 @@ import { t } from "@auction/web-shared/ui/i18n";
 import { parseCanonicalEquipment } from "../../api/intake";
 import { MAX_START_PRICE } from "../lots/presentation";
 
+/** 后端 `valid_text` 与控制字符一并拒绝的行、段分隔符；不带 `g` 标志，`test` 无状态。 */
+const LINE_SEPARATOR = /[\u2028\u2029]/u;
+
 /** 录入表单各字段的校验结果；null 表示该字段当前无错误。
  * 来源字段（URL 或 JSON）共用一个错误位，随来源类型切换到对应控件。 */
 export interface IntakeFieldErrors {
@@ -126,7 +129,8 @@ function canonicalText(value: unknown, maximum: number): boolean {
     value !== "" &&
     utf8ByteLength(value) <= maximum &&
     value === rustTrim(value) &&
-    !hasControlCharacter(value)
+    !hasControlCharacter(value) &&
+    !LINE_SEPARATOR.test(value)
   );
 }
 
@@ -135,7 +139,8 @@ function canonicalOptionalText(value: unknown, maximum: number): boolean {
     typeof value === "string" &&
     utf8ByteLength(value) <= maximum &&
     value === rustTrim(value) &&
-    !hasControlCharacter(value)
+    !hasControlCharacter(value) &&
+    !LINE_SEPARATOR.test(value)
   );
 }
 

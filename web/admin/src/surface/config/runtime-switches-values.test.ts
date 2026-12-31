@@ -6,7 +6,13 @@ import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/run
 import { valueAt } from "../../api/api-request-fixture";
 import { adminFixtureBody } from "../../api/contract-text-fixture";
 import { prepareExternalAccessPauseOnce } from "../../api/runtime-switches";
-import { formatTimestamp, pauseRefreshMillis, pauseState } from "./runtime-switches-values";
+import {
+  elapsedSnapshotMillis,
+  formatTimestamp,
+  pauseExpiry,
+  pauseRefreshMillis,
+  pauseState,
+} from "./runtime-switches-values";
 
 function snapshot(
   operation: string,
@@ -79,6 +85,26 @@ describe("runtime switch values", () => {
     const until = "2023-11-14T22:13:20.010300Z";
     expect(pauseRefreshMillis(snapshot("set", until, databaseTime))).toBe(11);
     expect(pauseRefreshMillis(snapshot("set", until, until))).toBeNull();
+  });
+
+  test("pause_expiry_counts_whole_seconds_from_the_database_read_time", () => {
+    const readAt = "2026-11-19T00:00:00.900000Z";
+    const text = (hours: number, elapsed: number) => {
+      const expiry = pauseExpiry(hours, readAt, elapsed);
+      return expiry === null ? null : formatTimestamp(expiry, true);
+    };
+    expect(text(2, 0)).toBe("2026-11-19T02:00:00Z");
+    expect(text(2, 90_999)).toBe("2026-11-19T02:01:30Z");
+    expect(pauseExpiry(2, "not-a-time", 0)).toBeNull();
+  });
+
+  test("elapsed_time_covers_system_sleep_and_never_runs_backwards", () => {
+    const since = { monotonic: 1_000, wall: 50_000 };
+    // 睡眠期间单调时钟停走，墙上时钟补足经过的时长。
+    expect(elapsedSnapshotMillis(since, { monotonic: 1_500, wall: 3_650_000 })).toBe(3_600_000);
+    // 墙上时钟被校回过去时只采用单调时钟的增量。
+    expect(elapsedSnapshotMillis(since, { monotonic: 6_000, wall: 10_000 })).toBe(5_000);
+    expect(elapsedSnapshotMillis(since, { monotonic: 1_000, wall: 10_000 })).toBe(0);
   });
 
   test("frozen_pause_expiry_matches_the_server_timestamp_round_trip_vector", () => {

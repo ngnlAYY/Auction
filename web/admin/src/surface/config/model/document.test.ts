@@ -134,6 +134,16 @@ test("clearing_edited_origins_replaces_the_original_blank_entry", () => {
   expect(valueAt(toDocument(current), "security.allowed_origins")).toEqual([]);
 });
 
+test("clearing_any_blank_list_entry_writes_an_empty_list", () => {
+  const source = fixtureDocument();
+  objectAt(source, "security").trusted_proxy_cidrs = [""];
+  let current = form(source);
+  expect(runtimeConfigFormInput(current, "security.trusted_proxy_cidrs")).toBe("");
+  expect(toDocument(current)).toEqual(source);
+  current = setInput(current, "security.trusted_proxy_cidrs", "");
+  expect(valueAt(toDocument(current), "security.trusted_proxy_cidrs")).toEqual([]);
+});
+
 test("listener_mode_round_trip_preserves_the_original_address_on_unrelated_edit", () => {
   const source = fixtureDocument();
   const listener = objectAt(source, "listener");

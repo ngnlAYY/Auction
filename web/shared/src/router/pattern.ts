@@ -88,7 +88,7 @@ function hexDigitValue(byte: number): number {
  * 按 percent_encoding::percent_decode_str(...).decode_utf8().unwrap_or(原文) 的规则解码。
  * 非法百分号序列保持字面量；解码后不是合法 UTF-8 时整段退回原文，不做部分解码。
  */
-function percentDecode(value: string): string {
+export function percentDecode(value: string): string {
   if (!value.includes("%")) {
     return value;
   }

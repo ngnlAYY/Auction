@@ -245,6 +245,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
   // 手机分类面板应用新分类会让目录重新读取并卸载承载工具栏的目录表。请求必须放在始终挂载的
   // 看板层，下一次工具栏挂载后才能把焦点还给分类开关；面板自身随目录表一起不存在。
   const categoryFocusRequest = createCell(false);
+  const desktopCategoryFocus = createCell<string | null>(null);
   const clearFilters = useClearFiltersWithFocus(CATEGORY_FILTER_FOCUS_IDS, () => {
     if (!routeStillOnBoard()) {
       return;
@@ -395,6 +396,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
               activeCategory={activeCategory()}
               activeEquipmentGroup={activeEquipmentGroup()}
               categoryFocusRequest={categoryFocusRequest}
+              desktopCategoryFocus={desktopCategoryFocus}
               levelFiltered={levelFiltered()}
               pageNumber={pageNumber()}
               onCategoryChange={(category) => {
@@ -402,6 +404,8 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
                 const latest = queryStateSignal.peek();
                 if (latest.category === nextCategory && latest.page === 1) {
                   // 目标值已是当前查询：不重复写历史，但对手机面板仍表示无需重试。
+                  // 目录不会重读，桌面分类条也不会重新挂载，撤销它刚登记的还焦请求。
+                  desktopCategoryFocus.set(null);
                   return true;
                 }
                 return updatePublicQueryState(

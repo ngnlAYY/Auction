@@ -46,13 +46,14 @@ export function normalizeGuestName(raw: string): string {
   return rustTrim(raw);
 }
 
-/** 校验规整后的称呼：单行、无控制字符、UTF-8 字节数不超限。 */
+/** 校验规整后的称呼：单行、无控制字符与 U+2028/U+2029、UTF-8 字节数不超限。 */
 export function feedbackGuestNameIssue(
   normalized: string,
   maxBytes: number,
 ): FeedbackGuestNameIssue | null {
   for (const character of normalized) {
-    if (isControlCode(character.codePointAt(0) ?? 0)) {
+    const code = character.codePointAt(0) ?? 0;
+    if (isControlCode(code) || code === 0x2028 || code === 0x2029) {
       return "invalid_chars";
     }
   }

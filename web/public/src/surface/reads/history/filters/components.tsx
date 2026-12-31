@@ -97,7 +97,8 @@ export function PriceHistoryFilters(props: {
           // 等下一字段获得焦点后再读错误，避免打断读屏对新字段的提示。
           announcement = announcementTasks.spawn(async (context) => {
             await sleep(500, context.signal);
-            if (context.alive()) {
+            // 等待期间错误可能已被外部清空（清除筛选、历史回退），不播报已消失的提示。
+            if (context.alive() && filters.errors.peek()[key] !== undefined) {
               announcer.set(`${label()} ${message}`);
             }
           });
@@ -212,6 +213,7 @@ export function PriceHistoryFilters(props: {
             props.onRemoveFilter?.(paramKey);
           }}
           onClearAll={clearAllFilters}
+          onEmptied={() => settingsToggle?.focus()}
         />
       </Show>
       <p class="ui-sr-only" role="status" aria-live="polite">

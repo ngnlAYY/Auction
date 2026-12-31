@@ -52,6 +52,17 @@ interface ConsignmentEtagEntry {
 }
 
 const CONSIGNMENT_ETAG_CACHE = new Map<string, ConsignmentEtagEntry>();
+/** 缓存只用于 304 再验证，淘汰任意条目不影响正确性；超限时丢弃最早写入的条目。 */
+export const CONSIGNMENT_ETAG_CACHE_LIMIT = 64;
+
+function rememberEtag(url: string, entry: ConsignmentEtagEntry): void {
+  CONSIGNMENT_ETAG_CACHE.delete(url);
+  CONSIGNMENT_ETAG_CACHE.set(url, entry);
+  if (CONSIGNMENT_ETAG_CACHE.size > CONSIGNMENT_ETAG_CACHE_LIMIT) {
+    const oldest = CONSIGNMENT_ETAG_CACHE.keys().next();
+    if (!oldest.done) CONSIGNMENT_ETAG_CACHE.delete(oldest.value);
+  }
+}
 
 /** 仅供测试清理模块级 ETag 缓存。 */
 export function clearConsignmentReadCacheForTests(): void {
@@ -85,7 +96,8 @@ export async function readPublicConsignment<T>(
         },
       }),
     (response) => {
-      unavailable = response.status === 503;
+      // 限流与网关错误同属可重试的服务不可用，不记为解码故障。
+      unavailable = [429, 502, 503, 504].includes(response.status);
       if (response.status === 404 || response.status === 410) {
         CONSIGNMENT_ETAG_CACHE.delete(url);
       }
@@ -112,7 +124,7 @@ export async function readPublicConsignment<T>(
       if (decoded.ok && decoded.value.code === "ok") {
         const etag = response.headers.get("ETag");
         if (etag !== null && etag !== "") {
-          CONSIGNMENT_ETAG_CACHE.set(url, { etag, schema, value: decoded.value.data });
+          rememberEtag(url, { etag, schema, value: decoded.value.data });
         } else {
           CONSIGNMENT_ETAG_CACHE.delete(url);
         }

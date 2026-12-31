@@ -7,7 +7,7 @@ import { sleep } from "@auction/web-shared/platform/timer";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import type { TaskScope } from "@auction/web-shared/reactive/tasks";
+import { createTaskScope, type TaskScope } from "@auction/web-shared/reactive/tasks";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
@@ -75,6 +75,8 @@ export function RecordHeader<T>(props: {
   readonly read: RecordRead<T>;
   readonly refresh: Cell<number>;
 }): JSX.Element {
+  // 重读期间刷新按钮会卸载，焦点交还给保留的标题。
+  const focusTasks = createTaskScope();
   return (
     <PageHeader
       title={props.title}
@@ -86,7 +88,10 @@ export function RecordHeader<T>(props: {
           <button
             type="button"
             class="ui-button"
-            onClick={() => advanceCommandReload(props.refresh)}
+            onClick={() => {
+              advanceCommandReload(props.refresh);
+              restoreFocusIfLost(focusTasks, props.headingId);
+            }}
           >
             {t("admin-record-refresh")}
           </button>

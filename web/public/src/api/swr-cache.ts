@@ -162,7 +162,8 @@ export function rememberPublicReadRetryAfter(
   const window = {
     notBefore: Math.min(now + delay, Number.MAX_SAFE_INTEGER),
     status,
-    error: "invalid_response",
+    // 正文尚未解码时按状态给出占位码：读取被取消或正文未读完时它会一直保留到窗口到期。
+    error: status === 429 ? "rate_limited" : "temporarily_unavailable",
   };
   for (const [key, previous] of STORE.retryAfter) {
     if (previous.notBefore <= now) STORE.retryAfter.delete(key);

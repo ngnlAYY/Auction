@@ -50,7 +50,7 @@ function lifetimeFor(reload: Cell<number>): ReloadLifetime {
  * 创建可被未决命令推进的读取世代。
  *
  * 世代随创建它的作用域销毁；运行配置这类由父级创建、子页登记的世代必须在父级
- * 调用本函数（或 {@link trackCommandReload}），否则子页卸载后无法判断世代是否仍存活。
+ * 调用本函数，否则子页卸载后无法判断世代是否仍存活。
  */
 export function createCommandReload(): Cell<number> {
   const reload = createCell(0);
@@ -61,8 +61,7 @@ export function createCommandReload(): Cell<number> {
 /**
  * 在创建读取状态的作用域里登记存活判定。
  *
- * 适用于调用方已经用 `createCell` 建好世代、但无法改用 {@link createCommandReload}
- * 的接线。每次调用生成独立的存活标记并成为当前的创建绑定；之前取得的快照继续使用
+ * 每次调用生成独立的存活标记并成为当前的创建绑定；之前取得的快照继续使用
  * 它自己的标记，不会因为同一世代再次登记而恢复存活。
  */
 function trackCommandReload(reload: Cell<number>): void {
@@ -126,8 +125,8 @@ export function usePendingCommands(
  *
  * Solid 的 hook 不能替调用方包 JSX，
  * 因此返回的所有者须由调用组件用 `<PendingCommandsContext value={owner}>` 包住自己的 JSX。
- * 世代由父级创建、子页登记时，父级应使用 {@link createCommandReload} 或
- * {@link trackCommandReload}，让宿主能判断父级作用域是否仍存活。
+ * 世代由父级创建、子页登记时，父级应使用 {@link createCommandReload}，让宿主能判断父级作用域
+ * 是否仍存活。
  */
 export function usePendingCommandsWithGate(
   reload: Cell<number>,

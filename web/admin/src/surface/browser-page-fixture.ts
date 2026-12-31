@@ -138,8 +138,9 @@ export async function withPage(
       await settle();
     },
   });
-  expect(unexpected).toEqual([]);
+  // 先卸载再核对，卸载阶段发出的请求异常也要计入。
   scope.dispose();
+  expect(unexpected).toEqual([]);
 }
 
 function recordFetch(

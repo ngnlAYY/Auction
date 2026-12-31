@@ -4,7 +4,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createContext, createEffect, Show, useContext } from "solid-js";
+import { createContext, createEffect, onCleanup, Show, untrack, useContext } from "solid-js";
 
 import type { FieldAnnouncer } from "../../field-announcement";
 import { isHot } from "../hot-fields";
@@ -66,6 +66,10 @@ export function NumberInput(props: {
   const errorId = createValueMemo(() => `${id()}-error`);
   const hot = createValueMemo(() => isHot(props.path));
   let inputElement: HTMLInputElement | null = null;
+
+  // 播报任务挂在表单上，不随控件卸载取消；字段移除时撤销它，避免播报已不存在字段的错误。
+  const announcedField = fieldId(untrack(() => props.path));
+  onCleanup(() => announcer.clearField(announcedField));
 
   // 只在 DOM 值与草稿不同时写回，保留数字输入尚未完成的编辑。
   createEffect(

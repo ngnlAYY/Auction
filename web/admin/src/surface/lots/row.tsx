@@ -133,7 +133,6 @@ export function AdminLotRow(props: AdminLotRowProps): JSX.Element {
           <button
             class="ui-button ui-button--sm"
             type="button"
-            disabled={frozen()}
             onClick={() => {
               props.selectedLot.set([lotId(), lotCode()]);
             }}

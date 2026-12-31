@@ -29,6 +29,7 @@ export function CredentialCheckAction(props: CredentialCheckActionProps): JSX.El
   const checked = createCell<AdminCredentialCheck | null>(null);
   const checking = createCell(false);
   const feedback = createCell<AdminActionFeedback | null>(null);
+  const feedbackVersion = createCell<number | null>(null);
   const resultId = () => `credential-check-${props.credential.id}`;
   const visible = () => {
     const result = checked();
@@ -40,7 +41,12 @@ export function CredentialCheckAction(props: CredentialCheckActionProps): JSX.El
   };
   const failed = () => {
     const current = feedback();
-    return current !== null && current.kind !== "success" ? current : null;
+    // 失败提示与结果同样只属于发起检查时的凭据版本。
+    return current !== null &&
+      current.kind !== "success" &&
+      feedbackVersion() === props.credential.state_version
+      ? current
+      : null;
   };
   const describedBy = () => (visible() !== null || failed() !== null ? resultId() : undefined);
   return (
@@ -58,6 +64,7 @@ export function CredentialCheckAction(props: CredentialCheckActionProps): JSX.El
           checked.set(null);
           checking.set(true);
           const credential = props.credential;
+          feedbackVersion.set(credential.state_version);
           runAdminFeedbackAction(
             tasks,
             props.busy,

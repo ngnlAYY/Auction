@@ -88,13 +88,16 @@ export function DetailPriceHistoryDialog(props: {
     }
     return result.value;
   };
+  // 页码越界时本页为空但 total 大于 0：仍交给分页器纠偏，不下“没有记录”的结论。
+  const hasRecords = (value: PublicPriceHistoryListResponse) =>
+    value.rows.length > 0 || (value.total ?? 0) > 0;
   const nonEmptyPage = () => {
     const current = loadedPage();
-    return current !== null && current.rows.length > 0 ? current : null;
+    return current !== null && hasRecords(current) ? current : null;
   };
   const empty = () => {
     const result = snapshot();
-    return result?.ok === true && (result.value === null || result.value.rows.length === 0);
+    return result?.ok === true && (result.value === null || !hasRecords(result.value));
   };
   const failed = () => {
     const result = snapshot();

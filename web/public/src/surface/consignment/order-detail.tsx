@@ -13,15 +13,20 @@ import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
 import { fetchOwnedOrder } from "../../api/consignment-orders";
+import { validConsignmentUuid } from "../../api/consignment-private";
 import { consignmentWorldLabel } from "./filters";
 import { orderAmountRows } from "./order-amounts";
 import { orderKindKey, orderRoleKey, orderStateKey, stageKey } from "./order-labels";
-import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
+import { PrivateConsignmentPage, PrivateNotFound, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 import { createResultResource } from "./result-resource";
 
-/** 路由 `/consignment/orders/:contract_id`：认证的本人订单详情。 */
+/** 路由 `/consignment/orders/:contract_id`：认证的本人订单详情；非规范 UUID 直接按未找到处理。 */
 export function OrderDetail(props: RoutePageProps): JSX.Element {
+  const contractId = () => {
+    const value = props.params.contract_id ?? "";
+    return validConsignmentUuid(value) ? value : null;
+  };
   return (
     <PrivateConsignmentPage
       title={t("consignment-order-detail")}
@@ -29,7 +34,19 @@ export function OrderDetail(props: RoutePageProps): JSX.Element {
       back={{ label: t("consignment-orders"), href: "/consignment/orders" }}
     >
       {(userId, canUse) => (
-        <OrderView userId={userId} contractId={props.params.contract_id ?? ""} canUse={canUse} />
+        <Show
+          when={contractId()}
+          keyed
+          fallback={
+            <PrivateNotFound
+              title={t("consignment-order-not-found")}
+              href="/consignment/orders"
+              label={t("consignment-orders")}
+            />
+          }
+        >
+          {(id) => <OrderView userId={userId} contractId={id} canUse={canUse} />}
+        </Show>
       )}
     </PrivateConsignmentPage>
   );

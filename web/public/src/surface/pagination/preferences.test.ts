@@ -3,7 +3,12 @@
 import { expect, test } from "bun:test";
 import { stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 
-import { parsePublicPageSize, savePublicPageSize, storedPublicPageSize } from "./preferences";
+import {
+  commitScopedPublicPageSize,
+  parsePublicPageSize,
+  savePublicPageSize,
+  storedPublicPageSize,
+} from "./preferences";
 
 test("page size parsing accepts only plain in-range digits", () => {
   const rows: [string, number | null][] = [
@@ -44,4 +49,26 @@ test("page size storage falls back to default and refuses out-of-range writes", 
   expect(store.has("hv.public.movement-page-size")).toBe(false);
   store.set("hv.public.movement-page-size", "201");
   expect(storedPublicPageSize("movement")).toBe(10);
+});
+
+test("独立分页域重复应用当前数量只记偏好，不改地址", () => {
+  const store = new Map<string, string>();
+  stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    },
+  });
+  const written: number[] = [];
+  expect(
+    commitScopedPublicPageSize(
+      50,
+      50,
+      "consignment_page_size",
+      "consignment-catalog",
+      (size) => void written.push(size),
+    ),
+  ).toBe(true);
+  expect(written).toEqual([]);
+  expect(store.get("hv.public.consignment-page-size")).toBe("50");
 });

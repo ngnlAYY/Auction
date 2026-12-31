@@ -6,7 +6,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show, useContext } from "solid-js";
+import { createEffect, Show, untrack, useContext } from "solid-js";
 
 import { parseCreditAmount } from "../../catalog/presentation";
 import { BidFormActions, createSettledFocus, FormError, ProxyMaximumInput } from "../form";
@@ -48,6 +48,22 @@ export function ProxyCreateForm(props: {
   const initialMode = createValueMemo(() => initialProxyMode(props.defaultMode, props.allowSlow));
   // 策略未知时整张表单禁用（见下方 `blocked`），占位选项不会被提交。
   const mode = createCell(initialMode() ?? "fast");
+  // 弹窗打开期间进入终阶段：慢速单选已禁用，选中项退为快速。
+  createEffect(
+    () => props.allowSlow,
+    (allowSlow) => {
+      if (!allowSlow && mode.peek() === "slow") mode.set("fast");
+    },
+  );
+  // 最低上限随价格更新：草稿仍是上一份默认值时重同步，玩家已改写的输入保持原样。
+  let lastDefault = initialProxyAmount(untrack(() => props.initialMinimum));
+  createEffect(
+    () => initialProxyAmount(props.initialMinimum),
+    (next) => {
+      if (maximumAmount.peek() === lastDefault) maximumAmount.set(next);
+      lastDefault = next;
+    },
+  );
   const validation = createCell<string | null>(null);
   // 冻结策略的默认模式未知（只有往期目录拼装的已结算场次）时不提供新建，不替玩家假设模式。
   const biddingOpen = () => props.lotStatus === "live" && initialMode() !== null;
@@ -238,6 +254,7 @@ export function ProxyCreateForm(props: {
           disabled={submitDisabled()}
           describedBy={confirming() ? confirmationId() : undefined}
           onClose={() => props.onClose()}
+          onBack={maximumFocus.focus}
         />
       </form>
     </section>

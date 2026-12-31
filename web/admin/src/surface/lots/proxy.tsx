@@ -11,7 +11,7 @@ import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text"
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import {
   type AdminProxyEvent,
   type AdminProxyEventPage,
@@ -46,6 +46,10 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
     (request, size, signal) => fetchAdminProxyEvents(host, request[0], request[1], size, signal),
   );
   const { view, page: readyPage, error: loadError } = useSectionReads(events, createValueMemo);
+  // 翻页期间保留上一页的表格与分页器，否则焦点会随翻页按钮一起丢失并跳到关闭按钮。
+  const shownPage = createMemo<AdminProxyEventPage | null>(
+    (previous) => readyPage() ?? previous ?? null,
+  );
 
   return (
     // 外壳（遮罩/标题栏/关闭守卫）由共享 Dialog 接管；.admin-auction-proxy 内容网格
@@ -56,32 +60,26 @@ export function AdminProxyHistory(props: AdminProxyHistoryProps): JSX.Element {
       onClose={() => props.selectedLot.set(null)}
     >
       <div class="admin-auction-proxy">
-        <Switch>
-          <Match when={view().kind === "loading"}>
-            <AsyncState kind="loading" title={t("admin-lots-proxy-loading")} />
-          </Match>
-          <Match when={loadError()}>
-            {(error) => (
-              <AsyncState
-                kind="error"
-                title={adminApiErrorMessage(error().code)}
-                retry={{
-                  label: t("common-retry"),
-                  onRetry: () => advanceCommandReload(props.reloadGeneration),
-                }}
-              />
-            )}
-          </Match>
-          <Match when={readyPage()}>
-            {(page) => (
-              <AdminProxyHistoryTable
-                page={page()}
-                pageNumber={pageNumber}
-                pagination={pagination}
-              />
-            )}
-          </Match>
-        </Switch>
+        <Show when={view().kind === "loading"}>
+          <AsyncState kind="loading" title={t("admin-lots-proxy-loading")} />
+        </Show>
+        <Show when={loadError()}>
+          {(error) => (
+            <AsyncState
+              kind="error"
+              title={adminApiErrorMessage(error().code)}
+              retry={{
+                label: t("common-retry"),
+                onRetry: () => advanceCommandReload(props.reloadGeneration),
+              }}
+            />
+          )}
+        </Show>
+        <Show when={loadError() === null ? shownPage() : null}>
+          {(page) => (
+            <AdminProxyHistoryTable page={page()} pageNumber={pageNumber} pagination={pagination} />
+          )}
+        </Show>
         <div class="ui-dialog__actions">
           <button
             class="ui-button"

@@ -48,7 +48,7 @@ export function sentMinuteFromTimestamp(value: string): string | null {
 
 function validSenderName(value: string): string | null {
   const trimmed = rustTrim(value);
-  if (trimmed === "" || utf8ByteLength(trimmed) > 128 || hasControlCharacter(trimmed)) {
+  if (trimmed === "" || utf8ByteLength(trimmed) > 256 || hasControlCharacter(trimmed)) {
     return null;
   }
   return trimmed;
@@ -157,10 +157,11 @@ export function buildEvidence(
   }
   let receipt = "";
   if (draft.collected) {
-    if (utf8ByteLength(draft.receipt) > 2048) {
+    // 长度上限作用于实际提交的修剪后文本，与服务端一致。
+    receipt = rustTrim(draft.receipt);
+    if (utf8ByteLength(receipt) > 2048) {
       return err({ kind: "receipt" });
     }
-    receipt = rustTrim(draft.receipt);
   }
   let equipmentIds: readonly string[] = [];
   if (!draft.collected) {

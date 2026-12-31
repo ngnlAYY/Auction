@@ -329,10 +329,11 @@ function scheduleDraftSetInput(
   value: string,
 ): ScheduleDraft {
   const input = scheduleDraftInput(draft, field);
+  // 改回预填文本即重新采用原始 UTC，保留回拨小时的偏移与秒以下精度。
   const next: ScheduleInput = {
     original: input.original,
     value,
-    edited: input.edited || input.value !== value,
+    edited: value !== scheduleInputNew(input.original).value,
   };
   return scheduleDraftReplaceInput(draft, field, next);
 }

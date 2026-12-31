@@ -109,6 +109,13 @@ export function CategoryFilter(props: {
   const open = createCell(false);
   const draft = createCell(untrack(() => props.active));
   const selected = () => catalogCategoryKeys(draft());
+  // 面板打开期间已应用分类可能被后退导航或清除筛选改变；草稿随之恢复，关闭时不写回旧勾选。
+  createEffect(
+    () => props.active,
+    (active) => {
+      draft.set(active);
+    },
+  );
   // 有改动的关闭会让目录表随重读卸载，旧开关也随之消失。重新挂载后只在焦点仍停在文档起点时
   // 归还，用户已经主动移到其他控件时放弃并清除请求，避免抢焦点。
   onSettled(() => {

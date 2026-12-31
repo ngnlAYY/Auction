@@ -48,6 +48,9 @@ export function NotificationPreferencePanel(props: {
   const pending = createCell<PendingPrefSave | null>(null);
   const tasks = createTaskScope();
 
+  // 保存成功或版本冲突后旧快照作废：读回新版本前不接受改动，避免被回填覆盖或带旧版本提交。
+  const stale = () => syncedVersion() === null;
+
   const current = () => {
     const res = read();
     return res?.ok ? res.value : null;
@@ -71,6 +74,7 @@ export function NotificationPreferencePanel(props: {
     const loaded = current();
     if (!props.canUse() || loaded === null || busy.peek() || !tasks.alive()) return;
     let frozen = pending.peek();
+    if (frozen === null && syncedVersion.peek() === null) return;
     const replay = frozen !== null;
     if (frozen === null) {
       frozen = {
@@ -144,7 +148,13 @@ export function NotificationPreferencePanel(props: {
                 )}
               </p>
               <Show when={feedback()}>
-                {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
+                {(error) => (
+                  <Notice tone="danger">
+                    {error().code === "version_conflict"
+                      ? t("consignment-notify-version-conflict")
+                      : consignmentErrorMessage(error())}
+                  </Notice>
+                )}
               </Show>
               <Show when={savedNotice()}>
                 <Notice tone="info">{t("consignment-mm-notify-saved")}</Notice>
@@ -169,7 +179,7 @@ export function NotificationPreferencePanel(props: {
                     id="mm-notify-offers"
                     type="checkbox"
                     checked={offers()}
-                    disabled={busy() || pending() !== null}
+                    disabled={busy() || pending() !== null || stale()}
                     onChange={(event) => offers.set(event.currentTarget.checked)}
                   />
                   <span>{t("consignment-mm-notify-offers")}</span>
@@ -179,7 +189,7 @@ export function NotificationPreferencePanel(props: {
                     id="mm-notify-comments"
                     type="checkbox"
                     checked={comments()}
-                    disabled={busy() || pending() !== null}
+                    disabled={busy() || pending() !== null || stale()}
                     onChange={(event) => comments.set(event.currentTarget.checked)}
                   />
                   <span>{t("consignment-mm-notify-comments")}</span>
@@ -189,7 +199,7 @@ export function NotificationPreferencePanel(props: {
                     id="mm-notify-sales"
                     type="checkbox"
                     checked={sales()}
-                    disabled={busy() || pending() !== null}
+                    disabled={busy() || pending() !== null || stale()}
                     onChange={(event) => sales.set(event.currentTarget.checked)}
                   />
                   <span>{t("consignment-mm-notify-sales")}</span>
@@ -197,7 +207,7 @@ export function NotificationPreferencePanel(props: {
                 <button
                   class="ui-button ui-button--primary"
                   type="submit"
-                  disabled={busy() || !props.canUse() || pending() !== null}
+                  disabled={busy() || !props.canUse() || pending() !== null || stale()}
                 >
                   {t("consignment-mm-notify-save")}
                 </button>

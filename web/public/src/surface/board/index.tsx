@@ -183,7 +183,8 @@ export function mountAuctionBoard(
     if (auction.id !== requested || world === null) {
       return { kind: "loaded", result: err("invalid_response") };
     }
-    if (queryStateSignal().world !== world) {
+    // 看板地址缺省 world 即主世界；比较有效世界，避免改写合法链接。
+    if ((queryStateSignal().world ?? "main") !== world) {
       return { kind: "correct-world", correction: { auctionId: requested, world } };
     }
     // 写入成功后还要等外壳读到同一地址，顶栏、订阅和目录才可发布该场次。

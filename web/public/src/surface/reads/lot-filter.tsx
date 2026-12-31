@@ -54,7 +54,8 @@ export function LotFilterToolbar(props: {
         </button>
       </Show>
       <Show when={props.lot.draftError() !== null}>
-        <p id={props.errorId} class={props.errorClass} role="status" aria-live="polite">
+        {/* 节点连同文字一起插入时 polite 区域常不播报；错误只在离开输入框后出现，用 alert 不会打断输入。 */}
+        <p id={props.errorId} class={props.errorClass} role="alert">
           {props.lot.draftError() === "duplicate"
             ? t("filter-error-duplicate")
             : props.invalidLabel}

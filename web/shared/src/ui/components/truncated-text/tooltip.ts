@@ -74,17 +74,7 @@ export function showTooltip(
     tooltipViewportBounds(),
     blockOrigin(containingBlock),
   );
-  if (
-    request.portal &&
-    !renderPortalTooltip(
-      interaction.portal,
-      element,
-      request.value,
-      request.tooltipId,
-      request.className,
-      position,
-    )
-  ) {
+  if (request.portal && !renderPortalTooltip(interaction.portal, element, request, position)) {
     return;
   }
   interaction.position.set(position);
@@ -330,9 +320,7 @@ export function removeTooltip(portalElement: MutableState<HTMLElement | null>): 
 function renderPortalTooltip(
   portalElement: MutableState<HTMLElement | null>,
   trigger: Element,
-  value: string,
-  tooltipId: string,
-  tooltipClassName: string,
+  request: TooltipRequest,
   position: TooltipPosition,
 ): boolean {
   if (typeof document === "undefined") {
@@ -366,11 +354,16 @@ function renderPortalTooltip(
       return false;
     }
   }
-  tooltip.setAttribute("id", tooltipId);
-  tooltip.setAttribute("class", tooltipClassName);
+  tooltip.setAttribute("id", request.tooltipId);
+  tooltip.setAttribute("class", request.className);
   tooltip.setAttribute("role", "tooltip");
-  tooltip.setAttribute("tabindex", "0");
-  tooltip.textContent = value;
+  if (request.focusable) {
+    tooltip.setAttribute("tabindex", "0");
+  } else if (existing !== null) {
+    // 新建节点本就没有 tabindex，只需撤掉复用节点上可能遗留的。
+    tooltip.removeAttribute("tabindex");
+  }
+  tooltip.textContent = request.value;
   positionPortal(tooltip, position);
   portalElement.set(tooltip);
   return true;

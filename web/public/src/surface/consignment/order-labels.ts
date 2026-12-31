@@ -70,7 +70,7 @@ const PURCHASE_ERROR_KEYS = {
   season_closed: "consignment-season-closed",
   self_purchase: "consignment-purchase-self",
   bot_party: "consignment-deposit-bot-party",
-  participant_ineligible: "consignment-deposit-participant-ineligible",
+  participant_ineligible: "consignment-interaction-participant-ineligible",
   funding_unavailable: "consignment-purchase-funding-unavailable",
   consignment_disabled: "consignment-disabled",
   stale_version: "consignment-stale-version",

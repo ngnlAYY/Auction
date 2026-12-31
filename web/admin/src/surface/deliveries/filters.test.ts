@@ -60,6 +60,35 @@ test("invalid_delivery_time_blocks_submit_and_unedited_prefill_keeps_precision",
   );
 });
 
+test("clearing_the_last_advanced_field_keeps_the_panel_open", async () => {
+  const { DeliveryFilters } = await DELIVERY_RENDER.filters();
+  await withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {
+    mount(() =>
+      createComponent(DeliveryFilters, {
+        status: "",
+        recipient: "",
+        reference: "",
+        template: "",
+        category: "",
+        world: "",
+        createdFrom: "",
+        createdTo: "",
+        onStatusChange: () => {},
+        onFiltersChange: () => {},
+      }),
+    );
+    await settle();
+    const details = dom.need((node) => node.tag === "details");
+    const template = dom.byId("delivery-template");
+    template.input("won");
+    await settle();
+    expect(details.hasAttribute("open")).toBe(true);
+    template.input("");
+    await settle();
+    expect(details.hasAttribute("open")).toBe(true);
+  });
+});
+
 test("category_and_world_selects_use_their_own_all_option_labels", async () => {
   const { DeliveryFilters } = await DELIVERY_RENDER.filters();
   await withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {

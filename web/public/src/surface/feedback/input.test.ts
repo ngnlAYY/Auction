@@ -30,5 +30,7 @@ test("feedback_guest_name_issue_checks_line_and_bytes：称呼单行且按 UTF-8
   expect(feedbackGuestNameIssue("", 64)).toBeNull();
   expect(feedbackGuestNameIssue("玩家甲", 64)).toBeNull();
   expect(feedbackGuestNameIssue("a\nb", 64)).toBe("invalid_chars");
+  expect(feedbackGuestNameIssue("a\u2028b", 64)).toBe("invalid_chars");
+  expect(feedbackGuestNameIssue("a\u2029b", 64)).toBe("invalid_chars");
   expect(feedbackGuestNameIssue("玩家甲", 8)).toBe("too_long");
 });

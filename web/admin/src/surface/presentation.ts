@@ -158,11 +158,12 @@ export function adminApiErrorMessage(code: string): string {
     case "reconciliation_required":
     case "outcome_unknown":
       return t("admin-error-reconciliation-required");
-    // 这三个业务码带冲突语义但不命中基础层的 `*_conflict` / `stale_*` 模式
-    // （`invalid_lifecycle` 反而命中基础层 `invalid_*`），必须留在业务分支。
+    // 这些业务码带冲突语义但不命中基础层的 `*_conflict` / `stale_*` 模式
+    // （`invalid_lifecycle`、`invalid_lot_state` 反而命中基础层 `invalid_*`），必须留在业务分支。
     case "recovery_not_confirmable":
     case "recovery_evidence_unresolved":
     case "invalid_lifecycle":
+    case "invalid_lot_state":
       return t("admin-error-conflict");
     default:
       break;

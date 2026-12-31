@@ -92,11 +92,13 @@ export function page(kind: AdminDocumentKind): JSX.Element {
       }
       const base = baseline.peek();
       const candidate = draft.peek();
+      // 草稿与权威正文一致时没有可保护的修改（例如离开页面后本次发布才成功），按新版本重建基线。
       const hasEdits =
         base !== null &&
         rulesBaselineMatchesLocale(base, requestedLocale) &&
         candidate !== null &&
-        !rulesBaselineMatchesCandidate(base, candidate);
+        !rulesBaselineMatchesCandidate(base, candidate) &&
+        !rulesBaselineMatchesCandidate(rulesBaselineFromDocument(document), candidate);
       if (hasEdits) {
         if (base === null || !rulesBaselineMatchesDocument(base, document)) {
           checkedCandidate.set(null);

@@ -120,7 +120,9 @@ export async function setLotWatch(
   }
   const status = response.value.status;
   if (!isResponseOk(response.value.status)) {
-    return err(failure(decodeErrorCode(response.value), status, userId));
+    const code = decodeErrorCode(response.value);
+    // 旧代响应仍如实结束本命令，但不能发布会话失败证据清掉新会话。
+    return err(publish.current() ? failure(code, status, userId) : { code, status });
   }
   const result = decodeIdentitySuccess(
     response.value,
@@ -150,7 +152,9 @@ export async function setLotWatch(
   // 身份/会话已变化的迟到成功不能交付给当前页面；与 Rust `set_lot_watch` 一样复核并发起重读。
   if (publish({ kind: "user", userId: result.value.user_id }) === null) {
     requestPublicSessionCheck("cookie_changed");
-    return err({ code: "session_changed", status });
+    // 服务端已提交，只是不能交付给当前界面：按结果未定返回（status 0），调用方以同一
+    // command_id 重放取得幂等回执，不能当作明确失败后换新命令。
+    return err({ code: "session_changed", status: 0 });
   }
   return result;
 }

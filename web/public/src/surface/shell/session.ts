@@ -258,14 +258,10 @@ export function routeFocusToken(route: RouteMatch): string {
   if (route.kind === "not-found") {
     return JSON.stringify(["NotFound", route.segments]);
   }
-  switch (route.name) {
-    case "LotDetail":
-      return JSON.stringify([route.name, route.params.lot_code ?? ""]);
-    case "Login":
-      return JSON.stringify([route.name, route.query.return_to ?? null]);
-    default:
-      return route.name;
+  if (route.name === "Login") {
+    return JSON.stringify([route.name, route.query.return_to ?? null]);
   }
+  return JSON.stringify([route.name, route.params]);
 }
 
 /** 依据上次确认的有效截止区分自然到期。 */

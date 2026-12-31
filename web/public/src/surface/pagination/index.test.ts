@@ -240,6 +240,36 @@ test("分页器的跳页被拒后恢复输入，冻结旧页长成功但提交�
   expect(mounted.storage.get("hv.public.page-size")).toBe("50");
 });
 
+test("重复应用当前页长不回到第一页，也不写地址", () => {
+  const mounted = mountReadPage(
+    "/auctions?page=3&page_size=50",
+    () => {
+      const query = usePublicQueryState().state;
+      PublicPager({
+        page: query().page,
+        pageSize: query().pageSize,
+        total: 500,
+        label: "分页",
+        onPageChange: (nextPage) => updatePublicPage(query, nextPage, "push"),
+        onPageSizeChange: (size) => updatePublicPageSize(query, size),
+      });
+    },
+    ({ tag, props }) => {
+      if (typeof tag === "function" && (tag === Pager || tag === PageSizePicker)) {
+        Reflect.apply(tag, undefined, [props]);
+      }
+    },
+  );
+  const submit = mounted.elements.find(
+    ({ tag, props }) => tag === "form" && props.class === "ui-pager__custom",
+  )?.props.onSubmit;
+  if (typeof submit !== "function") throw new Error("未挂载自定义数量表单");
+  submit({ preventDefault() {} });
+  flush();
+  expect(mounted.writes).toHaveLength(0);
+  expect(mounted.location.searchParams.get("page")).toBe("3");
+});
+
 test.each([2, 120])("总数已缩减或随后缩减时，拒绝纠偏保留第 3 页（初始总数 %i）", (total) => {
   const count = createCell(total);
   const attempted: number[] = [];

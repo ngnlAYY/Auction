@@ -56,7 +56,8 @@ test("代理上限非法或低于最低价时就地提示；确认态的返回�
   dispatch(form, "Submit");
   expect(maximum()).toBeNull();
   dispatch(button("proxy-confirm-back"), "Click");
-  expect(maximum()).not.toBeNull();
+  // 退回后焦点回到重新挂载的上限输入框；留在原按钮上时再按一次回车会关闭弹窗。
+  expect(maximum()?.attributes.focused).toBe(true);
   dispatch(form, "Submit");
   dispatch(
     page.need((element) => hasClass(element, "ui-dialog__close")),

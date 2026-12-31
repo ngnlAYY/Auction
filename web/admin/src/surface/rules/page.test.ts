@@ -102,6 +102,10 @@ async function checkPublicationRead(kind: AdminDocumentKind, remount: boolean): 
       await settle();
       if (remount) {
         expect(reads).toBe(3);
+        // 离开期间完成的发布不能让同内容草稿停在版本冲突。
+        expect(texts()).not.toContain(
+          "已保存的文档已变化，当前草稿已保留但不能校验或发布。请先处理未决操作，复制需要的内容，再重新加载最新文档。",
+        );
       } else {
         expect(texts()).not.toContain(publish);
         expect(texts()).toContain("所需服务暂时不可用。请稍后再试。");

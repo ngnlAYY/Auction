@@ -286,8 +286,9 @@ test("选项缺少当前值时显示首项，新增或换序后仍按草稿选�
 test("选择 6 小时后打开确认并返回，重挂的暂停时长仍显示 6 小时", async () => {
   const snapshot = readProjection("runtime-switches");
   // 使用已过期的暂停投影，卡片应允许重新选择暂停时长。
-  snapshot.data.database_time = "2025-11-15T11:00:00Z";
-  const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-20T00:00:00Z"));
+  snapshot.data.database_time = "2026-11-20T00:00:00Z";
+  // 浏览器时钟故意偏差：冻结期限须以数据库读取时刻为基准。
+  const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2020-01-01T00:00:00Z"));
   scope.defer(() => clock.mockRestore());
   const { root, requests } = mountAdmin(
     () => createComponent(RuntimeSwitchCard, {}),

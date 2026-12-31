@@ -27,6 +27,7 @@ import {
   listingStateKey,
   listingViewKey,
   listingWriteErrorKey,
+  relistErrorKey,
 } from "./labels";
 
 const I18N_ROOT = new URL("../../../i18n/", import.meta.url);
@@ -224,3 +225,8 @@ for (const [notice, expectedText] of Object.entries(NOTICE_TEXT)) {
     }
   });
 }
+
+test("重列时装备被其他订单占用与代管未证明分别提示", () => {
+  expect(relistErrorKey("equipment_committed")).toBe("consignment-equipment-committed");
+  expect(relistErrorKey("custody_unproven")).toBe("consignment-relist-custody");
+});

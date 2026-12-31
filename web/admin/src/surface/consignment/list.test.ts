@@ -9,16 +9,19 @@ import { requireElement, withAdminTree } from "../settlement/settlement-tree-fix
 import { settle } from "../solid-dom-fixture";
 import {
   adminListing,
+  button,
   CONSIGNED_QUOTE,
   DETAIL_PAGE,
   delistedListing,
   heldListing,
   LISTING_ID,
   LISTINGS,
+  reply,
   SELLER_ID,
   SNAPSHOT,
   success,
 } from "./consignment-fixture";
+import { serveRoutes } from "./consignment-page-fixture";
 
 function loadList() {
   return loadRenderModule<typeof import("./list")>(`${import.meta.dir}/list.tsx`, "page");
@@ -338,5 +341,45 @@ test("列表与订单筛选后无结果：给出“清除条件”动作并清�
     expect(tree.fake.location.searchParams.has("order_world")).toBe(false);
     expect(titles(tree)).toEqual(["暂无寄售订单。"]);
     expect(action(tree)).toBeNull();
+  });
+});
+
+test("订单处置命令了结后，仍停留的订单列表重读", async () => {
+  const { OrdersWithCommandFixture } = await loadRenderModule<typeof import("./orders-fixture")>(
+    `${import.meta.dir}/orders-fixture.tsx`,
+    "OrdersWithCommandFixture",
+  );
+  await withAdminTree("/consignment/orders?page_size=20", async (tree) => {
+    let reads = 0;
+    serveRoutes(tree.requests, {
+      "/api/v2/admin/consignment/orders": () => {
+        reads += 1;
+        return reply(success({ items: [], total: 0, page: 1, page_size: 20 }));
+      },
+    });
+    tree.mount(OrdersWithCommandFixture);
+    await settle();
+    expect(reads).toBe(1);
+    requireElement(button(tree, "了结订单命令"), "了结订单命令").click();
+    await settle();
+    expect(reads).toBe(2);
+  });
+});
+
+test("只键入未应用的卖家草稿不算生效筛选", async () => {
+  const { page } = await loadList();
+  await withAdminTree("/consignment?page_size=20", async (tree) => {
+    tree.requests.installFetch([success({ items: [], total: 0, page: 1, page_size: 20 })]);
+    tree.mount(page);
+    await settle();
+    requireElement(
+      tree.find((node) => node.id === "consignment-seller-id"),
+      "卖家输入",
+    ).input(SELLER_ID);
+    await settle();
+    expect(tree.find((node) => node.textContent === "暂无寄售挂单。")).not.toBeNull();
+    expect(
+      tree.find((node) => node.tag === "button" && node.textContent === "清除条件"),
+    ).toBeNull();
   });
 });

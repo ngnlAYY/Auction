@@ -47,16 +47,27 @@ export function parseChoice(
 }
 
 /**
- * 解析自由文本筛选：trim、长度上限（与对应输入框 maxlength 对齐）、剔除控制字符；
- * 不满足任一条件视为未设置。
+ * 解析自由文本筛选：trim、长度上限（与对应端点的上限同一计数单位，默认按 UTF-8 字节）、
+ * 剔除控制字符；不满足任一条件视为未设置。
  */
-export function parseText(pairs: readonly QueryPair[], key: string, maximum: number): string {
+export function parseText(
+  pairs: readonly QueryPair[],
+  key: string,
+  maximum: number,
+  length: (value: string) => number = utf8ByteLength,
+): string {
   const raw = pairValue(pairs, key);
   if (raw === null) {
     return "";
   }
   const value = rustTrim(raw);
-  if (value === "" || utf8ByteLength(value) > maximum || hasControlCharacter(value)) {
+  // 服务端文本规则同时拒绝行分隔符，它们不属于控制字符类别。
+  if (
+    value === "" ||
+    length(value) > maximum ||
+    hasControlCharacter(value) ||
+    /[\u2028\u2029]/u.test(value)
+  ) {
     return "";
   }
   return value;

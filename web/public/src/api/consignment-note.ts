@@ -12,15 +12,17 @@ export const CONSIGNMENT_GUEST_NAME_MAX_BYTES = 128;
 const C1_CODE_CHAR_PATTERN = /^[0-9A-Za-z_-]$/u;
 
 function containsReservationToken(value: string): boolean {
-  let start = value.indexOf("C1-");
+  // 与 Rust 和数据库 CHECK 同口径：不区分大小写，前缀后至少 20 个码字符。
+  const lowered = value.toLowerCase();
+  let start = lowered.indexOf("c1-");
   while (start !== -1) {
-    const rest = value.slice(start + 3);
+    const rest = lowered.slice(start + 3);
     let length = 0;
     while (length < rest.length && C1_CODE_CHAR_PATTERN.test(rest[length] ?? "")) {
       length += 1;
     }
-    if (length >= 43) return true;
-    start = value.indexOf("C1-", start + 3);
+    if (length >= 20) return true;
+    start = lowered.indexOf("c1-", start + 3);
   }
   return false;
 }
@@ -44,7 +46,7 @@ function validateSafeText(
       return { ok: false };
     }
   }
-  if (/\/equip[/?]|key=/iu.test(trimmed) || /:\/\//u.test(trimmed)) {
+  if (/\/equip[/?]|key=/iu.test(trimmed)) {
     return { ok: false };
   }
   if (containsReservationToken(trimmed)) return { ok: false };

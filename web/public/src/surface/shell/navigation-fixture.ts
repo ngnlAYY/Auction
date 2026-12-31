@@ -146,6 +146,19 @@ export class DomElement extends TestElement {
   getBoundingClientRect() {
     return { top: 100, bottom: 120, left: 20 };
   }
+
+  /** 只识别 `标签[属性="值"]`；其他选择器按没有匹配处理。 */
+  querySelector(selector: string): DomElement | null {
+    const pattern = /^([a-z]+)\[([a-z-]+)="([^"]*)"\]$/u;
+    const [, tag, attribute = "", value] = pattern.exec(selector) ?? [];
+    if (tag === undefined) return null;
+    const node = findElement(
+      this,
+      (element) =>
+        element !== this && element.tag === tag && element.attributes[attribute] === value,
+    );
+    return node instanceof DomElement ? node : null;
+  }
 }
 
 export function ref(read: () => unknown, element: DomElement): void {

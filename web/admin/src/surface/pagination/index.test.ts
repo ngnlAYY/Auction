@@ -179,3 +179,26 @@ test("size_reset_uses_the_latest_callback_and_defaults_to_first_page：数量重
     ]);
   });
 });
+
+test("reapplying_the_current_size_keeps_the_page：重复应用当前数量不回到第一页", async () => {
+  await withPagerFixture("/admin/lots?page_size=50", async ({ fake, elements, mount }) => {
+    const { AdminPager, useAdminPagination } = await import(".");
+    const calls: number[] = [];
+    mount(() => {
+      const pagination = useAdminPagination("lots", ["page_size"], 100, 100_000);
+      AdminPager({
+        pagination,
+        page: 3,
+        pageSize: 50,
+        total: 500,
+        label: "lots",
+        onPageChange: (page) => calls.push(page),
+      });
+      flush();
+    });
+    pageSizeChange(elements)({ currentTarget: { value: "50" } });
+    flush();
+    expect(calls).toEqual([]);
+    expect(fake.location.search).toBe("?page_size=50");
+  });
+});

@@ -18,8 +18,9 @@ export function ConsoleCountdown(props: { targetAt: string; expiredLabel: string
   const countdown = useCountdownDisplay(() => props.targetAt);
   const label = () => (countdown().expired ? props.expiredLabel : countdown().label);
   return (
+    // 名称计算里 aria-label 优先于子文本，必须带上当前值，否则读屏只读到“倒计时”。
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 无 role 的 span 用 aria-label 表示倒计时；改 DOM 会影响顶栏排版
-    <span class="console-ticker__countdown" aria-label={t("auction-countdown")}>
+    <span class="console-ticker__countdown" aria-label={`${t("auction-countdown")} ${label()}`}>
       {label()}
     </span>
   );

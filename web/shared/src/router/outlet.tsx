@@ -77,12 +77,18 @@ function pageCacheEntry(loader: RoutePageLoader): PageCacheEntry {
   const promise = Promise.resolve().then(() => loader());
   const entry: PageCacheEntry = { promise, component: null };
   PAGE_CACHE.set(loader, entry);
+  // 加载完成即记下组件，预热过的页面首次进入也能同步渲染。
   // 失败不缓存，返回同一路由时允许重新加载；当前等待任务的拒绝由 RouteOutlet 显式处理。
-  void promise.catch(() => {
-    if (PAGE_CACHE.get(loader) === entry) {
-      PAGE_CACHE.delete(loader);
-    }
-  });
+  void promise.then(
+    (component) => {
+      entry.component = component;
+    },
+    () => {
+      if (PAGE_CACHE.get(loader) === entry) {
+        PAGE_CACHE.delete(loader);
+      }
+    },
+  );
   return entry;
 }
 
@@ -154,7 +160,6 @@ export function RouteOutlet(props: RouteOutletProps): JSX.Element {
           if (!context.alive() || router.current() !== route) {
             return;
           }
-          entry.component = component;
           shown.set({ component, params: route.params, query: route.query });
           router.restoreScrollAfterCommit();
         } catch (error) {

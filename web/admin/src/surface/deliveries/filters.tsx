@@ -131,6 +131,9 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
     const toNanos = to.ok && to.value !== "" ? parseStrictRfc3339(to.value) : null;
     const rangeInvalid = fromNanos !== null && toNanos !== null && fromNanos > toNanos;
     rangeError.set(rangeInvalid);
+    if (!from.ok || !to.ok || rangeInvalid) {
+      advancedOpen.set(true);
+    }
     if (!from.ok || !to.ok) {
       focusElementById(from.ok ? CREATED_TO_FIELD : CREATED_FROM_FIELD);
       return;
@@ -163,7 +166,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
     );
   };
   // 次要条件折进 details：已有值或校验错误时默认展开，折叠不影响草稿与 URL 查询。
-  const advancedActive = (): boolean => {
+  const advancedActive = createValueMemo((): boolean => {
     const current = draft();
     return (
       current.template !== "" ||
@@ -176,7 +179,14 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
       toError() !== null ||
       rangeError()
     );
-  };
+  });
+  // 开合状态独立保存：只在需要时自动展开，清空字段不能把正在编辑的面板收起。
+  const advancedOpen = createCell(untrack(advancedActive));
+  createEffect(advancedActive, (active) => {
+    if (active) {
+      advancedOpen.set(true);
+    }
+  });
   const clearFilters = (): void => {
     draft.set(EMPTY_FILTERS);
     fromError.set(null);
@@ -230,7 +240,8 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
       </label>
       <details
         class="ui-disclosure ui-disclosure--link admin-filter-advanced admin-expand-on-desktop"
-        open={advancedActive()}
+        open={advancedOpen()}
+        onToggle={(event) => advancedOpen.set(event.currentTarget.open)}
       >
         <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>
         <div class="admin-filter-advanced__grid">

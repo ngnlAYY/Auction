@@ -79,7 +79,15 @@ function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
           back={{ label: t("settlement-return-detail-back"), href: "/settlement-returns" }}
           actions={
             <Show when={record.value() !== null}>
-              <button class="ui-button" type="button" onClick={() => advanceCommandReload(refresh)}>
+              <button
+                class="ui-button"
+                type="button"
+                onClick={() => {
+                  advanceCommandReload(refresh);
+                  // 重读期间本按钮会卸载，焦点交还给保留的标题。
+                  restoreFocus();
+                }}
+              >
                 {t("settlement-return-refresh-case")}
               </button>
             </Show>

@@ -40,6 +40,8 @@ export interface TooltipRequest {
   readonly tooltipId: string;
   readonly className: string;
   readonly portal: boolean;
+  /** 为假时浮层不加入 Tab 顺序，避免在按钮或链接中产生嵌套焦点。 */
+  readonly focusable: boolean;
 }
 
 interface TooltipDismissHandle {
@@ -68,7 +70,7 @@ export interface TruncatedTextProps {
  * 展示可能很长的标识或 metadata，并在确实发生截断时提供可聚焦 tooltip。
  * `display` 用于调用方已提供缩写文本的场景，展示值与完整值不同也视为截断。浏览器端用
  * `ResizeObserver` 重测宽度，响应式变化后仍只把真正需要提示的文本加入 Tab 顺序；当
- * `focusable=false` 时内联浮层也不加入 Tab 顺序，避免在按钮或链接中产生嵌套焦点。
+ * `focusable=false` 时内联与传送门浮层都不加入 Tab 顺序，避免在按钮或链接中产生嵌套焦点。
  * DOM 只有一套 `ui-truncated-text*`。
  */
 export function TruncatedText(props: TruncatedTextProps): JSX.Element {
@@ -322,6 +324,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
     tooltipId,
     className: tooltipClassName,
     portal: portal(),
+    focusable: focusable(),
   });
 
   return (

@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { envelopeText } from "@auction/web-shared/testing/envelope-fixture";
 import { returnPage, returnSummary } from "../../api/returns-fixture";
 import { loadRenderModule } from "../../solid-render-fixture";
+import { returnsQueryFilters } from "../query/returns";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture";
 import { settle } from "../solid-dom-fixture";
 
@@ -17,6 +18,12 @@ function loadList() {
 function reply(data: ReturnType<typeof returnPage>) {
   return { body: envelopeText(data) };
 }
+
+test("closed_status_filter_is_not_limited_to_open_cases", () => {
+  const query = { all: false, matchState: "", obligationKind: "", world: "", page: 1n };
+  expect(returnsQueryFilters({ ...query, status: "held" }).openOnly).toBe(false);
+  expect(returnsQueryFilters({ ...query, status: "" }).openOnly).toBe(true);
+});
 
 test("filter_choices_stay_in_the_closed_set", async () => {
   const { page } = await loadList();

@@ -45,6 +45,12 @@ test("rejects_empty_quality", () => {
   expect(validCanonicalEquipmentJson(JSON.stringify({ ...valid, quality: "" }))).toBe(false);
 });
 
+test("rejects_line_separators_in_canonical_text", () => {
+  for (const change of [{ name: "A\u2028B" }, { prefix: "A\u2029B" }]) {
+    expect(validCanonicalEquipmentJson(JSON.stringify({ ...equipment(), ...change }))).toBe(false);
+  }
+});
+
 for (const [reason, stats] of OVERWRITTEN_INVALID_STATS) {
   test(`录入表单校验同名属性的最后一项（${reason}）`, () => {
     expect(validCanonicalEquipmentJson(equipmentJson())).toBe(true);

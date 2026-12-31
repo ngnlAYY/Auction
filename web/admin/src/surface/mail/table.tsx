@@ -13,7 +13,7 @@ import { type Column, DataTable, sortByColumn } from "../data-table";
 import { FilterEmptyState } from "../filter-empty";
 import { AdminPager, type AdminPagination } from "../pagination";
 import { adminWorldLabel } from "../presentation";
-import type { SortDirection } from "../sort";
+import { MobileSortControl, type SortDirection } from "../sort";
 import { mailKindLabel, mailStatusClass, mailStatusLabel } from "./labels";
 import { processingCodeMessage } from "./messages";
 
@@ -43,8 +43,20 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
     sortByColumn(rows, columns, props.sort, props.direction);
     return rows;
   });
+  const sortColumns = createValueMemo<readonly (readonly [string, string])[]>(() =>
+    columns.flatMap((column): (readonly [string, string])[] =>
+      column.sort === undefined ? [] : [[column.sort.key, column.label()]],
+    ),
+  );
   return (
     <>
+      <MobileSortControl
+        columns={sortColumns()}
+        sort={props.sort}
+        direction={props.direction}
+        defaultOrderLabel={t("admin-sort-default-order")}
+        onSortChange={props.onSortChange}
+      />
       {/* 列序：邮件 ID、世界、发件人、标题、类型、状态、错误、原始信息、时间；比例总和为 100%。 */}
       <DataTable
         class="admin-card-compact"

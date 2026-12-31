@@ -125,6 +125,7 @@ setup-error-database = Cannot connect to PostgreSQL. Check the host, database, r
 setup-error-config = The generated configuration did not pass validation. Review the settings.
 setup-error-locked = Configuration already exists. First-run setup will not overwrite it.
 setup-error-busy = Another setup request is in progress. Wait and retry.
+setup-error-rate-limited = Too many requests. Wait about a minute and retry.
 setup-error-token = The one-time deployment code is invalid. Check the current setup server's terminal output and try again. Entered passwords have been cleared.
 setup-error-io = Configuration could not be saved. Check directory permissions; services were not started.
 setup-error-outcome-unknown = The save result is uncertain. Actions on this page are locked, and the deployment code and passwords have been cleared. Stop the setup process and inspect the target configuration directory first. Do not refresh to retry, delete files, or overwrite them.
