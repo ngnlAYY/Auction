@@ -16,9 +16,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use auction_application::auction::{
-    AuctionLifecycleCommandPort, AuctionLifecyclePolicy, AuctionPolicyTemplate,
+    AuctionLifecycleCommandPort, AuctionLifecyclePolicy, AuctionPolicyTemplate, AuctionReader,
     CompetitionCommandPort, CreateProxyCommand, PublicAccountPageRequest, PublicAccountReader,
-    PublicBidLogListRequest, PublicBidLogReader, PublicMyBidsRequest,
+    PublicAuctionListRequest, PublicBidLogListRequest, PublicBidLogReader, PublicMyBidsRequest,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{
@@ -35,7 +35,7 @@ use auction_application::settlement::{
     settlement_complete_request_hash,
 };
 use auction_domain::{
-    AuctionId, BidAmount, CommandId, LotId, LotStatus, ProxyMode, RecoveryStage,
+    AuctionId, AuctionStatus, BidAmount, CommandId, LotId, LotStatus, ProxyMode, RecoveryStage,
     SettlementObligationKind, SettlementObligationState, SettlementPlan, UserId,
 };
 use auction_storage::{
@@ -550,6 +550,20 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
         .expect("读取不存在的场次");
     assert!(missing.is_none());
 
+    // 恒定 8% 税率的结算曲线，使买家实付必然高于成交价。
+    sqlx::query(
+        "UPDATE public.auctions
+         SET policy_snapshot = jsonb_set(policy_snapshot, '{settlement,anchors}', CAST($2 AS jsonb))
+         WHERE id = $1",
+    )
+    .bind(seeded.auction_id)
+    .bind(
+        r#"[{"hold_ppm": 0, "adjustment_ppm": 80000},
+            {"hold_ppm": 1000000, "adjustment_ppm": 80000}]"#,
+    )
+    .run(pool, "改用含税结算曲线")
+    .await;
+
     settle_through_ports(&admin, &service, &seeded).await;
     let report =
         service.settlement_report(auction_id).await.expect("读取结算报告").expect("场次存在");
@@ -621,6 +635,25 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
         .expect("公开逐件结算包含成交 lot");
     assert_eq!(public_sold.leader_held_nanos, expected_held);
     assert_eq!(public_sold.hold_ppm, sold.hold_ppm);
+
+    let directory = service
+        .list_public_auctions(PublicAuctionListRequest {
+            world_id: None,
+            status: AuctionStatus::Settled,
+            limit: 20,
+            offset: 0,
+            cursor: None,
+            include_forum_thread_url: false,
+        })
+        .await
+        .expect("读取结算目录");
+    let round = directory
+        .entries
+        .iter()
+        .find(|entry| entry.id == seeded.auction_id)
+        .expect("目录包含已结算场次");
+    assert!(sold.buyer_amount > sold.final_price, "夹具必须含税，否则区分不出口径");
+    assert_eq!(round.sold_amount, sold.final_price, "成交总额按成交价合计，不含税费与补偿");
 
     let past_end = service
         .list_public_compensation_lots(

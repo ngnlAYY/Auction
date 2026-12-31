@@ -72,6 +72,7 @@ auction-history-lots = 出品数
 auction-history-sold = 成約
 auction-history-unsold = 不成立
 auction-history-total = 成約合計
+auction-history-total-note = 成約合計は各出品の成約価格の合計で、税と補償は含みません。
 auction-history-links = 表示
 auction-history-link-lots = 出品
 auction-history-link-bidlog = 入札ログ

@@ -225,7 +225,12 @@ export function AuctionHistoryPage(props: {
       <PageHeader title={t("page-auctions-title")} />
       <Show
         when={props.page.auctions.length === 0}
-        fallback={<AuctionHistoryTable rows={props.page.auctions} world={props.world} />}
+        fallback={
+          <>
+            <AuctionHistoryTable rows={props.page.auctions} world={props.world} />
+            <p class="public-auction-rounds__note">{t("auction-history-total-note")}</p>
+          </>
+        }
       >
         <AsyncState kind="empty" title={t("auction-history-empty-title")} />
       </Show>

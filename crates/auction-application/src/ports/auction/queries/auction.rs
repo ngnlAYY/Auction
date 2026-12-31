@@ -40,6 +40,7 @@ pub struct PublicAuctionSummary {
     pub lot_count: i64,
     pub sold_count: i64,
     pub unsold_count: i64,
+    /// 本场售出件成交价合计，不含税费与补偿。
     pub sold_amount: i64,
     pub state_version: i64,
     /// 按请求选择且已通过内容证明与 HTTPS 校验的论坛链接，不包含镜像正文。

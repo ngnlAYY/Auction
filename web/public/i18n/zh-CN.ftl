@@ -72,6 +72,7 @@ auction-history-lots = 拍品
 auction-history-sold = 成交
 auction-history-unsold = 流拍
 auction-history-total = 成交总额
+auction-history-total-note = 成交总额按各件成交价合计，不含税费与补偿。
 auction-history-links = 查看
 auction-history-link-lots = 拍品
 auction-history-link-bidlog = 出价记录

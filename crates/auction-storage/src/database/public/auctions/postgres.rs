@@ -110,7 +110,7 @@ pub(super) async fn list(
             COUNT(l.id) FILTER (WHERE l.status = 'sold')::bigint AS sold_count,
             COUNT(l.id) FILTER (WHERE l.status = 'unsold')::bigint AS unsold_count,
             COALESCE(
-                SUM(CASE WHEN l.status = 'sold' THEN COALESCE(ls.buyer_amount, l.current_price, 0) ELSE 0 END),
+                SUM(CASE WHEN l.status = 'sold' THEN COALESCE(ls.end_price, l.current_price, 0) ELSE 0 END),
                 0
             )::bigint AS sold_amount,
             a.state_version

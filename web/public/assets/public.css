@@ -2187,7 +2187,8 @@
 }
 
 /* 价格历史按名称词条匹配：说明与不同名行的实际装备名都用次要文字。 */
-.public-catalog-history__note {
+.public-catalog-history__note,
+.public-auction-rounds__note {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
