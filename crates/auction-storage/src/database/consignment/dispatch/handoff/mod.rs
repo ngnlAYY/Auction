@@ -1,5 +1,6 @@
-//! 买家确领原件（`prove_handoff`，`recipient_took_original`）：确领证明、
-//! position 已交付、释放实物占用、挂单成交关闭、交接边、funded 投影前进与卖款放行一个顶层事务。
+//! 收件人确领原件（`prove_handoff`，`recipient_took_original`）：确领证明、
+//! position 已交付、释放实物占用、挂单关闭与交接边一个顶层事务。成交合同另带 funded 投影前进与卖款放行；
+//! 撤回合同由卖家领取寄还件，没有资金事实（见 `withdrawal` 子模块）。
 //!
 //! 保护不变量 1、2、3、4、6、8：
 //! - 命令 ID 只由原物义务加原轮决定；缺证据、验证器未签收、付款未认证、position 或挂单不在可交付态都是
@@ -10,6 +11,7 @@
 //! - 卖款只在“实收已认证（main 原件 COD 腿已满足；isekai 载体付款已满足）且原件确领已证”时由 `blocked`
 //!   转 `ready`；它的前置就是本原件腿义务（main 为原件 COD、isekai 为原件交割），与图约束同源。
 
+mod withdrawal;
 mod write;
 
 use auction_application::consignment::{
@@ -22,7 +24,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use self::write::{advance_funded, release_payout, satisfy_handoff, write_handoff};
+use self::write::{SOLD, advance_funded, release_payout, satisfy_handoff, write_handoff};
 use super::cash_funding;
 use super::claim_proof::original_claim_signed;
 use super::ledger::{
@@ -36,9 +38,11 @@ use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 
-/// 原件腿义务种类：main 的原件 COD 与 isekai 的原件交割（与 `c6_guard_handoff_proof` 同一闭集）。
+/// 原件腿义务种类：成交合同 main 的原件 COD、isekai 的原件交割，与撤回合同的寄还（与
+/// `c6_guard_handoff_proof` 同一闭集）。
 const MAIN_ORIGINAL: &str = "winner_equipment_cod";
 const ISEKAI_HANDOFF: &str = "winner_equipment_handoff";
+const WITHDRAWN_RETURN: &str = "withdrawn_return";
 
 /// 合同、position 与挂单在本事务锁内读到的事实。
 struct Facts {
@@ -46,7 +50,8 @@ struct Facts {
     position_id: Uuid,
     generation: i64,
     seller_user_id: Uuid,
-    buyer_user_id: Uuid,
+    /// 领取原件的一方：成交是买家，撤回是卖家本人。
+    recipient_user_id: Uuid,
     equipment_id: Uuid,
     world_id: String,
     canonical_eid: String,
@@ -87,11 +92,15 @@ pub(super) async fn prove_handoff_in_tx(
         }
         Step::Done(Arbitration::First) => {}
     }
-    // 合同不是 Sale 或不存在：没有可锁的实物与资金身份，确定来源不符。
+    // 义务不是其合同的原件腿或不存在：确定来源不符。
     let Some(kind) = original_leg_kind(tx.connection(), command).await? else {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     };
-    cash_funding::lock_funding_prefix(tx, contract_id).await?;
+    let withdrawal = kind == WITHDRAWN_RETURN;
+    // 撤回合同没有成交资金身份，不取资金锁。
+    if !withdrawal {
+        cash_funding::lock_funding_prefix(tx, contract_id).await?;
+    }
     if !lock_listing_and_position(tx.connection(), contract_id).await? {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     }
@@ -112,6 +121,9 @@ pub(super) async fn prove_handoff_in_tx(
         return insert_rejection(tx.connection(), &ledger, Rejection::EvidenceConflict).await;
     }
     let evidence = load_evidence(tx.connection(), command, &round).await?;
+    if withdrawal {
+        return withdrawal::close(command, &ledger, tx.connection(), &round, &evidence).await;
+    }
     let funded = funded_disposition(tx.connection(), contract_id).await?;
     match funded.as_deref() {
         Some("funded") => {}
@@ -145,7 +157,7 @@ pub(super) async fn prove_handoff_in_tx(
     insert_success(tx.connection(), &ledger, "original_claimed", receipt_fields(command, &receipt))
         .await?;
     let now = database_now(tx.connection()).await?;
-    write_handoff(tx.connection(), command, &facts, &evidence, proof_id, now).await?;
+    write_handoff(tx.connection(), command, &facts, &SOLD, &evidence, proof_id, now).await?;
     advance_funded(tx.connection(), contract_id).await?;
     if kind == ISEKAI_HANDOFF {
         satisfy_handoff(tx.connection(), command, &round, &evidence).await?;
@@ -166,7 +178,7 @@ fn pending() -> WriteError {
     ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven).into()
 }
 
-/// 本轮义务是该 Sale 合同的原件腿时返回其种类；义务种类与合同只追加，无锁读取。
+/// 本轮义务是其合同（按合同种类）的原件腿时返回义务种类；义务种类与合同只追加，无锁读取。
 async fn original_leg_kind(
     connection: &mut PgConnection,
     command: &ProveHandoff,
@@ -174,14 +186,17 @@ async fn original_leg_kind(
     let kind: Option<String> = sqlx::query_scalar(
         "SELECT obligation.obligation_kind
          FROM public.settlement_obligations AS obligation
-         JOIN public.consignment_sales AS sale ON sale.contract_id = obligation.contract_id
+         JOIN public.consignment_contracts AS contract
+           ON contract.contract_id = obligation.contract_id
          WHERE obligation.id = $1 AND obligation.contract_id = $2
-           AND obligation.obligation_kind IN ($3, $4)",
+           AND ((contract.kind = 'sale' AND obligation.obligation_kind IN ($3, $4))
+                OR (contract.kind = 'withdrawal' AND obligation.obligation_kind = $5))",
     )
     .bind(command.key.obligation_id)
     .bind(command.key.contract_id)
     .bind(MAIN_ORIGINAL)
     .bind(ISEKAI_HANDOFF)
+    .bind(WITHDRAWN_RETURN)
     .fetch_optional(connection)
     .await?;
     Ok(kind)
@@ -302,13 +317,15 @@ async fn payment_certified(
 async fn load_facts(connection: &mut PgConnection, contract_id: Uuid) -> Result<Facts, WriteError> {
     let row = sqlx::query(
         "SELECT contract.listing_id, contract.position_id, contract.generation,
-                contract.seller_user_id, sale.buyer_user_id, contract.equipment_id,
+                contract.seller_user_id, contract.equipment_id,
+                CASE contract.kind WHEN 'withdrawal' THEN contract.seller_user_id
+                     ELSE sale.buyer_user_id END AS recipient_user_id,
                 contract.world_id, contract.canonical_eid,
                 position.state AS position_state, position.version AS position_version,
                 position.current_generation, listing.state AS listing_state,
                 listing.state_version AS listing_version, listing.price
          FROM public.consignment_contracts AS contract
-         JOIN public.consignment_sales AS sale ON sale.contract_id = contract.contract_id
+         LEFT JOIN public.consignment_sales AS sale ON sale.contract_id = contract.contract_id
          JOIN public.consignment_custody_positions AS position ON position.id = contract.position_id
          JOIN public.consignment_listings AS listing ON listing.id = contract.listing_id
          WHERE contract.contract_id = $1",
@@ -327,7 +344,7 @@ async fn load_facts(connection: &mut PgConnection, contract_id: Uuid) -> Result<
         position_id: row.try_get("position_id")?,
         generation,
         seller_user_id: row.try_get("seller_user_id")?,
-        buyer_user_id: row.try_get("buyer_user_id")?,
+        recipient_user_id: row.try_get("recipient_user_id")?,
         equipment_id: row.try_get("equipment_id")?,
         world_id: row.try_get("world_id")?,
         canonical_eid: row.try_get("canonical_eid")?,

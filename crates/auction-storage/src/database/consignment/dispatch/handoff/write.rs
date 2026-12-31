@@ -1,5 +1,5 @@
-//! 确领事务的写入部分：确领证明、position 已交付、释放占用、交接边、挂单成交关闭、funded 投影前进、isekai
-//! 原件交割腿满足与卖款放行。调用方（[`super`]）已按锁序取锁并核完证据与付款认证，本模块只写、不判业务。
+//! 确领事务的写入部分：确领证明、position 已交付、释放占用、交接边、挂单关闭、funded 投影前进、原件腿
+//! 义务满足与卖款放行。调用方（[`super`]）已按锁序取锁并核完证据与前置条件，本模块只写、不判业务。
 //!
 //! 保护不变量 3、6、8：每个状态推进都带同版本的不可变事件；任何条件更新命中行数不符即失败关闭、整笔回滚。
 
@@ -18,11 +18,36 @@ use crate::database::consignment::trail::{ListingEvent, append_listing_event};
 /// 履约证明标签：与 COD 实收认证满足付款腿时同一标签（Sent 详情的领取结论）。
 const PROOF_KIND: &str = "mooglemail_sent_collected";
 
-/// 确领证明、position 已交付与同版本代管事件、释放实物占用、交接边、挂单成交关闭与挂单事件。
+/// 确领收口在挂单与交接历史上的取值：成交交付与撤回交还两种。
+pub(super) struct Closing {
+    from_state: &'static str,
+    event_kind: &'static str,
+    reason: &'static str,
+    edge_kind: &'static str,
+}
+
+/// 买家领取原件，成交完成。
+pub(super) const SOLD: Closing = Closing {
+    from_state: "sale_pending",
+    event_kind: "closed",
+    reason: "sold",
+    edge_kind: "consignment_delivered",
+};
+
+/// 卖家领取寄还件，撤回完成。
+pub(super) const WITHDRAWN: Closing = Closing {
+    from_state: "withdrawal_pending",
+    event_kind: "withdrawn_delivered",
+    reason: "withdrawn_delivered",
+    edge_kind: "consignment_withdrawn",
+};
+
+/// 确领证明、position 已交付与同版本代管事件、释放实物占用、交接边、挂单关闭与挂单事件。
 pub(super) async fn write_handoff(
     connection: &mut PgConnection,
     command: &ProveHandoff,
     facts: &Facts,
+    closing: &Closing,
     evidence: &Evidence,
     proof_id: Uuid,
     now: Timestamp,
@@ -87,7 +112,7 @@ pub(super) async fn write_handoff(
         "consignment_handoff_claim_release",
     )
     .await?;
-    insert_delivered_edge(connection, facts, proof_id, now).await?;
+    insert_delivered_edge(connection, facts, closing.edge_kind, proof_id, now).await?;
     append_listing_event(
         connection,
         ListingEvent {
@@ -95,10 +120,10 @@ pub(super) async fn write_handoff(
             state_version: listing_version,
             command_id,
             actor_kind: "worker",
-            event_kind: "closed",
-            from_state: Some("sale_pending"),
+            event_kind: closing.event_kind,
+            from_state: Some(closing.from_state),
             to_state: "closed",
-            reason_code: Some("sold"),
+            reason_code: Some(closing.reason),
             price: facts.price,
             occurred_at: now,
         },
@@ -106,13 +131,15 @@ pub(super) async fn write_handoff(
     .await?;
     let closed = sqlx::query(
         "UPDATE public.consignment_listings
-         SET state = 'closed', reason_code = 'sold', state_version = $2,
+         SET state = 'closed', reason_code = $4, state_version = $2,
              updated_at = GREATEST(updated_at, $3)
-         WHERE id = $1 AND state = 'sale_pending' AND state_version = $2 - 1",
+         WHERE id = $1 AND state = $5 AND state_version = $2 - 1",
     )
     .bind(facts.listing_id)
     .bind(listing_version)
     .bind(now)
+    .bind(closing.reason)
+    .bind(closing.from_state)
     .execute(&mut *connection)
     .await?;
     if closed.rows_affected() != 1 {
@@ -121,10 +148,11 @@ pub(super) async fn write_handoff(
     Ok(())
 }
 
-/// 交接历史追加 `consignment_delivered` 边：原卖家 → 买家，接在同实物、同季的最近一条边之后。
+/// 交接历史追加一条边：卖家 → 领取人（撤回时仍是卖家本人），接在同实物、同季的最近一条边之后。
 async fn insert_delivered_edge(
     connection: &mut PgConnection,
     facts: &Facts,
+    edge_kind: &str,
     proof_id: Uuid,
     now: Timestamp,
 ) -> Result<(), WriteError> {
@@ -149,7 +177,7 @@ async fn insert_delivered_edge(
             (id, equipment_id, world_id, canonical_eid, season_id, predecessor_id,
              from_user_id, to_user_id, kind, auction_lot_id, position_id, proof_ref,
              occurred_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'consignment_delivered', NULL, $9, $10, $11)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, $12)",
     )
     .bind(Uuid::new_v4())
     .bind(facts.equipment_id)
@@ -158,7 +186,8 @@ async fn insert_delivered_edge(
     .bind(&season_id)
     .bind(predecessor)
     .bind(facts.seller_user_id)
-    .bind(facts.buyer_user_id)
+    .bind(facts.recipient_user_id)
+    .bind(edge_kind)
     .bind(facts.position_id)
     .bind(format!("consignment-handoff:{proof_id}"))
     .bind(now)
@@ -186,7 +215,8 @@ pub(super) async fn advance_funded(
     Ok(())
 }
 
-/// isekai 原件交割腿以确领证明满足（履约行已锁，衔接在本轮投递）；main 的原件 COD 腿已由实收认证满足。
+/// isekai 原件交割腿与撤回寄还以确领证明满足（履约行已锁，衔接在本轮投递）；main 的原件 COD 腿已由
+/// 实收认证满足。
 pub(super) async fn satisfy_handoff(
     connection: &mut PgConnection,
     command: &ProveHandoff,

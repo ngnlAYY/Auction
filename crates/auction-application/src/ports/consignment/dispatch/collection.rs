@@ -20,7 +20,7 @@ pub enum CollectionLeg {
     MainOriginalCod,
     /// isekai 载体 COD：买家领取 1 Credit 载体并实付 P + 1。
     CarrierCod,
-    /// isekai 原件交割轮：买家确领原件。
+    /// isekai 原件交割轮与撤回寄还轮：收件人确领原件。
     OriginalHandoff,
     /// 无 COD 现金轮（卖款 S、退款 P）：受益人确领 Credits。
     Cash,

@@ -2,7 +2,8 @@
 //!
 //! 保护不变量 4、5、6：
 //! - 本模块只读（`READ ONLY` 事务），不写证据、不认证、不确领；推进只经既有写口，由 Worker 循环调用。
-//! - 待办全部来自持久事实：main 原件 COD 与 isekai 原件交割在确领证明落库前、isekai 载体 COD 在付款满足前、卖款
+//! - 待办全部来自持久事实：main 原件 COD 与 isekai 原件交割在确领证明落库前、撤回寄还件在确领证明落库前且
+//!   挂单仍在撤回中、isekai 载体 COD 在付款满足前、卖款
 //!   与退款在已签收的现金确领证据落库前一直待办；同轮已接管退件（RTS）的轮不再推进（领取与退回互斥），
 //!   已按未付取消或退款封闭的成交不再认证，funded 已离开 `funded` 的成交不再确领原件。
 //! - 已记录的领取证据只认已签收验证器的版本：未签收的观察不当作证据交出，签收清单为空时生产上没有任何轮能
@@ -143,6 +144,17 @@ async fn pending_rows(
                                WHERE proof.contract_id = attempt.contract_id
                                  AND proof.obligation_id = attempt.obligation_id)
                    AND funded.disposition = 'funded'
+               WHEN 'withdrawn_return' THEN
+                   NOT EXISTS (SELECT 1 FROM public.consignment_handoff_proofs AS proof
+                               WHERE proof.contract_id = attempt.contract_id
+                                 AND proof.obligation_id = attempt.obligation_id)
+                   -- 季末已关闭的撤回件不再读取。
+                   AND EXISTS (SELECT 1 FROM public.consignment_contracts AS contract
+                               JOIN public.consignment_listings AS listing
+                                 ON listing.id = contract.listing_id
+                               WHERE contract.contract_id = attempt.contract_id
+                                 AND contract.kind = 'withdrawal'
+                                 AND listing.state = 'withdrawal_pending')
                WHEN 'seller_payout' THEN
                    NOT EXISTS (SELECT 1 FROM public.consignment_dispatch_evidence AS evidence
                                WHERE evidence.attempt_id = attempt.attempt_id
@@ -173,16 +185,27 @@ async fn collection(
     let leg = match row.try_get::<&str, _>("obligation_kind")? {
         "winner_equipment_cod" => CollectionLeg::MainOriginalCod,
         "winner_payment_carrier_cod" => CollectionLeg::CarrierCod,
-        "winner_equipment_handoff" => CollectionLeg::OriginalHandoff,
+        // 撤回寄还与 isekai 原件交割同形：无 COD、无 Credits，领取即确领。
+        "winner_equipment_handoff" | "withdrawn_return" => CollectionLeg::OriginalHandoff,
         "seller_payout" | "buyer_refund" => CollectionLeg::Cash,
         _ => return Ok(None),
     };
     let Some(send_world) = World::from_name(row.try_get::<&str, _>("send_world")?) else {
         return Ok(None);
     };
-    // 冻结 Send 身份由起写事务写入；形状不符说明事实被改坏，失败关闭而不是猜测观察目标。
-    let expectation: DeliverySendExpectation = serde_json::from_value(row.try_get("expectation")?)
-        .map_err(invariant_decoding("consignment_collection_expectation"))?;
+    // 冻结 Send 身份由起写事务写入；形状不符说明事实被改坏：不猜测观察目标，跳过该轮，也不挡住同页其他轮。
+    let frozen = serde_json::from_value::<DeliverySendExpectation>(row.try_get("expectation")?);
+    let expectation = match frozen {
+        Ok(expectation) => expectation,
+        Err(error) => {
+            tracing::warn!(
+                code = "collection_expectation_invalid",
+                error_category = ?error.classify(),
+                "收款确领待办的冻结发送身份无法解码"
+            );
+            return Ok(None);
+        }
+    };
     let attempt_id: Uuid = row.try_get("attempt_id")?;
     // 同一领取不应有两份已签收观察：多条即歧义，跳过该轮交人工核对。
     let evidence = match signed_evidence(connection, attempt_id, leg.category()).await?.as_slice() {

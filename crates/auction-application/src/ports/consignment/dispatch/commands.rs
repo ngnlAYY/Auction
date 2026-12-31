@@ -23,7 +23,7 @@ auction_domain::closed_enum! {
         /// 提交 `write_started`。
         MarkWriteStarted => "mark_write_started",
         RecordEvidence => "record_evidence",
-        /// 证明买家已确领原件（原件腿），同事务放行卖款。
+        /// 证明收件人已确领原件（原件腿）；成交合同同事务放行卖款。
         ProveHandoff => "prove_handoff",
     }
 }
@@ -104,8 +104,8 @@ pub struct EvidenceReceipt {
     pub replayed: bool,
 }
 
-/// 证明买家已确领原件（`recipient_took_original`、`prove_handoff`）：main 的原件 COD 腿或
-/// isekai 的原件交割腿。业务键为原物义务加原轮；所消费的证据身份与摘要进请求摘要。
+/// 证明收件人已确领原件（`recipient_took_original`、`prove_handoff`）：main 的原件 COD 腿、
+/// isekai 的原件交割腿或撤回寄还腿。业务键为原物义务加原轮；所消费的证据身份与摘要进请求摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProveHandoff {
     /// 命令 ID（应用层按原物义务加原轮派生的 UUIDv5）。
@@ -119,13 +119,13 @@ pub struct ProveHandoff {
     pub evidence_digest: [u8; 32],
 }
 
-/// 确领回执：确领证明与成交关闭后的挂单版本。
+/// 确领回执：确领证明与挂单关闭后的版本。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandoffReceipt {
     pub command_id: CommandId,
     pub proof_id: Uuid,
     pub listing_id: Uuid,
-    /// 成交关闭后的挂单版本。
+    /// 关闭后的挂单版本。
     pub listing_version: u64,
     pub replayed: bool,
 }
