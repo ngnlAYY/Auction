@@ -85,6 +85,9 @@ pub enum DepositError {
     /// 当前状态或角色不允许该动作。
     #[error("当前状态或角色不允许该动作")]
     ActionNotAllowed,
+    /// 卖家的活动挂单额度已满。
+    #[error("活动挂单数已达上限")]
+    ListingLimitReached,
     /// 起写 fence 与锁内当前 fence 不一致。
     #[error("投递 fence 不匹配")]
     FenceMismatch,

@@ -68,6 +68,7 @@ pub(crate) fn domain(error: DepositError) -> DepositBusinessRejection {
         DepositError::DispositionConflict => DepositBusinessRejection::DispositionConflict,
         DepositError::HoldMismatch => DepositBusinessRejection::HoldMismatch,
         DepositError::FenceMismatch => DepositBusinessRejection::FenceMismatch,
+        DepositError::ListingLimitReached => DepositBusinessRejection::ListingLimitReached,
         _ => DepositBusinessRejection::ActionNotAllowed,
     }
 }

@@ -1,4 +1,4 @@
-//! 挂单改价、下架、关闭、止售或关闭砍价开关时自动取消受影响的 `pending` 砍价。
+//! 挂单改价、下架、关闭、止售、重新上架或关闭砍价开关时自动取消受影响的 `pending` 砍价。
 
 use auction_domain::consignment::{ListingPrice, OfferCancelReason};
 use auction_time::Timestamp;

@@ -77,6 +77,8 @@ pub(super) async fn relist_facts(
         epoch_current: control
             .as_ref()
             .is_some_and(|control| control.enabled_epoch == listing.service_epoch),
+        // 自动重列只作用于未付收回下架的件，不据此放行在售件。
+        registration_outdated: false,
         mode: RelistMode::Auto { enabled_frozen: disposition.auto_relist_enabled },
     })
 }

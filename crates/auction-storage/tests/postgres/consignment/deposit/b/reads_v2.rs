@@ -411,7 +411,8 @@ async fn postgres_v2_reads_survive_disable_with_the_read_only_repository() {
     assert!(admin.is_some());
 }
 
-/// 有效态筛选与总数同一过滤；停用把 available 读成在库下架：卖家仍可撤回，但不能直接重新上架。
+/// 有效态筛选与总数同一过滤；停用把 available 读成在库下架：停用期间卖家只能撤回，再启用后还可直接
+/// 重新上架。
 #[tokio::test]
 async fn postgres_v2_state_filter_and_parked_listing_stay_readable() {
     let fixture = fixture(Shape::Available).await;
@@ -424,9 +425,12 @@ async fn postgres_v2_state_filter_and_parked_listing_stay_readable() {
     let page = fixture.repository.list_owned_v2(fixture.seller, by_state).await.expect("按态");
     assert_eq!((page.total, page.items.len()), (0, 0));
 
-    sqlx::query("UPDATE public.consignment_lookup_control SET admitting = false WHERE id = 1")
-        .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "停用寄售")
-        .await;
+    sqlx::query(
+        "UPDATE public.consignment_lookup_control
+         SET admitting = false, enabled_epoch = enabled_epoch + 1 WHERE id = 1",
+    )
+    .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "停用寄售")
+    .await;
     let record = current(&fixture).await;
     assert_eq!(record.view.effective_state(), ListingState::HeldOffMarket);
     assert_eq!(record.view.effective_reason_code(), Some("service_disabled"));
@@ -436,4 +440,10 @@ async fn postgres_v2_state_filter_and_parked_listing_stay_readable() {
     assert_eq!(record.admin_actions(), vec![AdminAction::Delist]);
     let page = fixture.repository.list_owned_v2(fixture.seller, by_state).await.expect("按态");
     assert_eq!((page.total, page.items.len()), (1, 1));
+
+    sqlx::query("UPDATE public.consignment_lookup_control SET admitting = true WHERE id = 1")
+        .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "启用寄售")
+        .await;
+    let actions = current(&fixture).await.seller_actions();
+    assert!(actions.contains(&SellerAction::Relist), "{actions:?}");
 }

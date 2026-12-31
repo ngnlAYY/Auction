@@ -1,10 +1,10 @@
-//! 手动重列：把原件在库、上代 Sale 已封闭或尚未成交的下架件重新上架为新销售代（g+1）；新代冻结当前
-//! 服务代次与卖家拉黑历史。
+//! 手动重列：把原件在库、上代 Sale 已封闭或尚未成交的下架件，以及停用再启用或解禁后不再可售的在售件，
+//! 重新上架为新销售代（g+1）；新代冻结当前服务代次与卖家拉黑历史。
 //!
 //! 保护不变量 1、2、3、6：命令经全局账本仲裁（同 ID 同请求返回原回执）；在同一实物 session 锁与
 //! Serializable 事务内核对挂单版本、卖家资格、额度、季界、服务代次、运营止售与旧 Sale 的封闭事实，交
 //! `decide_relist` 判定；通过后回库（需要时）、追加 g+1 `relist` 代并 CAS 当前指针、挂单
-//! `held_off_market -> available`、事件与回执同提。任一事实缺失、未知或未封闭一律失败关闭，不静默修正。
+//! 回到或保持 `available`、旧砍价取消、事件与回执同提。任一事实缺失、未知或未封闭一律失败关闭，不静默修正。
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, CustodyRelistStore, DEPOSIT_SCHEMA_VERSION, DepositActor,
@@ -17,7 +17,7 @@ use auction_domain::consignment::recovery::{
     CurrentGeneration, RelistDecision, RelistEligibility, RelistFacts, RelistMode, decide_relist,
 };
 use auction_domain::consignment::{
-    HeldOffMarketReason, ListingPrice, ListingState, ListingVersion,
+    HeldOffMarketReason, ListingPrice, ListingState, ListingVersion, OfferCancelReason,
 };
 use auction_domain::{CommandId, ConsignmentContractId, ConsignmentListingId, UserId};
 use auction_time::Timestamp;
@@ -52,6 +52,7 @@ use crate::database::consignment::eligibility::accounts::{
     SellerEligibility, lock_seller_eligibility,
 };
 use crate::database::consignment::eligibility::predicates::listing_sql;
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::pre_read_listing_identity;
 
 /// 重列新代的用途码；与 000137 的 `c7_generation_purpose_ck` 一致。
@@ -195,14 +196,17 @@ const fn business_rejection(error: &DepositError) -> DepositBusinessRejection {
         DepositError::SellerIneligible => DepositBusinessRejection::ParticipantIneligible,
         DepositError::EvidenceUnproven => DepositBusinessRejection::EvidenceUnproven,
         DepositError::EquipmentBusy => DepositBusinessRejection::EquipmentBusy,
+        DepositError::ListingLimitReached => DepositBusinessRejection::ListingLimitReached,
         _ => DepositBusinessRejection::ActionNotAllowed,
     }
 }
 
-/// 重列判据需要的挂单事实；写端取自锁内行，读侧取自同一只读快照。
+/// 重列判据需要的挂单事实；写端取自锁内行，读侧取自同一只读快照。代次与拉黑条数是当前冻结值。
 struct RelistSubject {
     listing_id: Uuid,
     listing_state: ListingState,
+    service_epoch: i64,
+    blacklist_count_at_register: i64,
 }
 
 /// 写端与读侧共用的手动重列判定事实。
@@ -282,6 +286,11 @@ async fn assess_manual_relist(
     // 新代冻结卖家当前拉黑历史，解禁后的卖家不因旧基线被拒。
     let seller_eligible = seller.is_some_and(|seller| seller.active && !seller.active_blacklist);
     let control = service_control(connection).await?;
+    let registration_outdated = control
+        .as_ref()
+        .is_some_and(|control| control.enabled_epoch != subject.service_epoch)
+        || seller
+            .is_some_and(|seller| seller.blacklist_count != subject.blacklist_count_at_register);
     let quota = quota_available(
         connection,
         UserId::from_uuid(position.seller_user_id),
@@ -303,6 +312,7 @@ async fn assess_manual_relist(
         unknown_dispatch_open: unknown_dispatch,
         // 重列代冻结当前代次，旧代次不阻止手动重列；停用期间由 `service_enabled` 拒绝。
         epoch_current: true,
+        registration_outdated,
         mode: RelistMode::Manual,
     };
     Ok(ManualRelist { facts, source, hold })
@@ -334,8 +344,8 @@ async fn read_seller_eligibility(
 
 /// 本人详情的 `relist_allowed`：在调用方的只读快照内不取锁读出同一组事实，交同一判定。
 ///
-/// 只表达“此刻可以发起重列”；写端仍在锁内重读并裁决（不变量 2、6）。非本人、不存在、不在库下架或
-/// 没有 position 一律为否；任何读取失败向上传播，由调用方失败关闭。
+/// 只表达“此刻可以发起重列”；写端仍在锁内重读并裁决（不变量 2、6）。非本人、不存在、不在售也不在库
+/// 下架或没有 position 一律为否；任何读取失败向上传播，由调用方失败关闭。
 pub(crate) async fn owned_relist_allowed(
     connection: &mut PgConnection,
     seller_user_id: UserId,
@@ -343,19 +353,28 @@ pub(crate) async fn owned_relist_allowed(
     max_open_per_user: i64,
     now: Timestamp,
 ) -> Result<bool, WriteError> {
-    let row = sqlx::query(
-        "SELECT state FROM public.consignment_listings WHERE id = $1 AND seller_user_id = $2",
-    )
+    let row = sqlx::query(concat!(
+        "SELECT l.state, ",
+        listing_sql!(registered_epoch),
+        " AS service_epoch, ",
+        listing_sql!(registered_blacklist_count),
+        " AS blacklist_count_at_register
+         FROM public.consignment_listings l WHERE l.id = $1 AND l.seller_user_id = $2"
+    ))
     .bind(listing_id)
     .bind(seller_user_id.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(row) = row else { return Ok(false) };
     let state: &str = row.try_get("state")?;
-    let subject =
-        RelistSubject { listing_id, listing_state: state.parse().map_err(invalid_projection)? };
-    // 不在库下架的件领域判定必拒；提前返回只省去其余读取，不是另一条判据。
-    if subject.listing_state != ListingState::HeldOffMarket {
+    let subject = RelistSubject {
+        listing_id,
+        listing_state: state.parse().map_err(invalid_projection)?,
+        service_epoch: row.try_get("service_epoch")?,
+        blacklist_count_at_register: row.try_get("blacklist_count_at_register")?,
+    };
+    // 其他状态领域判定必拒；提前返回只省去其余读取，不是另一条判据。
+    if !matches!(subject.listing_state, ListingState::HeldOffMarket | ListingState::Available) {
         return Ok(false);
     }
     let Some(position) = read_withdrawal_position(connection, listing_id).await? else {
@@ -398,8 +417,12 @@ async fn relist_stage(
     let seller =
         lock_seller_eligibility(writer.connection(), UserId::from_uuid(position.seller_user_id))
             .await?;
-    let subject =
-        RelistSubject { listing_id: current.listing_id, listing_state: current.snapshot.state };
+    let subject = RelistSubject {
+        listing_id: current.listing_id,
+        listing_state: current.snapshot.state,
+        service_epoch: current.service_epoch,
+        blacklist_count_at_register: current.blacklist_count_at_register,
+    };
     let assessed = assess_manual_relist(
         writer.connection(),
         &subject,
@@ -461,6 +484,15 @@ async fn relist_stage(
             now,
         )
         .await?;
+    // 不变量 2、3：在售件因停用或资格不可售时没有状态迁移，待决砍价会一直留着。重列是新的销售代，
+    // 与挂单投影同事务取消它们；下架件的砍价在下架时已取消，这里是空操作。
+    cancel_pending_offers_in_tx(
+        writer.connection(),
+        current.listing_id,
+        OfferCancelReason::ListingInactive,
+        now,
+    )
+    .await?;
     let receipt = RelistReceipt::new(
         command.command_id,
         current.listing_id,

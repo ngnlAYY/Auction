@@ -285,6 +285,7 @@ impl From<DepositError> for ConsignmentError {
                 Rejection::ActionNotAllowed.into()
             }
             DepositError::FenceMismatch => Rejection::FenceMismatch.into(),
+            DepositError::ListingLimitReached => Rejection::ListingLimitReached.into(),
             // 已撤销或已消费的预约与存储适配器一致：按“挂单不再有效”拒绝，而不是证据缺失。
             DepositError::ReservationNotActive => Rejection::ListingNotActive.into(),
             DepositError::ReservationExpired
