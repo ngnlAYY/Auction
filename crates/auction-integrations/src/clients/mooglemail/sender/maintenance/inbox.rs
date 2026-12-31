@@ -76,7 +76,8 @@ impl MoogleMailSender {
         let deadline = Instant::now()
             .checked_add(self.verification_budget)
             .ok_or_else(|| proof::scan_timeout(world))?;
-        let round = self.client.read_round(cookie, world, false)?;
+        // 结论用来判断领取或退回是否已生效，必须读当前页面，不能复用动作之前的缓存。
+        let round = self.client.isolated_read_round(cookie, world)?;
         let result = timeout_at(deadline, async {
             let inbox = self
                 .client

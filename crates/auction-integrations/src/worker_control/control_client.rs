@@ -144,8 +144,13 @@ impl WorkerControlClient {
             })?;
         let envelope: WorkerControlEnvelope<T> =
             serde_json::from_slice(&body).map_err(|error| {
-                // 解码错误只记录形状与位置，不记录响应正文。
-                tracing::debug!(error = %error, "Worker control 响应解码失败");
+                // 解码错误只记录分类与位置：serde 的错误文本会携带响应里的字符串值与字段名。
+                tracing::debug!(
+                    category = ?error.classify(),
+                    line = error.line(),
+                    column = error.column(),
+                    "Worker control 响应解码失败"
+                );
                 WorkerControlClientError::Incompatible
             })?;
         if envelope.code != expected_code || envelope.message.is_empty() {

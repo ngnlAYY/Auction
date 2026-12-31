@@ -262,7 +262,6 @@ impl MoogleMailClient {
             let is_html = is_html_content_type(response.headers());
             diagnostic.body =
                 Some(self.read_response_body(response, operation, target.world, true).await?);
-            drop(in_flight);
             let body = diagnostic
                 .body
                 .as_deref()
@@ -279,6 +278,8 @@ impl MoogleMailClient {
                 self.account_busy.record_busy(target.world, std::time::Instant::now());
                 return Err(self.write_unknown(operation, target.world));
             }
+            // 忙窗口装入之后才释放在途锁：排队写入取得锁后的复核一定能看到它。
+            drop(in_flight);
             // 状态锁限流正文不能证明远端未执行写入：只单独计数留痕，结果分类仍交给调用方的
             // 页面证明，无法证明时保持写入未知，绝不自动重发。
             let state_lock_limited = is_state_lock_limited(body);

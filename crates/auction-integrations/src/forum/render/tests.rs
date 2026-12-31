@@ -269,6 +269,21 @@ fn catalog_categories_follow_the_domain_order_and_forum_labels() {
 }
 
 #[test]
+fn unrecognized_categories_stay_grouped_under_one_heading_each() {
+    let (mut lots, links): (Vec<_>, Vec<_>) = (0..4).map(lot).unzip();
+    for (item, category) in lots.iter_mut().zip(["Ring", "Amulet", "Ring", "Amulet"]) {
+        item.category = category.to_owned();
+    }
+    let snapshot = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Live, lots);
+    let thread =
+        ForumThreadRenderer::default().render(snapshot, links, None).expect("render catalog");
+
+    for heading in ["[size=3][b]Amulet[/b][/size]", "[size=3][b]Ring[/b][/size]"] {
+        assert_eq!(thread.body.matches(heading).count(), 1, "{heading}");
+    }
+}
+
+#[test]
 fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
     let (mut lots, links): (Vec<_>, Vec<_>) = (0..2).map(lot).unzip();
     for item in &mut lots {

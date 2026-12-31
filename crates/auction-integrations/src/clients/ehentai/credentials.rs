@@ -56,10 +56,13 @@ impl EhentaiCookie {
         self.is_active().then_some(guard)
     }
 
-    async fn revoke(&self) {
-        // 先发布撤销再等待在途请求：即使调用方在等待锁时被取消，新请求也不会再取用该凭据；
-        // 等待只是为了确保已持锁的物理请求结束后才回写持久失效。
+    /// 立即发布撤销：此后新请求不再取用该凭据。
+    fn revoke(&self) {
         self.0.revoked.store(true, Ordering::Release);
+    }
+
+    /// 等待已持锁的物理请求结束。
+    async fn wait_for_use_end(&self) {
         let _guard = self.0.use_lock.lock().await;
     }
 }
@@ -268,8 +271,8 @@ impl EhentaiCredentialSession {
 
     pub(super) async fn invalidate_current(&mut self) -> Result<(), EhentaiError> {
         let current = &self.current;
-        // 等已开始的物理请求离开使用段，再禁止克隆凭据继续发出请求。
-        current.cookie.revoke().await;
+        // 撤销与移出候选集在任何等待点之前完成，调用方被取消也不会遗漏。
+        current.cookie.revoke();
         {
             let mut candidates =
                 self.set.candidates.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -281,7 +284,9 @@ impl EhentaiCredentialSession {
             // 失效回写放进独立任务：调用方预算到期只放弃等待，已确认的失效仍会持久化；
             // 否则进程重启后会从数据库重新载入这枚已知失效的 Cookie。
             let invalidator = Arc::clone(invalidator);
+            let cookie = current.cookie.clone();
             let persisted = tokio::spawn(async move {
+                cookie.wait_for_use_end().await;
                 invalidator.mark_invalid(persistent_id, Timestamp::now()).await
             });
             let joined = persisted.await.map_err(safe_diagnostics::warn_map(
@@ -294,6 +299,8 @@ impl EhentaiCredentialSession {
                 "persist_revocation",
                 || EhentaiError::credential(EhentaiOperation::FetchTopic),
             ))?;
+        } else {
+            current.cookie.wait_for_use_end().await;
         }
         Ok(())
     }
@@ -313,4 +320,55 @@ fn permits_world(scope: AdminCredentialWorld, world: World) -> bool {
             | (AdminCredentialWorld::Main, World::Main)
             | (AdminCredentialWorld::Isekai, World::Isekai)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use auction_application::admin::AdminCredentialRuntimeWriter;
+    use auction_application::core::ApplicationFuture;
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::{EhentaiCookie, EhentaiCredentialSet};
+
+    #[derive(Default)]
+    struct CountingWriter(AtomicUsize);
+
+    impl AdminCredentialRuntimeWriter for CountingWriter {
+        fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn revocation_is_persisted_even_if_the_caller_stops_waiting() {
+        let writer = Arc::new(CountingWriter::default());
+        let cookie = EhentaiCookie::from_bytes(b"ipb_member_id=1").unwrap();
+        let set = EhentaiCredentialSet::from_runtime_cookies(
+            vec![(Uuid::from_u128(1), "ehentai:shared".to_owned(), cookie.clone())],
+            writer.clone(),
+        )
+        .unwrap();
+        let mut session = set.begin(None).unwrap();
+        // 另一请求正在使用该 Cookie 时，调用方预算到期。
+        let in_flight = cookie.lock_for_use().await.unwrap();
+        let waited =
+            tokio::time::timeout(Duration::from_millis(10), session.invalidate_current()).await;
+        assert!(waited.is_err());
+        assert!(set.begin(None).is_err());
+        assert_eq!(writer.0.load(Ordering::SeqCst), 0);
+        drop(in_flight);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while writer.0.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

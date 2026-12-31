@@ -262,6 +262,7 @@ fn map_not_sent_reason(
         NotSentReason::PermitMismatch => ConsignmentNotSentReason::PermitMismatch,
         NotSentReason::WriteNotStarted => ConsignmentNotSentReason::WriteNotStarted,
         NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
+        NotSentReason::PageUnreadable => ConsignmentNotSentReason::PageUnreadable,
         NotSentReason::TemporaryUnavailable => ConsignmentNotSentReason::TemporaryUnavailable,
     }
 }

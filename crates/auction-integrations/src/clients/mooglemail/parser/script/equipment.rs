@@ -59,7 +59,11 @@ pub(crate) fn equipment_keys_partial(
                 continue;
             }
             for (equipment_id, key) in found {
-                if script_keys.insert(equipment_id, key).is_some() {
+                // 同一 key 的重复声明是同一事实；只有矛盾值失败关闭。
+                if script_keys
+                    .insert(equipment_id, key.clone())
+                    .is_some_and(|previous| previous != key)
+                {
                     return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
                 }
             }
@@ -316,6 +320,19 @@ mod tests {
         // 同 key 重复保留为唯一来源；矛盾（含 A,B,A）则丢弃，缺脚本 key 时失败关闭。
         assert_eq!(key_of(None, same).as_deref(), Ok("aaaaaaaaaa"));
         assert_eq!(key_of(None, differ), Err(MoogleMailErrorCategory::ProtocolDrift));
+    }
+
+    #[test]
+    fn repeated_script_objects_fail_only_when_keys_disagree() {
+        let page = |second: &str| {
+            Html::parse_document(&format!(
+                r#"<html><body><script>var dynjs_equip = {{"900001":{{"k":"{SCRIPT_KEY}"}}}};
+var dynjs_eqstore = {{"900001":{{"k":"{second}"}}}};</script></body></html>"#
+            ))
+        };
+        let keys = |second| equipment_keys(&page(second), "", &wanted(), MoogleMailWorld::Main);
+        assert!(keys(SCRIPT_KEY).is_ok());
+        assert!(keys("aaaaaaaaaa").is_err());
     }
 
     #[test]

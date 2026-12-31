@@ -278,8 +278,12 @@ pub(super) fn read(
     Ok((header, ciphertext))
 }
 
-pub(super) fn write_private_export(output: &Path, bytes: &[u8]) -> Result<(), MailDiagnosticError> {
-    unix::write_private_export(output, bytes)
+pub(super) fn write_private_export(
+    archive: &Path,
+    output: &Path,
+    bytes: &[u8],
+) -> Result<(), MailDiagnosticError> {
+    unix::write_private_export(archive, output, bytes)
 }
 
 #[cfg(test)]

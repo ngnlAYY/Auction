@@ -90,6 +90,15 @@ pub(in super::super) fn read(
             return Err(diagnostic_failure("open_record", MailDiagnosticError::Io)(error));
         }
     };
+    // 发布在建立硬链接与删除临时名之间中断时记录有两个链接：先按写入路径同一口径归并。
+    if file
+        .metadata()
+        .map_err(diagnostic_failure("inspect_record", MailDiagnosticError::Io))?
+        .nlink()
+        == 2
+    {
+        collect_records(&directory)?;
+    }
     let metadata =
         file.metadata().map_err(diagnostic_failure("inspect_record", MailDiagnosticError::Io))?;
     if !metadata.is_file()
@@ -179,11 +188,16 @@ fn publish_private(
 }
 
 pub(in super::super) fn write_private_export(
+    archive: &Path,
     output: &Path,
     bytes: &[u8],
 ) -> Result<(), MailDiagnosticError> {
     let output = normalized_target(output)?;
     let parent = output.parent().ok_or(MailDiagnosticError::InvalidContext)?;
+    // 归档目录只容纳受管名称：导出的明文文件会让之后每次证据写入因未识别目录项而失败。
+    if parent == normalized_target(archive)? {
+        return Err(MailDiagnosticError::InvalidContext);
+    }
     let destination = output.file_name().ok_or(MailDiagnosticError::InvalidContext)?;
     let chain = open_directory_chain(parent)
         .map_err(diagnostic_failure("pin_export_directory_chain", MailDiagnosticError::Io))?;
@@ -203,6 +217,23 @@ mod tests {
     use uuid::Uuid;
 
     use super::{locked_directory, publish_private};
+
+    #[test]
+    fn concurrent_access_waits_for_the_directory_lock() {
+        let root = std::env::temp_dir().join(format!("auction-diagnostic-lock-{}", Uuid::new_v4()));
+        fs::create_dir(&root).expect("create test root");
+        let _guard = DropGuard::new(root.clone(), |path| {
+            let _ = fs::remove_dir_all(path);
+        });
+        let target = root.join("archive");
+        let held = locked_directory(&target, true).expect("lock private archive");
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+        });
+        assert!(locked_directory(&target, false).is_ok(), "占用期间应等待而不是立即失败");
+        holder.join().expect("holder thread");
+    }
 
     #[test]
     fn pinned_directory_survives_writable_ancestor_replacement() {

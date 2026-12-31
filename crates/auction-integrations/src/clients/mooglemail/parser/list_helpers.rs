@@ -62,7 +62,10 @@ pub(crate) fn parse_next_page(
     let links = direct_children(next, "a");
     let spans = direct_children(next, "span");
     if links.is_empty() && spans.len() == 1 && direct_element_children(next).len() == 1 {
-        if normalize_text(spans[0].text().collect::<String>()) != "Next >" {
+        // 末页的 span 只含文字；内嵌元素（例如被包了一层的链接）按结构漂移处理，不能判成末页。
+        if !direct_element_children(spans[0]).is_empty()
+            || normalize_text(spans[0].text().collect::<String>()) != "Next >"
+        {
             return Err(protocol(operation, world));
         }
         return Ok(false);

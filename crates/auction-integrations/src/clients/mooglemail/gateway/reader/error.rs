@@ -20,7 +20,7 @@ impl MoogleMailGateway {
 }
 
 /// 在绝对截止内完成一次读取。timeout_at 不抢占同步解析，也可能直接接受已就绪的结果，
-/// 因此事后再核对一次截止。
+/// 因此成功结果事后再核对一次截止；已定性的错误原样返回，不能把登录失效、协议漂移改写成可重试超时。
 pub(super) async fn within_budget<T>(
     deadline: tokio::time::Instant,
     world: MoogleMailWorld,
@@ -33,7 +33,7 @@ pub(super) async fn within_budget<T>(
             fetch_budget_exhausted(world, operation)
         }),
     )?;
-    if tokio::time::Instant::now() >= deadline {
+    if result.is_ok() && tokio::time::Instant::now() >= deadline {
         return Err(fetch_budget_exhausted(world, operation));
     }
     result
@@ -58,4 +58,31 @@ pub(super) fn fetch_budget_exhausted(
         _ => MoogleMailErrorCategory::RemoteTemporary,
     };
     MoogleMailError::transient(operation, world, category)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::within_budget;
+    use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
+    use crate::clients::mooglemail::protocol::{MoogleMailOperation, MoogleMailWorld};
+
+    #[tokio::test]
+    async fn classified_error_survives_a_synchronous_overrun() {
+        let world = MoogleMailWorld::Main;
+        let operation = MoogleMailOperation::Balance;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(5);
+        let result = within_budget(deadline, world, operation, "test_budget", async {
+            // 同步段越过截止，timeout_at 无法抢占。
+            std::thread::sleep(Duration::from_millis(20));
+            Err::<(), _>(MoogleMailError::terminal(
+                operation,
+                world,
+                MoogleMailErrorCategory::SessionExpired,
+            ))
+        })
+        .await;
+        assert_eq!(result.unwrap_err().category, MoogleMailErrorCategory::SessionExpired);
+    }
 }

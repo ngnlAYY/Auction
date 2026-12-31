@@ -50,12 +50,8 @@ pub(super) async fn read(
             value.set_sensitive(true);
         }
     }
-    let capacity = response
-        .content_length()
-        .and_then(|length| usize::try_from(length).ok())
-        .unwrap_or_default()
-        .min(MAXIMUM_RESPONSE_BYTES);
-    let mut body = SensitiveBytes(Vec::with_capacity(capacity));
+    // 分块响应没有长度，一次按上限预留，避免扩容在旧分配中留下正文副本；登录单槽串行。
+    let mut body = SensitiveBytes(Vec::with_capacity(MAXIMUM_RESPONSE_BYTES));
     while let Some(chunk) = response.chunk().await.map_err(safe_diagnostics::warn_map(
         "credential_login",
         "read_response_chunk",

@@ -268,3 +268,16 @@ fn sent_strict_page_rejects_duplicate_mid_while_legacy_skips() {
         "严格维护扫描必须拒绝重复 MID"
     );
 }
+
+/// 链接被 span 包一层不是末页：按结构漂移失败关闭，不静默截断分页。
+#[test]
+fn wrapped_next_link_is_not_treated_as_the_last_page() {
+    let page = list_page(["From", "Subject", "Sent", "Read"], "", None).replace(
+        "<span>Next &gt;</span>",
+        r#"<span><a href="/?s=Bazaar&amp;ss=mm&amp;filter=inbox&amp;page=2">Next &gt;</a></span>"#,
+    );
+    let error = parser()
+        .scan_inbox_page(page.as_bytes(), MoogleMailWorld::Main, 1, &mut HashSet::new())
+        .expect_err("结构漂移");
+    assert_eq!(error.category, MoogleMailErrorCategory::ProtocolDrift);
+}

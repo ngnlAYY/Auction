@@ -111,8 +111,17 @@ pub(super) fn fixed_post_form_values(
     form.select(post_selector).next()?;
     let values = hidden_values(form, input_selector)?;
     let board = board_id.to_string();
+    // 与 action 查询同一组别名：任何指向另一帖子或主题的隐藏字段都会让写入改投，失败关闭。
+    if values.iter().any(|(name, value)| name == "showtopic" && value != thread_id) {
+        return None;
+    }
     let post_target_matches = match post_id {
-        Some(wanted) => single_value_for(&values, "p") == Some(wanted),
+        Some(wanted) => {
+            single_value_for(&values, "p") == Some(wanted)
+                && values.iter().all(|(name, value)| {
+                    !matches!(name.as_str(), "pid" | "gopid") || value == wanted
+                })
+        }
         // 缺失与冲突重复不能共用 None：回复表单不允许任何帖子写入目标别名。
         None => !values.iter().any(|(name, _)| matches!(name.as_str(), "p" | "pid" | "gopid")),
     };
@@ -570,6 +579,14 @@ mod tests {
             parse(&form(r#"<input type="hidden" name="p" value="9">"#, "03", "300433"), Some("9"))
                 .is_none()
         );
+        // 隐藏别名指向别的帖子或主题时拒绝；取值一致的别名可接受。
+        let edit_with = |extra: &str| form(&format!("{edit}{extra}"), "03", "300433");
+        for (name, value) in [("pid", "8"), ("gopid", "8"), ("showtopic", "1")] {
+            let extra = format!(r#"<input type="hidden" name="{name}" value="{value}">"#);
+            assert!(parse(&edit_with(&extra), Some("9")).is_none(), "{name}");
+        }
+        let same = r#"<input type="hidden" name="pid" value="9"><input type="hidden" name="showtopic" value="300433">"#;
+        assert!(parse(&edit_with(same), Some("9")).is_some());
         // 缺正文控件时不构成发帖表单。
         assert!(parse(&form("", "03", "300433").replace("name=\"Post\"", ""), None).is_none());
     }

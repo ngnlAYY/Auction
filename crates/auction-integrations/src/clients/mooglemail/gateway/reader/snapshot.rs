@@ -12,6 +12,7 @@ use crate::clients::mooglemail::parser::{MoogleMailBalanceSnapshot, MoogleMailIn
 use crate::clients::mooglemail::protocol::{
     MoogleMailInventoryCategory, MoogleMailOperation, MoogleMailWorld,
 };
+use crate::cryptobox::secret::SensitiveBytes;
 
 impl MoogleMailGateway {
     /// 读取并校验一个 world 的 Item Shop Credits 余额。
@@ -33,12 +34,13 @@ impl MoogleMailGateway {
             let session = self.credentials.begin_read(world, operation).await?;
             let result = async {
                 let target = self.client.balance(world)?;
-                let document = self.client.get(&target, session.cookie()).await?;
+                // 账号页面明文随作用域清零，解析失败与预算取消同样覆盖。
+                let document = SensitiveBytes(self.client.get(&target, session.cookie()).await?);
                 self.client
                     .diagnose_parse(
                         &target,
-                        &document,
-                        self.parser.parse_balance(&document, world, observed_at),
+                        &document.0,
+                        self.parser.parse_balance(&document.0, world, observed_at),
                     )
                     .await
             }
@@ -68,12 +70,13 @@ impl MoogleMailGateway {
             let session = self.credentials.begin_read(world, operation).await?;
             let result = async {
                 let target = self.client.inventory(world, category);
-                let document = self.client.get(&target, session.cookie()).await?;
+                // 账号页面明文随作用域清零，解析失败与预算取消同样覆盖。
+                let document = SensitiveBytes(self.client.get(&target, session.cookie()).await?);
                 self.client
                     .diagnose_parse(
                         &target,
-                        &document,
-                        self.parser.parse_inventory_ids(&document, world, category, observed_at),
+                        &document.0,
+                        self.parser.parse_inventory_ids(&document.0, world, category, observed_at),
                     )
                     .await
             }

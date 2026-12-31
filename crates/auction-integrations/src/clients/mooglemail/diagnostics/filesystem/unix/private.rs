@@ -1,9 +1,9 @@
 //! 私有目录与私有文件的创建、打开与校验；权限、属主和链接数均按元数据核对。
 
 use std::{
-    fs::{self, DirBuilder, Metadata, Permissions},
+    fs::{self, DirBuilder, Metadata, OpenOptions, Permissions},
     io,
-    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -43,7 +43,12 @@ pub(super) fn private_directory(
             if created {
                 // umask 会削减 0o700，setgid 父目录还会带来额外位；显式设置后再走严格校验，
                 // 免得刚创建的正确目录被自己的检查拒绝并留下不合规目录。
-                fs::set_permissions(&path, Permissions::from_mode(0o700))
+                // 经描述符改权限：chmod 按路径会跟随创建后才换上的符号链接。
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                    .open(&path)
+                    .and_then(|directory| directory.set_permissions(Permissions::from_mode(0o700)))
                     .map_err(diagnostic_failure("set_directory_mode", MailDiagnosticError::Io))?;
             }
         }

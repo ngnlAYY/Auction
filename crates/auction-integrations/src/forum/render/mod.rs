@@ -73,6 +73,8 @@ fn render_auction_thread_with_colors(
     lots.sort_by(|left, right| {
         category_order(&left.0.category)
             .cmp(&category_order(&right.0.category))
+            // 未识别分类共用同一序位；按分类原文聚块，避免标题随代码交错重复。
+            .then_with(|| left.0.category.cmp(&right.0.category))
             .then_with(|| left.0.code.len().cmp(&right.0.code.len()))
             .then_with(|| left.0.code.cmp(&right.0.code))
     });

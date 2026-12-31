@@ -32,6 +32,7 @@ struct FakeStore {
     saved: Mutex<Vec<(MailScanCheckpointKey, MailScanCheckpoint)>>,
     fail_load: bool,
     fail_save: bool,
+    save_delay: Option<Duration>,
 }
 
 impl FakeStore {
@@ -78,6 +79,9 @@ impl MailScanCheckpointStore for FakeStore {
         checkpoint: &'a MailScanCheckpoint,
     ) -> ApplicationFuture<'a, ()> {
         Box::pin(async move {
+            if let Some(delay) = self.save_delay {
+                tokio::time::sleep(delay).await;
+            }
             if self.fail_save {
                 return Err(ApplicationError::from(RepositoryError::Failed(
                     "fixture save failure".to_owned(),
@@ -427,6 +431,65 @@ async fn sent_incremental_prefix_stops_at_watermark_anchor_without_full_list()
         scan.summaries.last().map(|entry| entry.external_mail_id.as_str()),
         Some(anchor.external_mail_id.as_str())
     );
+    Ok(())
+}
+
+/// 水位持久化慢过本轮预算时，已经读到的前缀仍须交付，否则水位越过了没有返回过的行。
+#[tokio::test]
+async fn sent_prefix_is_delivered_when_persisting_the_watermark_outlasts_the_budget()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    let address = listener.local_addr()?;
+    let page = include_str!("../../../../tests/fixtures/mooglemail/sent-main.html").to_owned();
+    let served_page = page.clone();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = accept_request(&listener).await?;
+        respond(&mut stream, &served_page).await?;
+        Ok::<_, std::io::Error>(())
+    });
+    let parsed = MoogleMailParser.scan_sent_page(
+        page.as_bytes(),
+        MoogleMailWorld::Main,
+        0,
+        &mut std::collections::HashSet::new(),
+    )?;
+    let anchor = parsed.summaries.get(5).ok_or("fixture Sent 页摘要不足")?;
+    let endpoint = format!("http://{address}");
+    let store = Arc::new(FakeStore {
+        save_delay: Some(Duration::from_millis(800)),
+        ..FakeStore::with_checkpoint(
+            key(9, 2, MailScanStream::Sent, &endpoint),
+            MailScanCheckpoint {
+                watermark: Some(MailScanWatermark {
+                    mail_id: anchor.external_mail_id.clone(),
+                    observed_at: anchor.sent_at,
+                }),
+                last_full_scan_at: Some(Timestamp::now()),
+            },
+        )
+    });
+    let mut sender = make_sender(store, &endpoint);
+    sender.verification_budget = Duration::from_millis(500);
+    let scan = sender.scan_sent_summaries(&cookie(9, 2), MoogleMailWorld::Main).await?;
+    server.await??;
+    assert_eq!(scan.summaries.len(), 6);
+    Ok(())
+}
+
+/// 领取/退回结论每次读当前详情页，不复用复用窗口内的旧页面。
+#[tokio::test]
+async fn inbox_state_inspection_never_reuses_a_cached_detail_page()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let server = auction_test_support::mooglemail::MailDouble::start().await?;
+    server.set_captured_pages_complete(true);
+    let sender = MoogleMailSender::new(client(server.endpoint().as_str()));
+    let cookie = cookie(9, 2);
+    for _ in 0..2 {
+        sender.inspect_inbox_attachments(&cookie, MoogleMailWorld::Main, "3125357").await?;
+    }
+    let details =
+        server.requests().iter().filter(|request| request.contains("mid=3125357")).count();
+    assert_eq!(details, 2);
     Ok(())
 }
 

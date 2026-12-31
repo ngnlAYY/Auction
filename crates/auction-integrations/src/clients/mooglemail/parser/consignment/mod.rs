@@ -144,12 +144,18 @@ auction_domain::redacted_debug!(ConsignmentDetailObservation |v| {
 });
 
 /// 冻结清单中的一件附件；只含证明需要的公开事实。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FrozenMailAttachment {
     pub ordinal: u32,
     pub name: String,
     pub canonical_eid: Option<String>,
 }
+
+auction_domain::redacted_debug!(FrozenMailAttachment {
+    ordinal,
+    "name" => "[REDACTED]",
+    canonical_eid,
+});
 
 /// 可在写前逐项比较的整封冻结清单。
 #[derive(Clone, PartialEq, Eq)]
@@ -186,7 +192,7 @@ auction_domain::redacted_debug!(FrozenMailManifest |v| {
 });
 
 /// Take 成功后从响应页得到的受控观察；任何一项不成立都不授予处分权。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TakeReceiptObservation {
     /// 身份与正文前缀仍匹配。
     pub identity_body_matches: bool,
@@ -202,3 +208,15 @@ pub struct TakeReceiptObservation {
     /// 系统逐项 marker。
     pub markers: Vec<RemovedMarker>,
 }
+
+// marker 携带附件显示名，只输出数量。
+auction_domain::redacted_debug!(TakeReceiptObservation |v| {
+    identity_body_matches,
+    assets_empty,
+    assets_unavailable,
+    credits,
+    cod,
+    receipt_direction_matches,
+    after_page_digest,
+    "marker_count" => v.markers.len(),
+});

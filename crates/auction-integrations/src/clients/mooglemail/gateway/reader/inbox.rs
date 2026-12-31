@@ -14,13 +14,14 @@ use auction_application::mail::{MailPollProgressStage, MailPollReadSummary};
 use super::super::super::protocol::valid_opaque_id;
 use super::super::MoogleMailCredentialSession;
 use super::consignment_candidate::{
-    DetailRoute, bind_candidate, bind_unparsed_candidate, detail_route, list_is_candidate,
-    pending_error,
+    DetailRoute, bind_candidate, bind_unparsed_candidate, detail_route,
+    ensure_legacy_candidates_listed, ensure_not_unlisted_candidate, list_is_candidate,
+    pending_error, with_live_subject,
 };
 use super::error::{fetch_budget_exhausted, read_journal_unavailable};
 use super::operator_skip::{LiveListIdentities, skipped_mail_ids, warn_page_aborted};
 use super::scan::BehindCursorAdmission;
-use super::window::pending_anchor;
+use super::window::{pending_anchor, recovery_passes};
 use super::{MoogleMailGateway, ReadJournalContext};
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
 use crate::clients::mooglemail::gateway::model::{
@@ -279,13 +280,12 @@ impl MoogleMailGateway {
                 })
                 .collect();
             let mut resolved = HashMap::new();
-            // 先查 Inbox；仍有未定位的 MID 才查 Read Mail。
-            for read_mail in [false, true] {
-                if read_mail && pending.is_empty() {
+            for pass in recovery_passes(consignment_candidates) {
+                if pending.is_empty() {
                     break;
                 }
                 let rows =
-                    self.recovery_rows(world, cookie, &round, read_mail, anchor.as_ref()).await?;
+                    self.recovery_rows(world, cookie, &round, *pass, anchor.as_ref()).await?;
                 for summary in rows.summaries() {
                     if pending.contains_key(&summary.external_mail_id) {
                         live_identities.insert(
@@ -312,20 +312,8 @@ impl MoogleMailGateway {
                     summary.received_minute_raw = found.received_minute_raw;
                 }
             }
-            // 旧版行没有列表字段。门控打开且候选无法从本轮列表补证时失败关闭为 pending，
-            // 下一轮仍会先读列表，找到同一行后即可原样恢复。
-            if consignment_candidates
-                && missing_list_snapshot.iter().any(|external_mail_id| {
-                    window.iter().any(|summary| {
-                        summary.external_mail_id == *external_mail_id
-                            && list_is_candidate(&summary.sender, &summary.subject)
-                    })
-                })
-            {
-                return Err(pending_error(
-                    world,
-                    super::consignment::ConsignmentReadPending::TransientReadUnavailable,
-                ));
+            if consignment_candidates {
+                ensure_legacy_candidates_listed(world, &missing_list_snapshot, &window)?;
             }
             // 历史列表只定位既有账本 MID；两表都缺失仍按原 MID 读取，不删除或新增 pending。
         } else {
@@ -378,6 +366,7 @@ impl MoogleMailGateway {
                 MailPollProgressStage::ReadingDetail,
                 Some(&summary.external_mail_id),
             );
+            let summary = with_live_subject(summary, &live_identities);
             let target = self.client.detail(world, &summary.external_mail_id)?;
             let candidate_shaped =
                 candidate_route_enabled(consignment_candidates, &summary.sender, &summary.subject);
@@ -446,6 +435,13 @@ impl MoogleMailGateway {
                 warn_page_aborted(world, &summary.external_mail_id, error.category);
                 return Err(error);
             }
+            ensure_not_unlisted_candidate(
+                world,
+                consignment_candidates,
+                &summary,
+                &message.sender,
+                &message.subject,
+            )?;
             if candidate_shaped
                 && detail_route(&message.sender, &message.subject, true) == DetailRoute::Consignment
             {
@@ -660,6 +656,14 @@ mod tests {
     }
 
     async fn fixture_server_with_list(detail: &'static str, list: &'static str) -> FixtureServer {
+        fixture_server_with_pages(detail, [list; 3]).await
+    }
+
+    /// 列表依次为 Inbox 首页、Inbox 第二页与 Read Mail。
+    async fn fixture_server_with_pages(
+        detail: &'static str,
+        [inbox, older_inbox, read_mail]: [&'static str; 3],
+    ) -> FixtureServer {
         let listener =
             TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.expect("回环监听");
         let address = listener.local_addr().expect("回环地址");
@@ -692,8 +696,12 @@ mod tests {
                         consign_fixture("consign-identity-main")
                     } else if line.contains("mid=900005") {
                         SINGLE_DETAIL
+                    } else if line.contains("filter=read") {
+                        read_mail
+                    } else if line.contains("page=1") {
+                        older_inbox
                     } else {
-                        list
+                        inbox
                     };
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
@@ -1050,6 +1058,99 @@ mod tests {
         assert_eq!(error.category, MoogleMailErrorCategory::CredentialUnavailable);
         let requests = server.requests.lock().expect("请求记录").clone();
         assert!(!requests.iter().any(|request| request.contains("mid=900002")));
+    }
+
+    /// 与真实存储一致：待读行的主题只剩摘要。
+    fn digest_pending(external_mail_id: &str) -> MailPollReadSummary {
+        MailPollReadSummary {
+            external_mail_id: external_mail_id.to_owned(),
+            world_id: "main".to_owned(),
+            sender: "FixtureSeller".to_owned(),
+            subject: format!(
+                "{}{}",
+                auction_application::mail::MAIL_POLL_SUBJECT_DIGEST_PREFIX,
+                "0".repeat(64)
+            ),
+            received_at: Timestamp::from_ymd_hms(2026, 11, 2, 3, 45, 0).expect("夹具时刻"),
+            list_world_marker: Some("main".to_owned()),
+            received_minute_raw: Some("2026-11-02 03:45".to_owned()),
+        }
+    }
+
+    /// 恢复出的寄售待读行必须按本轮列表主题走寄售分流，不能落到旧路径。
+    #[tokio::test]
+    async fn recovered_digest_subject_candidate_stays_on_the_consignment_route() {
+        let _serial = ROUTE_COUNTER_LOCK.lock().await;
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = identity_gateway(&server).await;
+        let journal = RecordingJournal::new(&server, vec![digest_pending("900004")], false);
+        let page = gateway
+            .fetch_claimed(
+                MoogleMailWorld::Main,
+                10,
+                Some(Instant::now() + Duration::from_secs(3)),
+                &journal,
+                &poll_claim(),
+                true,
+            )
+            .await
+            .expect("恢复的候选应被绑定");
+        assert!(
+            matches!(page.messages[0], MoogleMailPageMessage::ConsignmentCandidate { .. }),
+            "{:?}",
+            page.messages[0]
+        );
+    }
+
+    /// MID 不随到达时间单调：比最低待读 MID 更早到达、MID 却更大的待读行落在前缀之外；仍须从
+    /// 完整列表取回原主题走寄售分流，不能落到旧路径，也不能让整页一直停在 pending。
+    #[tokio::test]
+    async fn recovered_candidate_beyond_the_lowest_pending_mid_is_still_located() {
+        let _serial = ROUTE_COUNTER_LOCK.lock().await;
+        let row = r#"<tr onclick="document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;mid=900004'">"#;
+        let processed = format!(
+            "{}\n<td>FixtureSeller</td><td>hello</td><td>2026-11-02 03:44</td><td>2026-11-02 03:44</td>\n</tr></table>",
+            row.replace("900004", "900001")
+        );
+        let inbox = list_page().replacen("</table>", &processed, 1).replacen(
+            "<span>Next &gt;</span>",
+            r#"<a href="https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=inbox&amp;page=1">Next &gt;</a>"#,
+            1,
+        );
+        assert!(inbox.contains("mid=900001") && inbox.contains("page=1"), "夹具须含可替换的结构");
+        let older = list_page().replace("mid=900004", "mid=900005").replace("03:45", "03:43");
+        let read_mail = list_page().replace("mid=900004", "mid=900000").replace("03:45", "03:40");
+        let server = fixture_server_with_pages(
+            SINGLE_DETAIL,
+            [inbox, older, read_mail].map(|page| &*Box::leak(page.into_boxed_str())),
+        )
+        .await;
+        let gateway = identity_gateway(&server).await;
+        let earlier = MailPollReadSummary {
+            received_at: Timestamp::from_ymd_hms(2026, 11, 2, 3, 43, 0).expect("夹具时刻"),
+            received_minute_raw: Some("2026-11-02 03:43".to_owned()),
+            ..digest_pending("900005")
+        };
+        let journal =
+            RecordingJournal::new(&server, vec![digest_pending("900004"), earlier], false);
+        let page = gateway
+            .fetch_claimed(
+                MoogleMailWorld::Main,
+                10,
+                Some(Instant::now() + Duration::from_secs(3)),
+                &journal,
+                &poll_claim(),
+                true,
+            )
+            .await
+            .expect("前缀之外的待读行须能取回原主题");
+        assert_eq!(page.messages.len(), 2);
+        for message in &page.messages {
+            assert!(
+                matches!(message, MoogleMailPageMessage::ConsignmentCandidate { .. }),
+                "{message:?}"
+            );
+        }
     }
 
     /// 记录登记时已发出的详情 GET 数；可让登记失败，或预置一条更早的待读行。

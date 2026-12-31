@@ -65,6 +65,8 @@ impl BackupStoreError {
             object_store::Error::AlreadyExists { .. }
             | object_store::Error::Precondition { .. }
             | object_store::Error::NotModified { .. } => Self::Conflict,
+            // “缺件”语义由读取调用点先行特判；走到这里的 404 是 bucket 等位置配置错误。
+            object_store::Error::NotFound { .. } => Self::Configuration,
             _ => Self::Transport,
         }
     }
@@ -72,5 +74,21 @@ impl BackupStoreError {
 impl From<object_store::path::Error> for BackupStoreError {
     fn from(_: object_store::path::Error) -> Self {
         Self::Configuration
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::assert_matches;
+
+    use super::BackupStoreError;
+
+    #[test]
+    fn unhandled_not_found_is_a_configuration_error() {
+        let error = object_store::Error::NotFound {
+            path: "key".to_owned(),
+            source: std::io::Error::other("404").into(),
+        };
+        assert_matches!(BackupStoreError::from_store(error), BackupStoreError::Configuration);
     }
 }

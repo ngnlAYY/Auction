@@ -66,7 +66,9 @@ fn inspect_evidence(
     retention: Duration,
     hold: Duration,
 ) -> Result<InspectedEvidence, MailDiagnosticError> {
-    let metadata = private_file(path, locked.owner, false)?;
+    // 发布中断留下的双链接记录由写入与读取路径归并；扫描阶段容许它，不能让整个快照与清理失败。
+    // 归并之前超期记录按写入未知保全（公开头读取仍要求单链接），不会被删除。
+    let metadata = private_file(path, locked.owner, true)?;
     let modified = metadata
         .modified()
         .map_err(diagnostic_failure(timestamp_phase, MailDiagnosticError::Io))?;
@@ -231,8 +233,9 @@ pub(in super::super) fn purge_ordinary_expired(
         outcome.deleted_files = outcome.deleted_files.saturating_add(1);
         outcome.deleted_bytes = next_deleted_bytes;
     }
-    if outcome.failure_code.is_none() && locked.directory.sync_all().is_err() {
-        outcome.failure_code = Some("evidence_directory_sync_failed");
+    // 中途停止也要落盘已完成的删除，回执计数才成立；不覆盖先出现的失败码。
+    if locked.directory.sync_all().is_err() {
+        outcome.failure_code.get_or_insert("evidence_directory_sync_failed");
     }
     Ok(outcome)
 }

@@ -148,6 +148,8 @@ impl MoogleMailSender {
                     && scan.anchor_sent_at.is_some()
                     && scan.anchor_sent_at == anchor.observed_at =>
             {
+                // 超时轮次不交付结果，也就不能推进水位；推进之后不再因超时丢弃本轮。
+                self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
                 self.observe_prefix(world, MailScanStream::Sent, MailScanOutcome::Complete, None);
                 self.remember_scan(
                     cookie,
@@ -157,7 +159,6 @@ impl MoogleMailSender {
                     false,
                 )
                 .await;
-                self.check_scan_deadline(deadline, world, MailPhase::SentScan)?;
                 return Ok(Some(ScannedSentSummaries {
                     summaries: sent_entries(&scan.summaries),
                     covered_from: anchor.observed_at,

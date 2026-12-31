@@ -69,6 +69,7 @@ impl MoogleMailClient {
         // 故障期间同类只读失败只留几份样本，避免同一故障页占满归档并挤掉其他证据；
         // 写入阶段、写入未知与身份类证据不受配额限制。
         if !self.evidence_budget.permits(stage, &error, std::time::Instant::now()) {
+            self.release_busy_slot(&error);
             error.evidence_status = "suppressed";
             return error;
         }
@@ -110,6 +111,7 @@ impl MoogleMailClient {
                 );
                 // 保存失败不占配额：否则几次失败会把窗口内所有同类样本名额耗光。
                 self.evidence_budget.release(stage, &error, std::time::Instant::now());
+                self.release_busy_slot(&error);
                 error.evidence_status = "save_failed";
                 error.evidence_failure = Some(failure.as_str());
             }
@@ -121,11 +123,18 @@ impl MoogleMailClient {
                     error.world.as_str(),
                 );
 
-                self.evidence_budget.release(stage, &error, std::time::Instant::now());
+                // 超时只放弃等待，阻塞线程仍可能把证据写入归档：结果未知时不归还名额，
+                // 否则慢磁盘下每次失败都再写一份，配额形同虚设。
                 error.evidence_status = "save_failed";
                 error.evidence_failure = Some("diagnostic_timeout");
             }
         }
         error
+    }
+
+    fn release_busy_slot(&self, error: &MoogleMailError) {
+        if error.category == MoogleMailErrorCategory::AccountBusy {
+            self.account_busy.release_busy_evidence(error.world);
+        }
     }
 }

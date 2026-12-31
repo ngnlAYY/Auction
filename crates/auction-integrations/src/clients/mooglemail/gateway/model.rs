@@ -229,5 +229,7 @@ pub struct MoogleMailInboundRecoveryScan {
     pub entries: Vec<MoogleMailSummary>,
     /// 是否枚举到列表末页；只有为 true 才能声称 Read Mail 覆盖完整。
     pub covers_cutoff: bool,
+    /// 本次实际读取的列表页数。
+    pub pages_scanned: usize,
     pub observed_at: Timestamp,
 }

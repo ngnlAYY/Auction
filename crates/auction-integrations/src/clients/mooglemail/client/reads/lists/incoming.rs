@@ -56,6 +56,7 @@ impl MoogleMailClient {
             .get_or_try_init(|| async {
                 let mut summaries = Vec::new();
                 let mut seen = HashSet::new();
+                let mut pages_scanned = 0;
                 let mut complete = false;
                 let mut bytes = ListBytes::default();
                 // 按段释放成员关系读锁，避免整轮持锁拖住详情 GET。
@@ -75,6 +76,7 @@ impl MoogleMailClient {
                             summaries.capacity() - previous_capacity,
                             world,
                         )?;
+                        pages_scanned += 1;
                         if !parsed.has_next_page {
                             complete = true;
                             break 'segments;
@@ -85,6 +87,7 @@ impl MoogleMailClient {
                 self.check_read_round(cookie, round).await?;
                 Ok::<_, MoogleMailError>(Arc::new(MoogleMailIncomingList {
                     summaries,
+                    pages_scanned,
                     complete,
                     _bytes: bytes,
                 }))

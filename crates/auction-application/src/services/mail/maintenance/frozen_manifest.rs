@@ -174,13 +174,15 @@ pub enum ConsignmentNotSentReason {
     PermitMismatch,
     WriteNotStarted,
     RequestInvalid,
+    /// 没有读到可判定的原信页面；不是对原信的结论。
+    PageUnreadable,
     TemporaryUnavailable,
 }
 
 impl ConsignmentNotSentReason {
     /// 是否可在写前重试。
     pub const fn is_retryable(self) -> bool {
-        matches!(self, Self::TemporaryUnavailable | Self::DeadlineExpired)
+        matches!(self, Self::TemporaryUnavailable | Self::PageUnreadable | Self::DeadlineExpired)
     }
 
     /// 映射到核对原因。
@@ -193,7 +195,9 @@ impl ConsignmentNotSentReason {
             Self::PermitMismatch => DispositionReconcileReason::RequestInvalid,
             Self::WriteNotStarted => DispositionReconcileReason::WriteNotStarted,
             Self::RequestInvalid => DispositionReconcileReason::RequestInvalid,
-            Self::TemporaryUnavailable => DispositionReconcileReason::WriteNotStarted,
+            Self::PageUnreadable | Self::TemporaryUnavailable => {
+                DispositionReconcileReason::WriteNotStarted
+            }
         }
     }
 }

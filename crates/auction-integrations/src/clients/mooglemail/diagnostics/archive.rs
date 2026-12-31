@@ -194,13 +194,15 @@ impl MailDiagnosticRecorder for MoogleMailDiagnosticArchive {
                 Err::<MailDiagnosticReceipt, _>(MailDiagnosticError::PayloadTooLarge)
             });
         }
-        let body = body.map(<[u8]>::to_vec);
+        // 中间副本同样是明文正文：随任务结束清零。
+        let body = body.map(|bytes| SensitiveBytes(bytes.to_vec()));
         let archive = self.clone();
         Box::pin(async move {
             // 序列化、摘要与 AES 封装都是 CPU/分配工作：放进阻塞线程，调用方的证据预算
             // 才能同时约束准备与落盘，而不是只约束磁盘写入。
             tokio::task::spawn_blocking(move || {
-                let prepared = archive.prepare_response(context, status, body.as_deref())?;
+                let body = body.as_ref().map(|bytes| bytes.0.as_slice());
+                let prepared = archive.prepare_response(context, status, body)?;
                 archive.retain_blocking(prepared, outcome)
             })
             .await
@@ -260,7 +262,7 @@ pub fn export_mooglemail_diagnostic(
         serde_json::to_vec_pretty(&export)
             .map_err(diagnostic_failure("encode_export", MailDiagnosticError::Serialization))?,
     );
-    filesystem::write_private_export(&output, &bytes.0)
+    filesystem::write_private_export(&config.directory, &output, &bytes.0)
 }
 
 fn pack_prepared_ciphertext(

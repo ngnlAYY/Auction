@@ -87,12 +87,17 @@ pub(super) fn parse_thread(posts: Vec<ParsedPost>) -> Result<AdminForumPreviewRe
             {
                 return Err(());
             }
-            // 发布后件数减少时多余的续页只剩本系统写入的占位行；没有占位行的空页仍是内容漂移。
+            let parsed = catalog::parse_catalog(&post.text);
+            // 发布后件数减少时多余的续页只剩本系统写入的占位行；没有占位行的空页，以及占位行与
+            // 拍品并存的页面，都是内容漂移（失败关闭）。
             if post.text.lines().any(|line| line.trim() == FORUM_EMPTY_CATALOG_PAGE_NOTICE) {
+                if parsed.is_ok() {
+                    return Err(());
+                }
                 merged_catalog_posts += 1;
                 continue;
             }
-            let (page, mut warnings) = catalog::parse_catalog(&post.text)?;
+            let (page, mut warnings) = parsed?;
             if page.1.len() > FORUM_CATALOG_PAGE_SIZE {
                 return Err(());
             }
@@ -164,6 +169,10 @@ fn bound_reply_warnings(result: &mut AdminForumPreviewResult) {
 
 #[cfg(test)]
 mod tests {
+    use auction_application::forum::{FORUM_EMPTY_CATALOG_PAGE_NOTICE, forum_catalog_page_marker};
+    use auction_domain::AuctionId;
+    use uuid::Uuid;
+
     use super::{ParsedPost, parse_thread};
 
     fn post(id: &str, author: &str, text: &str) -> ParsedPost {
@@ -202,6 +211,39 @@ mod tests {
         assert!(result.posts[1].ignored);
         assert!(result.posts[1].commands.is_empty());
         assert!(result.warnings.iter().any(|warning| warning.code == "edited_post_ignored"));
+    }
+
+    #[test]
+    fn continuation_placeholder_must_not_carry_lots() {
+        let auction_id = AuctionId::from_uuid(Uuid::from_u128(7));
+        let first = format!(
+            "auction-catalog-v1:{}\nOne-Handed\n[One01] Test rapier (seller: alice) — Start: 50k",
+            Uuid::from_u128(7)
+        );
+        let marker = forum_catalog_page_marker(auction_id, 2);
+        let empty = format!("{FORUM_EMPTY_CATALOG_PAGE_NOTICE}\n{marker}");
+        let drifted = format!("{empty}\nOne-Handed\n[One02] Test axe (seller: alice) — Start: 50k");
+
+        assert!(
+            parse_thread(vec![post("1", "cataloger", &first), post("2", "cataloger", &empty)])
+                .is_ok()
+        );
+        assert!(
+            parse_thread(vec![post("1", "cataloger", &first), post("2", "cataloger", &drifted)])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn material_flag_ignores_seller_names() {
+        let result = parse_thread(vec![post(
+            "1",
+            "cataloger",
+            "One-Handed\n[One01] Test rapier (seller: Mat) (start: 50k)\n[One02] [Mat] Ore (seller: alice)",
+        )])
+        .expect("目录必须可解析");
+        assert!(!result.catalog.lots[0].material);
+        assert!(result.catalog.lots[1].material);
     }
 
     #[test]

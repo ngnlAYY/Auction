@@ -25,14 +25,9 @@ impl MoogleMailGateway {
         if !request.validate() || !target.validate() {
             return Err(Error::InvalidRequest);
         }
+        // 与不带 Sent 的入口同一预算：叠加读取路径的 fetch_budget 会让长 Sent 回扫永远超时。
         request.deadline =
-            auction_application::settlement::internal_evidence_deadline(request.deadline).min(
-                Instant::now()
-                    + self
-                        .config
-                        .fetch_budget
-                        .min(auction_application::settlement::INTERNAL_EVIDENCE_BUDGET),
-            );
+            auction_application::settlement::internal_evidence_deadline(request.deadline);
         let deadline = request.deadline;
         tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), async {
             let session = self
@@ -138,7 +133,8 @@ impl MoogleMailGateway {
             if !observed.validate()
                 || observed.external_mail_id != target.external_mail_id
                 || observed.world != world
-                || observed.recipient != target.recipient
+                // HV 玩家名大小写不敏感，页面渲染的大小写可能与冻结收件人不同。
+                || !observed.recipient.eq_ignore_ascii_case(&target.recipient)
                 || !subject_is_list_projection(&target.subject, &observed.subject)
                 || target.expected_sent_at.is_some_and(|expected| expected != observed.sent_at)
                 || !observed.collected
@@ -177,5 +173,80 @@ impl MoogleMailGateway {
             "read_collection_timeout",
             || Error::Expired,
         ))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use auction_application::settlement::{
+        InternalEvidenceError, InternalEvidencePurpose, InternalEvidenceRequest,
+        InternalSentCollectionTarget,
+    };
+    use auction_domain::World;
+    use auction_test_support::mooglemail::MailDouble;
+    use uuid::Uuid;
+
+    use crate::clients::mooglemail::test_support::{NoInvalidation, ValidOwner, loopback_client};
+    use crate::clients::mooglemail::{
+        MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
+        MoogleMailRuntimeCredential,
+    };
+
+    /// 带 Sent 的内部证据只受内部证据预算约束：读取路径预算很小也不能把它判成超时。
+    #[tokio::test]
+    async fn sent_evidence_is_not_capped_by_the_fetch_budget() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let credentials = MoogleMailCredentialSet::from_runtime_credentials(
+            vec![MoogleMailRuntimeCredential {
+                credential_id: Uuid::new_v4(),
+                state_version: 1,
+                world: None,
+                player_name: None,
+                cookie: MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
+                    .expect("fixture cookie"),
+            }],
+            Arc::new(NoInvalidation),
+            Some(Arc::new(ValidOwner)),
+        )
+        .expect("runtime credential set");
+        let gateway = MoogleMailGateway::new(
+            Arc::new(loopback_client(server.endpoint(), Duration::from_secs(5))),
+            credentials,
+            MoogleMailGatewayConfig {
+                fetch_budget: Duration::from_millis(500),
+                ..MoogleMailGatewayConfig::default()
+            },
+        )
+        .expect("gateway");
+        let error = gateway
+            .prepare_with_sent(
+                InternalEvidenceRequest {
+                    operation_id: Uuid::new_v4(),
+                    purpose: InternalEvidencePurpose::SettlementClaim {
+                        obligation_id: Uuid::new_v4(),
+                        claim_token: Uuid::new_v4(),
+                        claim_fencing: 1,
+                        state_version: 1,
+                    },
+                    world: World::Main,
+                    equipment: None,
+                    observe_main_cash: false,
+                    deadline: Instant::now() + Duration::from_secs(60),
+                },
+                InternalSentCollectionTarget {
+                    external_mail_id: "3125366".to_owned(),
+                    world: World::Main,
+                    recipient: "FixtureBuyer".to_owned(),
+                    subject: "Auction seller payout".to_owned(),
+                    expected_sent_at: None,
+                },
+            )
+            .await
+            .err();
+        // 未装配论坛资料能力：走到能力检查即说明没有在预算换算处提前超时。
+        assert_eq!(error, Some(InternalEvidenceError::Unsupported));
     }
 }

@@ -120,7 +120,7 @@ async fn rt2_unread_pages_are_not_page_verdicts() {
     let too_large = take_failure(&server, frozen_rts(), bot()).await;
     assert_eq!(
         too_large,
-        PrepareNotSent { reason: NotSentReason::RequestInvalid, page_verdict: false }
+        PrepareNotSent { reason: NotSentReason::PageUnreadable, page_verdict: false }
     );
 
     // 会话的认证 UID 与论坛档案对不上：失败的是身份证据，不是“收件人变了”。

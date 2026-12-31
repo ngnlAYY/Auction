@@ -235,6 +235,29 @@ mod tests {
         assert_eq!(parsed.commands[0].amount, Some(200_000));
     }
 
+    /// 编号内部的连字符是区间写法：整行拒绝，不拼成另一个已上架编号；前缀后的连字符仍不敏感。
+    #[test]
+    fn forum_lot_ranges_do_not_collapse_into_another_lot() {
+        let lot_codes = HashSet::from(["Hea01", "Hea102"]);
+        let post = ParsedPost {
+            id: "6956804".to_owned(),
+            author_id: Some("1000001".to_owned()),
+            author: Some("FixtureBot".to_owned()),
+            text: "Hea01-02 100k\nHea-01 100k".to_owned(),
+            edited: false,
+        };
+
+        let parsed = parse_bid_post(post, &lot_codes);
+
+        assert_eq!(parsed.commands.len(), 1);
+        assert_eq!(parsed.commands[0].lot_codes, ["Hea01"]);
+        assert_eq!(parsed.warnings.len(), 1);
+        assert_eq!(
+            (parsed.warnings[0].line, parsed.warnings[0].code.as_str()),
+            (1, "invalid_command")
+        );
+    }
+
     /// `start` 不带金额，可跟 notify；金额由 Worker 按 lot 起拍价计算，带金额或多余词整行拒绝。
     #[test]
     fn forum_start_lines_parse_without_amount() {

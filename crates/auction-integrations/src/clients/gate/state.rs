@@ -115,8 +115,14 @@ impl PriorityGateState {
             return GatePoll::Expired;
         }
         if self.winner() != Some(ticket) {
-            // 尚不是本轮胜者：等到下一个可能的时间槽再观察，不做忙轮询。
-            return GatePoll::WaitUntil(now.checked_add(self.interval).unwrap_or(now));
+            // 尚不是本轮胜者：等到下一个可能的时间槽再观察，不做忙轮询。锚定当前时间槽，
+            // 队首在槽到达前被取消时后继者不会再空等一整个间隔。
+            let next_slot = if now < self.next_free {
+                self.next_free
+            } else {
+                now.checked_add(self.interval).unwrap_or(now)
+            };
+            return GatePoll::WaitUntil(next_slot);
         }
         if now < self.next_free {
             return GatePoll::WaitUntil(self.next_free);
@@ -239,6 +245,21 @@ mod tests {
         // 不设保底时后台没有插队权，前台仍按队列顺序先取得令牌。
         assert_eq!(gate.poll(foreground, now), GatePoll::Granted);
         assert_eq!(gate.poll(background, now + interval), GatePoll::Granted);
+    }
+
+    #[test]
+    fn follower_waits_for_the_current_slot_not_a_full_interval() {
+        let now = Instant::now();
+        let interval = Duration::from_millis(100);
+        let mut gate = PriorityGateState::new(now, interval, LOW_PRIORITY_FLOOR_AFTER);
+        let first = gate.register(GateClass::Foreground);
+        assert_eq!(gate.poll(first, now), GatePoll::Granted);
+        let head = gate.register(GateClass::Foreground);
+        let follower = gate.register(GateClass::Foreground);
+        let mid = now + interval / 2;
+        assert_eq!(gate.poll(follower, mid), GatePoll::WaitUntil(now + interval));
+        gate.cancel(head);
+        assert_eq!(gate.poll(follower, now + interval), GatePoll::Granted);
     }
 
     #[test]
