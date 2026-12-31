@@ -354,6 +354,83 @@ async fn profile_owner_recheck_failure_keeps_the_forum_cookie() {
     assert!(gateway.has_available_forum_credential(World::Main));
 }
 
+/// 只应答写信页的回环端点，记录每个请求行。
+async fn compose_endpoint() -> (url::Url, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&requests);
+    let hidden = [
+        ("act", "Msg"),
+        ("CODE", "04"),
+        ("MODE", "01"),
+        ("post_key", "pk"),
+        ("auth_key", "ak"),
+        ("OID", ""),
+        ("removeattachid", "0"),
+    ]
+    .map(|(name, value)| format!("<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"))
+    .concat();
+    let page = format!(
+        "<div id=\"userlinks\"><a href=\"index.php?showuser=1000001\">me</a></div>\
+         <form name=\"REPLIER\" method=\"post\" action=\"index.php?act=Msg&amp;CODE=04&amp;MID=100\">\
+         {hidden}<input type=\"text\" name=\"entered_name\" value=\"Alice\">\
+         <select name=\"from_contact\"><option value=\"-\">-</option></select>\
+         <input type=\"text\" name=\"msg_title\" value=\"\"><textarea name=\"Post\"></textarea>\
+         <input type=\"submit\" name=\"submit\" value=\"Send Message\"></form>"
+    );
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).await.unwrap();
+            let line = String::from_utf8_lossy(&request[..read]).lines().next().map(str::to_owned);
+            recorded.lock().unwrap().extend(line);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{page}",
+                page.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    (endpoint, requests)
+}
+
+/// 发送名额之后的 owner 复核在 prepare 阶段（第三次）完成；发送对象持锁后的复核（第四次）
+/// 仍拦住 POST，并作为错误交给调用方按结果未知处理。
+#[tokio::test]
+async fn pm_owner_loss_before_and_after_the_fence_never_posts() {
+    for (fail_from, prepared) in [(3, false), (4, true)] {
+        let (endpoint, requests) = compose_endpoint().await;
+        let mut config = EhentaiClientConfig::production().unwrap();
+        config.endpoint = endpoint;
+        config.minimum_request_interval = Duration::from_millis(1);
+        let ownership = Arc::new(FailingOwnership { checks: AtomicUsize::new(0), fail_from });
+        let gateway = EhentaiGateway::new(
+            Arc::new(EhentaiClient::with_config(config).unwrap()),
+            EhentaiCredentialSet::from_owned_runtime_cookies(
+                vec![(Uuid::from_u128(1), "ehentai:shared".to_owned(), cookie())],
+                Arc::new(CountingInvalidation::default()),
+                ownership,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        match gateway.prepare(World::Main, &message()).await {
+            Ok(pm) => {
+                assert!(prepared, "fence 之前的复核失败不得交出发送对象");
+                assert!(pm.send().await.is_err());
+            }
+            Err(error) => assert!(!prepared, "{error:?}"),
+        }
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].starts_with("GET "));
+    }
+}
+
 #[tokio::test]
 async fn pm_reconciliation_preserves_sender_recipient_body_and_missing_proof_boundaries() {
     let server = ForumDouble::start().await.unwrap();

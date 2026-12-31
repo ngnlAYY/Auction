@@ -13,6 +13,7 @@ use super::{lock_fulfillment_fence, run_serializable_delivery_transaction};
 use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
 use crate::database::fenced_transaction::FencedTxError;
 use crate::database::repository_error;
+use crate::database::settlement::fulfillment::mapping::map_storage_error;
 
 pub(in crate::database) async fn prepare_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -251,6 +252,39 @@ pub(in crate::database) async fn prepare_postgres(
         prepare_command_id: preparation.prepare_command_id,
         next_claim,
     })
+}
+
+/// 补寄的冻结收件人是否已与本次领取的收件人不同（买卖方改过名）。
+///
+/// 授权来源与被取代派发的收件人写入后不再改变，因此可以在写事务之前只读判定；写事务内的
+/// 同一校验仍然保留。来源缺失或不唯一时这里返回 `false`，交给写事务失败关闭。
+pub(in crate::database) async fn resend_recipient_changed(
+    pool: &crate::database::TrackedPool<Postgres>,
+    claim: &SettlementFulfillmentClaim,
+) -> Result<bool, auction_application::core::RepositoryError> {
+    let Ok(dispatch_no) = i32::try_from(claim.dispatch_no) else {
+        return Ok(false);
+    };
+    if dispatch_no <= 1 {
+        return Ok(false);
+    }
+    let original: Vec<String> = sqlx::query_scalar(
+        r#"SELECT returned.recipient
+           FROM public.settlement_return_cases AS authorizing
+           JOIN public.deliveries AS returned ON returned.id = authorizing.delivery_id
+           WHERE authorizing.obligation_id = $1 AND authorizing.resend_dispatch_no = $2
+           UNION ALL
+           SELECT released.recipient
+           FROM public.settlement_unsent_releases AS authorizing
+           JOIN public.deliveries AS released ON released.id = authorizing.delivery_id
+           WHERE authorizing.obligation_id = $1 AND authorizing.released_dispatch_no = $2"#,
+    )
+    .bind(claim.obligation_id.as_uuid())
+    .bind(dispatch_no)
+    .fetch_all(pool)
+    .await
+    .map_err(map_storage_error)?;
+    Ok(matches!(original.as_slice(), [only] if *only != claim.recipient))
 }
 
 /// 派发历史只追加：首寄与补寄都在准备事务内登记。补寄的授权来源恰为一种（否则 CHECK 失败

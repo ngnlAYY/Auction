@@ -73,6 +73,7 @@ impl SettlementFulfillmentService {
                 warn_claim(&claim, "fulfillment", "acquire_prepare_guard", &error);
                 ApplicationError::FulfillmentDependencyUnavailable
             })?;
+        let unwritten = claim.clone();
         let result = self
             .store
             .prepare_delivery(
@@ -81,7 +82,25 @@ impl SettlementFulfillmentService {
                 prepared_at,
                 guard.as_ref().map(|guard| (guard.snapshot(), guard.deadline())),
             )
-            .await?;
+            .await;
+        let result = match result {
+            Ok(result) => result,
+            Err(error @ ApplicationError::FulfillmentDependencyMismatch) => {
+                // 补寄只寄原冻结收件人：改名后什么都不写、按收件人不可用退避，改回原名即可继续。
+                // 存储在开启写事务之前就返回，确定没有提交；不确认会永久撤销本进程的邮件运行权。
+                if let Some(guard) = guard {
+                    guard.confirm_rolled_back();
+                }
+                warn_claim(&unwritten, "fulfillment", "prepare_recipient", &error);
+                let obligation_id = unwritten.obligation_id;
+                self.store.fail(unwritten, retry_delay, "recipient_unavailable".to_owned()).await?;
+                return Ok(SettlementFulfillmentPhaseResult::Deferred {
+                    obligation_id,
+                    failure_code: "recipient_unavailable",
+                });
+            }
+            Err(error) => return Err(error),
+        };
         if let Some(guard) = guard {
             guard.confirm_committed();
         }

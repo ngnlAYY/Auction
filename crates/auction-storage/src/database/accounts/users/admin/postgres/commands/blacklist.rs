@@ -97,7 +97,7 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
             &command.public_reason,
             &command.actor_id,
             side_effect_at,
-            false,
+            None,
         )
         .await?;
     } else if before.status == AdminUserStatus::Blacklisted {
@@ -108,7 +108,7 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
             &command.public_reason,
             &command.actor_id,
             side_effect_at,
-            true,
+            Some(command.occurred_at),
         )
         .await?;
     }
@@ -300,46 +300,50 @@ pub(super) async fn freeze_blacklist_proxies_postgres(
     Ok(())
 }
 
-macro_rules! blacklist_upsert_sql {
-    ($created_at:literal) => {
-        concat!(
-            "INSERT INTO public.user_blacklist
-                (user_id, public_reason, actor, created_at, revoked_at)
-             VALUES ($1, $2, $3, $4, NULL)
-             ON CONFLICT (user_id) DO UPDATE
-             SET public_reason = EXCLUDED.public_reason,
-                 actor = EXCLUDED.actor,
-                 created_at = ",
-            $created_at,
-            ",
-                 revoked_at = NULL"
-        )
-    };
-}
+const BLACKLIST_REPLACE_SQL: &str = "INSERT INTO public.user_blacklist
+        (user_id, public_reason, actor, created_at, revoked_at)
+     VALUES ($1, $2, $3, $4, NULL)
+     ON CONFLICT (user_id) DO UPDATE
+     SET public_reason = EXCLUDED.public_reason,
+         actor = EXCLUDED.actor,
+         created_at = EXCLUDED.created_at,
+         revoked_at = NULL";
+
+/// `$5` 是本次记录自身的时间：早于现有记录时，公开理由、操作者与创建时间都保持不变。
+const BLACKLIST_REAFFIRM_SQL: &str = "INSERT INTO public.user_blacklist
+        (user_id, public_reason, actor, created_at, revoked_at)
+     VALUES ($1, $2, $3, $4, NULL)
+     ON CONFLICT (user_id) DO UPDATE
+     SET public_reason = CASE
+             WHEN user_blacklist.revoked_at IS NOT NULL OR $5 >= user_blacklist.created_at
+             THEN EXCLUDED.public_reason ELSE user_blacklist.public_reason END,
+         actor = CASE
+             WHEN user_blacklist.revoked_at IS NOT NULL OR $5 >= user_blacklist.created_at
+             THEN EXCLUDED.actor ELSE user_blacklist.actor END,
+         created_at = CASE
+             WHEN user_blacklist.revoked_at IS NOT NULL OR $5 >= user_blacklist.created_at
+             THEN GREATEST(user_blacklist.created_at, EXCLUDED.created_at)
+             ELSE user_blacklist.created_at END,
+         revoked_at = NULL";
 
 /// 写入当前黑名单投影并追加一条命令历史；历史只追加，既有事实不改写（不变量 8）。
-/// `reaffirm` 为重申已拉黑用户：投影创建时间取新旧较晚者，不回退。
+/// `reaffirmed_from` 在重申已拉黑用户时给出本次记录自身的时间（不是钳到用户状态之后的副作用
+/// 时间）：它不早于现有记录才覆盖公开理由与操作者，历史记录迟到执行不能盖掉较新的决定。
 pub(super) async fn write_blacklist(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     (history_id, user_id): (Uuid, Uuid),
     reason: &str,
     actor: &str,
     at: Timestamp,
-    reaffirm: bool,
+    reaffirmed_from: Option<Timestamp>,
 ) -> Result<(), ApplicationError> {
-    let upsert = if reaffirm {
-        blacklist_upsert_sql!("GREATEST(user_blacklist.created_at, EXCLUDED.created_at)")
-    } else {
-        blacklist_upsert_sql!("EXCLUDED.created_at")
-    };
-    sqlx::query(upsert)
-        .bind(user_id)
-        .bind(reason)
-        .bind(actor)
-        .bind(at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_admin_write_error)?;
+    let sql =
+        if reaffirmed_from.is_some() { BLACKLIST_REAFFIRM_SQL } else { BLACKLIST_REPLACE_SQL };
+    let mut upsert = sqlx::query(sql).bind(user_id).bind(reason).bind(actor).bind(at);
+    if let Some(recorded_at) = reaffirmed_from {
+        upsert = upsert.bind(recorded_at);
+    }
+    upsert.execute(&mut **transaction).await.map_err(map_admin_write_error)?;
     sqlx::query(
         "INSERT INTO public.user_blacklist_history
             (id, user_id, public_reason, actor, blacklisted_at)

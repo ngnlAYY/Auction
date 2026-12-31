@@ -60,7 +60,7 @@ Bot 通过 HentaiVerse 的 MoogleMail 与玩家交互：玩家寄来投稿、注
 
 ### 起拍价指令
 
-未写指令时，每件使用邮件默认起拍价（默认 50,000 Credits，`[worker.mooglemail] start_price`）。
+未写指令时，每件使用邮件默认起拍价（默认 50,000 Credits，`[worker.mooglemail] start_price`）。正文首行是 `start` 加一个无法识别的值、后面另有说明行时仍按默认价接受，投稿接收回执会写明没有识别到起拍价以及正确写法。
 
 | 写法 | 含义 |
 | --- | --- |
@@ -175,7 +175,7 @@ Admin “结算退件”页（`/settlement-returns`）按案件列出全部退�
 | `auction_no_attachments` | `auction` 邮件事务内没有任何装备附件 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制） | 收件人、主题；正文无占位符 |
 | `auction_equipment_rejected` | 装备校验失败（筛选规则、结构漂移、重复、已投递等），或发件账号在黑名单、当前没有收件场次 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、原因码、退回邮件身份；占位符 `{reason_code}`/`{reason_text}`、`{next_steps}`、`{mail_reference}` |
 | `unknown_assets_rejected` | 主题不属于任何命令的来信携带附件、Credits 或 COD，整封退回（主题留空、被游戏自动填成附件名的投稿也在此列） | 发件人游戏名；系统发件人 `MoogleMail` 不回信 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、退回邮件身份；正文无占位符 |
-| `auction_submission_receipt` | 拍卖投稿被接受（`accepted`）；整封投稿按原邮件合并为一封 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 原场次已开拍或撤场（auction 状态离开 `draft`/`preview`）时在 sending 围栏前退役（`auction_notice_invalidated`，原因 `auction_opened`）；正文超出 16 KiB 或投稿事实缺失时不创建 | 收件人、场次序号、每个 lot 的代码、装备名与起拍价；正文在创建时冻结 |
+| `auction_submission_receipt` | 拍卖投稿被接受（`accepted`）；整封投稿按原邮件合并为一封 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 原场次已开拍或撤场（auction 状态离开 `draft`/`preview`）时在 sending 围栏前退役（`auction_notice_invalidated`，原因 `auction_opened`）；正文超出 16 KiB 或投稿事实缺失时不创建 | 收件人、场次序号、每个 lot 的代码、装备名与起拍价，正文首行 `start` 未识别出起拍价时附说明；正文在创建时冻结 |
 | `auction_seller_summary` | 场次结算完成后，按卖方汇总该场全部成交与流拍 lot；每场每卖方一封 | 投稿时冻结的卖方游戏名 | MM（固定 main） | settlement | `deliveries` outbox / delivery 循环 | 冻结收件人已改名时在 sending 围栏前退役（`recipient_renamed`）；正文超出 16 KiB 时不创建；历史场次不回填 | 收件人、场次世界与期号、每个 lot 的代码、装备名与最终成交价、成交/流拍计数与合计；正文在创建时冻结 |
 | `isekai_season_reminder` | 已冻结赛季边界前 7 天内，收件人仍有未完成的 isekai 结算义务（`pending`/`prepared`/`enqueued`） | 义务收件人（游戏名或已登记用户名） | MM | settlement | `deliveries` outbox / delivery 循环 | 到达冻结赛季边界（`season_notice_invalidated`，原因 `season_boundary_passed`）、义务全部满足（原因 `season_reminder_resolved`）或收件人已改名时在 sending 围栏前退役；没有冻结边界时不创建 | 收件人、冻结赛季边界、未完成义务的 lot 代码、装备名、金额与种类；正文在创建时冻结 |
 | `consignment_season_notice` | 冻结季窗到达预停点后，该季窗内仍非终态且尚无 `preclose_withdrawal` 通知的每个 position（含预停后新取得的代管件） | 卖家在 isekai 的角色名 | MM（固定 isekai） | settlement（不受任何分类开关控制） | `deliveries` outbox / delivery 循环 | 冻结收件人已改名时在 sending 围栏前退役（`recipient_renamed`）；外部结果未知时转人工对账，不自动重发 | 收件人、冻结季末 UTC、正文（撤回入口说明）；不含预约码、装备 key 或任何凭据 |

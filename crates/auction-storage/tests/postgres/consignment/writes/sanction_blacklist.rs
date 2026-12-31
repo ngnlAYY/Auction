@@ -95,3 +95,48 @@ async fn postgres_consignment_sanction_blacklist_is_attributed_to_its_own_actor(
     assert_eq!(history, vec![expected.clone()]);
     assert_eq!(audit, vec![expected]);
 }
+
+#[tokio::test]
+async fn postgres_reaffirmed_blacklist_keeps_the_newer_reason_and_actor() {
+    let f = Fixture::new().await;
+    let occurred_at: Timestamp =
+        sqlx::query_scalar("SELECT updated_at FROM public.users WHERE id=$1")
+            .bind(SELLER)
+            .one(f.owner.postgres_pool(), "读取查询结果")
+            .await;
+    let work = ConsignmentSanctionAccountWork {
+        sanction_id: new_id(),
+        work_id: new_id(),
+        buyer_user_id: SELLER,
+        rule: SanctionRule::MainCodReturns,
+        occurred_at,
+    };
+    let command = consignment_sanction_blacklist_command(&work).unwrap();
+    f.store.ensure_buyer_blacklisted(command).await.unwrap();
+
+    let reaffirm = |at: Timestamp| RecoveryBuyerBlacklistCommand {
+        command_id: new_id(),
+        request_hash: digest(&[b"reaffirm"]),
+        recovery_id: SettlementId::from_uuid(new_id()),
+        action_id: SettlementId::from_uuid(new_id()),
+        buyer_user_id: SELLER,
+        public_reason: RECOVERY_BUYER_BLACKLIST_PUBLIC_REASON.into(),
+        actor_id: RECOVERY_BUYER_BLACKLIST_ACTOR.into(),
+        occurred_at: at,
+    };
+
+    // 迟到执行的历史记录只追加历史，当前理由与操作者不变。
+    let older = reaffirm(occurred_at - auction_time::Duration::hours(1));
+    let older_id = older.command_id;
+    f.store.ensure_buyer_blacklisted(older).await.unwrap();
+    let (current, history, _) = actors(&f, older_id).await;
+    assert_eq!(current, vec![RECOVERY_BUYER_BLACKLIST_CONSIGNMENT_ACTOR.to_owned()]);
+    assert_eq!(history, vec![RECOVERY_BUYER_BLACKLIST_ACTOR.to_owned()]);
+
+    // 不早于现有记录的重申覆盖当前投影。
+    let newer = reaffirm(occurred_at + auction_time::Duration::hours(1));
+    let newer_id = newer.command_id;
+    f.store.ensure_buyer_blacklisted(newer).await.unwrap();
+    let (current, _, _) = actors(&f, newer_id).await;
+    assert_eq!(current, vec![RECOVERY_BUYER_BLACKLIST_ACTOR.to_owned()]);
+}

@@ -271,7 +271,7 @@
 | --- | --- |
 | `users` | 用户：名称、状态（active/blacklisted）、登录 key 摘要、游戏身份、论坛账号、登录时长偏好 |
 | `user_login_key_envelopes` | 加密保存的登录 key（`user_login_data_key` 信封，用于邮件重发） |
-| `user_blacklist`、`user_blacklist_history` | 黑名单当前状态与只追加历史 |
+| `user_blacklist`、`user_blacklist_history` | 黑名单当前状态与只追加历史。恢复流程重申已拉黑用户时历史照常追加；只有本次记录的时间不早于现有记录，当前状态的公开理由与操作者才被覆盖 |
 | `user_renames`、`user_game_identity_history`、`forum_identity_history`、`forum_bidder_identities` | 改名、游戏身份与论坛身份的历史 |
 | `user_admin_commands`、`user_mail_commands` | Admin 用户命令与邮件注册/换绑/轮换命令账本；`inbound_mail.mail_kind` 含 `rekey` |
 | `credential_keys`、`credential_admin_commands` | 加密保存的邮件/论坛 Cookie（`credential_data_key` 信封）及其命令账本；每种 kind 同时最多一个 active |

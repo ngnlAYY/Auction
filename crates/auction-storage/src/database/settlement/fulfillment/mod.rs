@@ -55,7 +55,7 @@ mod sent_lookup;
 
 use self::claims::postgres::claim_postgres;
 use self::delivery::activate::activate_postgres;
-use self::delivery::prepare::prepare_postgres;
+use self::delivery::prepare::{prepare_postgres, resend_recipient_changed};
 use self::mapping::{bounded_text, valid_failure_code};
 use self::reconcile::{
     fail_postgres, manual_reconcile_postgres, mark_failed_postgres, satisfy_postgres,
@@ -96,6 +96,9 @@ impl SettlementFulfillmentStore for DatabaseStore {
         Box::pin(async move {
             if preparation.recipient != claim.recipient || preparation.payload.is_null() {
                 return Err(storage_error("结算履约 prepared payload 与 claim 不一致"));
+            }
+            if resend_recipient_changed(self.pool(), &claim).await? {
+                return Err(ApplicationError::FulfillmentDependencyMismatch);
             }
             prepare_postgres(
                 self.pool(),

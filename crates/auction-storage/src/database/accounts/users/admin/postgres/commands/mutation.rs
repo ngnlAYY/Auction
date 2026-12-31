@@ -251,7 +251,7 @@ async fn apply_mutation_postgres(
                 reason,
                 &write.actor_id,
                 now,
-                false,
+                None,
             )
             .await?;
         }

@@ -199,6 +199,20 @@ pub(super) fn resolve_start_price_plan(
     Ok(prices)
 }
 
+/// 首个有内容的行是“start 某值”两个词，但整封正文没有任何可识别的起拍价指令（该值无法识别且后面
+/// 另有说明行）：仍按默认价接受，由投稿回执告知。普通说明句（如 “Start here”）同样命中，回执措辞
+/// 因此只陈述事实与写法。
+pub(super) fn has_unrecognized_start_line(body: &str) -> bool {
+    let tokens = collect_pricing_tokens(body);
+    let [first, second, ..] = tokens.as_slice() else {
+        return false;
+    };
+    first.value.eq_ignore_ascii_case("start")
+        && !first.is_line_end
+        && second.is_line_end
+        && !(0..tokens.len()).any(|index| is_explicit_start_token(&tokens, index))
+}
+
 fn collect_pricing_tokens(body: &str) -> Vec<PricingToken<'_>> {
     let mut tokens = Vec::new();
     // 直接借用原文；CRLF 多出的空行不产生 token，保留原换行规范化后的首尾标记。
@@ -362,7 +376,7 @@ fn parse_ascii_amount_digits(value: &str) -> Option<i128> {
 mod tests {
     use auction_domain::EquipmentKey;
 
-    use super::{parse_start_price_amount, resolve_start_price_plan};
+    use super::{has_unrecognized_start_line, parse_start_price_amount, resolve_start_price_plan};
     use crate::ports::mail::{
         EquipmentRejectionReason, MailEquipmentAttachment, MailNotificationFields,
         MailNotificationTemplate,
@@ -525,6 +539,17 @@ mod tests {
         ];
         for (body, default, expected) in cases {
             assert_eq!(plan(&body, default), Err(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn unrecognized_start_line_is_reported_only_when_the_default_price_was_used() {
+        for body in ["start abc\nthanks", "Start here\nmy items"] {
+            assert!(has_unrecognized_start_line(body), "{body}");
+            assert_eq!(plan(body, 50_000), Ok(vec![50_000; 2]), "{body}");
+        }
+        for body in ["", "start 5k\nthanks", "start abc", "hello\nstart abc"] {
+            assert!(!has_unrecognized_start_line(body), "{body}");
         }
     }
 

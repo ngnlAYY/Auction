@@ -7,7 +7,7 @@
 //! - 未绑定退件经只读核验改绑，读不到时保持隔离；
 //! - 新事实表只追加，运行账号只有 INSERT。
 
-use auction_application::core::RequestHash;
+use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort};
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, OperationsAlertSourceReader,
@@ -312,16 +312,18 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     let mut renamed = claim.clone();
     renamed.recipient = "Renamed seller".to_owned();
     assert!(
-        SettlementFulfillmentStore::prepare_delivery(
-            &store,
-            renamed,
-            preparation("Renamed seller".to_owned()),
-            Timestamp::now(),
-            None,
-        )
-        .await
-        .is_err(),
-        "改名后的收件人不能接收补寄"
+        matches!(
+            SettlementFulfillmentStore::prepare_delivery(
+                &store,
+                renamed,
+                preparation("Renamed seller".to_owned()),
+                Timestamp::now(),
+                None,
+            )
+            .await,
+            Err(ApplicationError::FulfillmentDependencyMismatch)
+        ),
+        "改名后的收件人不能接收补寄，且要能与其他失败区分"
     );
     assert_eq!(
         count(pool, "SELECT count(*) FROM public.deliveries WHERE id = $1", new_delivery).await,

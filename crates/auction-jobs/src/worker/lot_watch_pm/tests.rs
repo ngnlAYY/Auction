@@ -246,6 +246,148 @@ impl PreparedForumPm for PreparedConfirmedFencePm {
     }
 }
 
+/// 记录释放与完成调用的队列替身；领取一次。
+struct OutcomeStore {
+    claim: Mutex<Option<LotWatchPmClaim>>,
+    released: AtomicUsize,
+    unknown: AtomicUsize,
+}
+
+impl LotWatchPmWorkStore for OutcomeStore {
+    fn claim(
+        &self,
+        _request: LotWatchPmClaimRequest,
+    ) -> LotWatchFuture<'_, Option<LotWatchPmClaim>> {
+        let claim = self.claim.lock().expect("claim lock").take();
+        Box::pin(async move { Ok(claim) })
+    }
+
+    fn start_sending(&self, _claim: LotWatchPmClaim, _sender: String) -> LotWatchFuture<'_, bool> {
+        Box::pin(async { Ok(true) })
+    }
+
+    fn release_unsent(&self, _claim: LotWatchPmClaim) -> LotWatchFuture<'_, ()> {
+        self.released.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn finish(
+        &self,
+        _claim: LotWatchPmClaim,
+        receipt: Option<ForumPmReceipt>,
+    ) -> LotWatchFuture<'_, ()> {
+        self.unknown.fetch_add(usize::from(receipt.is_none()), Ordering::SeqCst);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// 准备或发送二者之一失败。
+#[derive(Clone, Copy)]
+struct FailingForum {
+    prepares: bool,
+}
+
+impl ForumCredentialAvailability for FailingForum {
+    fn has_available_forum_credential(&self, _world: auction_domain::World) -> bool {
+        true
+    }
+}
+
+impl ForumPmSender for FailingForum {
+    fn prepare<'a>(
+        &'a self,
+        _world: auction_domain::World,
+        _message: &'a ForumPmMessage,
+    ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>> {
+        let prepared = *self;
+        Box::pin(async move {
+            if prepared.prepares {
+                Ok(Box::new(prepared) as Box<dyn PreparedForumPm>)
+            } else {
+                Err(ForumPmError::Unavailable)
+            }
+        })
+    }
+
+    fn reconcile<'a>(
+        &'a self,
+        _world: auction_domain::World,
+        _message: &'a ForumPmMessage,
+        _sender_forum_account_id: &'a str,
+    ) -> ForumPmFuture<'a, Option<ForumPmReceipt>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+impl PreparedForumPm for FailingForum {
+    fn sender_forum_account_id(&self) -> &str {
+        "12345"
+    }
+
+    fn send(self: Box<Self>) -> ForumPmFuture<'static, ForumPmReceipt> {
+        Box::pin(async { Err(ForumPmError::Unavailable) })
+    }
+}
+
+/// 跑一项发送，返回（释放次数，按结果未知完成次数）。
+async fn failed_item(prepares: bool) -> (usize, usize) {
+    let store = Arc::new(OutcomeStore {
+        claim: Mutex::new(Some(LotWatchPmClaim {
+            message: ForumPmMessage {
+                notification_id: Uuid::new_v4(),
+                recipient_forum_account_id: "54321".to_owned(),
+                title: "Outbid test".to_owned(),
+                body: "Notification: test.".to_owned(),
+            },
+            lot_id: Uuid::new_v4(),
+            world: auction_domain::World::Main,
+            digest: vec![1],
+            token: Uuid::new_v4(),
+            fence: 1,
+            sender: None,
+            reconcile: false,
+        })),
+        released: AtomicUsize::new(0),
+        unknown: AtomicUsize::new(0),
+    });
+    let runtime = LotWatchPmRuntime::new(
+        store.clone(),
+        Arc::new(FailingForum { prepares }),
+        Duration::from_secs(1),
+        Duration::ZERO,
+        Duration::from_secs(5),
+        Duration::from_secs(30),
+    )
+    .expect("valid PM runtime");
+    let (_drain_sender, drain) = tokio::sync::watch::channel(false);
+    let activity = ExternalWriteActivity::default();
+    activity
+        .run(super::process_with_item_deadline(
+            &runtime,
+            LotWatchPmClaimRequest {
+                worker_id: "worker-test".to_owned(),
+                lease_seconds: 30,
+                reconcile: false,
+                available_worlds: vec![auction_domain::World::Main],
+            },
+            &drain,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+            &activity,
+            &Mutex::new(None),
+        ))
+        .await
+        .expect("activity remains available")
+        .expect("item finishes before its deadline")
+        .expect("item succeeds");
+    (store.released.load(Ordering::SeqCst), store.unknown.load(Ordering::SeqCst))
+}
+
+#[tokio::test(start_paused = true)]
+async fn prepare_failure_is_released_but_send_failure_is_left_for_reconcile() {
+    assert_eq!(failed_item(false).await, (1, 0));
+    assert_eq!(failed_item(true).await, (0, 1));
+}
+
 #[tokio::test(start_paused = true)]
 async fn confirmed_fence_sends_and_persists_receipt_after_deadline_and_drain() {
     let message = ForumPmMessage {

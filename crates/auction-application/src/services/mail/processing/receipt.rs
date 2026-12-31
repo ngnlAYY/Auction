@@ -47,6 +47,18 @@ pub fn submission_receipt_body(facts: &SubmissionReceiptFacts) -> Option<String>
     (body.len() <= MAX_SUBMISSION_RECEIPT_BODY_BYTES).then_some(body)
 }
 
+/// 正文首行的起拍价无法识别时附在回执末尾的说明。
+const UNRECOGNIZED_START_NOTE: &str = "\n\nNote: the first line of your message begins with \"start\", \
+but no starting price was recognized, so the default starting price was used.\n\
+In future submissions, to set a starting price write \"start\" and an amount on a line of their \
+own, for example:\nstart 50k";
+
+/// 在冻结正文后附上起拍价说明；超出正文预算返回 `None`，调用方沿用原正文。
+pub(super) fn submission_receipt_with_start_note(body: &str) -> Option<String> {
+    (body.len() + UNRECOGNIZED_START_NOTE.len() <= MAX_SUBMISSION_RECEIPT_BODY_BYTES)
+        .then(|| format!("{body}{UNRECOGNIZED_START_NOTE}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

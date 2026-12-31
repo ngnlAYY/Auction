@@ -308,6 +308,7 @@ fn fulfillment_reference_suffix(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use auction_domain::{
@@ -326,17 +327,19 @@ mod tests {
     use crate::errors::diagnostics::SafeErrorKind;
     use crate::ports::core::{ApplicationFuture, Clock, RepositoryError, RequestHash};
     use crate::ports::settlement::{
-        InternalEvidenceError, InternalEvidenceFuture, InternalEvidenceRequest,
-        PreparedSettlementInternalEvidence, SettlementDeliveryPreparation,
+        INTERNAL_EVIDENCE_PROTOCOL, InternalEvidenceError, InternalEvidenceFuture,
+        InternalEvidenceLease, InternalEvidenceRequest, MailAccountEvidenceBinding,
+        MailRuntimeBinding, PreparedSettlementInternalEvidence, SettlementDeliveryPreparation,
         SettlementFulfillmentActivationResult, SettlementFulfillmentBalanceEvidence,
         SettlementFulfillmentClaim, SettlementFulfillmentCustodyReader,
         SettlementFulfillmentDeliverySnapshot, SettlementFulfillmentEvidenceReader,
-        SettlementFulfillmentOperation, SettlementFulfillmentProof,
-        SettlementFulfillmentRecipientReader, SettlementFulfillmentRecipientSnapshot,
-        SettlementFulfillmentReconcileResult, SettlementFulfillmentReconcileStatus,
-        SettlementFulfillmentResult, SettlementFulfillmentSentEvidence, SettlementFulfillmentState,
-        SettlementFulfillmentStore, SettlementInternalEvidenceSnapshot,
-        canonical_settlement_fulfillment_subject,
+        SettlementFulfillmentOperation, SettlementFulfillmentPhaseResult,
+        SettlementFulfillmentProof, SettlementFulfillmentRecipientReader,
+        SettlementFulfillmentRecipientSnapshot, SettlementFulfillmentReconcileResult,
+        SettlementFulfillmentReconcileStatus, SettlementFulfillmentResult,
+        SettlementFulfillmentSentEvidence, SettlementFulfillmentState, SettlementFulfillmentStore,
+        SettlementInternalEvidenceSnapshot, VerifiedMailEquipmentPresence,
+        VerifiedMainCashObservation, canonical_settlement_fulfillment_subject,
     };
     use crate::ports::test_support::block_on;
     use crate::services::settlement::SettlementFulfillmentService;
@@ -352,7 +355,7 @@ mod tests {
         Box::pin(async { Err(ApplicationError::Repository(RepositoryError::Unavailable)) })
     }
 
-    /// 只记录延期与满足写入；本组用例不应触发其他写入。
+    /// 只记录延期与满足写入；准备投递一律报告补寄收件人已变，本组用例不应触发其他写入。
     #[derive(Default)]
     struct DeferStore {
         deferred: Mutex<Vec<(Duration, String)>>,
@@ -377,7 +380,7 @@ mod tests {
             _prepared_at: Timestamp,
             _custody: Option<(&'a SettlementInternalEvidenceSnapshot, std::time::Instant)>,
         ) -> ApplicationFuture<'a, SettlementFulfillmentResult> {
-            unavailable()
+            Box::pin(async { Err(ApplicationError::FulfillmentDependencyMismatch) })
         }
 
         fn activate_delivery<'a>(
@@ -477,6 +480,87 @@ mod tests {
         }
     }
 
+    /// 统计撤销次数的独占会话。
+    struct CountingLease(Arc<AtomicUsize>);
+
+    impl InternalEvidenceLease for CountingLease {
+        fn is_current(&self) -> bool {
+            true
+        }
+
+        fn check_current(&self, _deadline: std::time::Instant) -> InternalEvidenceFuture<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn revoke(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// 返回绑定本次请求、装备在库且现金充足的联合证据。
+    struct RefundCustody {
+        observed_at: Timestamp,
+        revoked: Arc<AtomicUsize>,
+    }
+
+    impl SettlementFulfillmentCustodyReader for RefundCustody {
+        fn read_custody(
+            &self,
+            request: InternalEvidenceRequest,
+        ) -> InternalEvidenceFuture<'_, PreparedSettlementInternalEvidence> {
+            let observed_at = self.observed_at;
+            let mut identity = MailAccountEvidenceBinding {
+                credential_id: Uuid::from_u128(0xc1),
+                credential_version: 1,
+                runtime: MailRuntimeBinding { generation: 1 },
+                authenticated_uid: "7001".to_owned(),
+                player_name: "Fake Bot".to_owned(),
+                world: request.world,
+                observed_at,
+                protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
+                digest: [0; 32],
+            };
+            identity.digest = identity.compute_digest();
+            let equipment = request.equipment.map(|target| {
+                let mut presence = VerifiedMailEquipmentPresence {
+                    binding: identity.clone(),
+                    equipment_id: target.equipment_id,
+                    external_equipment_id: target.external_equipment_id,
+                    category: "armor_cloth".to_owned(),
+                    observed_at,
+                    digest: [0; 32],
+                };
+                presence.digest = presence.compute_digest();
+                presence
+            });
+            let mut cash = VerifiedMainCashObservation {
+                binding: identity.clone(),
+                credits: 1_000_000,
+                observed_at,
+                digest: [0; 32],
+            };
+            cash.digest = cash.compute_digest();
+            let mut snapshot = SettlementInternalEvidenceSnapshot {
+                operation_id: request.operation_id,
+                purpose: request.purpose,
+                identity,
+                equipment,
+                main_cash: Some(cash),
+                sent_collection: None,
+                observed_from: observed_at,
+                expires_at: observed_at + Duration::seconds(60),
+                digest: [0; 32],
+            };
+            snapshot.digest = snapshot.compute_digest();
+            let prepared = PreparedSettlementInternalEvidence::new(
+                snapshot,
+                Box::new(CountingLease(Arc::clone(&self.revoked))),
+                request.deadline,
+            );
+            Box::pin(async move { prepared })
+        }
+    }
+
     /// Sent 读取结果：已读到未领取、Sent 中找不到、远端失败或本地依赖失败。
     #[derive(Clone, Copy)]
     enum SentRead {
@@ -507,6 +591,27 @@ mod tests {
                 SentRead::Local => Err(ApplicationError::Repository(RepositoryError::Unavailable)),
             };
             Box::pin(async move { result })
+        }
+
+        fn read_balance(
+            &self,
+            _world: World,
+            _observed_at: Timestamp,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentBalanceEvidence> {
+            unavailable()
+        }
+    }
+
+    /// 准备阶段不读 Sent 与独立余额。
+    struct UnreadEvidence;
+
+    impl SettlementFulfillmentEvidenceReader for UnreadEvidence {
+        fn read_sent(
+            &self,
+            _world: World,
+            _external_mail_id: String,
+        ) -> ApplicationFuture<'_, SettlementFulfillmentSentEvidence> {
+            unavailable()
         }
 
         fn read_balance(
@@ -647,6 +752,55 @@ mod tests {
         assert!(validate_sent_evidence(&claim, MAIL_ID, &evidence).is_ok());
         evidence.recipient = "someone-else".to_owned();
         assert!(validate_sent_evidence(&claim, MAIL_ID, &evidence).is_err());
+    }
+
+    /// 买方退款补寄时收件人已改名：按收件人不可用退避，且没有任何提交，不得撤销本进程的
+    /// 邮件运行权。
+    #[test]
+    fn renamed_refund_resend_defers_without_revoking_the_mail_runtime() {
+        let now = Timestamp::now();
+        let mut claim = sent_payout(None);
+        claim.kind = SettlementObligationKind::BuyerRefund;
+        claim.state = SettlementFulfillmentState::Pending;
+        claim.recipient_user_id = Some(Uuid::from_u128(0x3001));
+        claim.recipient = "collection-buyer".to_owned();
+        claim.dispatch_no = 2;
+        claim.delivery_id = None;
+        claim.prepare_command_id = None;
+        claim.prepare_request_hash = None;
+        claim.activate_command_id = None;
+        claim.activate_request_hash = None;
+        claim.delivery_snapshot = None;
+        claim.claimed_at = now - Duration::seconds(2);
+        claim.lease_until = now + Duration::seconds(60);
+
+        let store = Arc::new(DeferStore::default());
+        let revoked = Arc::new(AtomicUsize::new(0));
+        let service = SettlementFulfillmentService::new(
+            store.clone(),
+            Arc::new(BuyerRecipient),
+            Arc::new(RefundCustody {
+                observed_at: now - Duration::seconds(1),
+                revoked: Arc::clone(&revoked),
+            }),
+            Arc::new(UnreadEvidence),
+            Arc::new(FixedClock(now)),
+        );
+        let retry_delay = Duration::seconds(60);
+        let result = block_on(service.prepare_external(claim, now, retry_delay))
+            .expect("改名后的补寄必须持久化退避");
+        assert!(matches!(
+            result,
+            SettlementFulfillmentPhaseResult::Deferred {
+                failure_code: "recipient_unavailable",
+                ..
+            }
+        ));
+        assert_eq!(
+            *store.deferred.lock().expect("延期记录"),
+            [(retry_delay, "recipient_unavailable".to_owned())]
+        );
+        assert_eq!(revoked.load(Ordering::SeqCst), 0, "没有提交就不得撤销邮件运行权");
     }
 
     /// 已读到未领取：寄出不足 24 小时保持 5 分钟追踪窗口，满 24 小时每小时一次，满 7 天每 6 小时；

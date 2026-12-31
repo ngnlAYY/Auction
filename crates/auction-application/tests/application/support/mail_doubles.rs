@@ -112,12 +112,18 @@ pub struct RecordingDeliveries {
     commands: Mutex<Vec<MailDeliveryCommand>>,
     limits: Mutex<Vec<MailNoticeLimit>>,
     suppressed: bool,
+    digest_conflicts: bool,
 }
 
 impl RecordingDeliveries {
     /// 预算耗尽的记录器：带预算的入队返回 `Suppressed` 且不记录命令。
     pub fn suppressed() -> Self {
         Self { suppressed: true, ..Self::default() }
+    }
+
+    /// 与存储同一口径的记录器：同一命令 ID 以不同请求摘要再次入队时报摘要冲突。
+    pub fn with_digest_conflicts() -> Self {
+        Self { digest_conflicts: true, ..Self::default() }
     }
 
     /// 已入队的命令副本。
@@ -147,7 +153,16 @@ impl MailDeliveryEnqueuer for RecordingDeliveries {
     fn enqueue(&self, command: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
         Box::pin(async move {
             Self::admit(&command)?;
-            self.commands.lock().unwrap().push(command);
+            let mut commands = self.commands.lock().unwrap();
+            if self.digest_conflicts
+                && commands.iter().any(|existing| {
+                    existing.command_id == command.command_id
+                        && existing.request_hash != command.request_hash
+                })
+            {
+                return Err(RepositoryError::Failed("命令摘要冲突".to_owned()).into());
+            }
+            commands.push(command);
             Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
         })
     }
