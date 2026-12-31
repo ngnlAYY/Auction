@@ -201,6 +201,7 @@ impl ApplicationError {
                 | CompetitionTransactionError::IntakeClosed
                 | CompetitionTransactionError::AdminIntakeSellerBlacklisted
                 | CompetitionTransactionError::AdminIntakeEquipmentConflict
+                | CompetitionTransactionError::MailEquipmentConflict { .. }
                 | CompetitionTransactionError::MailReturnScheduled { .. }
                 | CompetitionTransactionError::EquipmentHeld
                 | CompetitionTransactionError::StaleState

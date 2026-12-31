@@ -419,12 +419,14 @@ fn send_decoding_follows_the_template_binding() {
         let mut claim = valid();
         claim.payload["user_key_user_id"] = match binding.user_key {
             MailNotificationField::Required => Value::Null,
+            MailNotificationField::Optional => json!(Uuid::nil()),
             MailNotificationField::Forbidden => json!(Uuid::new_v4()),
         };
         invalid.push(("flipped user key", claim));
         let mut claim = valid();
         claim.payload["body"] = match binding.body {
             MailNotificationField::Required => Value::Null,
+            MailNotificationField::Optional => json!(" padded body "),
             MailNotificationField::Forbidden => json!("Injected body"),
         };
         invalid.push(("flipped body", claim));

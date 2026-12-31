@@ -16,9 +16,9 @@ use crate::database::public::lots::mapping::map_counts;
 use crate::database::public::lots::mapping::matches_equipment_filters;
 use crate::database::storage_error;
 
-/// 零个或一个分类的候选扫描原文；必须与改动前的公开请求逐字节一致，避免改变既有查询计划。
-const LEGACY_CANDIDATE_SQL: &str =
-    "SELECT l.id, e.name, e.category, e.attributes - 'stats' AS identity_attributes
+/// 零个或一个分类的候选扫描；装备属性优先取 lot 自己冻结的那一份，等级筛选与列表显示一致。
+const LEGACY_CANDIDATE_SQL: &str = "SELECT l.id, e.name, e.category,
+                COALESCE(l.equipment_attributes, e.attributes) - 'stats' AS identity_attributes
          FROM public.lots AS l
          JOIN public.auctions AS a ON a.id = l.auction_id
          JOIN public.worlds AS w ON w.id = a.world_id AND (w.enabled OR a.status = 'settled')
@@ -29,9 +29,9 @@ const LEGACY_CANDIDATE_SQL: &str =
              OR (a.status = 'settled' AND l.status IN ('sold', 'unsold')))
          ORDER BY l.lot_number, l.id";
 
-/// 多分类候选扫描；额外返回当前行是否属于所选集合，其余扫描规则与旧路径一致。
-const MULTI_CATEGORY_CANDIDATE_SQL: &str =
-    "SELECT l.id, e.name, e.category, e.attributes - 'stats' AS identity_attributes,
+/// 多分类候选扫描；额外返回当前行是否属于所选集合，其余扫描规则与上一条一致。
+const MULTI_CATEGORY_CANDIDATE_SQL: &str = "SELECT l.id, e.name, e.category,
+            COALESCE(l.equipment_attributes, e.attributes) - 'stats' AS identity_attributes,
             e.category = ANY($2::text[]) AS category_selected
      FROM public.lots AS l
      JOIN public.auctions AS a ON a.id = l.auction_id

@@ -3,17 +3,21 @@
 use std::collections::BTreeMap;
 
 use auction_application::core::CompetitionTransactionError;
-use auction_application::mail::{MailAuctionIntakeResult, MailAuctionIntakeWrite};
+use auction_application::mail::{
+    MailAuctionIntakeResult, MailAuctionIntakeWrite, MailAuctionItemWrite, RejectedEquipment,
+};
 use auction_time::Timestamp;
-use sqlx::Row;
+use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use crate::database::TrackedTransaction;
 use crate::database::auction::competition::{
     PostgresCompetitionTransaction, is_equipment_busy_error, map_sql_error,
 };
 use crate::database::auction::intake_target;
 use crate::database::mail::delivery::disposition::refuse_scheduled_return;
 use crate::database::mail::intake::failed;
+use crate::database::mail::intake::resale::{RegisteredEquipment, registered_equipment};
 
 pub(super) async fn add_mail_auction_intake_inner(
     transaction: &mut PostgresCompetitionTransaction,
@@ -172,6 +176,7 @@ pub(super) async fn add_mail_auction_intake_inner(
     .await
     .map_err(map_sql_error)?;
 
+    let mut conflicts = Vec::new();
     for (index, item) in write.items.iter().enumerate() {
         // 全局 lot 顺序继续供锁序、游标和历史事实使用；分类编号只负责对外编码。
         let lot_number = maximum_lot_number
@@ -194,120 +199,31 @@ pub(super) async fn add_mail_auction_intake_inner(
         {
             return Err(failed("MoogleMail 装备写入计划无效"));
         }
-        // 物理身份是 `(world, 规范 EID)`，与强占用和 Admin 录入同一口径：只按原文相等时，
-        // 带前导零的历史行与规范 EID 会各建一份装备与 lot。原文相等的行优先；只命中别名时指纹投影
-        // 为空、按冲突退回，不复用：外发边界拒绝带前导零的编号，复用会拍出无法交付的装备。
-        let existing_equipment = sqlx::query(
-            r#"SELECT equipment.id, equipment.name, equipment.category, equipment.attributes,
-                      CASE WHEN equipment.external_equipment_id = $2
-                           THEN secret.fingerprint END AS fingerprint
-               FROM public.equipment AS equipment
-               LEFT JOIN public.equipment_secrets AS secret
-                 ON secret.equipment_id = equipment.id
-               WHERE equipment.world_id = $1
-                 AND (equipment.external_equipment_id = $2
-                      OR public.consignment_eid_alias(equipment.external_equipment_id)
-                         = public.consignment_eid_alias($2))
-               ORDER BY (equipment.external_equipment_id = $2) DESC, equipment.id
-               LIMIT 1
-               FOR UPDATE OF equipment"#,
-        )
-        .bind(&write.world_id)
-        .bind(&item.external_equipment_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql_error)?;
-
-        let equipment_id = if let Some(row) = existing_equipment {
-            let existing_id: Uuid = row.try_get("id").map_err(map_sql_error)?;
-            let existing_name: String = row.try_get("name").map_err(map_sql_error)?;
-            let existing_category: String = row.try_get("category").map_err(map_sql_error)?;
-            let existing_attributes: serde_json::Value =
-                row.try_get("attributes").map_err(map_sql_error)?;
-            let existing_fingerprint: Option<String> =
-                row.try_get("fingerprint").map_err(map_sql_error)?;
-            let Some(existing_fingerprint) = existing_fingerprint else {
-                return Err(CompetitionTransactionError::AdminIntakeEquipmentConflict);
-            };
-            // 已登记装备只有在同一 key、同一公开属性，且最新 sold lot 已交付给当前卖家时
-            // 才允许再次拍卖；否则仍是确定性冲突，由邮件处理器退回说明。
-            let resale_authorized: bool = sqlx::query_scalar(
-                r#"SELECT EXISTS (
-                       SELECT 1
-                       FROM public.lots AS lot
-                       JOIN public.auctions AS auction ON auction.id = lot.auction_id
-                       JOIN public.users AS winner ON winner.id = lot.leader_user_id
-                       JOIN public.settlement_obligations AS obligation
-                         ON obligation.lot_id = lot.id
-                        AND obligation.obligation_kind IN
-                            ('winner_equipment_cod', 'winner_equipment_handoff')
-                       JOIN public.settlement_obligation_fulfillments AS fulfillment
-                         ON fulfillment.obligation_id = obligation.id
-                       JOIN public.deliveries AS delivery
-                         ON delivery.id = fulfillment.delivery_id
-                       WHERE lot.equipment_id = $1
-                         AND lot.status = 'sold'
-                         AND auction.status = 'settled'
-                         AND lower(winner.username) = lower($2)
-                         AND fulfillment.execution_state = 'satisfied'
-                         AND delivery.status = 'succeeded'
-                         AND lot.id = (
-                             SELECT latest.id
-                             FROM public.lots AS latest
-                             WHERE latest.equipment_id = $1
-                             ORDER BY latest.created_at DESC, latest.id DESC
-                             LIMIT 1
-                         )
-                   )"#,
-            )
-            .bind(existing_id)
-            .bind(&write.seller)
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?;
-            if item.name != existing_name
-                || item.category != existing_category
-                || item.attributes != existing_attributes
-                || item.key_envelope.fingerprint() != existing_fingerprint
-                || !resale_authorized
-            {
-                return Err(CompetitionTransactionError::AdminIntakeEquipmentConflict);
+        // 不变量 6：不能证明在来信人手里的已登记装备不录入；整封逐件查完再拒收，说明信一次列全。
+        let registered =
+            registered_equipment(transaction, &write.world_id, &write.seller, auction_id, item)
+                .await?;
+        let (equipment_id, resale) = match registered {
+            RegisteredEquipment::Absent => {
+                (insert_equipment(transaction, &write.world_id, item, now).await?, false)
             }
-            existing_id
-        } else {
-            let equipment_id = item.equipment_id.as_uuid();
-            sqlx::query(
-                r#"INSERT INTO public.equipment
-                    (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
-            )
-            .bind(equipment_id)
-            .bind(&write.world_id)
-            .bind(&item.external_equipment_id)
-            .bind(&item.name)
-            .bind(&item.category)
-            .bind(&item.attributes)
-            .bind(item.collected_at)
-            .execute(&mut **transaction)
-            .await
-            .map_err(map_sql_error)?;
-
-            intake_target::insert_equipment_secret(
-                transaction,
-                equipment_id,
-                &item.key_envelope,
-                now,
-            )
-            .await
-            .map_err(map_sql_error)?;
-            equipment_id
+            RegisteredEquipment::Reusable(equipment_id) => (equipment_id, true),
+            RegisteredEquipment::Conflicting => {
+                conflicts.push(RejectedEquipment {
+                    external_equipment_id: item.external_equipment_id.clone(),
+                    name: Some(item.name.clone()),
+                });
+                continue;
+            }
         };
 
+        // 不变量 10：装备行由历史 lot 共用，再次上拍不改写它；本次读到的属性与采集时刻冻结在新 lot。
         sqlx::query(
             r#"INSERT INTO public.lots
                 (id, auction_id, equipment_id, lot_number, category_key, category_number,
-                 status, start_price, submission_id, state_version, created_at, updated_at)
-               VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, 1, $9, $9)"#,
+                 status, start_price, submission_id, state_version, created_at, updated_at,
+                 equipment_attributes, equipment_collected_at)
+               VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, 1, $9, $9, $10, $11)"#,
         )
         .bind(item.lot_id)
         .bind(auction_id)
@@ -318,9 +234,14 @@ pub(super) async fn add_mail_auction_intake_inner(
         .bind(item.start_price)
         .bind(write.submission_id)
         .bind(now)
+        .bind(resale.then_some(&item.attributes))
+        .bind(resale.then_some(item.collected_at))
         .execute(&mut **transaction)
         .await
         .map_err(map_lot_insert_error)?;
+    }
+    if !conflicts.is_empty() {
+        return Err(CompetitionTransactionError::MailEquipmentConflict { equipment: conflicts });
     }
 
     if !intake_target::advance(transaction, &target, next_versions, now)
@@ -335,7 +256,7 @@ pub(super) async fn add_mail_auction_intake_inner(
                 (auction_id, equipment_id, display_order, start_price,
                  source_revision, collected_at)
              SELECT lot.auction_id, lot.equipment_id, lot.lot_number, lot.start_price,
-                    $1, equipment.collected_at
+                    $1, COALESCE(lot.equipment_collected_at, equipment.collected_at)
              FROM public.lots AS lot
              INNER JOIN public.equipment AS equipment ON equipment.id = lot.equipment_id
              WHERE lot.auction_id = $2 AND lot.submission_id = $3 AND lot.status = 'pending'
@@ -375,6 +296,35 @@ pub(super) async fn add_mail_auction_intake_inner(
     .await
     .map_err(map_sql_error)?;
     Ok(result)
+}
+
+/// 首次登记一件装备：写入公开属性与加密的装备 key，返回新装备行标识。
+async fn insert_equipment(
+    transaction: &mut TrackedTransaction<'_, Postgres>,
+    world_id: &str,
+    item: &MailAuctionItemWrite,
+    now: Timestamp,
+) -> Result<Uuid, CompetitionTransactionError> {
+    let equipment_id = item.equipment_id.as_uuid();
+    sqlx::query(
+        r#"INSERT INTO public.equipment
+            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
+    )
+    .bind(equipment_id)
+    .bind(world_id)
+    .bind(&item.external_equipment_id)
+    .bind(&item.name)
+    .bind(&item.category)
+    .bind(&item.attributes)
+    .bind(item.collected_at)
+    .execute(&mut **transaction)
+    .await
+    .map_err(map_sql_error)?;
+    intake_target::insert_equipment_secret(transaction, equipment_id, &item.key_envelope, now)
+        .await
+        .map_err(map_sql_error)?;
+    Ok(equipment_id)
 }
 
 /// lot 守卫的寄售强占用拒绝映射为业务错误；其他 SQL 错误保持原映射。

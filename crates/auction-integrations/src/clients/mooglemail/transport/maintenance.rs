@@ -13,7 +13,10 @@ use auction_application::mail::{
 };
 use auction_time::Timestamp;
 
-use super::{MoogleMailDeliveryTransport, MoogleMailNotificationTemplates, render_notification};
+use super::{
+    MoogleMailDeliveryTransport, MoogleMailNotificationTemplates, NotificationFacts,
+    render_notification,
+};
 use crate::clients::mooglemail::gateway::MoogleMailCredentialSession;
 use crate::clients::mooglemail::parser::canonical_mail_body_digest;
 use crate::clients::mooglemail::{
@@ -270,15 +273,16 @@ impl MoogleMailMaintenanceAdapter {
             if matches!(candidate.template.as_str(), "operations_alert" | "lot_watch") {
                 return Ok(None);
             }
-            let Some((subject, body)) = render_notification(
-                &self.templates,
-                &candidate.template,
-                result_code,
-                None,
-                &candidate.recipient,
-                &candidate.world_id,
-                &candidate.inbound_mail_id,
-            ) else {
+            // 没有冻结发送预期的旧通知早于拒收说明的装备清单，按不带清单重建。
+            let facts = NotificationFacts {
+                recipient: &candidate.recipient,
+                world: &candidate.world_id,
+                reference: &candidate.inbound_mail_id,
+                equipment_detail: None,
+            };
+            let Some((subject, body)) =
+                render_notification(&self.templates, &candidate.template, result_code, None, facts)
+            else {
                 return Ok(None);
             };
             if subject.is_empty() || subject.len() > 512 || body.is_empty() {
@@ -291,9 +295,7 @@ impl MoogleMailMaintenanceAdapter {
                 &candidate.template,
                 result_code,
                 None,
-                &candidate.recipient,
-                &candidate.world_id,
-                &alternative_reference,
+                NotificationFacts { reference: &alternative_reference, ..facts },
             ) else {
                 return Ok(None);
             };

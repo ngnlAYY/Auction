@@ -53,7 +53,13 @@ Bot 通过 HentaiVerse 的 MoogleMail 与玩家交互：玩家寄来投稿、注
    - 品质在接收列表内（默认 Legendary、Peerless；早鸟窗口内使用早鸟品质列表）；
    - 启用过滤时检查前缀、后缀、分类、类型与等级范围。
 
-   任一件不合格 → **整封**退回，并回信说明原因（`auction_equipment_rejected`）。装备页面暂时读不到等非确定错误不会退回，而是留待重试；Bot 角色正在战斗（返回战斗页）、远端限流或返回 403 同样只算暂时读不到（403 持续不恢复时会一直重试并停住该世界收件，出口见[人工跳过单封邮件](#人工跳过单封邮件)）；404 仍按装备无效退回。外部装备 ID 已登记时，仅当该装备最新 lot 已 `sold`、所属场次已结算并已交付给当前发件人，且旧装备 key 指纹、名称与分类均匹配时，复用旧 `equipment_id` 创建新 lot；未交付、非当前持有人、key 或公开属性不匹配、最新 lot 仍 pending/live 的重复投稿均按确定性冲突整封退回，原因码 `auction_equipment_conflict`。
+   任一件不合格 → **整封**退回，并回信说明原因（`auction_equipment_rejected`）。装备页面暂时读不到等非确定错误不会退回，而是留待重试；Bot 角色正在战斗（返回战斗页）、远端限流或返回 403 同样只算暂时读不到（403 持续不恢复时会一直重试并停住该世界收件，出口见[人工跳过单封邮件](#人工跳过单封邮件)）；404 仍按装备无效退回。外部装备 ID 已登记时，同时满足下列条件才复用旧 `equipment_id` 创建新 lot，否则按确定性冲突整封退回，原因码 `auction_equipment_conflict`：
+
+   - 装备 key 指纹、名称与分类与登记一致。属性不参与比较：装备升级、重铸或来源页面换了写法都不影响再投，新 lot 另存本次读到的属性，以前场次显示不变；
+   - 最近一个 lot 已经走完，且装备最后由 Bot 寄给来信人、并有 Sent 页的领取证明：成交并已结算、交付给赢家；流拍并已结算、退回给原卖家；撤拍，或成交撤销（如买家违约）后，退回给原卖家。寄出后尚未领取或尚未核对到领取、由内部履约或人工登记收口的都不算。来信人按名称核对：赢家取本站账号的当前名称，原卖家取寄退时冻结的收件名，所以原卖家在退回之后改名，用新名称再投会被退回；
+   - 接收投稿的场次里还没有这一件（撤回的也算有过，须等下一场）。
+
+   说明信写明是哪一件（装备名与外部编号）：登记冲突逐件查完整封后一次列全，超过 20 件只写剩余件数；其他原因只列第一件不合格的，并写明检查在此停止。清单随说明信冻结，重放沿用。
 5. 全部通过 → 在一个事务内把装备加入该世界当前接收投稿的场次（Draft 或 Preview），保存加密的装备 key，然后投递一个“收取附件”操作把装备收入 Bot 账号，并按整封投稿合并寄出投稿接收回执（`auction_submission_receipt`：场次、每个 lot 的代码、装备名与起拍价）。若场次在回执发送前已开拍，回执在 sending 围栏前退役，不补寄旧场次回执。若锁后数据库当前时间或邮件原始 `received_at` 早于该场次冻结的最早收件时刻（新赛季开始），事务拒收 → **整封**退回并回信说明（`auction_equipment_rejected`，原因 `season_intake_closed`），不收取附件。因此旧赛季来信即使延迟到新赛季处理仍被拒绝；关闭赛季前轮询暂停也不绕过此门禁。事务锁内发件账号处于黑名单（原因 `seller_blacklisted`），或该世界当前没有接收投稿的场次（如唯一的 Draft 已取消且没有后继，原因 `auction_intake_unavailable`），同样**整封**退回并回信说明。退回意图先于收件批次落库：批次未提交而重放时沿用说明信已冻结的原因，不因黑名单解除或新场次出现而改判为接受。已持久接受的投稿按上文重放原决定。
 
 被拒绝的装备读取会留下加密诊断证据（默认保留 7 天），可用 `auction-cli mail export-evidence` 导出。诊断归档优先使用独立的 `mail_diagnostics_data_key` 域；未配置时沿用 `credential_data_key`、再退回 `equipment_data_key`。归档头部记录写入域与 key ID，导出按头部选择同域密钥环，因此轮换期间保留的旧 key 也能解密历史证据；见[ops/keys/README.md](../../ops/keys/README.md)。
@@ -173,7 +179,7 @@ Admin “结算退件”页（`/settlement-returns`）按案件列出全部退�
 | `rekey_result` | `rekey` 被拒（未注册、被拉黑、身份冲突） | 发件人游戏名 | MM | account | `deliveries` outbox / delivery 循环 | 同账号 24 小时预算（抑制） | 收件人、结果码；占位符 `{result_code}`、`{username}` |
 | `auction_assets_rejected` | 投稿邮件含 Credits、CoD 或非装备资产，整封退回 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、退回邮件身份；正文无占位符 |
 | `auction_no_attachments` | `auction` 邮件事务内没有任何装备附件 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制） | 收件人、主题；正文无占位符 |
-| `auction_equipment_rejected` | 装备校验失败（筛选规则、结构漂移、重复、已投递等），或发件账号在黑名单、当前没有收件场次 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、原因码、退回邮件身份；占位符 `{reason_code}`/`{reason_text}`、`{next_steps}`、`{mail_reference}` |
+| `auction_equipment_rejected` | 装备校验失败（筛选规则、结构漂移、重复、已投递等），或发件账号在黑名单、当前没有收件场次 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、原因码、退回邮件身份；占位符 `{reason_code}`/`{reason_text}`（原因后附不合格装备清单）、`{next_steps}`、`{mail_reference}` |
 | `unknown_assets_rejected` | 主题不属于任何命令的来信携带附件、Credits 或 COD，整封退回（主题留空、被游戏自动填成附件名的投稿也在此列） | 发件人游戏名；系统发件人 `MoogleMail` 不回信 | MM | intake | `deliveries` outbox / delivery 循环 | 发件人 24 小时说明信上限（抑制）；退回动作独立执行 | 收件人、主题、退回邮件身份；正文无占位符 |
 | `auction_submission_receipt` | 拍卖投稿被接受（`accepted`）；整封投稿按原邮件合并为一封 | 发件人游戏名 | MM | intake | `deliveries` outbox / delivery 循环 | 原场次已开拍或撤场（auction 状态离开 `draft`/`preview`）时在 sending 围栏前退役（`auction_notice_invalidated`，原因 `auction_opened`）；正文超出 16 KiB 或投稿事实缺失时不创建 | 收件人、场次序号、每个 lot 的代码、装备名与起拍价，正文首行 `start` 未识别出起拍价时附说明；正文在创建时冻结 |
 | `auction_seller_summary` | 场次结算完成后，按卖方汇总该场全部成交与流拍 lot；每场每卖方一封 | 投稿时冻结的卖方游戏名 | MM（固定 main） | settlement | `deliveries` outbox / delivery 循环 | 冻结收件人已改名时在 sending 围栏前退役（`recipient_renamed`）；正文超出 16 KiB 时不创建；历史场次不回填 | 收件人、场次世界与期号、每个 lot 的代码、装备名与最终成交价、成交/流拍计数与合计；正文在创建时冻结 |

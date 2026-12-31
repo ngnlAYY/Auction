@@ -301,18 +301,18 @@ mod tests {
             let mut stored = valid();
             stored.payload.template = Some(template.as_str().to_uppercase());
             invalid.push(("non-canonical template", stored));
-            let mut stored = valid();
-            stored.payload.user_key_user_id = match binding.user_key {
-                MailNotificationField::Required => None,
-                MailNotificationField::Forbidden => Some(Uuid::new_v4()),
-            };
-            invalid.push(("flipped user key", stored));
-            let mut stored = valid();
-            stored.payload.body = match binding.body {
-                MailNotificationField::Required => None,
-                MailNotificationField::Forbidden => Some("Injected body".to_owned()),
-            };
-            invalid.push(("flipped body", stored));
+            if binding.user_key != MailNotificationField::Optional {
+                let mut stored = valid();
+                stored.payload.user_key_user_id =
+                    (binding.user_key == MailNotificationField::Forbidden).then(Uuid::new_v4);
+                invalid.push(("flipped user key", stored));
+            }
+            if binding.body != MailNotificationField::Optional {
+                let mut stored = valid();
+                stored.payload.body = (binding.body == MailNotificationField::Forbidden)
+                    .then(|| "Injected body".to_owned());
+                invalid.push(("flipped body", stored));
+            }
             if binding.user_key == MailNotificationField::Required {
                 let mut stored = valid();
                 stored.payload.user_key_user_id = Some(Uuid::nil());

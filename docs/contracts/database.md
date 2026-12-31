@@ -62,7 +62,7 @@
 | 表 | 内容 |
 | --- | --- |
 | `auctions` | 场次：世界、期号、状态、冻结的经济/结算/恢复策略快照、计划/有效截止、`state_version`、早鸟窗口内场次的最早收件时刻 `intake_opens_at`（赛季开始，也是旧赛季装备不能重列的边界；迁移前的场次保持 NULL，不回填）。身份字段（世界、期号等）由触发器禁止修改 |
-| `lots` | lot：装备、编号、状态（pending/live/sold/unsold/withdrawn）、起拍价、当前价、领先者、有效截止、慢速代理到期、`state_version` |
+| `lots` | lot：装备、编号、状态（pending/live/sold/unsold/withdrawn）、起拍价、当前价、领先者、有效截止、慢速代理到期、`state_version`；再次上拍已登记装备的 lot 另存本次读到的 `equipment_attributes` 与 `equipment_collected_at`（迁移 `000184`，`compatible`；同空同非空，写入后不改，恢复重列照原 lot 复制），为空时沿用 `equipment` 的值，读取一律 `COALESCE(lots.…, equipment.…)`，所以装备升级后再拍不会改变以前场次的显示 |
 | `equipment` | 装备公开属性（世界内按外部装备 ID 唯一）；`attributes.stats` 保持名称到 value/Base 的对象，HTML 新快照按[crates/auction-integrations/README.md#关键行为](../../crates/auction-integrations/README.md#关键行为)保留完整属性键，历史键不改写；迁移 `000128` 以复合外键约束 lot 分类快照，已有 lot 引用时禁止变更装备分类 |
 | `equipment_secrets` | 加密保存的装备 key（`equipment_data_key` 信封） |
 | `auction_commands` | 竞价与生命周期等命令的幂等账本（命令 ID、种类、聚合、请求摘要、结果） |

@@ -43,7 +43,8 @@ where
         Self { repository, sealer, clock }
     }
 
-    /// 从持久化接受事实恢复原领取资产；不得重新请求远端页面来决定是否退回。
+    /// 从持久化接受事实恢复原领取资产；不得重新请求远端页面来决定是否退回。已安排退回的投稿以
+    /// `MailReturnScheduled` 返回。
     pub async fn find_accepted(
         &self,
         lookup: MailAuctionIntakeLookup,

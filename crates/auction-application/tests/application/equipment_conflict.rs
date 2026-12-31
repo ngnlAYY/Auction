@@ -9,7 +9,7 @@ use auction_application::mail::{
     MailAuctionIntakeLookup, MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryCommand,
     MailDeliveryOperation, MailEquipmentAttachment, MailEquipmentReader, MailMessage,
     MailNotificationTemplate, MailProcessingDecision, MailProcessingError, MailProcessor,
-    SubmissionReceiptFacts, SubmissionReceiptLot,
+    RejectedEquipment, SubmissionReceiptFacts, SubmissionReceiptLot,
 };
 use auction_domain::{AuctionStatus, EquipmentKey, MailIntakeStatus};
 use serde_json::json;
@@ -60,16 +60,31 @@ impl MailEquipmentReader for Equipment {
     }
 }
 
+/// 登记冲突说明信应附带的清单。
+const CONFLICT_DETAIL: &str = "Items that cannot be accepted:\n- Legendary Ethereal Great Mace of the Vampire (equipment ID 900000001)";
+
 /// 录入事务的确定性拒绝；`CompetitionTransactionError` 不可克隆，按选择逐次构造。
 #[derive(Clone, Copy)]
 enum IntakeRefusal {
     EquipmentConflict,
+    /// 录入事务按说明信冻结的原因与清单重放同一次退回。
+    ConflictReturnScheduled,
+    /// 读装备页之前就查到已冻结的退回决定。
+    FrozenBeforeReading,
     IntakeClosed,
     EquipmentHeld,
     EquipmentLockUnavailable,
     SellerBlacklisted,
     IntakeUnavailable,
     ReturnScheduled(Option<EquipmentRejectionReason>),
+}
+
+/// 说明信已冻结登记冲突与清单的退回决定。
+fn frozen_conflict() -> CompetitionTransactionError {
+    CompetitionTransactionError::MailReturnScheduled {
+        reason: Some(EquipmentRejectionReason::EquipmentConflict),
+        detail: Some(CONFLICT_DETAIL.to_owned()),
+    }
 }
 
 struct RefusingAuctions(IntakeRefusal);
@@ -79,7 +94,8 @@ impl MailAuctionIntakePort for RefusingAuctions {
         &self,
         _lookup: MailAuctionIntakeLookup,
     ) -> ApplicationFuture<'_, Option<MailAuctionAcceptance>> {
-        Box::pin(async { Ok(None) })
+        let frozen = matches!(self.0, IntakeRefusal::FrozenBeforeReading);
+        Box::pin(async move { if frozen { Err(frozen_conflict().into()) } else { Ok(None) } })
     }
 
     fn ingest_mail(
@@ -88,7 +104,15 @@ impl MailAuctionIntakePort for RefusingAuctions {
     ) -> ApplicationFuture<'_, MailAuctionIntakeResult> {
         let error = match self.0 {
             IntakeRefusal::EquipmentConflict => {
-                CompetitionTransactionError::AdminIntakeEquipmentConflict
+                CompetitionTransactionError::MailEquipmentConflict {
+                    equipment: vec![RejectedEquipment {
+                        external_equipment_id: "900000001".to_owned(),
+                        name: Some("Legendary Ethereal Great Mace of the Vampire".to_owned()),
+                    }],
+                }
+            }
+            IntakeRefusal::ConflictReturnScheduled | IntakeRefusal::FrozenBeforeReading => {
+                frozen_conflict()
             }
             IntakeRefusal::IntakeClosed => CompetitionTransactionError::IntakeClosed,
             IntakeRefusal::EquipmentHeld => CompetitionTransactionError::EquipmentHeld,
@@ -100,7 +124,7 @@ impl MailAuctionIntakePort for RefusingAuctions {
             }
             IntakeRefusal::IntakeUnavailable => CompetitionTransactionError::AdminIntakeUnavailable,
             IntakeRefusal::ReturnScheduled(reason) => {
-                CompetitionTransactionError::MailReturnScheduled { reason }
+                CompetitionTransactionError::MailReturnScheduled { reason, detail: None }
             }
         };
         Box::pin(async move { Err(ApplicationError::CompetitionTransaction(error)) })
@@ -232,14 +256,69 @@ fn assert_rejected_with(
     }));
 }
 
+/// 说明信附带的装备清单。
+fn explanation_detail(commands: &[MailDeliveryCommand]) -> Option<&str> {
+    commands
+        .iter()
+        .find(|command| command.operation == MailDeliveryOperation::Send)
+        .expect("必须有说明信")
+        .notification_body
+        .as_deref()
+}
+
+/// 登记冲突整封退回，说明信写明是哪一件；退回已安排后的重放沿用同一份清单。
 #[test]
 fn duplicate_equipment_is_rejected_and_returned_instead_of_retried_forever() {
+    for refusal in [IntakeRefusal::EquipmentConflict, IntakeRefusal::ConflictReturnScheduled] {
+        let (decision, commands) =
+            process(Equipment { invalid_source: false }, RefusingAuctions(refusal));
+        assert_eq!(decision.metadata["reason_code"], "auction_equipment_conflict");
+        assert_rejected_with(&decision, &commands, EquipmentRejectionReason::EquipmentConflict);
+        assert_eq!(explanation_detail(&commands), Some(CONFLICT_DETAIL));
+    }
+}
+
+/// 退回已安排而批次未提交时重放：装备页这次读出别的结果也不改判，沿用冻结的原因与清单，同一命令
+/// ID 不会报摘要冲突、把收件停在这封信上。
+#[test]
+fn frozen_rejection_is_replayed_without_reading_equipment_again() {
     let (decision, commands) = process(
-        Equipment { invalid_source: false },
-        RefusingAuctions(IntakeRefusal::EquipmentConflict),
+        Equipment { invalid_source: true },
+        RefusingAuctions(IntakeRefusal::FrozenBeforeReading),
     );
-    assert_eq!(decision.metadata["reason_code"], "auction_equipment_conflict");
     assert_rejected_with(&decision, &commands, EquipmentRejectionReason::EquipmentConflict);
+    assert_eq!(explanation_detail(&commands), Some(CONFLICT_DETAIL));
+}
+
+/// 说明信已按不带清单的载荷入队（升级前的程序写入）后重放：沿用原来那一封，不寄第二封，
+/// 也不让收件停在这封信上。
+#[test]
+fn equipment_list_never_replaces_an_already_queued_explanation() {
+    let deliveries = Arc::new(RecordingDeliveries::with_digest_conflicts());
+    for refusal in [
+        IntakeRefusal::ReturnScheduled(Some(EquipmentRejectionReason::EquipmentConflict)),
+        IntakeRefusal::EquipmentConflict,
+    ] {
+        let decision = process_with(
+            Equipment { invalid_source: false },
+            RefusingAuctions(refusal),
+            &deliveries,
+            ATTACHMENT_BODY,
+        )
+        .expect("重放必须处理完成");
+        assert_eq!(decision.metadata["reason_code"], "auction_equipment_conflict");
+    }
+    let notices = deliveries
+        .recorded()
+        .into_iter()
+        .filter(|command| command.operation == MailDeliveryOperation::Send)
+        .collect::<Vec<_>>();
+    let [queued, replayed] = notices.as_slice() else {
+        panic!("两次处理各入队一次说明信")
+    };
+    assert_eq!(queued.notification_body, None);
+    assert_eq!(replayed.command_id, queued.command_id);
+    assert_eq!(replayed.request_hash, queued.request_hash, "重放匹配原来的说明信");
 }
 
 #[test]
@@ -276,6 +355,11 @@ fn invalid_equipment_source_is_rejected_with_the_generic_reason() {
     );
     assert_eq!(decision.metadata["reason_code"], "auction_equipment_rejected");
     assert_rejected_with(&decision, &commands, EquipmentRejectionReason::Unverified);
+    assert_eq!(
+        explanation_detail(&commands),
+        Some("First item that did not pass (checking stopped there):\n- Equipment ID 900000001"),
+        "装备页没有读出来时只写编号"
+    );
 }
 
 /// 已接受投稿的领取命令与拒收路径一样经统一投递判定入队：规范 origin_id、无金额、合法附件。

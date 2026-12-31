@@ -125,7 +125,7 @@ async fn postgres_mail_entry_strong_claim_precedes_existing_equipment_conflict()
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_015).await;
     let reservation = seed_reservation_claim(pool).await;
-    // 已登记但无密钥信封的装备会走既有 AdminIntakeEquipmentConflict；强占用判定必须先返回
+    // 已登记但无密钥信封的装备会按 MailEquipmentConflict 拒收；强占用判定必须先返回
     // EquipmentHeld，证明锁内显式检查不是 lot 守卫的重复实现。
     sqlx::query(
         "INSERT INTO public.equipment

@@ -48,7 +48,7 @@ pub use processing::{
     MailEquipmentFilter, MailEquipmentReader, MailMessage, MailNoticeEnqueue, MailNoticeLimit,
     MailNotificationBinding, MailNotificationField, MailNotificationFields,
     MailNotificationTemplate, MailProcessingAttempt, MailProcessingDecision, MailProcessingError,
-    MailProcessingFuture, MailProcessingRoute, MailProcessor, MailRoutingFuture,
+    MailProcessingFuture, MailProcessingRoute, MailProcessor, MailRoutingFuture, RejectedEquipment,
     SubmissionReceiptFacts, SubmissionReceiptLot, default_accepted_qualities,
     explanation_notice_limit, mail_auction_aggregate_id, season_reminder_mail_id,
     valid_notification_body, valid_season_reminder_mail_id, validate_equipment_filter_bounds,

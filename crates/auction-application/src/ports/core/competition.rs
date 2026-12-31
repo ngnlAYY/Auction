@@ -15,7 +15,7 @@ use crate::errors::diagnostics::{
 };
 use crate::ports::core::ledger::{CommandLedgerError, StoredCommand};
 use crate::ports::core::policy::{TransactionPolicy, TransactionPolicyError};
-use crate::ports::mail::EquipmentRejectionReason;
+use crate::ports::mail::{EquipmentRejectionReason, RejectedEquipment};
 
 /// 竞价命令在锁内读取到的最小聚合快照。
 #[derive(Debug, Clone)]
@@ -167,10 +167,14 @@ pub enum CompetitionTransactionError {
     AdminIntakeSellerBlacklisted,
     #[error("Admin 录入装备已经存在")]
     AdminIntakeEquipmentConflict,
-    /// 同一封投稿邮件此前已安排整封退回，锁内不再录入。`reason` 是已持久化拒收说明信记录的原因，
-    /// 说明信未入队（被限流抑制或写入前中断）时为空；处理器据此收敛到同一拒收决定。
+    /// 投稿邮件里有已登记、且不满足再次上拍条件的装备；`equipment` 列出全部这样的附件。
+    #[error("投稿邮件含不能再次上拍的装备")]
+    MailEquipmentConflict { equipment: Vec<RejectedEquipment> },
+    /// 同一封投稿邮件此前已安排整封退回，锁内不再录入。`reason` 与 `detail` 是已持久化拒收说明信
+    /// 记录的原因和装备清单，说明信未入队（被限流抑制或写入前中断）时为空；处理器据此收敛到同一
+    /// 拒收决定。
     #[error("投稿邮件已安排整封退回")]
-    MailReturnScheduled { reason: Option<EquipmentRejectionReason> },
+    MailReturnScheduled { reason: Option<EquipmentRejectionReason>, detail: Option<String> },
     /// 同一世界、同一规范装备编号正被寄售活动预约或代管 position 强占用。
     #[error("装备正被寄售预约或代管持有")]
     EquipmentHeld,

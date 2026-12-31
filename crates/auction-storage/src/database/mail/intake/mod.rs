@@ -17,6 +17,7 @@ mod acceptance;
 mod command;
 mod receipt;
 mod record;
+mod resale;
 
 #[expect(
     clippy::manual_async_fn,

@@ -171,15 +171,25 @@ pub(crate) fn action_name(operation: MoogleMailOperation) -> &'static str {
     }
 }
 
+/// 渲染一封通知所需的投递事实，全部取自已冻结的投递行与载荷。
+#[derive(Clone, Copy)]
+pub(crate) struct NotificationFacts<'a> {
+    pub recipient: &'a str,
+    pub world: &'a str,
+    /// 入站邮件 ID 或结算引用。
+    pub reference: &'a str,
+    /// 入队时冻结的装备清单；只有装备拒收说明使用，历史投递没有。
+    pub equipment_detail: Option<&'a str>,
+}
+
 pub(crate) fn render_notification(
     templates: &MoogleMailNotificationTemplates,
     template: &str,
     result_code: &str,
     login_key: Option<&MailLoginKey>,
-    recipient: &str,
-    world: &str,
-    reference: &str,
+    facts: NotificationFacts<'_>,
 ) -> Option<(String, String)> {
+    let NotificationFacts { recipient, world, reference, equipment_detail } = facts;
     match (template, result_code) {
         ("auction_assets_rejected", "auction_assets_rejected") => Some((
             "Auction mail rejected".to_owned(),
@@ -193,6 +203,11 @@ pub(crate) fn render_notification(
             // 闭集外的结果码没有说明文案，发送前判为无效载荷。
             let reason = EquipmentRejectionReason::from_code(reason_code)?;
             let (reason_text, next_steps) = equipment_rejection_copy(reason);
+            // 清单并入原因说明，Admin 改过的模板不需要新增占位符也能写明是哪一件。
+            let reason_text = match equipment_detail {
+                Some(detail) => format!("{reason_text}\n\n{detail}"),
+                None => reason_text.to_owned(),
+            };
             // 使用入站世界和邮件 ID 关联原提交；拒绝通知不复制装备 URL 或 key。
             let mail_reference = format!("{world}:{reference}");
             Some((
@@ -201,7 +216,7 @@ pub(crate) fn render_notification(
                     "auction_equipment_rejected",
                     &[
                         ("reason_code", reason_code),
-                        ("reason_text", reason_text),
+                        ("reason_text", &reason_text),
                         ("next_steps", next_steps),
                         ("mail_reference", &mail_reference),
                     ],
@@ -375,7 +390,13 @@ fn transport_stage(operation: MoogleMailOperation) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use auction_application::mail::RejectedEquipment;
+
     use super::*;
+
+    fn facts<'a>(reference: &'a str, equipment_detail: Option<&'a str>) -> NotificationFacts<'a> {
+        NotificationFacts { recipient: "seller01", world: "main", reference, equipment_detail }
+    }
 
     fn recipient_not_found(returned_mail_id: Option<&str>) -> MoogleMailSendOutcome {
         MoogleMailSendOutcome::RecipientNotFound {
@@ -423,14 +444,34 @@ mod tests {
             "auction_equipment_rejected",
             "auction_equipment_conflict",
             None,
-            "seller01",
-            "main",
-            "7000002",
+            facts("7000002", None),
         )
         .expect("registered conflict reason must render");
         assert_eq!(subject, "Auction mail rejected");
-        assert!(body.contains("already registered"), "{body}");
+        assert!(body.contains("auctioned here before"), "{body}");
         assert!(body.contains("main:7000002"), "{body}");
+        assert!(!body.contains("equipment ID"), "历史投递没有清单：{body}");
+
+        let detail = EquipmentRejectionReason::EquipmentConflict
+            .equipment_detail(&[RejectedEquipment {
+                external_equipment_id: "900000001".to_owned(),
+                name: Some("Legendary Ethereal Great Mace of the Vampire".to_owned()),
+            }])
+            .expect("有装备就有清单");
+        let (_, listed) = render_notification(
+            &templates,
+            "auction_equipment_rejected",
+            "auction_equipment_conflict",
+            None,
+            facts("7000002", Some(&detail)),
+        )
+        .expect("带清单的拒收说明必须能渲染");
+        assert!(
+            listed.contains(
+                "- Legendary Ethereal Great Mace of the Vampire (equipment ID 900000001)\n"
+            ),
+            "{listed}"
+        );
     }
 
     #[test]
@@ -441,9 +482,7 @@ mod tests {
             "unknown_assets_rejected",
             "unknown_assets_rejected",
             None,
-            "seller01",
-            "main",
-            "7000003",
+            facts("7000003", None),
         )
         .expect("未知主题退回说明必须能渲染");
         assert_eq!(subject, "Auction mail returned");

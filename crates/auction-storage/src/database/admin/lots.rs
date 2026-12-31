@@ -71,7 +71,8 @@ async fn list_postgres(
             l.leader_user_id, l.effective_end_at, l.slow_due_at, l.slow_generation,
             l.slow_authorization_id, l.state_version, l.created_at, l.updated_at,
             e.external_equipment_id, e.name AS equipment_name, e.category AS equipment_category,
-            e.attributes AS equipment_attributes, e.collected_at AS equipment_collected_at,
+            COALESCE(l.equipment_attributes, e.attributes) AS equipment_attributes,
+            COALESCE(l.equipment_collected_at, e.collected_at) AS equipment_collected_at,
             s.seller, s.source_kind AS submission_source_kind,
             s.source_reference AS submission_source_reference, s.mailbox_key,
             s.external_mail_id, s.received_at AS submission_received_at

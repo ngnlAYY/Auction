@@ -89,10 +89,14 @@ impl MailNotificationTemplate {
                 MailDeliveryOrigin::MailIntake,
                 &["auction_no_attachments"],
             ),
-            Self::AuctionEquipmentRejected => MailNotificationBinding::plain(
-                MailDeliveryOrigin::MailIntake,
-                EQUIPMENT_REJECTION_RESULT_CODES,
-            ),
+            // 正文只装点名的装备清单；没有可点名的装备，以及升级前入队的说明信都不带它。
+            Self::AuctionEquipmentRejected => MailNotificationBinding {
+                body: MailNotificationField::Optional,
+                ..MailNotificationBinding::plain(
+                    MailDeliveryOrigin::MailIntake,
+                    EQUIPMENT_REJECTION_RESULT_CODES,
+                )
+            },
             Self::UnknownAssetsRejected => MailNotificationBinding::plain(
                 MailDeliveryOrigin::MailIntake,
                 &["unknown_assets_rejected"],
@@ -215,6 +219,8 @@ const EQUIPMENT_REJECTION_RESULT_CODES: &[&str] = &{
 pub enum MailNotificationField {
     /// 必须出现：登录 key 引用是非 nil 用户 ID；冻结正文满足 [`valid_notification_body`]。
     Required,
+    /// 可以省略；出现时与 `Required` 同一格式。
+    Optional,
     /// 必须省略。
     Forbidden,
 }
@@ -223,6 +229,7 @@ impl MailNotificationField {
     fn admits_user_key(self, user_key_user_id: Option<Uuid>) -> bool {
         match self {
             Self::Required => user_key_user_id.is_some_and(|user_id| !user_id.is_nil()),
+            Self::Optional => user_key_user_id.is_none_or(|user_id| !user_id.is_nil()),
             Self::Forbidden => user_key_user_id.is_none(),
         }
     }
@@ -230,6 +237,7 @@ impl MailNotificationField {
     fn admits_body(self, body: Option<&str>) -> bool {
         match self {
             Self::Required => valid_notification_body(body),
+            Self::Optional => body.is_none() || valid_notification_body(body),
             Self::Forbidden => body.is_none(),
         }
     }
@@ -247,7 +255,7 @@ pub struct MailNotificationBinding {
     pub result_codes: &'static [&'static str],
     /// 登录 key 引用 `user_key_user_id`；只有寄送登录 key 的模板需要。
     pub user_key: MailNotificationField,
-    /// 冻结正文；只有正文在创建时冻结的模板携带。
+    /// 冻结正文；正文在创建时冻结的模板必须携带，装备拒收说明用它携带点名的装备清单。
     pub body: MailNotificationField,
     /// 固定投递世界；`None` 表示由来源决定 main 或 isekai。
     pub world: Option<&'static str>,
@@ -534,6 +542,8 @@ mod tests {
                     MailNotificationFields { user_key_user_id: None, ..valid },
                     MailNotificationFields { user_key_user_id: Some(Uuid::nil()), ..valid },
                 ]),
+                MailNotificationField::Optional => invalid
+                    .push(MailNotificationFields { user_key_user_id: Some(Uuid::nil()), ..valid }),
                 MailNotificationField::Forbidden => invalid.push(MailNotificationFields {
                     user_key_user_id: Some(Uuid::from_u128(7)),
                     ..valid
@@ -544,6 +554,11 @@ mod tests {
                     MailNotificationFields { body: None, ..valid },
                     MailNotificationFields { body: Some(" padded body "), ..valid },
                 ]),
+                MailNotificationField::Optional => {
+                    let listed = MailNotificationFields { body: Some("Listed items"), ..valid };
+                    assert!(binding.admits(listed), "{template:?} 可以携带正文");
+                    invalid.push(MailNotificationFields { body: Some(" padded body "), ..valid });
+                }
                 MailNotificationField::Forbidden => {
                     invalid.push(MailNotificationFields { body: Some("Injected body"), ..valid });
                 }

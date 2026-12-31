@@ -114,6 +114,9 @@ pub(super) fn map_competition_error(
         | auction_application::core::CompetitionTransactionError::AdminIntakeUnavailable
         | auction_application::core::CompetitionTransactionError::IntakeClosed
         | auction_application::core::CompetitionTransactionError::AdminIntakeSellerBlacklisted
+        | auction_application::core::CompetitionTransactionError::MailEquipmentConflict {
+            ..
+        }
         | auction_application::core::CompetitionTransactionError::MailReturnScheduled { .. }
         | auction_application::core::CompetitionTransactionError::AdminIntakeEquipmentConflict => {
             SettlementTransactionError::Failed("竞价事务中的管理状态不允许当前结算操作".to_owned())

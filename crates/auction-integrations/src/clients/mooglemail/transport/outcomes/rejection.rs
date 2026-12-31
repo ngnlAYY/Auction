@@ -69,9 +69,16 @@ pub(crate) const fn equipment_rejection_copy(
              and resubmit the remaining equipment with the subject \"auction\".",
         ),
         EquipmentRejectionReason::EquipmentConflict => (
-            "This equipment is already registered in a previous auction and cannot be accepted again.",
-            "The equipment will be returned. If this is a resale or the registration is wrong, \
-             contact the auction operator with the original mail reference before resubmitting.",
+            "Equipment in this mail was auctioned here before, and our records do not show\n\
+             that it has since been delivered to you or returned to you.",
+            "Equipment can be auctioned again by the player who won and collected it,\n\
+             or by the original seller once an unsold or undelivered item\n\
+             has been returned and collected.\n\
+             An item withdrawn from the current auction can only enter a later one.\n\
+             After the equipment is returned, remove the items that do not qualify\n\
+             and resubmit the remaining equipment with the subject \"auction\".\n\
+             If our records are wrong, contact the auction operator\n\
+             with the original mail reference.",
         ),
         EquipmentRejectionReason::AttributesInvalid => (
             "The equipment attributes could not be verified.",
@@ -109,7 +116,7 @@ mod tests {
     #[test]
     fn duplicate_equipment_reason_has_explicit_copy() {
         let (reason, next) = equipment_rejection_copy(EquipmentRejectionReason::EquipmentConflict);
-        assert!(reason.contains("already registered"));
+        assert!(reason.contains("auctioned here before"));
         assert!(!next.is_empty());
         assert!(EquipmentRejectionReason::from_code("unknown_reason").is_none());
     }

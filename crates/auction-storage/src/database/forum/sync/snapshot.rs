@@ -176,7 +176,7 @@ async fn read_snapshot(
         leader_held_nanos!("l"),
         " ELSE NULL::bigint END AS leader_held_nanos,
                 l.effective_end_at, e.name AS equipment_name, e.category AS equipment_category,
-                e.attributes AS equipment_attributes,
+                COALESCE(l.equipment_attributes, e.attributes) AS equipment_attributes,
                 submission.seller AS seller_name, leader.username AS leader_name,
                 current_bid.mechanism AS current_bid_mechanism,
                 forum_command.post_number AS current_bid_post_number,

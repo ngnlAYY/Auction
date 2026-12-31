@@ -78,8 +78,8 @@ pub(in crate::database) use unexecuted_intent_sql;
 /// 调用者先持有 world 行锁；已安排的退回不能被后来的拍卖录入或领取覆盖。
 ///
 /// 不变量 1、4：退回意图先于批次提交落库，批次未提交时同一封信会重放。退回出自本信的入站拒收时
-/// 返回 `MailReturnScheduled` 与说明信冻结的原因，处理器据此重放同一决定；退回属于结算或恢复
-/// 动作时不是投稿拒收，仍以 `Conflict` 失败关闭。
+/// 返回 `MailReturnScheduled` 与说明信冻结的原因和装备清单，处理器据此重放同一决定；退回属于结算
+/// 或恢复动作时不是投稿拒收，仍以 `Conflict` 失败关闭。
 pub(in crate::database) async fn refuse_scheduled_return(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     world_id: &str,
@@ -113,8 +113,51 @@ pub(in crate::database) async fn refuse_scheduled_return(
     {
         return Ok(());
     }
-    let reason_code = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT payload->>'result_code' FROM public.deliveries
+    let (reason, detail) = frozen_rejection(transaction, world_id, external_mail_id).await?;
+    Err(CompetitionTransactionError::MailReturnScheduled { reason, detail })
+}
+
+/// 读装备页之前的只读核对：本信已按投稿拒收安排退回、且说明信已冻结原因时，返回
+/// `MailReturnScheduled`。
+///
+/// 不变量 1：装备页两次读到的结果可以不同，重新判定会得出另一个原因或另一件装备，同一命令 ID 随即
+/// 报摘要冲突，收件停在这封信上。没有说明信（被限流抑制、写入前中断）或退回附的是别的说明信时没有
+/// 可沿用的结论，照常处理；录入事务仍由 [`refuse_scheduled_return`] 把关。
+pub(in crate::database) async fn refuse_frozen_rejection(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    world_id: &str,
+    external_mail_id: &str,
+) -> Result<(), CompetitionTransactionError> {
+    // 每封来信都会走到这里：先按模板索引查说明信，绝大多数来信没有，不必再扫描投递表找退回意图。
+    let (reason, detail) = frozen_rejection(transaction, world_id, external_mail_id).await?;
+    if reason.is_none() {
+        return Ok(());
+    }
+    if !has_operation(
+        transaction,
+        world_id,
+        external_mail_id,
+        &["return"],
+        &["mail_intake"],
+        None,
+        false,
+    )
+    .await
+    .map_err(map_sql_error)?
+    {
+        return Ok(());
+    }
+    Err(CompetitionTransactionError::MailReturnScheduled { reason, detail })
+}
+
+/// 本信投稿拒收说明信冻结的原因与装备清单；没有说明信时都为空。
+async fn frozen_rejection(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    world_id: &str,
+    external_mail_id: &str,
+) -> Result<(Option<EquipmentRejectionReason>, Option<String>), CompetitionTransactionError> {
+    let notice = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "SELECT payload->>'result_code', payload->>'body' FROM public.deliveries
          WHERE origin_kind = 'mail_intake' AND payload_operation = 'send'
            AND payload_template = 'auction_equipment_rejected'
            AND payload_world = $1 AND payload->>'external_mail_id' = $2
@@ -125,11 +168,9 @@ pub(in crate::database) async fn refuse_scheduled_return(
     .bind(external_mail_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(map_sql_error)?
-    .flatten();
-    Err(CompetitionTransactionError::MailReturnScheduled {
-        reason: reason_code.as_deref().and_then(EquipmentRejectionReason::from_code),
-    })
+    .map_err(map_sql_error)?;
+    let (reason_code, detail) = notice.unwrap_or_default();
+    Ok((reason_code.as_deref().and_then(EquipmentRejectionReason::from_code), detail))
 }
 
 /// 旧入站路径是否已为世界 `world_id` 的原信 `external_mail_id` 写入领取或退回意图。

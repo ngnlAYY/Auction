@@ -177,7 +177,8 @@ impl SubmissionReceiptFacts {
 
 /// MoogleMail 拍卖入站事务能力。
 pub trait MailAuctionIntakeTransaction: Send {
-    /// 恢复已提交投稿及其原附件；无命令返回 None，身份或账本不一致必须失败关闭。
+    /// 恢复已提交投稿及其原附件；无命令返回 None，身份或账本不一致必须失败关闭。没有接受决定、但本信
+    /// 已按投稿拒收安排退回且说明信已冻结原因时返回 `MailReturnScheduled`。
     fn load_mail_auction_acceptance(
         &mut self,
         lookup: MailAuctionIntakeLookup,
@@ -201,7 +202,8 @@ pub trait MailAuctionIntakeTransaction: Send {
 }
 
 pub trait MailAuctionIntakePort: Send + Sync {
-    /// 在重新执行外部读取、过滤或退回前恢复已有接受决定。
+    /// 在重新执行外部读取、过滤或退回前恢复已有决定：接受时返回原结果；已安排整封退回且冻结过原因时
+    /// 以 `MailReturnScheduled` 返回，调用方按冻结的原因与清单重放同一次退回。
     fn find_accepted(
         &self,
         lookup: MailAuctionIntakeLookup,
