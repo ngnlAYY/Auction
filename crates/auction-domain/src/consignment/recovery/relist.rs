@@ -40,6 +40,8 @@ pub struct RelistFacts {
     pub unknown_dispatch_open: bool,
     /// 服务 epoch 与冻结值一致；过期 epoch 一律拒绝。手动重列由新代冻结当前值，恒为真。
     pub epoch_current: bool,
+    /// 冻结的服务代次或卖家拉黑历史已过时（停用后再启用、拉黑后解禁）。在售件只有此时可手动重列。
+    pub registration_outdated: bool,
     pub mode: RelistMode,
 }
 
@@ -56,18 +58,19 @@ pub enum RelistDecision {
 
 /// 按固定顺序验证：状态、资格、止售、季界、卖家、服务、额度、原件、上代、未知派发。
 pub fn decide_relist(facts: &RelistFacts) -> RelistDecision {
-    // 在售件不能直接重列，须先经运营止售与解除回到在库下架。
-    if facts.listing_state == ListingState::Available {
-        return RelistDecision::Reject(DepositError::ActionNotAllowed);
-    }
-    // 只有 held_off_market 且带原因的挂单可重列；自动模式下这也是装配错误，不留库。
-    let Some(held_reason) = facts.held_reason else {
-        return RelistDecision::Reject(DepositError::ListingNotActive);
-    };
-    if facts.listing_state != ListingState::HeldOffMarket {
-        return RelistDecision::Reject(DepositError::ListingNotActive);
-    }
     let auto = matches!(facts.mode, RelistMode::Auto { .. });
+    // 可重列的是带原因的 held_off_market 挂单，以及登记事实已过时、因此不再可售的在售挂单（只限手动）。
+    // 自动模式下其他形状是装配错误，不留库。
+    let held_reason = match (facts.listing_state, facts.held_reason) {
+        (ListingState::HeldOffMarket, Some(reason)) => reason,
+        (ListingState::Available, None) if !auto && facts.registration_outdated => {
+            HeldOffMarketReason::Review
+        }
+        (ListingState::Available, _) => {
+            return RelistDecision::Reject(DepositError::ActionNotAllowed);
+        }
+        _ => return RelistDecision::Reject(DepositError::ListingNotActive),
+    };
     let allowed = match facts.relist {
         RelistEligibility::Forbidden => false,
         RelistEligibility::ManualOnly => !auto,
@@ -110,7 +113,7 @@ fn first_blocker(facts: &RelistFacts) -> Option<(HeldOffMarketReason, DepositErr
         return Some((HeldOffMarketReason::ServiceDisabled, DepositError::ActionNotAllowed));
     }
     if !facts.quota_available {
-        return Some((HeldOffMarketReason::QuotaBlocked, DepositError::ActionNotAllowed));
+        return Some((HeldOffMarketReason::QuotaBlocked, DepositError::ListingLimitReached));
     }
     if !facts.original_in_custody {
         return Some((HeldOffMarketReason::Review, DepositError::EvidenceUnproven));

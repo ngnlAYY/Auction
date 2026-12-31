@@ -73,7 +73,7 @@ pub(super) fn private_v2(row: &PgRow, paused: bool) -> Result<PrivateListingV2, 
     let forced: Option<&str> = row.try_get("forced_reason").map_err(storage_error)?;
     let persisted: Option<&str> = row.try_get("reason_code").map_err(storage_error)?;
     // 在售的代管件不因停用或卖家资格而终结：实物仍在平台，本人与 Admin 按在库下架呈现，
-    // 可撤回；库内仍是 available，重新上架须先由运营止售再解除。
+    // 可撤回；库内仍是 available，寄售启用且资格恢复后卖家可直接重新上架。
     let parked = match forced {
         Some(code @ ("service_disabled" | "seller_ineligible"))
             if stored == ListingState::Available =>

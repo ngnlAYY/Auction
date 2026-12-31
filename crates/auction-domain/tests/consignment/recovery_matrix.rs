@@ -251,6 +251,7 @@ fn relist_facts(mode: RelistMode) -> RelistFacts {
         predecessor_closed: true,
         unknown_dispatch_open: false,
         epoch_current: true,
+        registration_outdated: false,
         mode,
     }
 }
@@ -276,18 +277,35 @@ fn manual_relist_passes_and_each_unsafe_fact_rejects() {
         assert!(matches!(decide_relist(&f), RelistDecision::Reject(_)));
     }
     let mut f = ok;
+    f.quota_available = false;
+    assert_eq!(decide_relist(&f), RelistDecision::Reject(DepositError::ListingLimitReached));
+    let mut f = ok;
     f.relist = RelistEligibility::Forbidden;
     assert_eq!(decide_relist(&f), RelistDecision::Reject(DepositError::ActionNotAllowed));
 }
 
 #[test]
-fn an_available_listing_never_relists() {
-    for mode in [RelistMode::Manual, RelistMode::Auto { enabled_frozen: true }] {
+fn an_available_listing_relists_only_manually_and_only_when_outdated() {
+    let available = |mode, outdated| {
         let mut f = relist_facts(mode);
         f.listing_state = ListingState::Available;
         f.held_reason = None;
-        assert_eq!(decide_relist(&f), RelistDecision::Reject(DepositError::ActionNotAllowed));
-    }
+        f.registration_outdated = outdated;
+        f
+    };
+    let refused = RelistDecision::Reject(DepositError::ActionNotAllowed);
+    let auto = RelistMode::Auto { enabled_frozen: true };
+
+    assert_eq!(
+        decide_relist(&available(RelistMode::Manual, true)),
+        RelistDecision::Relist { next_purpose: "relist" }
+    );
+    assert_eq!(decide_relist(&available(RelistMode::Manual, false)), refused);
+    assert_eq!(decide_relist(&available(auto, true)), refused);
+
+    let mut disabled = available(RelistMode::Manual, true);
+    disabled.service_enabled = false;
+    assert_eq!(decide_relist(&disabled), refused);
 }
 
 #[test]
