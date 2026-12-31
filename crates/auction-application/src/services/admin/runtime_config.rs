@@ -188,6 +188,22 @@ where
         if current.fingerprint == row.new_fingerprint {
             self.apply_verified(guard, row).await.map(|_| ())
         } else if current.fingerprint == row.old_fingerprint {
+            // 文件仍是旧内容，候选从未落盘；确定通不过校验时重试也不会成功，不写任何事实，
+            // 交人工核对。无法判定的情况照常重试。
+            if self.files.rejects_candidate(&current, &row.candidate_document, self.clock.now()) {
+                record_error(
+                    DiagnosticLevel::Warn,
+                    ApplicationError::from(AdminRuntimeConfigError::ReconciliationRequired)
+                        .diagnostic_kind(),
+                    "admin_runtime_config",
+                    "reject_candidate",
+                    DiagnosticContext {
+                        command_id: diagnostic_id(&row.command_id),
+                        ..Default::default()
+                    },
+                );
+                return Err(AdminRuntimeConfigError::ReconciliationRequired.into());
+            }
             if row.state == AdminRuntimeCommandState::Unknown {
                 let reopened = self
                     .commands
@@ -482,6 +498,7 @@ mod tests {
         locked: Arc<AtomicBool>,
         lock_acquisitions: AtomicUsize,
         validation_pause: Mutex<Option<ValidationPause>>,
+        rejects: AtomicBool,
     }
 
     struct ValidationPause {
@@ -549,6 +566,15 @@ mod tests {
             assert!(self.locked.load(Ordering::SeqCst));
             assert_eq!(current.fingerprint, self.snapshot().fingerprint);
             Ok(())
+        }
+
+        fn rejects_candidate(
+            &self,
+            _current: &AdminRuntimeSnapshot,
+            _document: &AdminRuntimeDocument,
+            _now: Timestamp,
+        ) -> bool {
+            self.rejects.load(Ordering::SeqCst)
         }
 
         fn current(&self) -> ApplicationFuture<'_, AdminRuntimeSnapshot> {
@@ -768,6 +794,7 @@ mod tests {
             locked: Arc::new(AtomicBool::new(false)),
             lock_acquisitions: AtomicUsize::new(0),
             validation_pause: Mutex::new(None),
+            rejects: AtomicBool::new(false),
         });
         let commands = Arc::new(MemoryCommands::default());
         let clock = Timestamp::from_ymd_hms(2026, 11, 16, 0, 0, 0).expect("固定时刻");
@@ -922,6 +949,56 @@ mod tests {
             assert_eq!(files.writes(), writes, "{first:?} → {second:?}：冲突不写文件");
             assert_eq!(files.snapshot().document, saved.document, "文件保持首个请求的结果");
         }
+    }
+
+    fn pending_row(command_id: CommandId, current: &str) -> AdminRuntimeStoredCommand {
+        let mut row = legacy_row(command_id, current, edited_request(None));
+        row.state = AdminRuntimeCommandState::Pending;
+        row.result_document = None;
+        row.applied_at = None;
+        row
+    }
+
+    /// 遗留的未完成候选确定通不过校验时交人工核对：启动恢复与新命令都返回同一错误，
+    /// 不写文件，账本行保持原样。
+    #[test]
+    fn rejected_pending_candidate_requires_reconciliation_without_writing() {
+        let (service, files, commands) = service(document_with_threshold(Some(86_400)));
+        let current = files.snapshot().fingerprint;
+        let stuck = CommandId::from_uuid(Uuid::from_u128(40));
+        commands.seed(pending_row(stuck, &current));
+        files.rejects.store(true, Ordering::SeqCst);
+
+        let next = CommandId::from_uuid(Uuid::from_u128(41));
+        let update =
+            block_on(service.update(command(next, &current, document_with_threshold(Some(3_600)))));
+        for result in [block_on(service.recover()), update.map(|_| ())] {
+            assert!(matches!(
+                result,
+                Err(ApplicationError::AdminRuntime(
+                    AdminRuntimeConfigError::ReconciliationRequired
+                ))
+            ));
+        }
+        assert_eq!(files.writes(), 0);
+        assert!(block_on(commands.find(next)).unwrap().is_none());
+        let row = block_on(commands.find(stuck)).unwrap().unwrap();
+        assert_eq!(row.state, AdminRuntimeCommandState::Pending);
+        assert_eq!(row.unknown_category, None);
+    }
+
+    /// 无法判定候选无效时照常续做未完成的命令。
+    #[test]
+    fn undetermined_pending_candidate_is_retried() {
+        let (service, files, commands) = service(document_with_threshold(Some(86_400)));
+        let current = files.snapshot().fingerprint;
+        let stuck = CommandId::from_uuid(Uuid::from_u128(42));
+        commands.seed(pending_row(stuck, &current));
+
+        block_on(service.recover()).expect("续做未完成命令");
+        assert_eq!(files.writes(), 1);
+        let row = block_on(commands.find(stuck)).unwrap().unwrap();
+        assert_eq!(row.state, AdminRuntimeCommandState::Applied);
     }
 
     /// 完全相同的请求（省略或显式）同 ID 重放返回原结果且不回写；其他命令改过文件后，旧命令同 ID

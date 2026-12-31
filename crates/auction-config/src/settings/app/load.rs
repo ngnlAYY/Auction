@@ -396,8 +396,9 @@ mod tests {
         AdminRuntimeCommandStore, AdminRuntimeConfigError, AdminRuntimeConfigPort,
         AdminRuntimeConfigService, AdminRuntimeDocument, AdminRuntimeFileStore,
         AdminRuntimeMailConfig, AdminRuntimeOperationsConfig, AdminRuntimeSnapshot,
-        AdminRuntimeStoredCommand, AdminRuntimeUpdateCommand, AdminRuntimeWorldsConfig,
-        WorkerColdConfigDigest, WorkerColdConfigReader, WorkerRestartState,
+        AdminRuntimeStoredCommand, AdminRuntimeTracingConfig, AdminRuntimeUpdateCommand,
+        AdminRuntimeWorldsConfig, WorkerColdConfigDigest, WorkerColdConfigReader,
+        WorkerRestartState,
     };
     use auction_application::core::{ApplicationError, ApplicationFuture, Clock, RequestHash};
     use auction_domain::CommandId;
@@ -456,7 +457,7 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         fn store(&self) -> TomlRuntimeFileStore {
             let source =
                 load_runtime_worker_source(&self.worker_path, Some(&self.runtime_path)).unwrap();
-            let store = TomlRuntimeFileStore::new(&self.runtime_path, false, Some(source)).unwrap();
+            let store = TomlRuntimeFileStore::new(&self.runtime_path, None, Some(source)).unwrap();
             read_current(&store);
             store
         }
@@ -718,6 +719,29 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         );
     }
 
+    /// 部署配置了 OTLP 头时，runtime 不能把头改发到另一个地址；沿用部署地址的编辑照常通过。
+    #[test]
+    fn runtime_tracing_endpoint_is_pinned_when_headers_are_deployed() {
+        let fixture = AlertFixture::new();
+        let mut current = AdminRuntimeDocument::default();
+        current.tracing.enabled = true;
+        current.tracing.sample_ratio_ppm = 1_000;
+        current.tracing.endpoint = "http://127.0.0.1:4318/v1/traces".to_owned();
+        fixture.write_runtime(&current);
+        let store = TomlRuntimeFileStore::new(
+            &fixture.runtime_path,
+            Some(current.tracing.endpoint.clone()),
+            None,
+        )
+        .unwrap();
+
+        let mut candidate = current;
+        candidate.tracing.sample_ratio_ppm = 2_000;
+        assert!(store.validate_candidate(&candidate, Timestamp::now()).is_ok());
+        candidate.tracing.endpoint = "http://127.0.0.2:4318/v1/traces".to_owned();
+        assert_eq!(rejection(&store, &candidate), AdminRuntimeTracingConfig::HEADER_ENDPOINT_HINT);
+    }
+
     #[test]
     fn runtime_alert_candidate_uses_deployed_worker_notification() {
         let fixture = AlertFixture::new();
@@ -739,6 +763,32 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         assert!(store.validate_candidate(&managed_alerts(false, ""), Timestamp::now()).is_ok());
     }
 
+    /// 恢复未完成命令时，只有候选自身的缺陷才算确定无效；敏感文件损坏或部署文件改过修好即可恢复。
+    #[test]
+    fn unfinished_candidate_is_rejected_only_for_its_own_defect() {
+        let fixture = AlertFixture::new();
+        fixture.write_runtime(&managed_alerts(true, "Operator"));
+        fixture.write_worker(false, true, true, "main");
+        let store = fixture.store();
+        let current = read_current(&store);
+        let rejects = |candidate: &AdminRuntimeDocument| {
+            store.rejects_candidate(&current, candidate, Timestamp::now())
+        };
+        let invalid = managed_alerts(true, "");
+        assert!(rejects(&invalid));
+        assert!(!rejects(&managed_alerts(false, "")));
+
+        let secrets = fixture.directory.join("secrets.toml");
+        let contents = fs::read_to_string(&secrets).unwrap();
+        fs::write(&secrets, "database_url = ").unwrap();
+        assert!(!rejects(&invalid), "敏感文件损坏时不能归因到候选");
+        fs::write(&secrets, contents).unwrap();
+        assert!(rejects(&invalid));
+
+        fixture.write_worker(false, false, true, "main");
+        assert!(!rejects(&invalid), "部署文件已变化时无法判定");
+    }
+
     #[test]
     fn unmanaging_mail_worlds_cannot_drop_the_deployed_notification_target() {
         let fixture = AlertFixture::new();
@@ -752,7 +802,7 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         let initial = AppConfig::load_from_path(Role::Worker, &fixture.worker_path).unwrap();
         assert!(initial.worker.operations_alert.notify_enabled());
         let store = fixture.store();
-        let without_worker = TomlRuntimeFileStore::new(&fixture.runtime_path, false, None).unwrap();
+        let without_worker = TomlRuntimeFileStore::new(&fixture.runtime_path, None, None).unwrap();
         assert_eq!(read_current(&without_worker).fingerprint, current.fingerprint());
 
         let mut candidate = current.clone();
@@ -791,7 +841,7 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         worlds.main.sender_allowlist = vec!["Alice".into(), "alice".into()];
         worlds.isekai.sender_allowlist = vec!["alice".into()];
         fixture.write_runtime(&current);
-        let store = TomlRuntimeFileStore::new(&fixture.runtime_path, false, None).unwrap();
+        let store = TomlRuntimeFileStore::new(&fixture.runtime_path, None, None).unwrap();
         let read = read_current(&store);
         assert_eq!(read.document, current);
         assert!(rejection(&store, &current).contains("sender_allowlist"));
@@ -1039,7 +1089,7 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
         schedule.enabled = true;
         schedule.worlds = vec!["isekai".into()];
         assert!(rejection(&store, &candidate).contains("没有交集"));
-        let without_worker = TomlRuntimeFileStore::new(&fixture.runtime_path, false, None).unwrap();
+        let without_worker = TomlRuntimeFileStore::new(&fixture.runtime_path, None, None).unwrap();
         assert_eq!(
             rejection(&without_worker, &candidate),
             AdminRuntimeAlertsConfig::WORKER_CONFIG_REQUIRED_HINT,

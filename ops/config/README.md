@@ -171,7 +171,7 @@
 | `[realtime]`（Public） | `consumer_key`（每实例唯一）、轮询间隔、每页流数与事件数、每连接缓冲 |
 | `[database_pool]` | 本角色服务池上限与超时，见[数据库连接分档](#数据库连接分档) |
 
-Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` 与 tracing 以 runtime 为准；指标拒绝策略与地址始终来自 common。
+Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` 与 tracing 以 runtime 为准；指标拒绝策略与地址始终来自 common。例外：敏感 TOML 配置了 `admin_otlp_headers` 时，导出头只能发往部署配置指定的地址，runtime 的 `tracing.endpoint` 必须与 `admin.toml` 的 `[tracing].endpoint` 相同，否则 Admin 保存与启动、`config check` 都拒绝。升级前若只在 runtime 里写了地址，须先把同一地址写进 `admin.toml`。Public 与 Worker 的地址和导出头同出部署配置，不受影响。
 
 ### Worker
 
@@ -326,15 +326,15 @@ Worker 新路径在首次停止时关闭入口，立即取消未登记交接的�
 
 公共文件 `[database_profiles] mode` 为 `profiled`（默认）或 `legacy`；未知模式解析拒绝，连接参数只在建连时应用、修改须重启（受停机门禁，不接入在线开关）。`profiled` 按用途枚举设置 `application_name`（`auction-public/admin/worker`，CLI 见[apps/auction-cli/README.md#数据库连接用途](../../apps/auction-cli/README.md#数据库连接用途)）；关闭服务超时时只设名称并沿用 30 秒 acquire。`legacy` 固定池上限 16、acquire 30 秒，不设名称或会话参数。两种模式都保留池指标与事务观测，指标关闭不改变业务结果。
 
-每个角色文件有 `[database_pool]`：`max_connections` 默认 16（物理池总上限，含长期 owner；Public 预留 2——实时消费者长期 owner 1、readiness 探针 1；Admin 预留 1——readiness 探针；Worker 预留 8——长期 owner 3（邮件、论坛与 LISTEN）、关键循环 4、readiness 探针 1，须严格大于预留数以至少剩 1 个普通连接；`legacy` 模式要求该值恰为 16）；`timeouts_enabled` 默认 false（与 legacy 同开会失败）；`acquire/statement/lock_timeout_millis` 无隐式默认，启用时须全部显式填写（候选 2000/5000/1000 不是默认开启值；范围 1–120000ms，lock 须短于 statement）；acquire 时限覆盖一次取连接的全程，含进程内普通业务配额（及出价队列配额）的等待与物理池取连接，配额饱和时到期按池超时失败，readiness 与长期 owner 的保留位不等配额；Public/Admin 的 acquire 必须严格短于有效 HTTP `request_timeout`（不保证多语句总耗时小于该期限）；`idle_in_transaction_session_timeout_millis` 默认 0（0–3600000），非零可能产生 `25P03`，审计失败分类有意把它归为 unknown，可能粘滞阻断 readiness，启用须用户另行决定。
+每个角色文件有 `[database_pool]`：`max_connections` 默认 16（物理池总上限，含长期 owner；Public 预留 2——实时消费者长期 owner 1、readiness 探针 1；Admin 预留 1——readiness 探针；Worker 预留 8——长期 owner 3（邮件、论坛与 LISTEN）、关键循环 4、readiness 探针 1，须严格大于预留数以至少剩 1 个普通连接。扣除预留后的连接里，出价与场次命令的队列锁连接占四分之一（至少 1、至多 4，且不超过长期 owner 与 readiness 的保留位数），其余才是普通业务并发；只剩 1 个时两者各为 1，峰值会比物理池多要 1 条，由 acquire 时限收口。Worker 的邮件、论坛、投递与维护轮次同时进行的数量不超过普通业务并发减去关键循环的 4 个（默认 5，至少 1），取不到许可的轮次只推迟开始。小连接池上普通并发较少，不宜把池设在下限附近；`legacy` 模式要求该值恰为 16）；`timeouts_enabled` 默认 false（与 legacy 同开会失败）；`acquire/statement/lock_timeout_millis` 无隐式默认，启用时须全部显式填写（候选 2000/5000/1000 不是默认开启值；范围 1–120000ms，lock 须短于 statement）；acquire 时限覆盖一次取连接的全程，含进程内普通业务配额（及出价队列配额）的等待与物理池取连接，配额饱和时到期按池超时失败，readiness 与长期 owner 的保留位不等配额；Public/Admin 的 acquire 必须严格短于有效 HTTP `request_timeout`（不保证多语句总耗时小于该期限）；`idle_in_transaction_session_timeout_millis` 默认 0（0–3600000），非零可能产生 `25P03`，审计失败分类有意把它归为 unknown，可能粘滞阻断 readiness，启用须用户另行决定。
 
 服务超时仅在以下条件全部满足后由用户启用：审计分类就绪已部署；观察完整 Final 与结算周期且差异仅在预期瞬时类别；三角色有效 readiness 为 `classified`；指标可采集。回退顺序为先关闭服务超时并重启，再考虑切回旧模式。
 
-维护策略在 `[database_profiles.maintenance]`：`max_connections` 默认 4、`acquire_timeout_millis` 默认 30000；profiled 维护档 `statement_timeout` 显式为 0，不套用服务档短超时；建库/重建 30 秒语句与 5 秒锁等待、恢复预检/盘点 5 秒语句与 1 秒锁等待保留。连接初始化用固定 GUC 名的单次 `set_config`，失败不交给 owner。
+维护策略在 `[database_profiles.maintenance]`：`max_connections` 默认 4、`acquire_timeout_millis` 默认 30000；profiled 维护档 `statement_timeout` 显式为 0，不套用服务档短超时；建库/重建预检 30 秒语句与 5 秒锁等待（重建的禁用连接、`DROP`、`CREATE` 一段语句上限为 10 分钟）、恢复预检/盘点 5 秒语句与 1 秒锁等待保留。连接初始化用固定 GUC 名的单次 `set_config`，失败不交给 owner。
 
 部署预算在 `[database_profiles.budget]`（规划声明）：`max_connections = 100`、`superuser_reserved_connections = 3`、`reserved_connections = 0`（reserve 待用户核实线上）、`max_concurrent_cli = 2`（只声明并行预算）、`external_reserved_connections = 8`（独立 guard、外部备份、exporter 与人工会话）。`config check` 汇总三角色池上限加 CLI 池与外部预留，与扣除 reserve 后的普通连接上限比较；profiled 超预算失败，legacy 只展示。每增加实例都要另计服务池。
 
-按默认值：三角色服务池 3 × 16 = 48（`config check` 报告的普通连接，扣除长期 owner 与 readiness 探针后：Public 14、Admin 15、Worker 最坏 12），维护池 2 × 4 = 8，外部预留 8，计划合计 64；普通连接上限 100 − 3 − 0 = 97，未分配余量 33。输出的 `database_budget` 只是声明值，不执行 `SHOW`、不证明线上实际 reserve；并行 CLI 是操作约束而非跨进程信号量，备份池与 `pg_dump`、重建 guard 与迁移池可能重叠，SQLx 借出并发也不等于物理池容量。增加实例、并行维护或 exporter 前重新核对。
+按默认值：三角色服务池 3 × 16 = 48（`config check` 报告的普通连接，扣除长期 owner 与 readiness 探针后：Public 14、Admin 15、Worker 最坏 12；出价队列锁连接再从中划出，普通业务并发为 Public 12、Admin 14、Worker 9），维护池 2 × 4 = 8，外部预留 8，计划合计 64；普通连接上限 100 − 3 − 0 = 97，未分配余量 33。输出的 `database_budget` 只是声明值，不执行 `SHOW`、不证明线上实际 reserve；并行 CLI 是操作约束而非跨进程信号量，备份池与 `pg_dump`、重建 guard 与迁移池可能重叠，SQLx 借出并发也不等于物理池容量。增加实例、并行维护或 exporter 前重新核对。
 
 ### 数据库账号分工
 

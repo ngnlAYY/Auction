@@ -27,17 +27,17 @@ const LEGACY_SERVICE_POOL_CONNECTIONS: u32 = 16;
 impl DatabasePoolConfig {
     /// Worker 批量与维护循环的并发连接配额。
     ///
-    /// 服务池上限扣除长期预留（3）、关键循环保留（4）与 readiness 探针保留（1）后，其余连接
-    /// 作为批量轮次的并发上限，至少 1 个；校验要求服务池大于这 8 个保留连接，配额因此不会
-    /// 侵占它们。配额只限制批量轮次同时开始的数量，不改变租约、重试或任何持久化事实（不变量 5）。
+    /// 服务池上限扣除长期预留（3）与 readiness 探针保留（1）后，存储先划出队列锁连接，余下才是
+    /// 普通业务连接；再扣除关键循环保留（4）就是批量轮次的并发上限，默认池为 5。至少给 1 个：
+    /// 池接近下限（9、10）时已没有余量，批量轮次最多借用一个关键循环的连接。配额只限制批量轮次
+    /// 同时开始的数量，不改变租约、重试或任何持久化事实（不变量 5）。
     pub fn worker_bulk_connection_budget(&self) -> u32 {
-        self.max_connections
-            .saturating_sub(
-                WORKER_CRITICAL_CONNECTION_RESERVE
-                    + WORKER_LONG_LIVED_CONNECTION_RESERVE
-                    + READINESS_CONNECTION_RESERVE,
-            )
-            .max(1)
+        let unreserved = self
+            .max_connections
+            .saturating_sub(WORKER_LONG_LIVED_CONNECTION_RESERVE + READINESS_CONNECTION_RESERVE);
+        // 与存储连接池划分队列锁连接同口径；那里另以保留位数封顶，Worker 的保留位恰为 4。
+        let queue_share = (unreserved / 4).clamp(1, 4);
+        unreserved.saturating_sub(queue_share + WORKER_CRITICAL_CONNECTION_RESERVE).max(1)
     }
 
     /// 解析已显式填写的服务阈值；关闭时不写会话参数或缩短 acquire。
@@ -66,15 +66,15 @@ impl DatabasePoolConfig {
         role: Role,
         request_timeout_seconds: u64,
     ) -> Result<(), ConfigError> {
-        // 与存储 `ordinary_capacity` 同口径：长期 owner 与 readiness 探针都要在普通配额之外。
+        // 与存储连接档位的保留位同口径：长期 owner 与 readiness 探针都要在普通配额之外。
         // Public 出价、Admin 排期与生命周期命令在事务期间另持一条场次队列锁连接，Public 只有 2 个或
         // Admin 只有 1 个连接时永远取不到事务连接，每次都等到超时失败，因此直接拒绝而不是告警。
         let reserved = match role {
             // 实时消费者所有权长期占用 1 个连接。
             Role::Public => 1 + READINESS_CONNECTION_RESERVE,
             Role::Admin => READINESS_CONNECTION_RESERVE,
-            // 与 `worker_bulk_connection_budget` 同口径：长期预留、关键循环保留与 readiness
-            // 探针保留都必须在批量配额之外，否则配额会侵占这些连接。
+            // 长期预留、关键循环保留与 readiness 探针保留之外至少还要有 1 个连接；批量轮次的
+            // 并发上限见 `worker_bulk_connection_budget`。
             Role::Worker => {
                 WORKER_CRITICAL_CONNECTION_RESERVE
                     + WORKER_LONG_LIVED_CONNECTION_RESERVE
@@ -153,6 +153,15 @@ mod tests {
         for (role, reserved) in [(Role::Public, 2), (Role::Admin, 1), (Role::Worker, 8)] {
             assert!(!accepts(role, reserved), "{role:?}");
             assert!(accepts(role, reserved + 1), "{role:?}");
+        }
+    }
+
+    /// 批量轮次与关键循环保留之和不得超过存储划给普通业务的连接数（默认 16 时为 9）。
+    #[test]
+    fn worker_bulk_budget_leaves_the_critical_reserve_after_the_queue_share() {
+        for (max_connections, budget) in [(9, 1), (10, 1), (12, 2), (16, 5), (32, 20)] {
+            let pool = DatabasePoolConfig { max_connections, ..DatabasePoolConfig::default() };
+            assert_eq!(pool.worker_bulk_connection_budget(), budget, "max={max_connections}");
         }
     }
 }

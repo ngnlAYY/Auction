@@ -13,7 +13,8 @@ use std::{
 use auction_application::admin::{
     AdminRuntimeAlertsConfig, AdminRuntimeConfigError, AdminRuntimeDocument, AdminRuntimeFileError,
     AdminRuntimeFileStore, AdminRuntimeMailDeliveryBudget, AdminRuntimeReplacement,
-    AdminRuntimeSnapshot, MAX_ADMIN_RUNTIME_DOCUMENT_BYTES, WorkerColdConfigDigest,
+    AdminRuntimeSnapshot, AdminRuntimeTracingConfig, MAX_ADMIN_RUNTIME_DOCUMENT_BYTES,
+    WorkerColdConfigDigest,
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
@@ -21,7 +22,7 @@ use auction_application::core::RequestHash;
 
 use self::files::{io_message, set_private_mode, validate_directory, validate_runtime_file};
 use self::validation::{RuntimeWorkerOverrides, validate_sender_allowlists};
-use crate::settings::{ConfigError, RuntimeWorkerConfigSource};
+use crate::settings::{ConfigError, RuntimeWorkerConfigSource, same_endpoint};
 
 mod files;
 mod hot;
@@ -64,7 +65,8 @@ impl Drop for TomlRuntimeWorkflowGuard {
 pub struct TomlRuntimeFileStore {
     path: PathBuf,
     lock_path: PathBuf,
-    tracing_headers_configured: bool,
+    /// 部署配置了 OTLP 头时的导出地址；候选只能沿用它。
+    tracing_header_endpoint: Option<String>,
     worker: Option<RuntimeWorkerBaseline>,
 }
 
@@ -75,10 +77,11 @@ struct RuntimeWorkerBaseline {
 }
 
 impl TomlRuntimeFileStore {
-    /// 校验规范化绝对路径和受信任的父目录；只保留 OTLP 头存在性与 Worker 非敏感校验基值。
+    /// 校验规范化绝对路径和受信任的父目录；只保留 OTLP 头的目的地址（不持有头本身）与
+    /// Worker 非敏感校验基值。
     pub fn new(
         path: impl AsRef<Path>,
-        tracing_headers_configured: bool,
+        tracing_header_endpoint: Option<String>,
         worker_source: Option<RuntimeWorkerConfigSource>,
     ) -> Result<Self, RuntimeFileStoreError> {
         let path = path.as_ref().to_owned();
@@ -113,14 +116,14 @@ impl TomlRuntimeFileStore {
         Ok(Self {
             lock_path: directory.join(".admin-runtime-config.lock"),
             path,
-            tracing_headers_configured,
+            tracing_header_endpoint,
             worker,
         })
     }
 
     /// 首次部署在私有临时目录中复用正式读取校验；发布前不创建运行时锁文件。
     pub(crate) fn validate_initial_file(path: &Path) -> Result<(), RuntimeFileStoreError> {
-        Self::new(path, false, None)?.read_snapshot().map(|_| ())
+        Self::new(path, None, None)?.read_snapshot().map(|_| ())
     }
 
     fn open_lock(&self) -> Result<File, RuntimeFileStoreError> {
@@ -177,10 +180,18 @@ impl TomlRuntimeFileStore {
         now: auction_time::Timestamp,
     ) -> Result<(), AdminRuntimeConfigError> {
         validate_runtime_document(document, now)?;
-        // headers 只由敏感部署文件拥有；不能保存一个重启后必因遗留 headers 而失败的关闭候选。
-        if !document.tracing.enabled && self.tracing_headers_configured {
+        // headers 只由敏感部署文件拥有；不能保存一个重启后必因遗留 headers 而失败的候选。
+        let Some(deployment) = &self.tracing_header_endpoint else {
+            return Ok(());
+        };
+        if !document.tracing.enabled {
             return Err(AdminRuntimeConfigError::InvalidDocument(
                 "关闭 tracing 前须先移除敏感 TOML 的 admin_otlp_headers 并重启 Admin".to_owned(),
+            ));
+        }
+        if !same_endpoint(&document.tracing.endpoint, deployment) {
+            return Err(AdminRuntimeConfigError::invalid(
+                AdminRuntimeTracingConfig::HEADER_ENDPOINT_HINT,
             ));
         }
         Ok(())
@@ -380,6 +391,38 @@ impl AdminRuntimeFileStore for TomlRuntimeFileStore {
             })
             .into()),
         }
+    }
+
+    fn rejects_candidate(
+        &self,
+        current: &AdminRuntimeSnapshot,
+        document: &AdminRuntimeDocument,
+        now: auction_time::Timestamp,
+    ) -> bool {
+        // 文档自身的错误，以及本进程启动时已确定的导出头约束，与部署文件此刻能否读到无关。
+        if self.validate_document(document, now).is_err()
+            || validate_sender_allowlists(document).is_err()
+        {
+            return true;
+        }
+        if self.validate_candidate_against(current, document, now).is_ok() {
+            return false;
+        }
+        // 失败也可能出在部署侧：基值缺失、读不到、已变化，或公共文件、敏感文件无法加载。这些修好
+        // 即可恢复，并且会让当前文件一起失败；同一份部署下当前文件能通过、候选不能，才归因到候选。
+        let passes = |candidate: &AdminRuntimeDocument| -> Option<bool> {
+            let worker = self.worker.as_ref()?;
+            let file = worker.source.read().ok()?;
+            if file.fingerprint() != worker.fingerprint {
+                return None;
+            }
+            let deployment = file.parse(&self.path).ok()?;
+            let within_budget = candidate.operations.as_ref().is_none_or(|operations| {
+                operations.validate_mail_delivery_budget(Some(worker.mail_delivery)).is_ok()
+            });
+            Some(within_budget && deployment.validate_runtime(candidate.clone(), now).is_ok())
+        };
+        passes(&current.document) == Some(true) && passes(document) == Some(false)
     }
 
     fn worker_cold_config_target(

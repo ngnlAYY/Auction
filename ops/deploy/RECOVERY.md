@@ -823,6 +823,23 @@ auction-cli --config-dir /etc/auction db migrate --owner-secrets /etc/auction/ow
 
 5. 确定恢复后先解除暂停（或等待到期），再启动对应 unit；通过 Admin“投递队列”“结算报表”复核，核对完成后才恢复之前停用的外部功能。
 
+## runtime 配置命令需要人工核对
+
+适用现象：Admin 启动失败并报“恢复 runtime 配置失败（未完成命令：<command_id>）”，或保存配置返回 503 `reconciliation_required`。账本里有一条旧的更新命令没有收口，处理前任何新的保存都不会执行。
+
+1. 在只读事务里确认这条命令：
+
+   ```sql
+   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SELECT command_id, state, unknown_category, actor_id, occurred_at, old_fingerprint, new_fingerprint
+   FROM public.runtime_config_admin_commands
+   WHERE state IN ('pending', 'unknown');
+   ROLLBACK;
+   ```
+
+2. `state = pending` 且当前 runtime 文件仍是旧内容时，通常是候选配置通不过现行校验（Admin 日志带同一命令 ID，操作名 `reject_candidate`）。若原因是近期改过部署配置（`admin.toml`、`worker.toml` 或敏感 TOML），先确认仍要让这条旧命令生效，再改回能让候选通过的部署配置并重启 Admin，启动时会照原命令应用。
+3. 其他情况（不希望旧命令生效、原因不明，或 `state = unknown`）目前没有对应的 CLI 命令：保留现场，把命令 ID、查询结果与日志交给维护者处理，不要直接改库。
+
 ## 演练
 
 恢复演练每月一次。每次演练成功后，把 `backup restore` 写出的 `auction-postgres-restore.v1` 回执（或 `conclusion.result` 为 `passed` 的迁移演练回执）复制到主机的演练回执目录（模板为 `/var/lib/auction/restore-drills`，0700，归运行账号）；`auction-cli alert report --restore-drill-dir` 据此判断，超过 35 天没有成功演练时产生摘要级 `restore_drill_overdue`。回执只能复制原件，不要手写或修改。目录内的 `.json` 须是 owner-only 单链接普通文件（`install -m 0600` 即可），否则 `alert report` 报来源不可读，而不是静默跳过。
