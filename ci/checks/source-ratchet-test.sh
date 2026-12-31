@@ -93,5 +93,9 @@ output=$(fixture_ratchet --long-functions) || fail "夹具仓库无法列出超�
 over_line=$(grep -n '^fn over_limit' "$fixture/crates/auction-jobs/src/long.rs" | cut -d: -f1)
 expected=$(printf '%s\tcrates/auction-jobs/src/long.rs:%s\tover_limit' "$((limit + 3))" "$over_line")
 [[ $output == "$expected" ]] || fail "超长函数清单应只有 over_limit：$output"
+# 文件名只是以 tests 结尾的生产模块仍要统计。
+long_function in_contests "$((limit + 2))" >"$fixture/crates/auction-jobs/src/contests.rs"
+output=$(fixture_ratchet --counts) || fail "夹具仓库无法取得计数：$output"
+grep -qx -- "$fn_key 5" <<<"$output" || fail "contests.rs 应计入函数长度项：$output"
 
 printf '源码计数棘轮自测通过\n'

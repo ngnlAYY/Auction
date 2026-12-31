@@ -256,6 +256,13 @@ sed -i 's#crossorigin src="/assets/index-B2UikXgQ.js"#src="/assets/index-B2UikXg
 write_payload_marker "$attribute_order/public" "$attribute_order" public solid-release
 expect_solid_failure "$attribute_order" '不允许的资源标签'
 
+# 只有根目录的清单文件不计入摘要；嵌套的同名文件照常进入摘要，不能夹带未核对的字节。
+nested_marker="$fixture/solid-nested-marker"
+cp -a "$solid_root" "$nested_marker"
+mkdir -p "$nested_marker/public/extra"
+printf 'unlisted\n' >"$nested_marker/public/extra/auction-web-manifest.v1"
+expect_solid_failure "$nested_marker" '与固定清单不一致'
+
 # 生成器失败必须显式返回失败，不能把空清单当成合法结果。
 if (find() { return 1; }; web_write_find "$fixture/files" "$solid_root/public" -type f -print0) \
 	>"$fixture/out" 2>"$fixture/diagnostic"; then
@@ -315,7 +322,7 @@ if (
 	find() {
 		local arg
 		for arg in "$@"; do
-			[[ "$arg" == auction-web-manifest.v1 ]] && return 1
+			[[ "$arg" == ./auction-web-manifest.v1 ]] && return 1
 		done
 		command find "$@"
 	}

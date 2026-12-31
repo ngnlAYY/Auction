@@ -156,6 +156,8 @@ sub mark_typescript_boundaries {
                 $template[$index] = defined $end ? $template[$end + 1] : undef;
                 $template_part[$index] = $index;
             }
+        } elsif ($symbol eq '/' && $mark->[ESCAPED]) {
+            # 正则字面量里的 `\/` 不开启注释：`/:\/\//` 不能把该行余下的代码当注释抹掉。
         } elsif ($symbol eq '/' && $adjacent eq '/') {
             $mark->[LINE_COMMENT_AFTER] = $expression_next = $line_break;
         } elsif ($symbol eq '/' && $adjacent eq '*') {

@@ -80,6 +80,23 @@ sub split_top {
     return grep { /\S/ } @parts;
 }
 
+# 按顶层逗号切分 cfg 参数。
+sub split_arguments {
+    my ($body) = @_;
+    my @parts = ('');
+    my $depth = 0;
+    for my $char (split //, $body) {
+        $depth++ if $char eq '(';
+        $depth-- if $char eq ')';
+        if ($char eq ',' && $depth == 0) {
+            push @parts, '';
+        } else {
+            $parts[-1] .= $char;
+        }
+    }
+    return @parts;
+}
+
 sub path_segments {
     my ($path) = @_;
     return grep { $_ ne '' } map { s/^\s+|\s+$//gr } split /::/, $path;
@@ -167,7 +184,8 @@ sub parse_body {
             if ($attribute =~ /^\#\[\s*cfg\s*\(\s*test\s*\)/) {
                 $module->{pending_test} = 1;
             } elsif ($attribute =~ /^\#\[\s*cfg\s*\(\s*all\s*\((.+)\)\s*\)/s) {
-                $module->{pending_test} = 1 if $1 =~ /(?:^|,)\s*test\s*(?:,|$)/;
+                # any(…)/not(…) 子组里的 test 不是 all 的顶层项。
+                $module->{pending_test} = 1 if grep { /^\s*test\s*$/ } split_arguments($1);
             }
             $offset = pos($$text);
             next;

@@ -49,6 +49,11 @@ allowed_output=$(find "$root" -name '*.rs' -print0 | perl ci/checks/db-test-sele
 [[ "$allowed_output" == '数据库用例选择门禁通过' ]] ||
 	{ printf '数据库用例选择门禁回归失败，合法夹具输出不符：%s\n' "$allowed_output" >&2; exit 1; }
 
+status=0
+diagnostic=$(find "$root/postgres" -name '*.rs' -print0 | perl ci/checks/db-test-selection.pl 2>&1) || status=$?
+[[ $status -ne 0 && $diagnostic == *'tests/postgres_audit 下未找到测试源码'* ]] ||
+	{ printf '数据库用例选择门禁回归失败，缺失目标目录未失败关闭：%s\n' "$diagnostic" >&2; exit 1; }
+
 cat >"$root/postgres/forbidden.rs" <<'RUST'
 #[tokio::test]
 async fn plain_name() {}

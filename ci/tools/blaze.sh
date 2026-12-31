@@ -31,6 +31,20 @@ case "$operation" in
           printf 'Blaze 本地入口不接受 %s；发布与配置覆盖请使用原有入口。\n' "$argument" >&2
           exit 2
           ;;
+        -[!-]*)
+          # 短选项可以合并（-rv、-rq、-rp <crate>），逐个查到带取值的短选项为止。
+          short_flags=${argument#-}
+          while [[ -n $short_flags ]]; do
+            case "$short_flags" in
+              r*)
+                printf 'Blaze 本地入口不接受 %s；发布与配置覆盖请使用原有入口。\n' "$argument" >&2
+                exit 2
+                ;;
+              [pjZFC]*) break ;;
+              *) short_flags=${short_flags#?} ;;
+            esac
+          done
+          ;;
       esac
     done
     arguments=("$operation" --locked "$@")
@@ -67,7 +81,8 @@ for directory in "$repository_root/target" "$runtime_parent" "$runtime_directory
 	fi
 done
 mkdir -p -- "$runtime_directory" "$runtime_parent/build" "$runtime_parent/cache"
-for directory in "$runtime_directory" "$runtime_parent/build" "$runtime_parent/cache"; do
+# 父目录一并收紧：它可被他人写入时，下面三个目录在核对之后仍能被整个换掉。
+for directory in "$runtime_parent" "$runtime_directory" "$runtime_parent/build" "$runtime_parent/cache"; do
 	[[ -d "$directory" ]] || { printf 'Blaze 运行路径不是目录：%s\n' "$directory" >&2; exit 1; }
 	runtime_owner=$(stat -c '%u' -- "$directory")
 	[[ "$runtime_owner" == "$EUID" ]] ||
@@ -81,7 +96,7 @@ unset BLAZE_HOME RA_JIT_HOME BLAZE_REMOTE RA_JIT_REMOTE
 while IFS= read -r variable; do
 	case "$variable" in
 	CARGO_BUILD_TARGET* | CARGO_PROFILE_* | CARGO_ENCODED_RUSTFLAGS | CARGO_ENCODED_RUSTDOCFLAGS | \
-		CARGO_BUILD_RUSTFLAGS | CARGO_BUILD_RUSTDOCFLAGS | CARGO_BUILD_RUSTC* | \
+		CARGO_BUILD_RUSTFLAGS | CARGO_BUILD_RUSTDOCFLAGS | CARGO_BUILD_RUSTDOC | CARGO_BUILD_RUSTC* | \
 		CARGO_TARGET_* | RUSTFLAGS | RUSTDOCFLAGS | RUSTC | RUSTDOC) unset "$variable" ;;
 	esac
 done < <(compgen -e)

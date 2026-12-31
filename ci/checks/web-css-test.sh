@@ -85,12 +85,17 @@ cat >"$fixture/web/shared/style/forbidden-base.css" <<'CSS'
 }
 CSS
 printf '@layer foundation {\n  body { color: #000; }\n}\n' >"$fixture/web/shared/style/base-literal.css"
+# 字符串里的 /* 不开启注释；布尔语境特性与大写 at-rule 名照常核对。
+printf '%s\n' '@layer page {' '  .public-s::before { content: "/*"; }' '  .public-t { z-index: 99; } /* 尾注释 */' \
+	'  @MEDIA (hover) { .public-u { gap: 0; } }' '}' >"$fixture/web/public/forbidden-syntax.css"
 mkdir -p "$fixture/other/web/shared/style"
 printf '@layer foundation {\n  body { color: #000; }\n}\n' >"$fixture/other/web/shared/style/base.css"
 
 status=0
 diagnostic=$(printf '%s\0' "$fixture/web/public/forbidden.css" "$fixture/web/shared/style/forbidden-base.css" \
-	"$fixture/other/web/shared/style/base.css" | perl ci/checks/web-css.pl 2>&1) || status=$?
+	"$fixture/other/web/shared/style/base.css" "$fixture/web/public/forbidden-syntax.css" \
+	"$fixture/web/shared/style/base-literal.css" |
+	perl ci/checks/web-css.pl 2>&1) || status=$?
 ((status == 1)) || fail "违规夹具退出码 $status（预期 1）：$diagnostic"
 for expected in \
 	"forbidden.css:1: .public-outside" \
@@ -103,12 +108,15 @@ for expected in \
 	"forbidden.css:14: --public-tone: #000" \
 	"forbidden.css:15: outline-color: var(--public-ring, #123)" \
 	"forbidden-base.css:2: --color-text: #1b1f24" \
-	"other/web/shared/style/base.css:2: color: #000"; do
+	"other/web/shared/style/base.css:2: color: #000" \
+	"base-literal.css:2: color: #000" \
+	"forbidden-syntax.css:3: z-index: 99" \
+	"forbidden-syntax.css:4: @media (hover) → (hover)"; do
 	expect_has "$diagnostic" "$expected" "缺少诊断「$expected」：$diagnostic"
 done
 for header in '规则必须写在 @layer 块内' '媒体查询只能使用约定断点' 'z-index 只能取' '圆角只能取' '字重只能取' '十六进制颜色只能写在'; do
 	expect_has "$diagnostic" "$header" "缺少诊断表头「$header」：$diagnostic"
 done
 count=$(printf '%s\n' "$diagnostic" | grep -c '^  ' || true)
-((count == 11)) || fail "诊断条数 $count（预期 11）：$diagnostic"
+((count == 14)) || fail "诊断条数 $count（预期 14）：$diagnostic"
 printf '%s\n' 'Web 样式门禁回归通过'

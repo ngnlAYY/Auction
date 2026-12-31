@@ -58,6 +58,8 @@ const L11: &str = "INSERT INTO nope (id) VALUES (1)
     ; DELETE FROM c_cols";
 const L12: &str = "SELECT 1 FROM d_ins FOR SHARE; UPDATE d_ins SET p = 1";
 const L13: &str = " FOR UPDATE";
+const L14: &str = " WHERE a.id = $1 FOR UPDATE OF a";
+const L15: &str = " FROM b_state) SELECT 1 FROM a_log AS a FOR UPDATE OF a";
 RUST
 status=0
 diagnostic=$(printf '%s\0' "$fixture/forbidden.rs" |
@@ -69,7 +71,8 @@ expected=$(printf '%s\n' \
 	"$fixture/forbidden.rs:7 a_log UPDATE" "$fixture/forbidden.rs:8 a_log DELETE" \
 	"$fixture/forbidden.rs:9 a_log ON CONFLICT DO UPDATE" "$fixture/forbidden.rs:10 a_log 行锁" \
 	"$fixture/forbidden.rs:11 c_cols DELETE" "$fixture/forbidden.rs:13 d_ins 行锁" \
-	"$fixture/forbidden.rs:13 d_ins UPDATE" "$fixture/forbidden.rs:14 ? 行锁无法解析表" |
+	"$fixture/forbidden.rs:13 d_ins UPDATE" "$fixture/forbidden.rs:14 ? 行锁无法解析表" "$fixture/forbidden.rs:15 ? 行锁无法解析表" \
+	"$fixture/forbidden.rs:16 a_log 行锁" |
 	sort)
 actual=$(printf '%s\n' "$diagnostic" | grep -F "$fixture/forbidden.rs:" | sort || true)
 if [[ $status -ne 1 || $actual != "$expected" ]] ||

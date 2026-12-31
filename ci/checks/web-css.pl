@@ -81,7 +81,12 @@ sub fail_at {
 sub check_file {
     my ($file, $source) = @_;
     # 注释换成等长空白：保留偏移与行号，注释里的示例不计。
-    (my $code = $source) =~ s{/\*.*?\*/}{ my $c = $&; $c =~ tr/\n/ /c; $c }gse;
+    # 字符串与注释同一遍从左到右匹配：字符串里的 /* 不开启注释。
+    (my $code = $source) =~ s{("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(/\*.*?\*/)}{
+        my ($string, $comment) = ($1, $2);
+        if (defined $comment) { $comment =~ tr/\n/ /c }
+        $string // $comment
+    }gse;
     @newlines = ();
     push @newlines, $-[0] while $code =~ /\n/g;
     my $is_token_file = $file =~ $TOKEN_FILE;
@@ -124,28 +129,30 @@ sub segment {
 
 sub check_block {
     my ($file, $code, $at, $prelude, $depth) = @_;
-    if ($prelude =~ /^\@media\b\s*(.*)$/s) {
+    # CSS 的 at-rule 名、媒体特性与关键字都不区分大小写。
+    if ($prelude =~ /^\@media\b\s*(.*)$/si) {
         check_media($file, $code, $at, $1);
     }
     return if $depth > 0;
-    return if $prelude =~ /^\@layer\b/;
-    return if $prelude =~ /^\@media print$/;
+    return if $prelude =~ /^\@layer\b/i;
+    return if $prelude =~ /^\@media print$/i;
     fail_at('layer', $file, $code, $at, $prelude);
 }
 
 sub check_statement {
     my ($file, $code, $at, $text, $depth) = @_;
-    return if $text =~ /^\@(?:layer|import|charset)\b/;
+    return if $text =~ /^\@(?:layer|import|charset)\b/i;
     fail_at('layer', $file, $code, $at, $text) if $depth == 0;
 }
 
 sub check_media {
     my ($file, $code, $at, $query) = @_;
-    my $rest = $query;
-    # 由内向外取出最内层括号：含冒号或比较符的是媒体特性，其余只是分组括号。
+    my $rest = lc $query;
+    # 由内向外取出最内层括号：内层抽空后只剩 and/or/not 的是分组括号，其余（含 (hover) 这类布尔
+    # 语境写法）一律按媒体特性核对。
     while ($rest =~ s/(\([^()]*\))/ /) {
         my $group = $1;
-        next unless $group =~ /[:<>=]/;
+        next if $group =~ /^\(\s*(?:(?:not|and|or)\s*)*\)$/;
         (my $feature = $group) =~ s/\s+/ /g;
         $feature =~ s/\(\s+/(/;
         $feature =~ s/\s+\)/)/;

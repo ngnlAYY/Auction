@@ -40,6 +40,14 @@ run() {
 output=$(run) || fail "没有发布 tag 时应通过：$output"
 [[ $output == *'没有发布 tag'* ]] || fail "无 tag 摘要不符：$output"
 
+# 尚无发布 tag 时编号格式同样强制，点文件也不例外。
+for illegal in 3_nopad.up.sql .000003_hidden.up.sql; do
+	printf 'nopad\n' >"$repo/migrations/postgres/$illegal"
+	if output=$(run); then fail "无 tag 时非六位编号应失败：$illegal"; fi
+	[[ $output == *'迁移文件名必须是六位编号'* ]] || fail "无 tag 时编号拒绝缺少诊断：$output"
+	rm -f "$repo/migrations/postgres/$illegal"
+done
+
 git_isolated -C "$repo" tag v0.1.0
 # 非 v<数字> 形式的 tag 必须被忽略，也不计入发布 tag 摘要。
 git_isolated -C "$repo" tag nightly-1

@@ -26,6 +26,8 @@ my %service_files;
 # 紧跟内联 `mod 名 {`）。
 my @service_apps = qw(server worker admin-api public-api);
 my $service_app = qr{^apps/auction-(server|worker|admin-api|public-api)/src/};
+# 按完整文件名匹配：contests.rs 这类只是以 tests 结尾的生产模块照常统计。
+my $test_file = qr{(?:^|/)(?:\w+_)?tests\.rs$};
 # 注释与字符字面量换成空白；字符串换成带序号的占位符，正文另存，只在消息位置取出判定。
 my $comment_or_literal = qr{
     (?<skip> //[^\n]*
@@ -156,11 +158,11 @@ sub count_files {
         my $code = slurp($file);
         # 与 source-layout.pl 同一读入口径：CRLF 先归一，内联测试截止与计数都不受行尾影响。
         $code =~ s/\r\n/\n/g;
-        if ($file =~ $service_app && $file !~ /tests\.rs$/) {
+        if ($file =~ $service_app && $file !~ $test_file) {
             $service_files{$1}++;
             $counts{'service-apps:english_message'} += english_messages($code);
         }
-        if ($file !~ /tests\.rs$/) {
+        if ($file !~ $test_file) {
             for my $long (long_functions($code)) {
                 $counts{$fn_key} += $long->[0] - $fn_line_limit;
                 push @long_functions, [$long->[0], "$file:$long->[1]", $long->[2]];

@@ -75,6 +75,9 @@ printf '[build]\n' >"$fixture/.cargo/config.toml"
 in_fixture() (
 	cd "$fixture"
 	source "$real_root/ci/release/build-identity.sh"
+	# source 会重新定义这两个函数，须在其后换回替身。
+	build_tools_identity() { fixture_build_tools_identity; }
+	cargo_config_fingerprint() { fixture_cargo_config_fingerprint; }
 	"$@"
 )
 public_inputs() { in_fixture web_inputs_fingerprint public; }
@@ -136,6 +139,7 @@ assert_shared_input() {
 	printf '%s\n' "$text" >>"$fixture/$target"
 	assert_output_differs "$label 应进入 public 指纹" "$public_fingerprint" public_inputs
 	assert_output_differs "$label 应进入 admin 指纹" "$admin_fingerprint" admin_inputs
+	assert_output_differs "$label 应进入原生构建输入" "$native_fingerprint" native_inputs
 	assert_output_differs "$label 应进入共享构建号" "$build_id" shared_build_id
 	refresh
 }
@@ -198,9 +202,12 @@ refresh
 cd "$fixture"
 repository_root=$fixture
 verify_web_payload() { [[ $1 == "$surface" && $2 == "$stable_root" ]]; }
+# 安装树的实际摘要由替身给出；夹具里的依赖树脚本只是指纹输入，不能执行。
+solid_installed_tree_matches() { [[ $1 == "$installed_tree" ]]; }
 bun_version='bun fixture'
 brotli_version=fixture
 tree_sha256=$(printf '%064d' 3)
+installed_tree=$tree_sha256
 mkdir -p "$fixture/web/node_modules"
 printf 'lock_sha256=%064d\nbun_version=bun fixture\ntree_sha256=%s\n' 1 "$tree_sha256" \
 	>"$fixture/web/node_modules/.auction-prepared"
@@ -239,6 +246,12 @@ for surface in public admin; do
 	sed '/^build_id=/d' "$web_build_info" >"$fixture/legacy-receipt"
 	mv -- "$fixture/legacy-receipt" "$web_build_info"
 	if web_payload_reusable; then fail "$surface 缺少构建号的旧回执应拒绝复用"; fi
+
+	# 构建号一致时，源码身份与构建环境任一不同也要拒绝复用。
+	for field in source_fingerprint build_env_sha256; do
+		web_build_fields | sed "s/^$field=.*/$field=stale/" >"$web_build_info"
+		if web_payload_reusable; then fail "$surface 回执的 $field 不一致时应拒绝复用"; fi
+	done
 done
 
 # 构建期间重新准备出另一棵依赖树时，复核必须失败。
@@ -247,6 +260,9 @@ surface=public
 source_identity=$(web_inputs_fingerprint public)
 web_build_fields >"$web_build_info"
 web_build_inputs_unchanged || fail '安装树摘要一致时复核应通过'
+installed_tree=$(printf '%064d' 5)
+if web_build_inputs_unchanged; then fail '安装树在构建期间被就地改写后复核应失败'; fi
+installed_tree=$tree_sha256
 printf 'lock_sha256=%064d\nbun_version=bun fixture\ntree_sha256=%064d\n' 1 4 \
 	>"$fixture/web/node_modules/.auction-prepared"
 if web_build_inputs_unchanged; then fail '准备凭据的安装树摘要变化后复核应失败'; fi

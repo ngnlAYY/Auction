@@ -31,11 +31,12 @@ my $token = qr{
 my @files = read_nul_paths();
 die "数据库用例选择门禁：未找到测试源码\n" unless @files;
 
-my @failures;
+my (@failures, %scanned);
 for my $file (@files) {
     next unless $file =~ m{(?:^|/)tests/(postgres_audit|postgres)/(.+)\.rs$};
     my ($target, $relative) = ($1, $2);
     next if $relative =~ m{^support/};
+    $scanned{$target}++;
     (my $module = $relative) =~ s{(?:^|/)(?:mod|main)$}{};
     $module =~ s{/}{::}g;
 
@@ -51,6 +52,11 @@ for my $file (@files) {
         my $path = length $module ? "${module}::$function" : $function;
         push @failures, "$file:$line $function" unless $path =~ /postgres_/;
     }
+}
+
+# 测试目标换了目录时本门禁会空转，逐目标失败关闭。
+for my $target (qw(postgres postgres_audit)) {
+    die "数据库用例选择门禁：tests/$target 下未找到测试源码，扫描范围可能失效\n" unless $scanned{$target};
 }
 
 if (@failures) {

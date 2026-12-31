@@ -956,10 +956,12 @@ package_release() (
 	fi
 	candidate_suffix=$(release_candidate_suffix) || return 1
 	package_name="auction-rust-${version}-${commit:0:12}${variant_suffix}${suffix}${candidate_suffix}"
+	# trap 可能早于下文赋值触发；先声明，免得删除从环境继承的同名目录。
+	local publish_next=''
 	mkdir -p "$repository_root/target/dist/tmp"
 	temporary_root=$(mktemp -d "$repository_root/target/dist/tmp/auction-release.XXXXXX")
 	# 子 shell 限定 EXIT trap 的生命周期；任一步骤失败也回收本次装包目录，不触碰旧发布包。
-	trap 'rm -rf -- "$temporary_root"; if [[ -n ${publish_next:-} ]]; then rm -rf -- "$publish_next"; fi' EXIT
+	trap 'rm -rf -- "$temporary_root"; if [[ -n $publish_next ]]; then rm -rf -- "$publish_next"; fi' EXIT
 	package_root="$temporary_root/$package_name"
 	mkdir -p "$package_root"
 
@@ -1073,7 +1075,7 @@ package_release() (
 	fi
 	verify_archive "$archive" "$package_name" "$epoch" "$temporary_root/extracted"
 
-	local publish_next="$repository_root/target/dist/tmp/.package.next.$$"
+	publish_next="$repository_root/target/dist/tmp/.package.next.$$"
 	rm -rf "$publish_next"
 	mkdir -p "$publish_next"
 	install -m 0644 "$archive" "$publish_next/$package_name.tar.gz"
