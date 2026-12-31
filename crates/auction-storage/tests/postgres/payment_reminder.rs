@@ -21,13 +21,16 @@ use auction_application::auction::{
 };
 use auction_application::core::RequestHash;
 use auction_application::recovery::{
-    RecoveryActionClaim, RecoveryActionOutcome, RecoveryResolutionStore, RecoveryWorkStore,
+    RECOVERY_ACTION_RETRY_ALERT_THRESHOLD, RECOVERY_EVIDENCE_NOT_OBSERVED,
+    RECOVERY_RECIPIENT_INELIGIBLE, RecoveryActionClaim, RecoveryActionOutcome,
+    RecoveryBalanceStatus, RecoveryEvidenceStatus, RecoveryHealthStore, RecoveryHealthUpdate,
+    RecoveryResolutionStore, RecoveryWorkStore,
 };
 use auction_application::settlement::{
     SettleAuctionCommand, SettlementCommandPort, SettlementEquipmentLossPort, SettlementWorkStore,
     settlement_complete_request_hash,
 };
-use auction_domain::{AuctionId, CommandId, RecoveryPolicy, RecoveryStage};
+use auction_domain::{AuctionId, CommandId, RecoveryPolicy, RecoveryStage, World};
 use auction_storage::{
     DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseSettlementCommands,
     DatabaseStore,
@@ -628,6 +631,84 @@ async fn postgres_resend_round_default_runs_from_the_new_deadline_when_the_remin
         .expect("新截止宽限届满的判定")
         .expect("新截止加宽限后违约成立");
     assert_eq!(declared.recovery_id.as_uuid(), overdue.recovery_id);
+}
+
+/// 连续失败达到阈值、仍在自动重试的动作计入恢复健康的失败数；正常等待不计，旧版本把等待也
+/// 累加进来的次数不会让其后的一次瞬时失败立即告警。
+#[tokio::test]
+async fn postgres_repeatedly_failing_action_is_counted_until_it_waits_normally() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let overdue = seed_overdue(pool, &store, 7_960_035).await;
+    for (last_error_code, counted) in [
+        (None, 0),
+        (Some(RECOVERY_EVIDENCE_NOT_OBSERVED), 0),
+        (Some(RECOVERY_RECIPIENT_INELIGIBLE), 0),
+        (Some("recovery_delivery_unavailable"), 1),
+    ] {
+        sqlx::query(
+            "UPDATE public.settlement_recovery_actions
+             SET retry_count = $2, last_error_code = $3
+             WHERE recovery_id = $1 AND kind = 'payment_reminder'",
+        )
+        .bind(overdue.recovery_id)
+        .bind(RECOVERY_ACTION_RETRY_ALERT_THRESHOLD)
+        .bind(last_error_code)
+        .run(pool, "模拟多次释放的提醒动作")
+        .await;
+        assert_eq!(failed_action_total(pool, &store).await, counted, "{last_error_code:?}");
+    }
+
+    release_next(&store, RECOVERY_RECIPIENT_INELIGIBLE).await;
+    assert_eq!(failed_action_total(pool, &store).await, 0);
+
+    sqlx::query(
+        "UPDATE public.settlement_recovery_actions SET retry_count = $2
+         WHERE recovery_id = $1 AND kind = 'payment_reminder'",
+    )
+    .bind(overdue.recovery_id)
+    .bind(RECOVERY_ACTION_RETRY_ALERT_THRESHOLD)
+    .run(pool, "模拟旧版本累加的等待次数")
+    .await;
+    release_next(&store, "recovery_delivery_unavailable").await;
+    assert_eq!(failed_action_total(pool, &store).await, 0);
+}
+
+/// 领取下一项动作并以给定原因释放，随即可再次领取。
+async fn release_next(store: &DatabaseStore, failure_code: &str) {
+    let claim = claim_next(store).await.expect("超过阈值的动作仍照常领取");
+    RecoveryWorkStore::release_action(
+        store,
+        claim,
+        Timestamp::now() - Duration::seconds(1),
+        failure_code.to_owned(),
+    )
+    .await
+    .expect("释放领取");
+}
+
+/// 刷新两个世界的恢复健康后读出失败动作总数。
+async fn failed_action_total(pool: &PgPool, store: &DatabaseStore) -> i64 {
+    for world in [World::Main, World::Isekai] {
+        store
+            .refresh_world_health(RecoveryHealthUpdate {
+                world,
+                balance_credits: None,
+                balance_observed_at: None,
+                balance_status: RecoveryBalanceStatus::Unavailable,
+                evidence_last_success_at: None,
+                evidence_status: RecoveryEvidenceStatus::Unavailable,
+                updated_at: Timestamp::now(),
+            })
+            .await
+            .expect("刷新恢复健康");
+    }
+    sqlx::query_scalar(
+        "SELECT sum(failed_action_count)::bigint FROM public.settlement_recovery_health",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("读取失败动作总数")
 }
 
 #[tokio::test]

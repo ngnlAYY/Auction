@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use auction_application::core::Clock;
 use auction_application::core::diagnostics::DiagnosticError;
-use auction_application::recovery::{RecoveryActionOutcome, RecoveryWorkStore};
+use auction_application::recovery::{
+    RECOVERY_EVIDENCE_NOT_OBSERVED, RecoveryActionOutcome, RecoveryWorkStore,
+};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 
@@ -27,7 +29,7 @@ where
                 clock,
                 claim,
                 retry_delay,
-                "recovery_evidence_not_observed",
+                RECOVERY_EVIDENCE_NOT_OBSERVED,
             )
             .await
         }

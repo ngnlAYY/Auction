@@ -433,6 +433,8 @@ mod tests {
             oldest_failed_age_seconds: failed,
             postage_insufficient_count: postage,
             oldest_postage_age_seconds: postage,
+            stalled_watch_event_count: 0,
+            oldest_stalled_watch_event_age_seconds: 0,
         }
     }
 

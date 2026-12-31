@@ -122,6 +122,10 @@ pub(super) fn evaluate_notification(
             snapshot.oldest_postage_age_seconds,
         )
         || snapshot.postage_insufficient_count > snapshot.failed_count
+        || inconsistent_watermark(
+            snapshot.stalled_watch_event_count,
+            snapshot.oldest_stalled_watch_event_age_seconds,
+        )
     {
         return Err(OperationsAlertError::Invalid);
     }
@@ -134,12 +138,17 @@ pub(super) fn evaluate_notification(
         snapshot.postage_insufficient_count,
         snapshot.oldest_postage_age_seconds,
     )?;
+    // 停滞的关注事件意味着提醒没有发出，并入同一信号：计数相加、年龄取最久。
+    let undelivered = snapshot
+        .failed_count
+        .checked_add(snapshot.stalled_watch_event_count)
+        .ok_or(OperationsAlertError::Invalid)?;
     signals.raise(
-        snapshot.failed_count > 0,
+        undelivered > 0,
         OperationsAlertKind::NotificationDeliveryFailed,
         "notification",
-        snapshot.failed_count,
-        snapshot.oldest_failed_age_seconds,
+        undelivered,
+        snapshot.oldest_failed_age_seconds.max(snapshot.oldest_stalled_watch_event_age_seconds),
     )?;
     signals.available()
 }

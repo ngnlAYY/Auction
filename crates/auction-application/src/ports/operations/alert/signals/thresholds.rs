@@ -21,6 +21,11 @@ pub const OPERATIONS_ALERT_RESTORE_DRILL_MAX_AGE: Duration = Duration::from_secs
 /// 资产对账报告过期：固定对账周期为 6 小时，报告超过 24 小时未更新说明对账视野已失效。
 pub const OPERATIONS_ALERT_RECONCILIATION_STALE_AGE: Duration = Duration::from_secs(24 * 3_600);
 
+/// 关注事件停滞：未完成的出价事件自发生起超过该时长。
+pub const OPERATIONS_ALERT_LOT_WATCH_STALL_AGE: Duration = Duration::from_secs(15 * 60);
+/// 关注事件停滞：未完成的出价事件处理次数达到该值（按退避约 5 分钟），不必等到年龄阈值。
+pub const OPERATIONS_ALERT_LOT_WATCH_STALL_ATTEMPTS: i32 = 10;
+
 /// 年龄水位是否达到固定阈值；负值（时钟回拨归一化）不告警。
 pub(in crate::ports::operations::alert) const fn reached(
     age_seconds: i64,

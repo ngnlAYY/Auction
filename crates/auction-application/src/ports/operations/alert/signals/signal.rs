@@ -166,7 +166,9 @@ impl OperationsAlertSignal {
                 self.count, self.age_seconds
             ),
             OperationsAlertKind::RecoveryRelistPending => format!("结算恢复待重挂 {}", self.count),
-            OperationsAlertKind::RecoveryFailed => format!("结算恢复失败 {}", self.count),
+            OperationsAlertKind::RecoveryFailed => {
+                format!("结算恢复失败或持续重试未成功 {}", self.count)
+            }
             OperationsAlertKind::RecoveryManualReconcile => {
                 format!("结算恢复人工对账 {}", self.count)
             }
@@ -209,7 +211,10 @@ impl OperationsAlertSignal {
                 format!("论坛主题远端页数接近上限：{}", self.count)
             }
             OperationsAlertKind::NotificationDeliveryFailed => {
-                format!("非结算通知投递失败 {}，最长 {} 秒", self.count, self.age_seconds)
+                format!(
+                    "非结算通知投递失败或出价关注事件停滞 {}，最长 {} 秒",
+                    self.count, self.age_seconds
+                )
             }
             OperationsAlertKind::NotificationPostageInsufficient => {
                 format!("非结算通知邮资不足 {}；请补充邮资后重试", self.count)

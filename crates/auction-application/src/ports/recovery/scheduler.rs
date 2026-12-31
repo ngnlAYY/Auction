@@ -7,6 +7,20 @@ use uuid::Uuid;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
+/// 动作已派发或只是在等外部结果时的释放码。
+pub const RECOVERY_EVIDENCE_NOT_OBSERVED: &str = "recovery_evidence_not_observed";
+
+/// 买家当前不可收信、付款提醒暂不寄出时的释放码；宽限届满后由违约判定自动接续。
+pub const RECOVERY_RECIPIENT_INELIGIBLE: &str = "recovery_recipient_ineligible";
+
+/// 属于正常等待的释放码：不累计连续失败次数，也不计入恢复健康的失败计数。
+pub const RECOVERY_WAITING_CODES: [&str; 2] =
+    [RECOVERY_EVIDENCE_NOT_OBSERVED, RECOVERY_RECIPIENT_INELIGIBLE];
+
+/// 动作连续释放重试达到该次数仍未成功时，计入恢复健康的失败计数并告警。只用于让运维看见，
+/// 不改变领取、退避与重试。
+pub const RECOVERY_ACTION_RETRY_ALERT_THRESHOLD: i32 = 10;
+
 /// Worker 推进 recovery case 后返回的安全摘要。
 /// 该摘要不包含 claim token、外部邮件正文或 delivery payload；它只用于记录本轮推进结果，
 /// 真正的 recovery action 仍由 recovery owner 的后续端口领取和执行。

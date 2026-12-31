@@ -66,7 +66,7 @@ auction_domain::closed_enum! {
         ForumMessageFailed => "forum_message_failed",
         /// 论坛主题远端 HTTP 分页已达到配置上限的 80%。
         ForumTopicPageLimitApproaching => "forum_topic_page_limit_approaching",
-        /// 非结算通知投递失败。
+        /// 非结算通知投递失败，或出价关注事件停滞。
         NotificationDeliveryFailed => "notification_delivery_failed",
         /// 非结算通知因邮资不足被远端拒绝。
         NotificationPostageInsufficient => "notification_postage_insufficient",

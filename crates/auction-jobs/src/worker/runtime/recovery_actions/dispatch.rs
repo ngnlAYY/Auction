@@ -11,7 +11,9 @@ use auction_application::mail::{
     MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin,
     MailNotificationTemplate,
 };
-use auction_application::recovery::{RecoveryActionClaim, RecoveryWorkStore};
+use auction_application::recovery::{
+    RECOVERY_RECIPIENT_INELIGIBLE, RecoveryActionClaim, RecoveryWorkStore,
+};
 use auction_application::settlement::SYSTEM_RETURN_SENDER;
 use auction_domain::{CommandId, FulfillmentExecutionState, deterministic_uuid};
 use auction_observability::WorkerResult;
@@ -165,7 +167,7 @@ where
             }
         };
         if mail_action.blocked_by_recipient(&claim) {
-            return release(claim, "recovery_recipient_ineligible").await;
+            return release(claim, RECOVERY_RECIPIENT_INELIGIBLE).await;
         }
         let action_id = claim.action_id.as_uuid();
         let is_payment_reminder = mail_action == MailAction::PaymentReminder;
@@ -291,7 +293,7 @@ where
 
     if claim.execution_state == FulfillmentExecutionState::Prepared {
         if mail_action.blocked_by_recipient(&claim) {
-            return release(claim, "recovery_recipient_ineligible").await;
+            return release(claim, RECOVERY_RECIPIENT_INELIGIBLE).await;
         }
         return activate_recovery_action(store, delivery, clock, retry_delay, claim).await;
     }
