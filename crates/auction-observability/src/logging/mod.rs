@@ -151,7 +151,43 @@ impl Drop for RateLimitedLog {
 
 #[cfg(test)]
 mod tests {
-    use super::RateLimitedLog;
+    use super::{PanicSafeJson, RateLimitedLog};
+
+    #[derive(Clone, Default)]
+    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("缓冲").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn window_summary_omits_the_caller_span() {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .event_format(PanicSafeJson)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("request", request_id = "caller-request");
+            let _entered = span.enter();
+            let mut log = RateLimitedLog::new("test", "phase");
+            assert!(log.should_log(tracing::Level::ERROR));
+            assert!(!log.should_log(tracing::Level::ERROR));
+            drop(log);
+        });
+        let output = String::from_utf8(captured.0.lock().expect("缓冲").clone()).expect("UTF-8");
+        assert!(output.contains("重复错误日志窗口汇总"), "{output}");
+        assert!(!output.contains("caller-request"), "{output}");
+    }
 
     #[test]
     fn window_level_only_escalates() {

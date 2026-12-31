@@ -60,7 +60,11 @@ impl TracingHealthState {
 
     pub(crate) fn record_success(&self) {
         let mut export = self.export.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        export.last_success_at = Some(Timestamp::now());
+        // 墙钟回拨后本次成功时刻可能早于上次失败；钳到失败时刻，否则 Ok 状态过不了
+        // `TracingHealth::validate`，整个进程的心跳会一直发布失败。
+        let now = Timestamp::now();
+        export.last_success_at =
+            Some(export.last_failure_at.map_or(now, |failure| now.max(failure)));
         export.last_failure_code = FailureCode::None;
         export.status = TracingStatus::Ok;
     }
@@ -89,5 +93,22 @@ impl TracingHealthState {
 impl TracingHealthReader for TracingHealthState {
     fn snapshot(&self) -> TracingHealth {
         TracingHealthState::snapshot(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::{TimeDelta, Timestamp};
+
+    use super::{FailureCode, TracingHealthState};
+
+    #[test]
+    fn success_after_clock_rollback_keeps_the_snapshot_valid() {
+        let state = TracingHealthState::new(true);
+        state.record_failure(FailureCode::Transport);
+        // 模拟回拨：已记录的失败时刻晚于当前墙钟。
+        state.export.lock().unwrap().last_failure_at = Some(Timestamp::now() + TimeDelta::hours(1));
+        state.record_success();
+        assert!(state.snapshot().validate());
     }
 }

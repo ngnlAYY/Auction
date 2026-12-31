@@ -191,14 +191,10 @@ fn validate_text(field: &'static str, value: &str, maximum: usize) -> Result<(),
 /// 不读取 PGUSER 或当前系统账号，避免把本机身份误判为部署账号。
 pub fn database_url_username(database_url: &str) -> Option<String> {
     let url = Url::parse(database_url).ok()?;
-    // SQLx 的 PostgreSQL URL 解析让 `user` 查询参数覆盖 URL userinfo；预检必须与驱动
-    // 选择同一个登录名，否则会把实际以 userinfo 登录的连接误判为服务账号。
-    let query_user = url
-        .query_pairs()
-        .find(|(key, value)| key.as_ref() == "user" && !value.is_empty())
-        .map(|(_, value)| value.into_owned());
-    if query_user.is_some() {
-        return query_user;
+    // SQLx 按出现顺序应用 `user` 查询参数并覆盖 URL userinfo，最后一次（含空值）生效；预检
+    // 必须与驱动选择同一个登录名，否则会把实际以迁移 owner 登录的连接判为服务账号。
+    if let Some((_, user)) = url.query_pairs().filter(|(key, _)| key.as_ref() == "user").last() {
+        return (!user.is_empty()).then(|| user.into_owned());
     }
     // URL userinfo 是序列化的百分号编码文本；与 `user` 查询参数一样先解码，
     // 才能按真实登录名与配置中的账号分工比较。
@@ -243,6 +239,22 @@ mod tests {
             assert!(explicit_database_url(url.to_owned()).is_err(), "{url}");
         }
     }
+    /// 与驱动一致：重复的 `user` 以最后一次为准，空值同样覆盖 userinfo。
+    #[test]
+    fn username_follows_the_last_user_parameter_like_the_driver() {
+        assert_eq!(
+            database_url_username(
+                "postgresql://db:5432/auction?user=auction_runtime&user=auction_owner"
+            )
+            .as_deref(),
+            Some("auction_owner")
+        );
+        assert_eq!(
+            database_url_username("postgresql://auction_runtime:secret@db:5432/auction?user="),
+            None
+        );
+    }
+
     #[test]
     fn decodes_percent_encoded_userinfo_for_account_comparison() {
         assert_eq!(

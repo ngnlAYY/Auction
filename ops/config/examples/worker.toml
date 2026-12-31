@@ -134,8 +134,8 @@ verify_post_body = false
 credential_world = "shared"
 # 可选：固定论坛 endpoint；省略时使用生产 endpoint，测试时可使用回环 HTTP。
 # endpoint = "https://forums.e-hentai.org"
-# 可选：公开端 HTTPS origin；省略时不显示 Auction address，配置后以可点击 BBCode 展示当期拍卖 URL；首次设置按 Public origin 改写。
-public_base_url = "https://auction.example.invalid"
+# 可选：公开端 HTTPS origin；省略时沿用 common.toml 的 public_base_url，两处都省略则不显示 Auction address；配置后以可点击 BBCode 展示当期拍卖 URL；首次设置按 Public origin 改写。
+# public_base_url = "https://auction.example.invalid"
 # 可选：是否使用旧版测试板块 4；生产环境必须为 false。
 test_board_mode = false
 # 可选：主世界拍卖帖板块 ID；默认 77（WTS）。

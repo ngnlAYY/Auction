@@ -123,6 +123,15 @@ pub fn init_json_stderr(configured_filter: &str) -> Result<(), InitError> {
     subscriber.try_init().map_err(|error| InitError { message: error.to_string() })
 }
 
+/// 服务进程的 JSON 日志层。
+fn service_log_layer<S>() -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
+{
+    // 与 `init_json_stderr` 同一理由关闭内部错误回显：日志流不可写时回显会 panic。
+    tracing_subscriber::fmt::layer().json().event_format(PanicSafeJson).log_internal_errors(false)
+}
+
 /// 初始化 JSON tracing subscriber，并按运行配置挂载一个有界 OTLP/HTTP span exporter。
 pub fn init_with_config(
     service: &str,
@@ -143,9 +152,7 @@ pub fn init_with_config(
                 message: "disabled tracing cannot use OTLP headers".to_owned(),
             });
         }
-        let subscriber = tracing_subscriber::registry()
-            .with(filter)
-            .with(tracing_subscriber::fmt::layer().json().event_format(PanicSafeJson));
+        let subscriber = tracing_subscriber::registry().with(filter).with(service_log_layer());
         subscriber.try_init().map_err(|error| InitError { message: error.to_string() })?;
         return Ok(TracingRuntime {
             provider: None,
@@ -159,10 +166,8 @@ pub fn init_with_config(
         build_provider(service, process_role, version, Arc::clone(&health), config, headers)?;
     let tracer = provider.tracer(service.to_owned());
     let telemetry_layer = tracing_opentelemetry::layer().with_tracer(tracer);
-    let subscriber = tracing_subscriber::registry()
-        .with(filter)
-        .with(tracing_subscriber::fmt::layer().json().event_format(PanicSafeJson))
-        .with(telemetry_layer);
+    let subscriber =
+        tracing_subscriber::registry().with(filter).with(service_log_layer()).with(telemetry_layer);
     subscriber.try_init().map_err(|error| InitError { message: error.to_string() })?;
 
     Ok(TracingRuntime {
