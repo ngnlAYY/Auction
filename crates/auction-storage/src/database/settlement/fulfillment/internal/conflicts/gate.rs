@@ -11,6 +11,8 @@ use super::AssetConflictTarget;
 use super::intake::closed_source_history;
 use super::payload::unrelated_attachment_payload;
 use super::recovery::recovery_conflicts_sql;
+use super::recovery::voided_obligation_sql;
+use super::recovery::voided_original_delivery_sql;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::storage as sql_error;
 
@@ -56,6 +58,7 @@ pub(super) async fn exclude_conflicts(
         };
     // 其它 lot 的或有义务（dormant，从未激活、永远不会执行）不算未结清：正常成交后买方退款一直
     // 休眠，把它算作冲突会让同一件装备再次成交后永久过不了门。一旦激活即不再休眠，照常拦住。
+    // 成交撤销后由已完成的恢复记录精确收口的失败义务同样已结束，其余失败一律照旧算冲突。
     let conflict: bool = sqlx::query_scalar(concat!(
         r#"SELECT EXISTS(
                       SELECT 1
@@ -69,7 +72,10 @@ pub(super) async fn exclude_conflicts(
                         AND (
                             (o.lot_id<>$4
                              AND COALESCE(f.execution_state,'pending')<>'satisfied'
-                             AND NOT COALESCE(f.dormant,false))
+                             AND NOT COALESCE(f.dormant,false)
+                             AND NOT "#,
+        voided_obligation_sql!("o", "f"),
+        r#")
                             OR f.execution_state IN ('prepared','enqueued','manual_reconcile')
                             OR (
                                 f.execution_state='pending'
@@ -529,7 +535,9 @@ pub(super) async fn exclude_conflicts(
                    FROM public.settlement_legacy_self_reconciliations r
                    WHERE /* trusted_legacy_self */
                  )
+                 AND NOT /* voided_original */
            )"#
+        .replace("/* voided_original */", voided_original_delivery_sql!())
         .replace(
             "/* trusted_legacy_self */",
             crate::database::delivery::legacy_self_proof::TRUSTED_DELIVERY_PREDICATE,
@@ -541,6 +549,7 @@ pub(super) async fn exclude_conflicts(
         .bind(target.equipment_world.as_str())
         .bind(recovered_handoff)
         .bind(&unrelated_attachments)
+        .bind(target.lot_id.as_uuid())
         .fetch_one(&mut **tx)
         .await
         .map_err(sql_error)?;
