@@ -34,8 +34,7 @@ export type FulfillmentBodyState =
   | { readonly kind: "empty-auctions" }
   | { readonly kind: "invalid-filter" }
   | { readonly kind: "table"; readonly read: FulfillmentRead }
-  | { readonly kind: "loading" }
-  | { readonly kind: "unselected" };
+  | { readonly kind: "loading" };
 
 /** 一次进度读取的查询身份。`selection` 防止跨范围或跨代际复用旧快照，`world` 是所选场次
  * 自己的世界：既用于发往服务端的请求，也用于展示时核对场次世界。完成快照只有与当前场次、

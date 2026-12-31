@@ -3,6 +3,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { useRouter } from "@auction/web-shared/router";
+import { percentDecode } from "@auction/web-shared/router/pattern";
 import { createContext, useContext } from "solid-js";
 
 import { queryPairsString } from "../query/serialization";
@@ -53,15 +54,21 @@ export function safeReturnPath(value: string | null): string {
   if (
     !value.startsWith("/") ||
     value.startsWith("//") ||
-    value.startsWith("/login?") ||
-    value === "/login" ||
     value.includes("\\") ||
     value.includes("#") ||
-    hasAsciiControl(value)
+    hasAsciiControl(value) ||
+    pointsToLogin(value)
   ) {
     return "/";
   }
   return value;
+}
+
+/** 按浏览器消解点号段、路由解码路径段之后的结果判断，避免换个写法又回跳到登录页。 */
+function pointsToLogin(value: string): boolean {
+  const { pathname } = new URL(value, "https://return.invalid");
+  const path = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return path.split("/").map(percentDecode).join("/") === "/login";
 }
 
 /** 为需要认证的 CTA 保存当前 pathname 与 search；直接登录入口不携带返回地址。

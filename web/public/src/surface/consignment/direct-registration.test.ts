@@ -290,3 +290,23 @@ test("sellerGameName 遵循 rustTrim：不吞 \\uFEFF 零宽字符（WS-13）", 
   expect(writes).toHaveLength(1);
   expect(JSON.parse(writes[0] ?? "").seller_game_name).toBe("\uFEFFFakeSeller");
 });
+
+test("旧结案记录清不掉时不发送，也不留下内存看不到的未决记录", async () => {
+  const storage = memory();
+  const store = storage.session.set.bind(storage.session);
+  storage.session.set = (key, value) => {
+    if (key === OUTCOME_KEY) throw new Error("会话存储写入失败");
+    return store(key, value);
+  };
+  const transport = fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH ? response(status(true)) : failure(404, "not_found"),
+  );
+  const page = await mountPrivate(NEW, null, storage);
+  await settle();
+  fill(page, "direct");
+  fillName(page, "Fake Seller");
+  submitRegistration(page);
+  await settle();
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+  expect(storage.session.get(DIRECT_KEY)).toBe("null");
+});

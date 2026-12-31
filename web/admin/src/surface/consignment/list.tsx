@@ -84,8 +84,7 @@ export function page(): JSX.Element {
       current.mode !== "" ||
       current.state !== "" ||
       current.sellerUserId !== "" ||
-      current.duplicate ||
-      sellerDraft() !== ""
+      current.duplicate
     );
   };
 

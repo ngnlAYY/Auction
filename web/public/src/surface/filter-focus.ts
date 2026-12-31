@@ -55,6 +55,8 @@ export function useClearFiltersWithFocus(
     const trigger = typeof document === "undefined" ? null : document.activeElement;
     clear();
     tasks.spawn(async (context) => {
+      // 已经接手过焦点的控件实例。
+      let granted: Element | null = null;
       for (let attempt = 0; attempt < FOCUS_POLL_ATTEMPTS; attempt += 1) {
         if (!(await sleep(attempt === 0 ? 0 : FOCUS_POLL_MILLIS, context.signal))) {
           return;
@@ -65,7 +67,12 @@ export function useClearFiltersWithFocus(
         const active = document.activeElement;
         const target = firstVisibleFilterId(focusIds, elementVisible);
         if (target !== null && active?.id === target) {
+          granted = active;
           continue;
+        }
+        // 接手过的控件仍在文档中而焦点落到 body，说明用户点了空白处而不是区域重新挂载，不再争抢。
+        if (granted?.isConnected === true && active === document.body) {
+          return;
         }
         if (!focusUnclaimed(trigger)) {
           return;

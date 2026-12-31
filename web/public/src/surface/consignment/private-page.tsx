@@ -55,6 +55,13 @@ export function consignmentErrorMessage(error: ConsignmentPrivateError): string 
   }
 }
 
+/** 砍价与问答的拒绝：资格不符指当前账号或交易对方，不是挂单卖家的登记资格。 */
+export function interactionErrorMessage(error: ConsignmentPrivateError): string {
+  return error.code === "participant_ineligible"
+    ? t("consignment-interaction-participant-ineligible")
+    : consignmentErrorMessage(error);
+}
+
 /** 统一的“不存在”态：说明对象不存在，并给出返回上一级列表的链接，不提供无意义的重试。 */
 export function PrivateNotFound(props: {
   readonly title: string;

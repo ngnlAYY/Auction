@@ -82,6 +82,35 @@ test("static_number_summary_starts_with_the_displayed_label_and_retranslates", a
   );
 });
 
+test("submitted_time_summary_retranslates_the_field_label", async () => {
+  const projection = defaultProjection();
+  const schedule = objectAt(projection.data.document, "operations.schedule");
+  schedule.managed = true;
+  const path = "operations.schedule.preview_time";
+  const editor = renderEditor(await readEditorForm(projection));
+  editor.field(path).input("");
+  flush();
+  editor.submit();
+  const row = editor.summaryRow();
+  expect(row.textContent).toContain("预览时间: 请输入时间。");
+  setConfigLocale("ja");
+  flush();
+  expect(editor.summaryRow()).toBe(row);
+  expect(row.textContent).toContain("プレビューの時刻: 時刻を入力してください。");
+  expect(row.textContent).not.toContain("预览时间");
+});
+
+test("unpadded_historical_clock_is_displayed_padded_and_preserved_unedited", async () => {
+  const projection = defaultProjection();
+  const schedule = objectAt(projection.data.document, "operations.schedule");
+  schedule.managed = true;
+  schedule.preview_time = "9:05";
+  const path = "operations.schedule.preview_time";
+  const editor = renderEditor(await readEditorForm(projection));
+  expect(editor.field(path).value).toBe("09:05");
+  expect(valueAt(accepted(runtimeConfigFormToDocument(editor.form.peek())), path)).toBe("9:05");
+});
+
 test("negative_threshold_is_rendered_with_a_field_error_and_round_trips_unedited", async () => {
   const projection = defaultProjection();
   const alerts = objectAt(projection.data.document, "operations.alerts");

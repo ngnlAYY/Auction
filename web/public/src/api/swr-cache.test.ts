@@ -14,7 +14,9 @@ import {
   isCacheableUrl,
   LIVE_TTL_MILLIS,
   MAX_ENTRIES,
+  publicReadRetryAfter,
   readOrFetch,
+  rememberPublicReadRetryAfter,
   resetStoreForTest,
 } from "./swr-cache";
 import {
@@ -392,4 +394,17 @@ test("non_cacheable_url_never_stores_a_value：非白名单 URL 永不写入缓�
     ok("authenticated"),
   );
   expect(calls.value).toBe(2);
+});
+
+test("retry_after_window_defaults_to_a_status_matching_code：正文未解码时窗口错误码与状态一致", () => {
+  resetStoreForTest();
+  for (const [status, code] of [
+    [429, "rate_limited"],
+    [503, "temporarily_unavailable"],
+  ] as const) {
+    const url = `/api/v1/lots/retry-${status}`;
+    rememberPublicReadRetryAfter(url, status, 60_000);
+    expect(publicReadRetryAfter(url)?.error).toBe(code);
+  }
+  resetStoreForTest();
 });

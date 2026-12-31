@@ -124,15 +124,15 @@ export function page(): JSX.Element {
           <BlacklistTable
             page={page()}
             onPageSizeChange={(size) => updatePublicPageSize(queryStateSignal, size)}
-            onPageChange={(nextPage) => {
+            onPageChange={(nextPage) =>
               updatePublicQueryState(
                 queryStateSignal,
                 (query) => {
                   query.page = nextPage;
                 },
                 "push",
-              );
-            }}
+              )
+            }
             onPageClamp={(nextPage) =>
               routeStillOnPage() && updatePublicPage(queryStateSignal, nextPage, "replace")
             }
@@ -145,7 +145,7 @@ export function page(): JSX.Element {
 
 function BlacklistTable(props: {
   readonly page: PublicBlacklistResponse;
-  readonly onPageChange: (page: number) => void;
+  readonly onPageChange: (page: number) => boolean;
   readonly onPageClamp: (page: number) => void;
   readonly onPageSizeChange: (size: number) => void;
 }): JSX.Element {
@@ -153,7 +153,8 @@ function BlacklistTable(props: {
     <section class="public-blacklist-page" aria-label={t("page-blacklist-title")}>
       <PageHeader title={t("page-blacklist-title")} />
       <Show
-        when={props.page.users.length === 0}
+        // 页码越界时本页为空但记录存在，不能下“没有记录”的结论。
+        when={props.page.users.length === 0 && props.page.total === 0}
         fallback={
           <div class="ui-table-wrap public-blacklist-table-wrap">
             <table

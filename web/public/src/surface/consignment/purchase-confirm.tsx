@@ -18,7 +18,7 @@ import { consignmentEnabled, useConsignmentCapability } from "./capability";
 import { EquipmentPanel } from "./detail";
 import { consignmentWorldLabel } from "./filters";
 import { purchaseQuote } from "./order-amounts";
-import { orderHref, purchaseErrorKey, purchaseHref } from "./order-labels";
+import { orderHref, purchaseErrorKey } from "./order-labels";
 import { consignmentErrorMessage, PrivateConsignmentPage } from "./private-page";
 import { type PurchasePending, usePurchasePending } from "./purchase-pending";
 import { ConsignmentCapabilityGate, ConsignmentReadNotice, SellerName } from "./read-view";
@@ -126,7 +126,7 @@ function PurchaseRecovery(props: {
               {t("consignment-purchase-retry")}
             </button>
             <Show when={record().listing_id !== props.listingId}>
-              <Link class="ui-button" href={purchaseHref(record().listing_id)}>
+              <Link class="ui-button" href={`/consignment/listings/${record().listing_id}`}>
                 {t("consignment-detail")}
               </Link>
             </Show>

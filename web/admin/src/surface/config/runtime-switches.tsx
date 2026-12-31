@@ -32,12 +32,15 @@ import {
 } from "./consignment-mm-notifications";
 import {
   displayTimestamp,
+  elapsedSnapshotMillis,
   formatTimestamp,
   PAUSE_HOURS,
   parsePauseHours,
   pauseExpiry,
   pauseRefreshMillis,
   pauseState,
+  readSnapshotClock,
+  type SnapshotClock,
 } from "./runtime-switches-values";
 import {
   createSwitchCommandState,
@@ -96,9 +99,9 @@ export function RuntimeSwitchCard(): JSX.Element {
     async (generation, context) => {
       try {
         const result = await fetchRuntimeSwitches(host, context.signal);
-        return { generation, result };
+        return { generation, result, receivedAt: readSnapshotClock() };
       } catch {
-        return { generation, result: err("network_error") };
+        return { generation, result: err("network_error"), receivedAt: readSnapshotClock() };
       }
     },
   );
@@ -155,9 +158,12 @@ export function RuntimeSwitchCard(): JSX.Element {
   const loaded = (): {
     readonly generation: readonly [number, number];
     readonly data: RuntimeSwitchListResponse;
+    readonly receivedAt: SnapshotClock;
   } | null => {
     const entry = current();
-    return entry?.result.ok ? { generation: entry.generation, data: entry.result.value } : null;
+    return entry?.result.ok
+      ? { generation: entry.generation, data: entry.result.value, receivedAt: entry.receivedAt }
+      : null;
   };
 
   return (
@@ -197,6 +203,8 @@ export function RuntimeSwitchCard(): JSX.Element {
                   revision={pauseInfo().revision}
                   paused={pauseInfo().paused}
                   pausedUntil={pauseInfo().pausedUntil}
+                  databaseTime={data().database_time}
+                  receivedAt={entry().receivedAt}
                   commandRefresh={commandRefresh}
                   loadedGeneration={entry().generation[1]}
                   hours={pauseHours}
@@ -298,6 +306,9 @@ function ExternalAccessPauseControl(props: {
   readonly revision: number;
   readonly paused: boolean;
   readonly pausedUntil: bigint | null;
+  /** 当前快照的数据库读取时刻与浏览器收到它时的本机时钟读数。 */
+  readonly databaseTime: string;
+  readonly receivedAt: SnapshotClock;
   readonly commandRefresh: Cell<number>;
   readonly loadedGeneration: number;
   readonly hours: Cell<number>;
@@ -367,7 +378,15 @@ function ExternalAccessPauseControl(props: {
       reasonName="reason"
       turnOnTone="danger"
       entryLabel={props.paused ? t("admin-pause-resume") : t("admin-pause-start")}
-      expiry={() => (props.paused ? null : (pauseExpiry(props.hours()) ?? undefined))}
+      expiry={() =>
+        props.paused
+          ? null
+          : (pauseExpiry(
+              props.hours(),
+              props.databaseTime,
+              elapsedSnapshotMillis(props.receivedAt, readSnapshotClock()),
+            ) ?? undefined)
+      }
     />
   );
 }

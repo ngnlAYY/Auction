@@ -45,6 +45,8 @@ import { evidenceKindLabel } from "./sent-proof/render";
 
 /** 投递动作弹窗的 DOM id；页面在提交被受理后据此关闭原生弹窗。 */
 export const DIALOG_ID = "delivery-action-dialog";
+/** 外部引用至少含一个非空白字符，与提交时去首尾空白后判空的口径一致。 */
+const NON_BLANK_PATTERN = String.raw`.*\S.*`;
 
 export interface DeliveryDialogProps {
   readonly delivery: Delivery;
@@ -370,6 +372,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
               id="delivery-external-reference"
               type="text"
               required
+              pattern={NON_BLANK_PATTERN}
               value={props.draft.externalReference}
               onInput={(event) =>
                 props.onDraftChange({

@@ -11,6 +11,8 @@ import { WorldTabs } from "../board/world";
 import { currentPublicPathname } from "../query";
 import { equipmentGroupLabel } from "./presentation";
 
+const INCLUDE_UNLEVELED_ID = "public-catalog-include-unleveled";
+
 /** 分组、包含式等级上限和无等级开关共用一行；只表达读取条件，不修改装备或竞价资格。
  * `children` 渲染在工具栏右端，供拍卖页放置预览与往期场次的视图切换。 */
 export function CatalogGroupFilters(props: {
@@ -26,11 +28,21 @@ export function CatalogGroupFilters(props: {
   const invalid = createCell(
     untrack(() => !catalogLevelFilterParse(props.maxLevel ?? "", props.includeUnleveled).ok),
   );
-  // 复选框切换在同一任务内先触发输入框失焦：失焦提交延后到微任务，由 change 取消；卸载同样作废。
+  // 失焦提交延后到微任务：同一任务内的 change 或卸载可将其作废。
   let blurApplyToken = 0;
   onCleanup(() => {
     blurApplyToken += 1;
   });
+  const applyAfterBlur = (event: FocusEvent): void => {
+    // 点标签文字时浏览器先聚焦复选框、再派发 change，微任务会在两者之间运行：
+    // 焦点移到复选框时不提交，由 change 或复选框失焦提交一次。
+    if ((event.relatedTarget as Element | null)?.id === INCLUDE_UNLEVELED_ID) return;
+    const token = blurApplyToken + 1;
+    blurApplyToken = token;
+    queueMicrotask(() => {
+      if (token === blurApplyToken) apply(include());
+    });
+  };
   // 只在 URL 条件改变时恢复草稿；同条件后台刷新不能打断正在输入的等级。
   const levelDependency = createValueMemo(() => [props.maxLevel, props.includeUnleveled] as const);
   createEffect(levelDependency, ([maximumValue, includeValue]) => {
@@ -105,25 +117,23 @@ export function CatalogGroupFilters(props: {
                 maximum.set(event.currentTarget.value);
                 invalid.set(false);
               }}
-              onBlur={() => {
-                const token = blurApplyToken + 1;
-                blurApplyToken = token;
-                queueMicrotask(() => {
-                  if (token === blurApplyToken) apply(include());
-                });
-              }}
+              onBlur={applyAfterBlur}
             />
           </label>
           <label
             class="public-catalog-level-filter__unleveled"
-            for="public-catalog-include-unleveled"
+            for={INCLUDE_UNLEVELED_ID}
+            // 按下鼠标就会让输入框失焦，微任务先于 change 运行，会多写一条中间筛选历史；
+            // 阻止焦点转移，改由 change 一次提交。
+            onMouseDown={(event) => event.preventDefault()}
           >
             <input
-              id="public-catalog-include-unleveled"
+              id={INCLUDE_UNLEVELED_ID}
               name="include_unleveled"
               type="checkbox"
               checked={include()}
               aria-description={t("filter-level-hint")}
+              onBlur={applyAfterBlur}
               onChange={(event) => {
                 blurApplyToken += 1;
                 const checked = event.currentTarget.checked;

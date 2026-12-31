@@ -363,3 +363,34 @@ test("窗口恢复焦点后台刷新不清空已显示的寄件指引", async ()
   await settle();
   expect(page.text()).toContain("No active delivery reservation.");
 });
+
+test("刷新读到不同的预约码后撤下先前的复制提示", async () => {
+  let current: unknown = active();
+  serve(() => response(current));
+  const page = await mount();
+  await settle();
+  controlEvent(page.button("Copy code"), "onClick");
+  await settle();
+  expect(page.text()).toContain("Reservation code copied.");
+  current = { ...active(), body: `C1-${"E".repeat(43)}` };
+  controlEvent(page.button("Refresh instructions"), "onClick");
+  await settle();
+  expect(page.text()).toContain("E".repeat(43));
+  expect(page.text().includes("Reservation code copied.")).toBe(false);
+});
+
+test("与本挂单无关的未决记录不停用复制", async () => {
+  const record = {
+    operation: "withdraw",
+    command_id: RESERVATION.replace("b1", "b2"),
+    expected_user_id: ALICE.user_id,
+    listing_id: "00000000-0000-4000-8000-0000000000b2",
+    expected_version: 1,
+  };
+  serve(() => response(active()));
+  const page = await mount(
+    new Map([[`hv.consignment.pending.${ALICE.user_id}`, JSON.stringify(record)]]),
+  );
+  await settle();
+  expect(page.button("Copy code")?.attributes.disabled).toBe(false);
+});

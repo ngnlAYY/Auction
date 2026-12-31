@@ -55,6 +55,10 @@ export function ProxyAuthorizationForm(props: {
     props.proxy.maximum_amount > lowerBound() &&
     biddingOpen() &&
     !limitReached();
+  // 不能降低时确认面板随表单卸载，草稿一并撤销；否则弹窗停在不可见的确认态。
+  createEffect(canLower, (open) => {
+    if (!open) props.command.cancelConfirmation();
+  });
   const submitDisabled = () => !canLower() || !props.canSubmit;
   const blockedReason = () => {
     if (!biddingOpen()) {
@@ -211,6 +215,7 @@ export function ProxyAuthorizationForm(props: {
             disabled={submitDisabled()}
             describedBy={confirming() ? confirmationId() : undefined}
             onClose={() => props.onClose()}
+            onBack={maximumFocus.focus}
           />
         </form>
       </Show>

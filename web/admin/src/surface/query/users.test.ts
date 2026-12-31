@@ -56,6 +56,11 @@ test("连续两次提交同一筛选各创建一条历史项", () => {
   expect(state.state.peek()).toEqual(query);
 });
 
+test("地址栏里含行分隔符的姓名回退为不限", () => {
+  const mounted = mountUsersQuery("/admin/users?name=a%E2%80%A8b");
+  expect(mounted.state().state.peek().name).toBe("");
+});
+
 test("浏览器拒绝 push 时保留原查询与地址", () => {
   const mounted = mountUsersQuery("/admin/users?name=alice");
   const state = mounted.state();

@@ -71,6 +71,11 @@ export function SessionMenu(props: {
       props.logoutError.set(null);
     }
   });
+  // 面板展开状态只属于当前已登录账号：离开登录态或换号即收起，重新登录后不自动弹出遮罩。
+  const accountId = createValueMemo(() => authenticated()?.userId ?? null);
+  createEffect(accountId, () => {
+    menuOpen.set(false);
+  });
   const closeMenu = () => closeSessionMenu(menuOpen);
   usePagePanelEscape(() => authenticated() !== null && menuOpen(), {
     triggerId: SESSION_TRIGGER_ID,

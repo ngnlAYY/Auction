@@ -17,6 +17,7 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { sendGet, sendRequest } from "./clock";
 import { decodeError, decodeSuccess, object, string } from "./decoder";
 import { observePublicSessionFailure, parseStrictRfc3339 } from "./session";
+import { publicSessionIdentityRevision } from "./session/revision";
 
 const FEEDBACK_PATH = "/api/v1/feedback";
 const POLICY_PATH = "/api/v1/feedback/policy";
@@ -66,6 +67,7 @@ export async function submitFeedback(
     body: command.body,
     ...(command.guest_name === undefined ? {} : { guest_name: command.guest_name }),
   });
+  const identityAtStart = publicSessionIdentityRevision();
   const sent = await sendRequest(
     () => ok({ url: FEEDBACK_PATH, init: { method: "POST", headers, body } }),
     signal,
@@ -90,7 +92,10 @@ export async function submitFeedback(
       return err(unknown);
     }
     const code = failure.value[0];
-    observePublicSessionFailure(response.status, code, userId ?? undefined);
+    // 401 已在收到响应头时复核过会话，这里只补 409 的预期用户否定；迟到的否定不覆盖更新的身份。
+    if (response.status === 409) {
+      observePublicSessionFailure(response.status, code, userId ?? undefined, identityAtStart);
+    }
     return err({
       kind: "rejected",
       status: response.status,

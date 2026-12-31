@@ -1,7 +1,7 @@
 // 验证共享能力的订阅生命周期，以及导航的读取与按需加载。
 
 import { expect, test } from "bun:test";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { createComponent, createRoot, type Element } from "solid-js";
 import { findElement } from "../catalog/command-scope-fixture";
 import { consignmentMenuEntries, useConsignmentCapability } from "./capability";
@@ -168,6 +168,25 @@ test.each([
     expect(requestsSinceStart()).toEqual(["catalog"]);
     expect(transport.requests.filter(({ url }) => url.pathname === STATUS_PATH)).toHaveLength(1);
   }
+});
+
+test("读取失败后页面可见时定时重读，读到结果即停", async () => {
+  stubGlobal("window", new EventTarget());
+  stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
+  const clock = fakeClock();
+  cleanupAfterTest(clock.restore);
+  let answer = () => failure(503, "consignment_unavailable");
+  const transport = fakeFetch(() => answer());
+  const mounted = createRoot((dispose) => ({ dispose, read: useConsignmentCapability() }));
+  cleanupAfterTest(mounted.dispose);
+  await settle();
+  expect(mounted.read()?.kind).toBe("failed");
+
+  answer = () => response(status(true));
+  await clock.advance(30_000);
+  expect(mounted.read()?.kind).toBe("ready");
+  expect(transport.requests).toHaveLength(2);
+  expect(clock.activeIn(30_000)).toBe(0);
 });
 
 test("账号弹出框寄售信息：我的挂单、我的砍价与我的订单，登记入口不在其中", () => {

@@ -46,7 +46,7 @@ import {
 } from "../../api/consignment-rights";
 import { consignmentWorldLabel } from "./filter-query";
 import { ConsignmentAccountNav } from "./private-page";
-import { STORAGE_FAILURE, sessionRecord } from "./session-record";
+import { INVALID_RECEIPT, STORAGE_FAILURE, sessionRecord } from "./session-record";
 
 const CLAIM_KEY = "hv.consignment.right.claim";
 // 续办记录只含命令 ID、权利与版本、动作；不含定位符、挑战码或会话令牌。
@@ -112,6 +112,8 @@ export function RightsPage(): JSX.Element {
   const busy = createCell(false);
   const error = createCell<RightsError | null>(restored.ok ? null : restored.error);
   const notice = createCell<string | null>(null);
+  // 已核验但当前权利尚未读到：挑战码已消费，只能凭会话重读，不能停在验码表单。
+  const unread = createCell(false);
   const locator = createCell("");
   const identity = createCell("");
   const world = createCell<World>("main");
@@ -128,6 +130,7 @@ export function RightsPage(): JSX.Element {
   // 会话失效：丢弃视图与未完成的核验态，回到验权；续办记录保留，重新验权后可原样续办。
   const backToVerify = () => {
     view.set(null);
+    unread.set(false);
     challengeId.set(null);
     attempt.set(null);
     notice.set("consignment-right-session-ended");
@@ -169,6 +172,8 @@ export function RightsPage(): JSX.Element {
     claim.set(null);
     error.set(null);
     notice.set(DISPOSITION_KEYS[disposition]);
+    // 续办推进了权利版本与可执行动作：重读服务端事实，避免按旧版本再发新命令。
+    loadView(DISPOSITION_KEYS[disposition]);
   }
 
   /** 未决记录只属于当前验权得到的权利；换一份权利后不得在错误页面上结算或展示。 */
@@ -194,26 +199,33 @@ export function RightsPage(): JSX.Element {
         result.value.right_id === record.right_id
       ) {
         finishClaim(result.value.disposition);
-      } else if (!result.ok && result.error.status === 401) backToVerify();
+      } else if (result.ok) error.set(INVALID_RECEIPT);
+      else if (result.error.status === 401) backToVerify();
       // 404 只表示回执尚不存在，授权原样重送；其余错误只展示。
-      else if (!result.ok && result.error.status !== 404) error.set(result.error);
+      else if (result.error.status !== 404) error.set(result.error);
     });
   }
 
-  function loadView() {
+  /** 读取当前权利；`keptNotice` 是读取成功后仍要保留的提示。 */
+  function loadView(keptNotice: string | null = null) {
     busy.set(true);
     tasks.spawn(async (context) => {
       const result = await fetchCurrentRight(context.signal);
       if (!context.alive()) return;
       busy.set(false);
       if (result.ok) {
+        unread.set(false);
         view.set(result.value);
         challengeId.set(null);
         error.set(claimCorrupt.peek() ? STORAGE_FAILURE : null);
-        notice.set(null);
+        notice.set(keptNotice);
         checkClaim();
       } else if (result.error.status === 401) backToVerify();
-      else error.set(result.error);
+      else {
+        challengeId.set(null);
+        unread.set(true);
+        error.set(result.error);
+      }
     });
   }
 
@@ -234,7 +246,12 @@ export function RightsPage(): JSX.Element {
       if (result.ok) finishClaim(result.value.disposition);
       else if (result.error.status === 401) backToVerify();
       else {
-        if (rightWriteRejected("claim", result.error, replay) && CLAIM_STORE.clear()) {
+        if (rightWriteRejected("claim", result.error, replay)) {
+          // 不变量 1：清除失败时保留记录，并提示本地存储不可用。
+          if (!CLAIM_STORE.clear()) {
+            error.set(STORAGE_FAILURE);
+            return;
+          }
           claim.set(null);
         }
         error.set(result.error);
@@ -242,7 +259,10 @@ export function RightsPage(): JSX.Element {
     });
   }
 
-  const accepted = (id: string) => () => challengeId.set(id);
+  const accepted = (id: string) => () => {
+    unread.set(false);
+    challengeId.set(id);
+  };
   const locate = () => {
     if (busy.peek() || attempt.peek() !== null) return;
     const command = {
@@ -281,7 +301,7 @@ export function RightsPage(): JSX.Element {
       kind: "verify",
       send: async (signal) => {
         const result = await verifyRight(command, signal);
-        return result.ok ? ok(loadView) : result;
+        return result.ok ? ok(() => loadView()) : result;
       },
     });
   };
@@ -341,6 +361,11 @@ export function RightsPage(): JSX.Element {
       <Show when={attempt()}>
         <button type="button" class="ui-button" disabled={busy()} onClick={retry}>
           {t("session-duration-retry")}
+        </button>
+      </Show>
+      <Show when={unread()}>
+        <button type="button" class="ui-button" disabled={busy()} onClick={() => loadView()}>
+          {t("data-retry")}
         </button>
       </Show>
       <Show

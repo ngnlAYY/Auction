@@ -38,6 +38,30 @@ async function withJsonIntake(
   );
 }
 
+test("空表单由页面逐字段标错并聚焦装备链接，不被浏览器原生校验拦下", async () => {
+  const { AdminIntakeForm } = await loadRenderModule<typeof import(".")>(
+    `${import.meta.dir}/index.tsx`,
+    "AdminIntakeForm",
+  );
+  await withEditor(
+    () => createComponent(AdminIntakeForm, { worldId: "main" }),
+    async (page) => {
+      // 原生校验会在提交事件之前拦下空表单，页面的本地化错误与聚焦就不会执行。
+      expect(page.form().hasAttribute("novalidate")).toBe(true);
+      await submitForm(page.form());
+      for (const field of ["url", "price", "player"]) {
+        const id = `auction-intake-${field}`;
+        expect(page.field(id).getAttribute("aria-invalid")).toBe("true");
+        expect(page.field(id).getAttribute("aria-describedby")).toBe(`${id}-error`);
+        expect(page.field(`${id}-error`).textContent).not.toBe("");
+      }
+      expect(page.field("auction-intake-url-error").textContent).toBe("请填写此字段。");
+      expect(document.activeElement?.id).toBe("auction-intake-url");
+      expect(page.takeWrites()).toEqual([]);
+    },
+  );
+});
+
 async function expectJsonFieldError(text: string): Promise<void> {
   await withJsonIntake(text, async (page) => {
     const input = page.field("auction-intake-json");

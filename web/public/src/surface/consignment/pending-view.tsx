@@ -114,8 +114,8 @@ export function PendingRetryPanel(props: {
   readonly onRetry: () => void;
 }): JSX.Element {
   return (
-    <div class="ui-panel ui-panel--status-warn public-consignment-account__pending" role="status">
-      <p>{t("consignment-pending")}</p>
+    <div class="ui-panel ui-panel--status-warn public-consignment-account__pending">
+      <p role="status">{t("consignment-pending")}</p>
       <button
         class={props.buttonClass}
         type="button"

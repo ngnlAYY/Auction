@@ -7,6 +7,7 @@ import type {
   PublicFeedbackPolicyResponse,
   PublicSubmitFeedbackRequest,
 } from "@auction/contracts/dto/public/feedback";
+import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell, nextGeneration } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
@@ -44,6 +45,7 @@ import {
 const BODY_ID = "feedback-body";
 const GUEST_ID = "feedback-guest-name";
 const STATUS_ID = "feedback-status";
+const ANOTHER_ID = "feedback-another";
 
 /** 当前访问者：会话未就绪、读取失败、访客或已登录账号。 */
 type Viewer =
@@ -230,7 +232,21 @@ function FeedbackForm(props: {
       if (!context.alive()) {
         return;
       }
-      submission.set(settleFeedbackSubmission(pending, result));
+      const settled = settleFeedbackSubmission(pending, result);
+      submission.set(settled);
+      if (settled.kind === "accepted") {
+        // 受理后表单连同持有焦点的提交按钮一起隐藏，把焦点交给“再写一条”；
+        // 等待期间玩家已把焦点移到别处时不抢回。
+        flush();
+        const active = document.activeElement;
+        if (
+          active === null ||
+          active === document.body ||
+          bodyInput?.form?.contains(active) === true
+        ) {
+          focusElementById(ANOTHER_ID);
+        }
+      }
     });
   };
   const submit = (event: Event): void => {
@@ -276,7 +292,7 @@ function FeedbackForm(props: {
           tone="success"
           title={t("feedback-received-title")}
           actions={
-            <button class="ui-button" type="button" onClick={another}>
+            <button id={ANOTHER_ID} class="ui-button" type="button" onClick={another}>
               {t("feedback-another")}
             </button>
           }

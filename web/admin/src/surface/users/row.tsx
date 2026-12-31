@@ -9,7 +9,7 @@ import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch, untrack, useContext } from "solid-js";
+import { createEffect, For, Match, Show, Switch, untrack, useContext } from "solid-js";
 
 import type { AdminWriteFailure } from "../../api/failure";
 import {
@@ -430,6 +430,26 @@ function BlacklistHistoryCell(props: { user: AdminUser }): JSX.Element {
 
   const latest = createValueMemo(() => props.user.blacklist_history[0] ?? null);
   const describedBy = () => (tooltipPosition() === null ? undefined : tooltipId);
+
+  // 提示框按视口坐标定位：打开期间页面滚动或视口变化时重新定位。键盘聚焦本身会引发滚动，
+  // 因此这里只能重定位，不能关闭。
+  createEffect(
+    () => tooltipPosition() !== null,
+    (open) => {
+      if (!open || typeof window === "undefined") return;
+      const reposition = () => {
+        if (trigger !== undefined && tooltipPosition.peek() !== null) {
+          showHistoryTooltip(trigger, tooltipPosition);
+        }
+      };
+      window.addEventListener("scroll", reposition, { capture: true, passive: true });
+      window.addEventListener("resize", reposition, { passive: true });
+      return () => {
+        window.removeEventListener("scroll", reposition, { capture: true });
+        window.removeEventListener("resize", reposition);
+      };
+    },
+  );
 
   return (
     <Show

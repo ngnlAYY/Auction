@@ -120,7 +120,8 @@ export function usePurchasePending(
       if (result.ok) settleReceipt(record, result.value);
       // 404 只代表当次未见：刷新后不自动重送，人工重试才原样重放。
       else if (!commandReceiptMissing(result.error)) error.set(result.error);
-      else if (replay) transmit(record, true);
+      // 查询在途期间失去授权则不重放，保留记录等授权恢复后由人工重试。
+      else if (replay && untrack(canUse)) transmit(record, true);
     });
   }
 

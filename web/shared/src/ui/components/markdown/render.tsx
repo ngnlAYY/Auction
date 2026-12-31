@@ -197,6 +197,10 @@ function headingAnchor(nodes: readonly Inline[]): string | null {
       slug += "-";
     }
   }
+  // 以标点结尾的标题不留尾部连字符，手写的 `#锚点` 才能命中。
+  if (slug.endsWith("-")) {
+    slug = slug.slice(0, -1);
+  }
   return slug.length > 0 ? slug : null;
 }
 

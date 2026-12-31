@@ -57,12 +57,14 @@ export function AdminLogin(props: {
     if (props.submitting) {
       return;
     }
-    if (rustTrim(actor()) === "" || secret() === "") {
+    // 规范账号不含首尾空白，服务端按原文精确比较。
+    const submittedActor = rustTrim(actor());
+    if (submittedActor === "" || secret() === "") {
       validationError.set("invalid_request");
       return;
     }
     validationError.set(null);
-    const submittedActor = actor();
+    actor.set(submittedActor);
     const submittedSecret = secret();
     secret.set("");
     props.onSubmit({ host, actor: submittedActor, secret: submittedSecret });
@@ -73,6 +75,7 @@ export function AdminLogin(props: {
       <PageHeader title={t("page-login-title")} headingId="admin-login-title" />
       <form
         class="admin-auth-form"
+        novalidate
         aria-busy={props.submitting ? "true" : "false"}
         onSubmit={submit}
       >

@@ -479,3 +479,14 @@ test("离开看板路由后迟到的等级提交不会回写 URL", async () => {
   expect(page.location.pathname).toBe("/rules");
   expect(page.location.search).toBe("");
 });
+
+test("缺省 world 的主世界场次链接不改写地址", async () => {
+  const page = await mountCompetition("main", false, {
+    href: `/?auction=${AUCTION_ID}`,
+    rejectHistoryWrites: true,
+    readDirectory: liveDirectory,
+  });
+  await waitFor(() => lotReads(page.reads).length > 0);
+  await settle();
+  expect(page.location.search).toBe(`?auction=${AUCTION_ID}`);
+});

@@ -56,6 +56,11 @@ export function commitScopedPublicPageSize(
   if (acceptedPublicPageSize(size) === null) {
     return false;
   }
+  // 自定义输入可以提交当前数量：只记偏好，不能因此回到首页或追加历史条目。
+  if (size === previousSize) {
+    savePublicPageSize(size, scope);
+    return true;
+  }
   // 先冻结离开条目的数量（含默认 10），避免修改本地偏好后浏览器后退读到新偏好。
   if (
     !readQueryPairs().some(([name]) => name === sizeKey) &&
@@ -65,7 +70,7 @@ export function commitScopedPublicPageSize(
   }
   const before = currentBrowserSearch();
   write(size);
-  if (size !== previousSize && before === currentBrowserSearch()) {
+  if (before === currentBrowserSearch()) {
     return false;
   }
   savePublicPageSize(size, scope);

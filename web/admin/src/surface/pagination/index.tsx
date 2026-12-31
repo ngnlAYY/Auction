@@ -266,6 +266,8 @@ export function AdminPager(props: AdminPagerProps): JSX.Element {
         const pagination = props.pagination;
         if (
           pagination.size() !== props.pageSize ||
+          // 自定义输入可以提交当前数量：不能因此回到首页或追加历史条目。
+          size === pagination.size() ||
           size <= 0 ||
           (pagination.maximum !== null && size > pagination.maximum) ||
           props.canChangePageSize?.() === false

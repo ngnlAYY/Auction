@@ -59,6 +59,8 @@ export function MailTemplateEditor(props: {
   const helpId = `${fieldId}-help`;
   const errorId = `${fieldId}-error`;
   const showProblem = createCell(false);
+  // 输入改回原文会删除草稿；此后保持卡片展开，避免编辑中途折叠丢失焦点，再次产生草稿或放弃草稿时复位。
+  const keepOpen = createCell(false);
 
   const occupied = createValueMemo(() => props.state.pending.contains(templateEntity(key)));
   const cardBusy = createValueMemo(() => props.state.pending.containsLocal(TEMPLATE_ENTITY_PREFIX));
@@ -92,7 +94,7 @@ export function MailTemplateEditor(props: {
   });
   const justAccepted = createValueMemo(() => readers.isAccepted(key));
   const expanded = createValueMemo(
-    () => dirty() || confirming() || conflicted() || justAccepted() || occupied(),
+    () => dirty() || keepOpen() || confirming() || conflicted() || justAccepted() || occupied(),
   );
   const status = createValueMemo(() => {
     if (!props.template.customized) {
@@ -158,6 +160,7 @@ export function MailTemplateEditor(props: {
     // 只在同一基准版本下把改回原文视为撤销编辑。
     if (value === props.template.body) {
       if (props.state.drafts.peek().has(key)) {
+        keepOpen.set(true);
         props.state.drafts.update((drafts) => {
           const next = new Map(drafts);
           next.delete(key);
@@ -168,6 +171,7 @@ export function MailTemplateEditor(props: {
         showProblem.set(false);
       }
     } else {
+      keepOpen.set(false);
       props.state.drafts.update((drafts) => {
         const next = new Map(drafts);
         next.set(key, { revision: props.template.revision, body: value });
@@ -204,6 +208,7 @@ export function MailTemplateEditor(props: {
 
   const discard = (): void => {
     showProblem.set(false);
+    keepOpen.set(false);
     props.state.discard(key, conflicted());
   };
 
@@ -262,7 +267,8 @@ export function MailTemplateEditor(props: {
             spellcheck="false"
             rows="8"
             disabled={busy() && !conflicted()}
-            readonly={conflicted()}
+            // 列表重读期间 edit 不接收输入，控件须同步只读，否则键入内容只留在 DOM 里。
+            readonly={conflicted() || !listReady()}
             required
             aria-invalid={visibleProblem() !== null ? "true" : "false"}
             aria-describedby={description()}

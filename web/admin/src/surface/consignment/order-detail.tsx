@@ -176,6 +176,14 @@ function Evidence(props: {
     return result !== null && !result.ok ? result.error : null;
   });
 
+  // 翻页读取期间沿用上一页的总数，分页按钮留在原处，键盘焦点不会丢失。
+  const paging = createValueMemo(() => {
+    const loaded = read();
+    return loaded?.request.generation === props.generation() && loaded.result.ok
+      ? loaded.result.value
+      : null;
+  });
+
   return (
     <section class="admin-consignment-detail__evidence">
       <h2>{t("consignment-order-evidence")}</h2>
@@ -184,51 +192,65 @@ function Evidence(props: {
       >
         <Match when={failure()}>
           {(error) => (
-            <AsyncState kind="error" variant="embedded" title={consignmentErrorMessage(error())} />
+            <AsyncState
+              kind="error"
+              variant="embedded"
+              title={consignmentErrorMessage(error())}
+              action={
+                page() > 1
+                  ? {
+                      label: t("admin-pagination-previous"),
+                      onClick: () => page.set(page.peek() - 1),
+                    }
+                  : undefined
+              }
+            />
           )}
         </Match>
         <Match when={evidence()}>
           {(ready) => (
-            <>
-              <Show
-                when={ready().items.length > 0}
-                fallback={
-                  <AsyncState
-                    kind="empty"
-                    variant="embedded"
-                    title={t("consignment-order-evidence-empty")}
-                  />
-                }
-              >
-                <ul class="admin-consignment-detail__evidence-list">
-                  <For each={keyedEvidenceItems(ready().items)} keyed={(entry) => entry.key}>
-                    {(entry) => <EvidenceItem item={entry().item} />}
-                  </For>
-                </ul>
-              </Show>
-              <div class="admin-consignment-detail__evidence-pager">
-                <button
-                  class="ui-button"
-                  type="button"
-                  disabled={page() <= 1}
-                  onClick={() => page.set(page.peek() - 1)}
-                >
-                  {t("admin-pagination-previous")}
-                </button>
-                <span>{t("admin-pagination-total", { count: String(ready().total) })}</span>
-                <button
-                  class="ui-button"
-                  type="button"
-                  disabled={ready().page * ready().page_size >= ready().total}
-                  onClick={() => page.set(page.peek() + 1)}
-                >
-                  {t("admin-pagination-next")}
-                </button>
-              </div>
-            </>
+            <Show
+              when={ready().items.length > 0}
+              fallback={
+                <AsyncState
+                  kind="empty"
+                  variant="embedded"
+                  title={t("consignment-order-evidence-empty")}
+                />
+              }
+            >
+              <ul class="admin-consignment-detail__evidence-list">
+                <For each={keyedEvidenceItems(ready().items)} keyed={(entry) => entry.key}>
+                  {(entry) => <EvidenceItem item={entry().item} />}
+                </For>
+              </ul>
+            </Show>
           )}
         </Match>
       </Switch>
+      <Show when={paging()}>
+        {(loaded) => (
+          <div class="admin-consignment-detail__evidence-pager">
+            <button
+              class="ui-button"
+              type="button"
+              disabled={page() <= 1}
+              onClick={() => page.set(page.peek() - 1)}
+            >
+              {t("admin-pagination-previous")}
+            </button>
+            <span>{t("admin-pagination-total", { count: String(loaded().total) })}</span>
+            <button
+              class="ui-button"
+              type="button"
+              disabled={page() * loaded().page_size >= loaded().total}
+              onClick={() => page.set(page.peek() + 1)}
+            >
+              {t("admin-pagination-next")}
+            </button>
+          </div>
+        )}
+      </Show>
     </section>
   );
 }

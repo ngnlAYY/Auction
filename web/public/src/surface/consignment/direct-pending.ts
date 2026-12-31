@@ -221,6 +221,8 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
       }
       // 新登记取代上一次的结案结果；清不掉就不发送，避免刷新后显示过期结果。
       if (!OUTCOME_RECORD.clear()) {
+        // 命令尚未发出：撤回刚写入的未决记录，免得内存无记录而存储有记录、后续提交无响应。
+        PENDING_RECORD.clear();
         error.set(STORAGE_FAILURE);
         return false;
       }

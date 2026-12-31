@@ -70,7 +70,6 @@ type BidLogBody =
   | { readonly kind: "invalid-auction" }
   | { readonly kind: "empty" }
   | { readonly kind: "invalid" }
-  | { readonly kind: "unselected" }
   | { readonly kind: "loading" }
   | { readonly kind: "page"; readonly page: PublicBidLogListResponse };
 
@@ -260,11 +259,14 @@ export function BidLog(): JSX.Element {
     if (worldScope() === null) return { kind: "invalid" };
     if (rounds.invalidAuction()) return { kind: "invalid-auction" };
     const resultNow = currentResult();
-    if (bounds.failed("page") || rounds.failed() || resultNow?.ok === false) {
+    // 场次纠偏写址被拒时同样给出错误与重试，不留空白正文。
+    if (
+      bounds.failed("page") ||
+      rounds.failed() ||
+      rounds.correctionFailed() ||
+      resultNow?.ok === false
+    ) {
       return { kind: "error" };
-    }
-    if (rounds.correctionFailed()) {
-      return { kind: "unselected" };
     }
     if (rounds.empty()) {
       return { kind: "empty" };

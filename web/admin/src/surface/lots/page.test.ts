@@ -3,10 +3,11 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { ok } from "@auction/web-shared/result";
+import { err, ok } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 import { For, untrack } from "solid-js";
 import { AUCTION_ID, fixtureText, success } from "../../api/auction-contract-fixture";
+import { writeOutcomeUnknown } from "../../api/failure";
 import { jsonObject } from "../../api/json-fixture";
 import { loadRenderModule } from "../../solid-render-fixture";
 import {
@@ -157,6 +158,24 @@ test("first_lots_read_coalesces_matching_intake_and_hides_the_old_edit_entry", (
     expect(page.text()).toContain("录入后的拍品");
     expect(page.button(REPRICE)?.hasAttribute("disabled")).toBe(false);
     expect(paths()).toEqual([lotsPath(), lotsPath()]);
+  }));
+
+test("unresolved_lot_command_blocks_edits_but_not_the_read_only_proxy_history", () =>
+  withLots(async (context) => {
+    const { page, owner, respond } = context;
+    await respond(0, lotsResponse());
+    owner.submit(
+      `lot:${VISIBLE_LOT}`,
+      "结果未知的改价",
+      async () => err(writeOutcomeUnknown("network_error")),
+      () => {
+        throw new Error("预期结果未知");
+      },
+      () => {},
+    );
+    await settleEditor();
+    expect(page.button(REPRICE)?.hasAttribute("disabled")).toBe(true);
+    expect(page.button("代理记录")?.hasAttribute("disabled")).toBe(false);
   }));
 
 test("first_lots_read_does_not_reload_for_only_foreign_intake", () =>

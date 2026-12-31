@@ -8,6 +8,7 @@ import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanu
 import { children, createRoot, Match, untrack } from "solid-js";
 
 import type { PublicSession } from "../../api/session";
+import { dispatch, mountCompetition, settle, waitFor } from "../commands/competition-fixture";
 import {
   type PublicSessionResource,
   PublicSessionResourceContext,
@@ -15,6 +16,7 @@ import {
 } from "../index";
 import { type NormalizedWorldQuery, worldScopeHref } from "../query";
 import { checkPagePanelEscape } from "../shell/dialog-focus-fixture";
+import { ALICE, success } from "../shell/session-fixture";
 import { SessionMenu } from "./menu";
 
 const IDENTITY: PublicSession = {
@@ -78,3 +80,26 @@ test("顶栏登录身份的我的链接继承显式世界，缺省值仍可省�
 
 test("账户面板在焦点移出后按 Escape 收起并还焦", () =>
   checkPagePanelEscape("public-account-session-trigger"));
+
+test("会话转为匿名后重新登录，账户面板保持收起", async () => {
+  const page = await mountCompetition("main", false, { href: "/status" });
+  const trigger = (element: { getAttribute(key: string): string | null }) =>
+    element.getAttribute("id") === "public-account-session-trigger";
+  await waitFor(() => page.find(trigger) !== null);
+  dispatch(page.need(trigger), "Click");
+  await settle();
+  expect(page.need(trigger).getAttribute("aria-expanded")).toBe("true");
+
+  page.server.identity = null;
+  page.server.readSession = () => success(null);
+  page.focus();
+  await waitFor(() => page.find(trigger) === null);
+  await settle();
+
+  page.server.identity = ALICE;
+  page.server.readSession = () => success(ALICE);
+  page.focus();
+  await waitFor(() => page.find(trigger) !== null);
+  await settle();
+  expect(page.need(trigger).getAttribute("aria-expanded")).toBe("false");
+});

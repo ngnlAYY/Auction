@@ -30,8 +30,8 @@ export interface LinkProps extends PassthroughAttributes {
   /** 在拦截与可选的路由导航之后调用；见 onClickOnly。 */
   readonly onClick?: (event: MouseEvent) => void;
   /**
-   * 为 true 时禁止默认的客户端导航，但仍执行 preventDefault 并调用 onClick。
-   * onClickOnly 下外部链接同样会 preventDefault。
+   * 与 onClick 一起给出且为 true 时禁止默认的客户端导航，但仍执行 preventDefault 并调用 onClick；
+   * 此时外部链接同样会 preventDefault。没有 onClick 时本属性不影响点击（仅关闭路由预热）。
    */
   readonly onClickOnly?: boolean;
   readonly children?: JSX.Element;

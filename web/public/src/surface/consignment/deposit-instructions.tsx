@@ -4,6 +4,7 @@ import type { DepositInstructions } from "@auction/contracts/dto/public/consignm
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { ok, type Result } from "@auction/web-shared/result";
 import type { RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -89,6 +90,12 @@ function Instructions(props: {
       record !== null && record.operation !== "register" && record.listing_id === props.listingId
     );
   };
+  // 读到不同的预约码后，先前的复制提示不再指向屏幕上的内容。
+  const activeCode = createValueMemo(() => {
+    const instructions = read.value()?.instructions;
+    return instructions?.state === "active" ? instructions.body : null;
+  });
+  createEffect(activeCode, () => copy.set(null));
   useConsignmentRefresh(
     () => props.canUse() && (read.value() !== null || relevantPending()),
     () => {
@@ -139,6 +146,7 @@ function Instructions(props: {
                 instructions={current().instructions}
                 canIssue={current().listing.allowed_actions.includes("issue_reservation")}
                 disabled={!props.canUse() || pending.blocked()}
+                copyDisabled={!props.canUse() || relevantPending()}
                 copy={copy}
                 onIssue={submitReservation}
                 onRefresh={read.reload}
@@ -155,6 +163,8 @@ function InstructionBody(props: {
   readonly instructions: DepositInstructions;
   readonly canIssue: boolean;
   readonly disabled: boolean;
+  /** 复制是本地操作：只在失去授权或本挂单有未决命令时停用。 */
+  readonly copyDisabled: boolean;
   readonly copy: Cell<CopyStatus>;
   readonly onIssue: () => void;
   readonly onRefresh: () => void;
@@ -197,6 +207,7 @@ function InstructionBody(props: {
             instructions={current()}
             canIssue={props.canIssue}
             disabled={props.disabled}
+            copyDisabled={props.copyDisabled}
             copy={props.copy}
             onCopyCode={() => void writeClipboard("code", "copied")}
             onCopyBot={() => void writeClipboard("bot", "copied-bot")}
@@ -214,6 +225,7 @@ function ActiveInstructions(props: {
   readonly instructions: Extract<DepositInstructions, { state: "active" }>;
   readonly canIssue: boolean;
   readonly disabled: boolean;
+  readonly copyDisabled: boolean;
   readonly copy: Cell<CopyStatus>;
   readonly onCopyCode: () => void;
   readonly onCopyBot: () => void;
@@ -271,7 +283,7 @@ function ActiveInstructions(props: {
           <button
             class="ui-button"
             type="button"
-            disabled={props.disabled}
+            disabled={props.copyDisabled}
             onClick={props.onCopyCode}
           >
             {t("consignment-deposit-copy")}
@@ -279,7 +291,7 @@ function ActiveInstructions(props: {
           <button
             class="ui-button"
             type="button"
-            disabled={props.disabled}
+            disabled={props.copyDisabled}
             onClick={props.onCopyBot}
           >
             {t("consignment-deposit-copy-bot")}
@@ -287,7 +299,7 @@ function ActiveInstructions(props: {
           <button
             class="ui-button"
             type="button"
-            disabled={props.disabled}
+            disabled={props.copyDisabled}
             onClick={props.onCopySubject}
           >
             {t("consignment-deposit-copy-subject")}

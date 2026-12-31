@@ -2,6 +2,7 @@
 // 取值不在契约闭集内时回退为“不限”，不把畸形文本转发给 API。
 
 import {
+  ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES,
   ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
   ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
   ADMIN_SETTLEMENT_RETURN_STATUSES,
@@ -35,8 +36,12 @@ export interface ReturnsQuery {
 
 /** 转为 API 筛选；页码另行传入。 */
 export function returnsQueryFilters(query: ReturnsQuery): SettlementReturnFilters {
+  // 已结案状态必然带结案时刻；与“只看未结案”叠加只会得到空页。
+  const closedStatus = (ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES as readonly string[]).includes(
+    query.status,
+  );
   return {
-    openOnly: !query.all,
+    openOnly: !query.all && !closedStatus,
     status: query.status,
     matchState: query.matchState,
     obligationKind: query.obligationKind,

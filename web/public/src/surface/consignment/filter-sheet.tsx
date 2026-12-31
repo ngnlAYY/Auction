@@ -4,10 +4,11 @@
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Drawer } from "@auction/web-shared/ui/components/drawer";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Show, untrack } from "solid-js";
+import { createEffect, For, Show, untrack } from "solid-js";
 
 import { catalogCategoryLabel } from "../catalog/presentation";
 import { catalogCategoryKeys, toggleCatalogCategory } from "../query/category";
@@ -48,6 +49,23 @@ export function ConsignmentFilterSheet(props: ConsignmentFilterSheetProps): JSX.
   const levelInvalid = createCell(false);
   const selectedCategories = () => catalogCategoryKeys(category());
 
+  // 面板打开期间已应用条件被外部改写（浏览器前进、后退）时重置草稿，关闭不得用旧草稿覆盖新查询。
+  // 只跟踪面板持有的条件：后台刷新引起的页码纠偏不得清掉正在编辑的草稿。
+  const appliedConditions = createValueMemo(() => {
+    const { mode, state, allowOffers, category, maxLevel, includeUnleveled, sort } = props.query;
+    return { mode, state, allowOffers, category, maxLevel, includeUnleveled, sort };
+  });
+  createEffect(appliedConditions, (next) => {
+    mode.set(next.mode);
+    state.set(next.state);
+    allowOffers.set(next.allowOffers);
+    category.set(next.category === "" ? "all" : next.category);
+    maxLevel.set(next.maxLevel === null ? "" : String(next.maxLevel));
+    includeUnleveled.set(next.includeUnleveled);
+    sort.set(next.sort);
+    levelInvalid.set(false);
+  });
+
   // 等级草稿非法时：点“完成”留在面板内提示；其他关闭方式放弃等级草稿，其余条件照常生效。
   const commit = (strict: boolean): boolean => {
     const parsedMax = parseMaxLevelDraft(maxLevel.peek());
@@ -62,11 +80,9 @@ export function ConsignmentFilterSheet(props: ConsignmentFilterSheetProps): JSX.
     if (allowOffers.peek() !== applied.allowOffers) patch.allowOffers = allowOffers.peek();
     const nextCategory = category.peek() === "all" ? "" : category.peek();
     if (nextCategory !== applied.category) patch.category = nextCategory;
-    if (parsedMax !== "invalid") {
-      if (parsedMax !== applied.maxLevel) patch.maxLevel = parsedMax;
-      if (includeUnleveled.peek() !== applied.includeUnleveled) {
-        patch.includeUnleveled = includeUnleveled.peek();
-      }
+    if (parsedMax !== "invalid" && parsedMax !== applied.maxLevel) patch.maxLevel = parsedMax;
+    if (includeUnleveled.peek() !== applied.includeUnleveled) {
+      patch.includeUnleveled = includeUnleveled.peek();
     }
     if (sort.peek() !== applied.sort) patch.sort = sort.peek();
     if (Object.keys(patch).length > 0) props.onCommit(patch);
@@ -163,6 +179,11 @@ export function ConsignmentFilterSheet(props: ConsignmentFilterSheetProps): JSX.
               type="text"
               inputmode="numeric"
               enterkeyhint="done"
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.isComposing) return;
+                event.preventDefault();
+                close(true);
+              }}
               autocomplete="off"
               spellcheck="false"
               maxlength="6"

@@ -18,6 +18,8 @@ const MAX_LINK_LABEL_BYTES = 1024;
 const MAX_LINK_TARGET_BYTES = 4096;
 
 const UNSAFE_TARGET_CHARACTER = /[\p{Cc}\\]/u;
+// 只按 ASCII 判断单词内部：标识符里的下划线保持原样，中文正文中的 `_强调_` 不受影响。
+const ASCII_WORD_CHARACTER = /^[A-Za-z0-9]$/u;
 
 type InlineKind = "strong" | "emphasis" | "strike";
 
@@ -135,6 +137,14 @@ function parseInlineAt(value: string, depth: number): Inline[] {
     }
 
     if (code === 0x2a || code === 0x5f || code === 0x7e) {
+      if (code === 0x5f && ASCII_WORD_CHARACTER.test(value.charAt(index - 1))) {
+        const start = index;
+        while (value.charCodeAt(index) === 0x5f) {
+          index += 1;
+        }
+        text.value += value.slice(start, index);
+        continue;
+      }
       let handled = false;
       for (let markerIndex = 0; markerIndex < MARKERS.length; markerIndex += 1) {
         const marker = MARKERS[markerIndex];
@@ -147,7 +157,15 @@ function parseInlineAt(value: string, depth: number): Inline[] {
           continue;
         }
         const innerStart = index + delimiter.length;
-        const close = nextDelimiter(value, innerStart, delimiter, cache);
+        let close = nextDelimiter(value, innerStart, delimiter, cache);
+        // 右侧仍是单词的 `_` 不能闭合任何强调，跳过它对后续起点同样成立。
+        while (
+          code === 0x5f &&
+          close !== null &&
+          ASCII_WORD_CHARACTER.test(value.charAt(close + delimiter.length))
+        ) {
+          close = nextDelimiter(value, close + 1, delimiter, cache);
+        }
         if (close !== null && close > innerStart) {
           flushText(nodes, text);
           nodes.push(buildInline(kind, parseInlineAt(value.slice(innerStart, close), depth + 1)));
@@ -262,6 +280,10 @@ function nextDelimiter(
   cached: DelimiterCache,
 ): number | null {
   let position = cached.position;
+  // 哨兵表示此处之后再无该分隔符（起点单调递增），不能当作命中返回。
+  if (position === value.length) {
+    return null;
+  }
   if (position === null || position < start) {
     position = value.indexOf(delimiter, start);
   }

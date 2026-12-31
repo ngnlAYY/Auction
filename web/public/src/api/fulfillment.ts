@@ -60,6 +60,11 @@ export async function fetchFulfillmentPage(
   // 确认时刻无法表示时不展示旧快照，按读取失败处理：页面显示错误与重试，不静默显示旧状态。
   let staleSince: string | null = null;
   if (read.value.staleFallback !== null) {
+    // 等待期间回退资格可能已被命令或驱逐撤销，取用旧快照前要在交付点复核。
+    const delivered = read.value.deliverFallback();
+    if (!delivered.ok) {
+      return delivered;
+    }
     const confirmedAt = confirmationTime(read.value.staleFallback);
     if (confirmedAt === null) {
       return err("invalid_response");

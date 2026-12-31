@@ -305,3 +305,13 @@ test("未决记录属于另一挂单时，本页给出那张挂单的重列页�
   ).not.toBeNull();
   expect(transport.requests.filter(isWrite)).toHaveLength(1);
 });
+
+test("本地未决记录无法核实时提示不可用，而不是正在查询结果", async () => {
+  const transport = fakeFetch(() => response(recovered(["relist"])));
+  const page = await openRelist(new Map([[PENDING_KEY, "{broken-json"]]));
+  await settle();
+  expect(page.text()).toContain("Auction data is temporarily unavailable.");
+  expect(page.text()).not.toContain("Checking the result of your last submission");
+  expect(page.button(RELIST)?.attributes.disabled).toBe(true);
+  expect(transport.requests.filter(isWrite)).toHaveLength(0);
+});

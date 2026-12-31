@@ -347,7 +347,7 @@ export function ErrorSummary(props: { readonly issues: readonly FieldIssue[] }):
   createEffect(dependency, (snapshot) => {
     const entries = [];
     for (const issue of snapshot.issues) {
-      if (issue.kind.kind !== "number") {
+      if (issue.kind.kind !== "number" && issue.kind.kind !== "time") {
         continue;
       }
       entries.push({ issue, label: currentNumberLabel(issue.path) });

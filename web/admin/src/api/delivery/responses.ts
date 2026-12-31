@@ -104,7 +104,7 @@ export function decodeDetailWithActions(
   return ok(data);
 }
 
-/** 人工 Sent 预览只接受本次投递、正 fence 与服务端 blocker 闭集。 */
+/** 人工 Sent 预览只接受本次投递与服务端 blocker 闭集；无阻断项时必须带正 fence。 */
 export function decodePreview(
   payload: StrictDeliveryEnvelope<AdminDeliverySentProofPreviewResponse>,
   deliveryId: string,
@@ -123,7 +123,8 @@ export function decodePreview(
   }
   if (
     preview.delivery_id !== deliveryId ||
-    !validFencingVersion(preview.expected_fencing_version, 1) ||
+    // 从未进入发送尝试的投递没有 fence（服务端给 0 与阻断项）；可执行的预览必须带正 fence。
+    !validFencingVersion(preview.expected_fencing_version, preview.eligible ? 1 : 0) ||
     !validTrimmedText(preview.external_reference) ||
     preview.blockers.length > 32 ||
     !preview.blockers.every((blocker) => PREVIEW_BLOCKERS.includes(blocker)) ||

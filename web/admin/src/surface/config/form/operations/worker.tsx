@@ -43,9 +43,9 @@ export function WorkerFields(): JSX.Element {
               ["poll_interval_seconds", "admin-runtime-op-poll-interval-seconds", "1", "86400"],
               ["jitter_seconds", "admin-runtime-op-jitter-seconds", "0", "86400"],
               ["lease_duration_seconds", "admin-runtime-op-lease-duration-seconds", "1", "86400"],
-              ["renew_interval_seconds", "admin-runtime-op-renew-interval-seconds", "1", "86400"],
+              ["renew_interval_seconds", "admin-runtime-op-renew-interval-seconds", "1", "86399"],
               ["sending_grace_seconds", "admin-runtime-op-sending-grace-seconds", "1", "86400"],
-              ["request_timeout_seconds", "admin-runtime-op-request-timeout-seconds", "1", "86400"],
+              ["request_timeout_seconds", "admin-runtime-op-request-timeout-seconds", "1", "86399"],
               ["finalize_timeout_seconds", "admin-runtime-op-finalize-timeout-seconds", "1", "300"],
             ]}
           />

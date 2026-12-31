@@ -16,6 +16,7 @@ import {
 } from "../../api/session";
 import { setSessionPreference } from "../../api/session-preference";
 
+import { routeFocusToken } from "./session";
 import { ALICE, BOB, brokenBody, fixture, loginReceipt, reject, success } from "./session-fixture";
 
 const SESSION_PATH = "/api/v1/session";
@@ -344,4 +345,16 @@ test("复核读取在途时再次聚焦不追加请求", async () => {
   pending.resolve(success(ALICE));
   await settleTurns();
   expect(mounted.session()).toEqual(ok(ALICE));
+});
+
+test("路由焦点令牌随路径参数变化", () => {
+  const token = (contract_id: string) =>
+    routeFocusToken({
+      kind: "matched",
+      name: "ConsignmentOrderDetail",
+      params: { contract_id },
+      query: {},
+    });
+  expect(token("a")).not.toBe(token("b"));
+  expect(token("a")).toBe(token("a"));
 });

@@ -84,6 +84,33 @@ test("退件详情从真实 GET 渲染资产、历史事件及处理入口，读
   });
 });
 
+test("刷新案件卸载刷新按钮后焦点回到标题", async () => {
+  const { detailPage } = await loadRenderModule<Pick<typeof import("./detail"), "detailPage">>(
+    `${import.meta.dir}/detail.tsx`,
+    "detailPage",
+  );
+  await withAdminTree(`/settlement-returns/${CASE}`, async (tree) => {
+    tree.requests.installFetch([
+      { body: await detailReply().text() },
+      { body: await detailReply().text() },
+    ]);
+    jest.useFakeTimers();
+    cleanupAfterTest(() => jest.useRealTimers());
+    tree.mount(() => detailPage(CASE));
+    await settle();
+    const documentFixture = currentTestDocument();
+    if (documentFixture === null) throw new Error("没有内存文档");
+    const refresh = button(tree, "刷新案件");
+    // 模拟浏览器在按钮卸载时丢失焦点。
+    documentFixture.activeElement = null;
+    refresh.click();
+    await runFocusFallback();
+    expect(currentTestDocument()?.activeElement).toBe(
+      tree.find((node) => node.id === "settlement-return-detail-title"),
+    );
+  });
+});
+
 for (const outcome of ["写入拒绝", "写前网络失败", "无效成功回执"] as const) {
   test(`退件${outcome}后按显示码决定重读并保留准确的重试行为`, async () => {
     const { detailPage } = await loadRenderModule<Pick<typeof import("./detail"), "detailPage">>(

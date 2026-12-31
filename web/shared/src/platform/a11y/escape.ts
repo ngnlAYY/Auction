@@ -21,6 +21,35 @@ export function containingModal(element: Element): Element | null {
   return withNativeModalSelector((selector) => element.closest(`${selector},${ARIA_MODAL}`));
 }
 
+/** 居中弹窗（`.ui-dialog` 遮罩内）在层级上高于抽屉与底部面板（--z-dialog 对 --z-drawer）。 */
+function dialogRank(dialog: Element): number {
+  try {
+    return dialog.closest(".ui-dialog") === null ? 0 : 1;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * 最前面的 ARIA 模态对话框：先看层级，同级取 DOM 中最靠后者。
+ * 抽屉经 Portal 挂在 body 末尾，而页面里的弹窗就地渲染在页面树内，DOM 顺序反映不了谁在上面；
+ * 只按顺序判断会让抽屉之上的弹窗拿不到焦点，Escape 也会落到抽屉上。
+ */
+export function topAriaModal(scope: Document | Element): Element | null {
+  const dialogs = scope.querySelectorAll(ARIA_MODAL);
+  let top: Element | null = null;
+  let topRank = -1;
+  for (let index = 0; index < dialogs.length; index += 1) {
+    const candidate = dialogs.item(index);
+    const rank = dialogRank(candidate);
+    if (rank >= topRank) {
+      top = candidate;
+      topRank = rank;
+    }
+  }
+  return top;
+}
+
 /** 原生模态限定顶层范围；其中的应用对话框仍可占用最前面一层。 */
 export function topModal(document: Document): Element | null {
   const native = withNativeModalSelector((selector) => {
@@ -30,8 +59,7 @@ export function topModal(document: Document): Element | null {
       ? null
       : (document.activeElement?.closest(selector) ?? dialogs.item(dialogs.length - 1));
   });
-  const dialogs = (native ?? document).querySelectorAll(ARIA_MODAL);
-  return dialogs.length === 0 ? native : dialogs.item(dialogs.length - 1);
+  return topAriaModal(native ?? document) ?? native;
 }
 
 /** 只消费由当前浮层接手的 Escape，保留输入法与前景控件已处理的按键。 */

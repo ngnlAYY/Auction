@@ -11,6 +11,7 @@ import {
 } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
+import { adminApiFailureDisplayCode } from "./failure";
 import { sendRequest } from "./transport";
 
 /** 首次运行阶段闭集；与设置接口 `status` 的成功取值一致。 */
@@ -37,7 +38,8 @@ export async function verifyFirstRun(
     signal,
   );
   if (!response.ok) {
-    return err(response.error);
+    // 首次设置页只认不带发送阶段标记的错误码。
+    return err(adminApiFailureDisplayCode(response.error));
   }
   const body = setupResponse(response.value, "verified");
   return body.ok ? ok(body.value.initialize_and_start) : err(body.error);
@@ -77,7 +79,9 @@ export async function submitFirstRun(
     });
   }, signal);
   if (!response.ok) {
-    return err(mapSubmissionFailure(complete, response.error));
+    // 带发送阶段标记说明请求没有发出：去掉标记即可，不能按保存结果未知锁页。
+    const code = adminApiFailureDisplayCode(response.error);
+    return err(code === response.error ? mapSubmissionFailure(complete, code) : code);
   }
   const result = setupResponse(response.value, complete ? "completed" : "validated");
   if (!result.ok) {

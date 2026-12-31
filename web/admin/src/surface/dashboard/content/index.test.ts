@@ -1,6 +1,7 @@
 // 核对 Rust 看板面板缺测、零值、审计覆盖、Cookie 与投递积压的真实中文。
 
 import { expect, test } from "bun:test";
+import { badgeClass } from "@auction/web-shared/ui/components/badge";
 import { createComponent } from "solid-js";
 import { completePayload, dashboardSnapshot } from "../../../api/dashboard/dashboard-fixture";
 import { loadRenderModule } from "../../../solid-render-fixture";
@@ -233,6 +234,89 @@ test("stale_reconciliation_report_is_not_shown_as_no_differences", () => {
     },
   } as unknown as typeof base;
   expect(deriveDashboard(drift).reconciliationState).toBe("error");
+});
+
+test("degraded_delivery_section_is_labelled_even_when_counts_are_zero", async () => {
+  const { DeliveriesPanel: Panel } = await loadRenderModule<typeof import("./deliveries")>(
+    new URL("./deliveries.tsx", import.meta.url).pathname,
+    "DeliveriesPanel",
+  );
+  const base = dashboardSnapshot();
+  for (const [status, text] of [
+    ["ok", "正常"],
+    ["degraded", "需要处理"],
+  ] as const) {
+    const snapshot = {
+      ...base,
+      delivery: {
+        status,
+        observed_at: OBSERVED_AT,
+        error_code: null,
+        data: {
+          observed_at: OBSERVED_AT,
+          water: {
+            pending: 0,
+            failed: 0,
+            manual_reconcile: 0,
+            oldest_pending_age_seconds: 0,
+            oldest_manual_reconcile_age_seconds: 0,
+          },
+        },
+      },
+    } as unknown as typeof base;
+    await withAdminView(
+      () => createComponent(Panel, { snapshot }),
+      (_document, tree) => {
+        expect(findAll(tree, (element) => element.textContent === text).length).toBeGreaterThan(0);
+      },
+      { locale: true },
+    );
+  }
+});
+
+test("stale_reconciliation_world_badges_are_not_shown_as_healthy", async () => {
+  const { ReconciliationPanel: Panel } = await loadRenderModule<typeof import("./reconciliation")>(
+    new URL("./reconciliation.tsx", import.meta.url).pathname,
+    "ReconciliationPanel",
+  );
+  const base = dashboardSnapshot();
+  const stale = {
+    ...base,
+    reconciliation: {
+      status: "unknown",
+      observed_at: OBSERVED_AT,
+      error_code: "reconciliation_report_stale",
+      data: {
+        observed_at: OBSERVED_AT,
+        custody_report_age_seconds: 99999,
+        solvency_report_age_seconds: 99999,
+        worlds: [
+          {
+            world: "main",
+            custody_missing_count: 0,
+            solvency_shortfall_credits: 0,
+            custody_in_transit_count: 0,
+            solvency_in_transit_count: 0,
+            solvency_in_transit_credits: 0,
+          },
+        ],
+      },
+    },
+  } as unknown as typeof base;
+  await withAdminView(
+    () => createComponent(Panel, { snapshot: stale, derived: deriveDashboard(stale) }),
+    (_document, tree) => {
+      for (const [tone, count] of [
+        ["ok", 0],
+        ["warn", 3],
+      ] as const) {
+        expect(
+          findAll(tree, (element) => element.getAttribute("class") === badgeClass(tone)),
+        ).toHaveLength(count);
+      }
+    },
+    { locale: true },
+  );
 });
 
 test("invalid_credentials_section_reads_unavailable_not_no_data", async () => {

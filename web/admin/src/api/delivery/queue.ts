@@ -158,9 +158,10 @@ export const DELIVERY_CATEGORIES: readonly string[] = [
 /** 客户端只做格式与上限检查；服务端仍按闭集和精确匹配失败关闭。 */
 function deliverySearchFiltersValid(filters: DeliverySearchFilters): boolean {
   return (
-    validFilterText(filters.recipient, 256) &&
+    // 服务端的收件人上限按字符数定义，多字节角色名不能按字节数判超限。
+    validFilterText(filters.recipient, 256, (value) => Array.from(value).length) &&
     (filters.reference === "" || validUuid(filters.reference)) &&
-    validFilterText(filters.template, 64) &&
+    validFilterText(filters.template, 64, utf8ByteLength) &&
     (filters.category === "" || DELIVERY_CATEGORIES.includes(filters.category)) &&
     (filters.world === "" || isWorld(filters.world)) &&
     validFilterTime(filters.createdFrom) &&
@@ -168,13 +169,15 @@ function deliverySearchFiltersValid(filters: DeliverySearchFilters): boolean {
   );
 }
 
-function validFilterText(value: string, maximum: number): boolean {
+function validFilterText(
+  value: string,
+  maximum: number,
+  length: (value: string) => number,
+): boolean {
   if (value === "") {
     return true;
   }
-  return (
-    utf8ByteLength(value) <= maximum && value === rustTrim(value) && !hasControlCharacter(value)
-  );
+  return length(value) <= maximum && value === rustTrim(value) && !hasControlCharacter(value);
 }
 
 function validFilterTime(value: string): boolean {

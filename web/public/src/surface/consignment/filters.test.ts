@@ -2,9 +2,10 @@
 
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
-import { cleanupAfterTest } from "@auction/web-shared/testing/cleanup-fixture";
+import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
@@ -23,6 +24,7 @@ import {
   hasActiveConsignmentFilters,
   parseConsignmentQuery,
 } from "./filters";
+import { mountPublicPage } from "./page-mount-fixture";
 import { controlEvent, DOMText, mountConsignment, settle } from "./read-fixture";
 
 function parse(search: string) {
@@ -35,7 +37,10 @@ const loadFiltersRenderer = solidRenderer({
   runtime: resolve(import.meta.dir, "./render-fixture.ts"),
   sources: [
     "./filter-controls.tsx",
+    "./filter-sheet.tsx",
     "./filters.tsx",
+    "../../../../shared/src/ui/components/dialog.tsx",
+    "../../../../shared/src/ui/components/drawer.tsx",
     "../board/world.tsx",
     "../presentation/desktop.tsx",
     "../presentation/mobile.tsx",
@@ -408,4 +413,236 @@ test("Filters 等级上限校验/微任务失焦防冲突、标签逐项移除�
   const resetBtn = page.find((node) => node.tag === "button" && DOMText(node) === "Clear filters");
   controlEvent(resetBtn, "onClick");
   expect(applied.at(-1)).toEqual(DEFAULT_CONSIGNMENT_QUERY);
+});
+
+test("焦点从等级输入框移到“包含无等级”时不抢先提交，由 change 合并提交一次", async () => {
+  const { Filters } = await loadFiltersModule();
+  const applied: ConsignmentFilterQuery[] = [];
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(Filters, {
+      query: DEFAULT_CONSIGNMENT_QUERY,
+      rejected: null,
+      registrationReady: false,
+      onApply: (next) => applied.push(next),
+      onReject: () => {},
+    }),
+  );
+  await settle();
+  const byName = (name: string) =>
+    page.find((node) => node.tag === "input" && node.attributes.name === name);
+  controlEvent(byName("max_level"), "onInput", "350");
+  const onBlur = byName("max_level")?.attributes.onBlur;
+  if (typeof onBlur !== "function") throw new Error("等级输入框没有失焦处理器");
+  onBlur({ relatedTarget: { id: "public-consignment-include-unleveled" } });
+  // 浏览器在失焦与 change 之间会清空微任务队列。
+  await Promise.resolve();
+  flush();
+  expect(applied).toHaveLength(0);
+  controlEvent(byName("include_unleveled"), "onChange", false);
+  await Promise.resolve();
+  flush();
+  expect(applied).toHaveLength(1);
+  expect(applied[0]).toMatchObject({ maxLevel: 350, includeUnleveled: false });
+});
+
+test("名称搜索提交时去掉首尾空白", async () => {
+  const { Filters } = await loadFiltersModule();
+  const applied: ConsignmentFilterQuery[] = [];
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(Filters, {
+      query: DEFAULT_CONSIGNMENT_QUERY,
+      rejected: null,
+      registrationReady: false,
+      total: 0,
+      onApply: (next) => applied.push(next),
+      onReject: () => {},
+      onClearAll: () => {},
+    }),
+  );
+  await settle();
+
+  const input = page.find((node) => node.tag === "input" && node.attributes.name === "name");
+  controlEvent(input, "onInput", " Oak Staff ");
+  // 点击“应用”前输入框先离焦，首尾空白不能在此时先报“名称无效”。
+  controlEvent(input, "onBlur");
+  await settle();
+  expect(input?.attributes["aria-invalid"]).toBe("false");
+  const form = page.find(
+    (node) => node.tag === "form" && node.attributes.class === "public-consignment-search",
+  );
+  controlEvent(form, "onSubmit");
+  expect(applied.at(-1)?.q).toBe("Oak Staff");
+});
+
+/** 触控布局下挂载筛选区；查询由调用方驱动，布局可在用例中切换。 */
+async function mountSheet(query: () => ConsignmentFilterQuery) {
+  const { Filters } = await loadFiltersModule();
+  const applied: ConsignmentFilterQuery[] = [];
+  const listeners = new Set<() => void>();
+  let touch = true;
+  const page = await mountPublicPage({
+    url: "/consignment",
+    routes: PUBLIC_ROUTES,
+    commandOwner: false,
+    window: {
+      matchMedia: () => ({
+        get matches() {
+          return touch;
+        },
+        addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+      }),
+    },
+    wrap: (inner) =>
+      createComponent(WorldSwitchContext, {
+        value: {
+          options: () => [{ value: "all", disabled: false }],
+          current: () => "all",
+          choose() {},
+          selectable: () => true,
+        },
+        get children() {
+          return inner();
+        },
+      }),
+    render: () =>
+      createComponent(Filters, {
+        get query() {
+          return query();
+        },
+        rejected: null,
+        registrationReady: false,
+        onApply: (next) => applied.push(next),
+        onReject: () => {},
+      }),
+  });
+  await settle();
+  return {
+    ...page,
+    applied,
+    dialog: () => page.find((node) => node.attributes.role === "dialog"),
+    field: (id: string) => page.find((node) => node.attributes.id === id),
+    async open() {
+      controlEvent(
+        page.find((node) => node.attributes.id === CONSIGNMENT_FILTER_OPEN_ID),
+        "onClick",
+      );
+      await settle();
+    },
+    async setTouch(next: boolean) {
+      touch = next;
+      for (const listener of listeners) listener();
+      flush();
+      await settle();
+    },
+  };
+}
+
+test("筛选面板打开期间查询被外部改写，关闭不用旧草稿覆盖新查询", async () => {
+  const query = createCell<ConsignmentFilterQuery>(DEFAULT_CONSIGNMENT_QUERY);
+  const page = await mountSheet(() => query());
+  await page.open();
+  query.set({ ...DEFAULT_CONSIGNMENT_QUERY, mode: "direct", maxLevel: 50 });
+  flush();
+  await settle();
+  controlEvent(page.button("Done"), "onClick");
+  await settle();
+  expect(page.dialog()).toBeNull();
+  expect(page.applied).toHaveLength(0);
+});
+
+test("筛选面板打开期间只有页码变化时保留草稿", async () => {
+  const query = createCell<ConsignmentFilterQuery>({ ...DEFAULT_CONSIGNMENT_QUERY, page: 3 });
+  const page = await mountSheet(() => query());
+  await page.open();
+  controlEvent(page.field("public-consignment-sheet-include-unleveled"), "onChange", false);
+  query.set({ ...DEFAULT_CONSIGNMENT_QUERY, page: 2 });
+  flush();
+  await settle();
+  controlEvent(page.button("Done"), "onClick");
+  await settle();
+  expect(page.applied).toHaveLength(1);
+  expect(page.applied[0]?.includeUnleveled).toBe(false);
+});
+
+test("筛选面板在等级草稿非法时仍提交无等级开关，回车等同完成", async () => {
+  const page = await mountSheet(() => DEFAULT_CONSIGNMENT_QUERY);
+  await page.open();
+  controlEvent(page.field("public-consignment-sheet-max-level"), "onInput", "abc");
+  controlEvent(page.field("public-consignment-sheet-include-unleveled"), "onChange", false);
+  controlEvent(
+    page.find((node) => node.attributes.class === "ui-drawer__scrim"),
+    "onClick",
+  );
+  await settle();
+  expect(page.applied.at(-1)).toMatchObject({ includeUnleveled: false, maxLevel: null });
+
+  await page.open();
+  const level = page.field("public-consignment-sheet-max-level");
+  controlEvent(level, "onInput", "50");
+  const onKeyDown = level?.attributes.onKeyDown;
+  if (typeof onKeyDown !== "function") throw new Error("等级输入框没有键盘处理器");
+  onKeyDown({ key: "Enter", isComposing: false, preventDefault() {} });
+  flush();
+  await settle();
+  expect(page.dialog()).toBeNull();
+  expect(page.applied.at(-1)?.maxLevel).toBe(50);
+});
+
+test("离开触控布局后筛选面板复位，回到触控布局不自行弹出", async () => {
+  const page = await mountSheet(() => DEFAULT_CONSIGNMENT_QUERY);
+  await page.open();
+  expect(page.dialog()).not.toBeNull();
+  await page.setTouch(false);
+  expect(page.dialog()).toBeNull();
+  await page.setTouch(true);
+  expect(page.dialog()).toBeNull();
+});
+
+/** 给文档替身补上按 ID 查找分类开关的能力，返回记录聚焦次数的节点。 */
+function stubCategoryToggle() {
+  class FakeElement {
+    parentElement = null;
+    focused = 0;
+    focus() {
+      this.focused += 1;
+    }
+  }
+  const toggle = new FakeElement();
+  stubGlobal("HTMLElement", FakeElement);
+  Object.assign(document, {
+    getElementById: (id: string) => (id === "public-catalog-category" ? toggle : null),
+  });
+  return toggle;
+}
+
+test("手机分类面板应用改选后把焦点交还给分类开关", async () => {
+  const page = await mountSheet(() => DEFAULT_CONSIGNMENT_QUERY);
+  const toggle = stubCategoryToggle();
+  const byId = (id: string) => page.find((node) => node.attributes.id === id);
+  controlEvent(byId("public-catalog-category"), "onClick");
+  await settle();
+  controlEvent(byId("public-catalog-category-option-sta"), "onChange");
+  await settle();
+  controlEvent(page.button("Done"), "onClick");
+  await settle();
+  expect(page.applied.at(-1)?.category).toBe("sta");
+  expect(toggle.focused).toBe(1);
+});
+
+test("手机分类面板打开期间分类被外部改写，关闭不用旧草稿覆盖", async () => {
+  const query = createCell<ConsignmentFilterQuery>(DEFAULT_CONSIGNMENT_QUERY);
+  const page = await mountSheet(() => query());
+  stubCategoryToggle();
+  controlEvent(
+    page.find((node) => node.attributes.id === "public-catalog-category"),
+    "onClick",
+  );
+  await settle();
+  query.set({ ...DEFAULT_CONSIGNMENT_QUERY, category: "sta" });
+  flush();
+  await settle();
+  controlEvent(page.button("Done"), "onClick");
+  await settle();
+  expect(page.applied).toHaveLength(0);
 });

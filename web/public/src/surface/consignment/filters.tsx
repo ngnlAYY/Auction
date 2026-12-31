@@ -7,9 +7,11 @@
 
 import type { ListingWorld } from "@auction/contracts/dto/public/consignment";
 import type { QueryPair } from "@auction/web-shared/net/query";
+import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, onCleanup, onSettled, Show, untrack, useContext } from "solid-js";
@@ -17,7 +19,7 @@ import { createEffect, For, onCleanup, onSettled, Show, untrack, useContext } fr
 import { WorldTabs } from "../board/world";
 import { CATEGORY_FILTER_FOCUS_IDS } from "../filter-focus";
 import { CategoryFilter as DesktopCategoryFilter } from "../presentation/desktop";
-import { CategoryFilter as MobileCategoryFilter } from "../presentation/mobile";
+import { CATEGORY_TOGGLE_ID, CategoryFilter as MobileCategoryFilter } from "../presentation/mobile";
 import { normalizedWorldQuery, usePublicQueryState, type WorldScope } from "../query";
 import { updatePublicQueryPairs } from "../query/location";
 import { WorldSwitchContext } from "../shell/contexts";
@@ -110,7 +112,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
   });
   const nameInvalid = () => invalid() && props.rejected === null;
 
-  // 等级草稿同步自已应用查询；复选框在同一任务内先触发输入框失焦，延后到微任务由 change 取消。
+  // 等级草稿同步自已应用查询；失焦提交延后到微任务，同一任务内的 change 或卸载可将其作废。
   const maximumLevel = createCell(
     untrack(() => (applied().maxLevel === null ? "" : String(applied().maxLevel))),
   );
@@ -142,6 +144,17 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
     apply({ maxLevel: parsedMax, includeUnleveled: nextInclude });
   };
 
+  const applyLevelAfterBlur = (event: FocusEvent): void => {
+    // 点标签文字时浏览器先聚焦复选框、再派发 change，微任务会在两者之间运行：
+    // 焦点移到复选框时不提交，由 change 或复选框失焦提交一次。
+    if ((event.relatedTarget as Element | null)?.id === UNLEVELED_ID) return;
+    const token = levelBlurToken + 1;
+    levelBlurToken = token;
+    queueMicrotask(() => {
+      if (token === levelBlurToken) applyLevel(includeUnleveled.peek());
+    });
+  };
+
   const categoryFocusRequest = createCell(false);
   const activeCategory = () => (applied().category === "" ? "all" : applied().category);
   const changeCategory = (category: string): boolean => {
@@ -156,6 +169,13 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
   // 手机筛选面板：只在触控布局下可开；视口变宽时随布局一并收起，避免桌面残留模态层。
   const sheetOpen = createCell(false);
   const touchLayout = createTouchLayoutCell();
+  // 面板因布局或查询失效而卸载时同时复位开关，条件恢复后不得自行弹出。
+  createEffect(
+    () => touchLayout() && props.query !== null,
+    (available) => {
+      if (!available) sheetOpen.set(false);
+    },
+  );
 
   return (
     <div class="public-auction-live">
@@ -231,7 +251,12 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
         <MobileCategoryFilter
           active={activeCategory()}
           focusRequest={categoryFocusRequest}
-          onChange={changeCategory}
+          onChange={(category) => {
+            const written = changeCategory(category);
+            // 寄售工具栏应用分类后不重新挂载，没有“重挂载后还焦”的时机：当场交还给开关。
+            focusElementById(CATEGORY_TOGGLE_ID);
+            return written;
+          }}
         />
         <form
           class="public-catalog-level-filter public-consignment-level-filter"
@@ -263,22 +288,22 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
                   maximumLevel.set(event.currentTarget.value);
                   levelInvalid.set(false);
                 }}
-                onBlur={() => {
-                  const token = levelBlurToken + 1;
-                  levelBlurToken = token;
-                  queueMicrotask(() => {
-                    if (token === levelBlurToken) applyLevel(includeUnleveled.peek());
-                  });
-                }}
+                onBlur={applyLevelAfterBlur}
               />
             </label>
-            <label class="public-catalog-level-filter__unleveled" for={UNLEVELED_ID}>
+            <label
+              class="public-catalog-level-filter__unleveled"
+              for={UNLEVELED_ID}
+              // 按下鼠标就会让输入框失焦，微任务先于 change 运行；阻止焦点转移，改由 change 一次提交。
+              onMouseDown={(event) => event.preventDefault()}
+            >
               <input
                 id={UNLEVELED_ID}
                 name="include_unleveled"
                 type="checkbox"
                 checked={includeUnleveled()}
                 aria-description={t("filter-level-hint")}
+                onBlur={applyLevelAfterBlur}
                 onChange={(event) => {
                   levelBlurToken += 1;
                   const checked = event.currentTarget.checked;
@@ -328,7 +353,8 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
           novalidate
           onSubmit={(event) => {
             event.preventDefault();
-            const q = name.peek();
+            // 服务端拒绝首尾空白；输入框尾随空格不应让整次搜索报“名称无效”。
+            const q = rustTrim(name.peek());
             if (hasCredentialFragment(q)) {
               name.set("");
               props.onReject("name");
@@ -338,6 +364,7 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
               onSettled(() => form.querySelector<HTMLElement>(`#${NAME_ID}`)?.focus());
             } else {
               invalid.set(false);
+              name.set(q);
               apply({ q });
             }
           }}
@@ -366,9 +393,10 @@ export function Filters(props: ConsignmentFiltersProps): JSX.Element {
                   name.set(event.currentTarget.value);
                   invalid.set(false);
                 }}
-                onBlur={() =>
-                  invalid.set(!hasCredentialFragment(name.peek()) && !validSearch(name.peek()))
-                }
+                onBlur={() => {
+                  const q = rustTrim(name.peek());
+                  invalid.set(!hasCredentialFragment(q) && !validSearch(q));
+                }}
               />
               <Show when={name() !== ""}>
                 <button

@@ -36,6 +36,13 @@ interface CompensationLotReversal {
   readonly title: string | null;
 }
 
+/** 明细是否只有一页：地址里的自定义页长可以小于最小预设值，此时总数不多也可能分页。 */
+export function isSingleLotPage(
+  page: Pick<CompensationLotPage, "page" | "page_size" | "total">,
+): boolean {
+  return page.page <= 1 && page.total <= Math.min(PUBLIC_PAGE_SIZES[0], page.page_size);
+}
+
 /** 单场逐件结算明细；加载状态沿用页面共享的内容加载指示。 */
 export function CompensationLotDetails(props: {
   readonly round: CompensationRound;
@@ -145,9 +152,7 @@ export function CompensationLotDetails(props: {
                 {/* 单页明细（总数不超过最小页大小）在手机上不显示内层分页器，避免第二条吸底分页；桌面保持原样。 */}
                 <div
                   class="public-compensation-movements__pager"
-                  data-single-page={
-                    page().page <= 1 && page().total <= PUBLIC_PAGE_SIZES[0] ? "true" : "false"
-                  }
+                  data-single-page={isSingleLotPage(page()) ? "true" : "false"}
                 >
                   <PublicPager
                     page={page().page}

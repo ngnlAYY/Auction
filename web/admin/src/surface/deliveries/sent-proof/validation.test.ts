@@ -141,6 +141,22 @@ describe("Sent 草稿校验", () => {
 
     const collected = builtEvidence(value, { ...draft, collected: true, receipt });
     expect(collected.receipt).toBe("Removed attachment: 300,000 Credits");
+
+    // 长度按实际提交的修剪后文本计算。
+    const padded = builtEvidence(value, { ...draft, receipt: `Removed${"\n".repeat(2048)}` });
+    expect(padded.receipt).toBe("Removed");
+  });
+
+  test("sender_name_uses_the_player_name_byte_limit", () => {
+    const value = detail();
+    const longest = "a".repeat(256);
+    expect(builtEvidence(value, { ...filledDraft(value), senderName: longest }).sender_name).toBe(
+      longest,
+    );
+    expect(buildEvidence(value, { ...filledDraft(value), senderName: `${longest}a` })).toEqual({
+      ok: false,
+      error: { kind: "sender-name" },
+    });
   });
 
   test("invalid_preview_fields_use_their_own_error_locations", () => {

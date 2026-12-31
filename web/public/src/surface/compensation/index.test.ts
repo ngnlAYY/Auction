@@ -13,6 +13,7 @@ import {
   waitFor,
 } from "../commands/competition-fixture";
 import { success } from "../shell/session-fixture";
+import { isSingleLotPage } from "./lots";
 
 const ENDPOINT = "/api/v1/compensation-pool";
 const ROUND = {
@@ -104,4 +105,11 @@ test.each([
   expect(details()).toEqual([`${ENDPOINT}/${AUCTION_ID}/lots?page=1&page_size=10`]);
   expect(auctionAtDetailRead).toEqual([[AUCTION_ID]]);
   expect(batches()).toHaveLength(2);
+});
+
+test("自定义页长小于总数时逐件明细不算单页", () => {
+  expect(isSingleLotPage({ page: 1, page_size: 10, total: 8 })).toBe(true);
+  expect(isSingleLotPage({ page: 1, page_size: 5, total: 8 })).toBe(false);
+  expect(isSingleLotPage({ page: 1, page_size: 50, total: 11 })).toBe(false);
+  expect(isSingleLotPage({ page: 2, page_size: 10, total: 8 })).toBe(false);
 });

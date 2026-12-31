@@ -23,7 +23,7 @@ import { offerStateBadgeClass, offerStateKey } from "./labels";
 import { type OfferDecision, OfferTail, useOfferDecision } from "./offer-actions";
 import { orderHref } from "./order-labels";
 import { PendingRetryPanel } from "./pending-view";
-import { consignmentErrorMessage, PrivateReadError } from "./private-page";
+import { interactionErrorMessage, PrivateReadError } from "./private-page";
 import { NoteField } from "./registration-controls";
 import { listingPrice } from "./registration-input";
 
@@ -156,7 +156,7 @@ export function ListingOffersPanel(props: {
     >
       <h3>{t("consignment-offers-section")}</h3>
       <Show when={feedback()}>
-        {(error) => <Notice tone="danger">{consignmentErrorMessage(error())}</Notice>}
+        {(error) => <Notice tone="danger">{interactionErrorMessage(error())}</Notice>}
       </Show>
       <Show when={statusBanner()}>{(message) => <Notice tone="info">{message()}</Notice>}</Show>
       <Show when={acceptedContractId()}>

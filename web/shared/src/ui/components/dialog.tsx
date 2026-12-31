@@ -39,6 +39,15 @@ export function Dialog(props: DialogProps): JSX.Element {
       role="presentation"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
+        // 长按 Enter/Space 打开或切换弹窗内容时，重复按键会落到刚获得焦点的按钮上（含确认键）；
+        // 取消默认动作，一次按压不能既进入确认视图又提交确认。文本输入不受影响。
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest("button, a[href], summary, [role=button]") != null) {
+            event.preventDefault();
+          }
+          return;
+        }
         if (event.key !== "Escape" || event.isComposing) {
           return;
         }

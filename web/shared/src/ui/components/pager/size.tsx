@@ -95,11 +95,14 @@ export function PageSizePicker(props: PageSizePickerProps): JSX.Element {
               </option>
             )}
           </For>
-          <Show when={customSelected()}>
-            <option value={props.pageSize.toString()} selected={true}>
-              {optionLabel(props.optionLabel, props.pageSize)}
-            </option>
-          </Show>
+          {/* 按数值重建自定义项：原地改 value 时下拉可能先写选中值而落空，插入新项才会重新选中。 */}
+          <For each={customSelected() ? [props.pageSize] : []} keyed={(size) => size}>
+            {(size) => (
+              <option value={size().toString()} selected={true}>
+                {optionLabel(props.optionLabel, size())}
+              </option>
+            )}
+          </For>
         </select>
       </label>
       <Show when={props.allowCustom}>

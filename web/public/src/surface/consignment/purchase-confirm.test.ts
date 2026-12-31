@@ -1,6 +1,7 @@
 // 购买确认页与订单详情页：金额口径、结果未知只原样重放、金额按角色显示、非本人 404。
 
 import { expect, test } from "bun:test";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { okResponse } from "@auction/web-shared/testing/envelope-fixture";
 import { createComponent, type Element } from "solid-js";
 
@@ -22,6 +23,7 @@ import {
   failure,
   fakeFetch,
   LISTING_A,
+  LISTING_B,
   response,
   STATUS_PATH,
   settle,
@@ -33,6 +35,7 @@ const RECEIPTS = "/api/v2/me/consignment/commands/";
 interface Harness {
   readonly text: () => string;
   readonly button: (text: string) => TestElement | null;
+  readonly find: (match: (node: TestElement) => boolean) => TestElement | null;
   readonly storage: Map<string, string>;
   readonly location: { pathname: string };
   dispose(): void;
@@ -44,6 +47,7 @@ async function mount(
   path: string,
   page: (pages: Pages) => Element,
   storage = new Map<string, string>(),
+  confirmation?: () => { readonly revision: string | null } | null,
 ): Promise<Harness> {
   const pages = await loadPages();
   const mounted = await mountPublicPage({
@@ -52,23 +56,28 @@ async function mount(
     localStorage: storage,
     sessionStorage: storage,
     window: { isSecureContext: true },
+    ...(confirmation === undefined ? {} : { confirmation }),
     render: () => page(pages),
   });
   return { ...mounted, storage };
 }
 
-function purchasePage(storage?: Map<string, string>) {
+function purchasePage(
+  storage?: Map<string, string>,
+  confirmation?: () => { readonly revision: string | null } | null,
+) {
   return mount(
     `/consignment/listings/${LISTING_A}/purchase`,
     ({ PurchaseConfirm }) =>
       createComponent(PurchaseConfirm, { params: { listing_id: LISTING_A }, query: {} }),
     storage,
+    confirmation,
   );
 }
 
-function orderPage() {
-  return mount(`/consignment/orders/${CONTRACT_A}`, ({ OrderDetail }) =>
-    createComponent(OrderDetail, { params: { contract_id: CONTRACT_A }, query: {} }),
+function orderPage(contractId = CONTRACT_A) {
+  return mount(`/consignment/orders/${contractId}`, ({ OrderDetail }) =>
+    createComponent(OrderDetail, { params: { contract_id: contractId }, query: {} }),
   );
 }
 
@@ -268,6 +277,15 @@ test("非本人订单（404 listing_not_found）只显示未找到，不显示�
   expect(page.text().includes("Asking price")).toBe(false);
 });
 
+test("地址中的订单 ID 不是规范 UUID 时按未找到处理，不发起订单读取", async () => {
+  const transport = fakeFetch(() => response(buyerOrder()));
+  const page = await orderPage("not-an-order");
+  await settle();
+  expect(page.text()).toContain("This order does not exist.");
+  expect(page.button("Retry")).toBeNull();
+  expect(transport.requests.filter(({ url }) => url.pathname.startsWith(ORDERS_PATH))).toEqual([]);
+});
+
 test("挂单不可购买时只说明原因，不渲染置灰的购买按钮，页面有标题与返回链接", async () => {
   const listing = detail(LISTING_A, false);
   fakeFetch(({ url }) => (url.pathname === STATUS_PATH ? purchasableStatus() : response(listing)));
@@ -278,4 +296,58 @@ test("挂单不可购买时只说明原因，不渲染置灰的购买按钮，�
   // 页面有标题与返回挂单详情的链接。
   expect(page.text()).toContain("Confirm purchase");
   expect(page.text()).toContain("Listing details");
+});
+
+function pendingStorage(listingId: string) {
+  const record = {
+    command_id: COMMAND_A,
+    expected_user_id: ALICE.user_id,
+    listing_id: listingId,
+    expected_version: 5,
+    expected_price: 101,
+  };
+  return new Map([[`hv.consignment.purchase.pending.${ALICE.user_id}`, JSON.stringify(record)]]);
+}
+
+test("另一挂单的未决购买给出它的详情页链接，而不是购买页", async () => {
+  fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return purchasableStatus();
+    if (url.pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
+    return response(detail(LISTING_A, true));
+  });
+  const page = await purchasePage(pendingStorage(LISTING_B));
+  await settle();
+  expect(
+    page.find(
+      (node) => node.tag === "a" && node.attributes.href === `/consignment/listings/${LISTING_B}`,
+    ),
+  ).not.toBeNull();
+});
+
+test("重放前的回执查询返回时已失去授权，不发送购买写入", async () => {
+  const confirmation = createCell<{ readonly revision: string | null } | null>({ revision: null });
+  const lookup = Promise.withResolvers<Response>();
+  let lookups = 0;
+  let writes = 0;
+  fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return purchasableStatus();
+    if (url.pathname.startsWith(RECEIPTS)) {
+      lookups += 1;
+      return lookups === 1 ? failure(404, "command_not_found") : lookup.promise;
+    }
+    if (url.pathname === PURCHASE) {
+      writes += 1;
+      return receipt(COMMAND_A, 101, "main");
+    }
+    return response(detail(LISTING_A, true));
+  });
+  const page = await purchasePage(pendingStorage(LISTING_A), () => confirmation());
+  await settle();
+  controlEvent(page.button("Retry the same purchase"), "onClick");
+  await settle();
+  expect(lookups).toBe(2);
+  confirmation.set(null);
+  lookup.resolve(failure(404, "command_not_found"));
+  await settle();
+  expect(writes).toBe(0);
 });

@@ -5,7 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show, useContext } from "solid-js";
+import { createEffect, Show, untrack, useContext } from "solid-js";
 
 import { BidFormActions, createSettledFocus, FormError } from "./form";
 import {
@@ -104,6 +104,15 @@ function bidForm(input: () => BidFormInput): JSX.Element {
   const amountId = () => `public-bid-amount-${input().lotId}`;
   const identity = useContext(PublicCommandIdentityContext);
   const amount = createCell(defaultBidUnits(input().nextBid));
+  // 最低价随行情更新：金额仍是上一份默认值时重同步，玩家已改写的输入保持原样。
+  let lastDefault = untrack(() => defaultBidUnits(input().nextBid));
+  createEffect(
+    () => defaultBidUnits(input().nextBid),
+    (next) => {
+      if (amount.peek() === lastDefault) amount.set(next);
+      lastDefault = next;
+    },
+  );
   const validation = createCell<string | null>(null);
   const command = () => input().command;
   const confirming = () => command().confirmation() !== null;
@@ -266,6 +275,7 @@ function bidForm(input: () => BidFormInput): JSX.Element {
         disabled={submitDisabled()}
         describedBy={bidSubmitDescriptionIds(confirming(), showBlockedReason())}
         onClose={() => input().onClose()}
+        onBack={amountFocus.focus}
       />
     </form>
   );

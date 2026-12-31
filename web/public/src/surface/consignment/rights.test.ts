@@ -350,3 +350,82 @@ test("损坏存储与切换另一权利均不得覆盖已占用的未决续办�
   expect(posts(transport2.requests, "/current/claim")).toHaveLength(0);
   expect(page2.storage.get(CLAIM_KEY)).toBe(pendingForRightA);
 });
+
+test("回执与冻结记录对不上时给出可见错误并保留记录", async () => {
+  const rightId = (fixture("claim-receipt").data as { right_id: string }).right_id;
+  fakeFetch((request) => {
+    const path = request.url.pathname.slice(RIGHTS.length);
+    if (path === "/challenges") return accepted(fixture("challenge-accepted").data);
+    if (path === "/verify") return response(fixture("verified").data);
+    if (path === "/current") return response(fixture("view").data);
+    if (path === "/current/claim") return failure(503, "outcome_unknown");
+    return response({
+      command_id: "00000000-0000-4000-8000-0000000000ff",
+      right_id: rightId,
+      disposition: "claim_accepted",
+    });
+  });
+  const page = await openPage();
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  const saved = page.storage.get(CLAIM_KEY);
+  controlEvent(page.button("Retry"), "onClick");
+  await settle();
+  expect(page.text()).toContain("The service returned an invalid response.");
+  expect(page.storage.get(CLAIM_KEY)).toBe(saved);
+});
+
+test("被拒后本地记录清除失败时保留记录并提示存储不可用", async () => {
+  let storage: Map<string, string> | undefined;
+  server(() => {
+    if (storage !== undefined) {
+      storage.set = () => {
+        throw new Error("quota");
+      };
+    }
+    return failure(409, "stale_version");
+  });
+  const page = await openPage();
+  storage = page.storage;
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  expect(page.text()).toContain("The service is temporarily unavailable.");
+  expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
+});
+
+test("核验成功但当前权利读取失败时可直接重读，不停在验码表单", async () => {
+  let reads = 0;
+  const transport = fakeFetch((request) => {
+    const path = request.url.pathname.slice(RIGHTS.length);
+    if (path === "/challenges") return accepted(fixture("challenge-accepted").data);
+    if (path === "/verify") return response(fixture("verified").data);
+    reads += 1;
+    return reads === 1 ? failure(503, "rights_unavailable") : response(fixture("view").data);
+  });
+  const page = await openPage();
+  await verified(page);
+  expect(page.form("Verify")).toBeNull();
+  controlEvent(page.button("Retry"), "onClick");
+  await settle();
+  expect(page.button("Claim payment")).not.toBeNull();
+  expect(posts(transport.requests, "/verify")).toHaveLength(1);
+});
+
+test("续办受理后重读当前权利并保留受理提示", async () => {
+  const transport = server((request) =>
+    accepted({
+      command_id: body(request).command_id,
+      right_id: (fixture("claim-receipt").data as { right_id: string }).right_id,
+      disposition: "claim_accepted",
+    }),
+  );
+  const page = await openPage();
+  await verified(page);
+  controlEvent(page.button("Claim payment"), "onClick");
+  await settle();
+  const reads = transport.requests.filter(({ url }) => url.pathname === `${RIGHTS}/current`);
+  expect(reads).toHaveLength(2);
+  expect(page.text()).toContain("Your request was accepted.");
+});

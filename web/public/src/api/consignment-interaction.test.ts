@@ -46,6 +46,14 @@ test("normalizeSafeNote 允许换行并拦截超长、控制符与装备凭据�
   expect(normalizeSafeNote("secret key=abc")).toEqual({ ok: false });
   expect(normalizeSafeNote(`C1-${"a".repeat(43)}`)).toEqual({ ok: false });
 
+  expect(normalizeSafeNote("详见 https://example.invalid 说明")).toEqual({
+    ok: true,
+    value: "详见 https://example.invalid 说明",
+  });
+  expect(normalizeSafeNote(`c1-${"a".repeat(20)}`)).toEqual({ ok: false });
+  const shortCode = `C1-${"a".repeat(19)}`;
+  expect(normalizeSafeNote(shortCode)).toEqual({ ok: true, value: shortCode });
+
   expect(normalizeCommentGuestName("   ")).toEqual({ ok: true, value: null });
   expect(normalizeCommentGuestName(" Guest_01 ")).toEqual({ ok: true, value: "Guest_01" });
   expect(normalizeCommentGuestName("Guest\nOne")).toEqual({ ok: false });

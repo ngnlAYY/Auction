@@ -110,6 +110,10 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
     expect(read).toHaveBeenCalledTimes(1);
     initial.resolve(ok(projection(CREDENTIAL)));
     await settle();
+    // 未选排序列时方向键没有可保存的状态，必须禁用。
+    expect(onlyElement(document, ".admin-mobile-sort__direction").hasAttribute("disabled")).toBe(
+      true,
+    );
     await clickButton(document, "停用");
     expect(mutation).toHaveBeenCalledTimes(1);
     expect(writes.map(({ method, url }) => [method, url])).toEqual([
@@ -182,6 +186,22 @@ test("credential_actions_wait_for_the_new_version_while_the_old_row_stays_visibl
     if (prepared === undefined) throw new Error("缺少启用命令");
     expect(mustSucceed(prepared).previous.state_version).toBe(2);
   });
+});
+
+test("credential_check_failure_is_dropped_when_the_version_changes", async () => {
+  const credentials = await import("../../api/credentials");
+  const check = spyOnAfterTest(credentials, "checkAdminCredential");
+  check.mockImplementation(async () => err("storage_unavailable"));
+  await withCredentials(
+    { initial: CREDENTIAL, read: async () => ok(UPDATED) },
+    async (document) => {
+      await clickButton(document, "校验 Cookie");
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(document.querySelectorAll(".admin-credentials__feedback--error")).toHaveLength(1);
+      await clickButton(document, "使凭据投影失效");
+      expect(document.querySelectorAll(".admin-credentials__feedback--error")).toHaveLength(0);
+    },
+  );
 });
 
 test("a_removed_credential_row_still_delivers_the_restart_warning", async () => {

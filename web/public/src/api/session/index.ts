@@ -395,8 +395,10 @@ async function synchronizePublicCookie(
   }
   const synchronized = decodeCurrentSession(response.value);
   if (!synchronized.ok) {
-    if (response.value.status === 409) {
-      observePublicSessionFailure(409, synchronized.error, current.user_id);
+    // 401 表示 GET 之后会话已到期或被撤销：已发布的身份须立即复核，不能停在已认证状态。
+    const status = response.value.status;
+    if (status === 401 || status === 409) {
+      observePublicSessionFailure(status, synchronized.error, current.user_id);
     }
     // 409 正文损坏同样不能证明 Cookie 未变，按可能需要重新核对处理。
     if (mayHaveChangedCookie(response)) {
@@ -443,7 +445,12 @@ function mayHaveChangedCookie(response: Result<TransportResponse, TransportError
   }
   const error = response.error;
   return (
-    error.kind !== "network" || error.status === null || error.status < 400 || error.status >= 500
+    error.kind !== "network" ||
+    error.status === null ||
+    error.status < 400 ||
+    error.status >= 500 ||
+    // 409 正文读取失败同样无法证明冲突类别。
+    error.status === 409
   );
 }
 

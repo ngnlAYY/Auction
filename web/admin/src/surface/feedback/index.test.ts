@@ -31,9 +31,10 @@ function listReply(request: RecordedRequest): Reply {
   const status = url.searchParams.get("status");
   const body = adminFixtureBody("feedback-list");
   const data = jsonObjectAt(body, "/data");
+  data.page = Number(url.searchParams.get("page"));
   data.page_size = Number(url.searchParams.get("page_size"));
   if (status === "open") {
-    data.entries = [jsonObjectAt(body, "/data/entries/0")];
+    data.entries = data.page === 1 ? [jsonObjectAt(body, "/data/entries/0")] : [];
     data.total = 1;
   }
   return { body: JSON.stringify(body) };
@@ -98,6 +99,17 @@ test("feedback_list_offers_actions_only_for_open_entries_and_renders_plain_text"
     expect(tree.textContent).toContain("0.1.15 已修复");
     expect(tree.textContent).toContain("FixtureUser");
     expect(tree.textContent).toContain("未经核实");
+  });
+});
+
+test("feedback_page_beyond_the_result_moves_to_the_last_page", async () => {
+  await withFeedbackPage("/feedback?page=3", async ({ tree, reads }) => {
+    await settle(64);
+    expect(reads).toEqual([
+      "/api/v1/admin/feedback?status=open&page=3&page_size=10",
+      "/api/v1/admin/feedback?status=open&page=1&page_size=10",
+    ]);
+    expect(buttonsNamed(tree, "标记已处理")).toHaveLength(1);
   });
 });
 

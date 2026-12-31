@@ -172,6 +172,10 @@ test.each(["create", "lower"] as const)(
     const form = page.need((element) => element.tag === "form", proxyForm);
     const first = await confirm(page, form);
     expect(first.body).toContain('"maximum_amount":2000');
+    // 在途的代理命令以代理标题展示。
+    expect(renderedText(page.need((element) => element.attributes.role === "dialog"))).toContain(
+      t("proxy-dialog-title", { code: "Clo01" }),
+    );
     if (kind === "create") {
       expect(first.path).toBe(`/api/v1/lots/${LOT_ID}/proxy-authorizations`);
       expect(first.body).toContain('"mode":"slow"');
@@ -498,4 +502,20 @@ test("A 的迟到 409 只复核 Cookie，B 已确认的宿主继续持有原命�
   await waitFor(() => button(page, "data-retry", notice(page)).attributes.disabled === true);
   expect(renderedText(notice(page))).toContain("Legendary Cotton Robe");
   expect(page.location.searchParams.get("auction")).not.toBe(AUCTION_ID);
+});
+
+test("切换页签时不把直接出价的失败回执带到代理表单", async () => {
+  const page = await mountCompetition();
+  await openBid(page);
+  const first = await confirm(page, bidForm(page));
+  first.respond(reject("bid_below_minimum", 409));
+  const failure = () => page.find((element) => hasClass(element, "ui-field-message--error"));
+  await waitFor(() => failure() !== null);
+  dispatch(
+    page.need(
+      (element) => element.tag === "button" && renderedText(element) === t("bid-tab-proxy"),
+    ),
+    "Click",
+  );
+  expect(failure()).toBeNull();
 });

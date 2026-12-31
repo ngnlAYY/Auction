@@ -20,6 +20,7 @@ const load = solidRenderer({
     "index.tsx",
     "../fulfillment/index.tsx",
     "world-filter.tsx",
+    "../../board/world.tsx",
     "../lot-filter.tsx",
     "../round-select.tsx",
     "../../../../../shared/src/ui/components/async-state.tsx",

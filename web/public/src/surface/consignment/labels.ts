@@ -238,7 +238,6 @@ export function lossReceiptHref(positionId: string): string {
 const RELIST_ERROR_KEYS: Readonly<Record<string, string>> = {
   action_not_allowed: "consignment-relist-not-allowed",
   operations_hold: "consignment-relist-hold",
-  equipment_committed: "consignment-relist-custody",
   custody_unproven: "consignment-relist-custody",
   season_closed: "consignment-deposit-season-closed",
 };

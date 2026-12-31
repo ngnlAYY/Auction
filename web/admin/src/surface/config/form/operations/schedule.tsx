@@ -157,6 +157,7 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
     }
     return timeIssueMessage(issue);
   });
+  const displayed = createValueMemo(() => paddedClock(value()));
   const errorId = `${fieldId(props.path)}-error`;
   return (
     <label class="ui-field admin-runtime-field">
@@ -167,7 +168,7 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
         type="time"
         step="60"
         disabled={readers.disabled()}
-        value={value()}
+        value={displayed()}
         name={props.path}
         autocomplete="off"
         data-runtime-time={props.path}
@@ -189,4 +190,17 @@ function TimeField(props: { readonly path: string; readonly label: string }): JS
       </Show>
     </label>
   );
+}
+
+/**
+ * 服务端接受 `9:05` 一类未补零的钟点，而 `type="time"` 控件会把它清成空白。
+ * 只补零用于展示，草稿与提交值保持原文。
+ */
+function paddedClock(value: string): string {
+  const match = /^([0-9]{1,2}):([0-9]{1,2})$/u.exec(value);
+  if (match === null) {
+    return value;
+  }
+  const [, hour = "", minute = ""] = match;
+  return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
 }

@@ -29,7 +29,7 @@ export const AdminReadinessContext = createContext<AdminReadinessResource>();
 export function AdminShell() {
   restoreInitialAdminLocation();
   // 与 Public 外壳一致：弹窗打开期间锁定背景滚动。
-  useDialogFocusTrap(true);
+  useDialogFocusTrap(true, "admin-content");
   const router = useRouter();
   // layout 在登录与认证路由间不会重挂载，登录成功后的地址变化必须更新当前渲染分支。
   const currentRoute = createValueMemo(() => router.current());

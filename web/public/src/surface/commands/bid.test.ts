@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { cleanupAfterTest, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
-import { children, createRoot, Show, untrack } from "solid-js";
+import { children, createEffect, createRoot, flush, Show, untrack } from "solid-js";
 
 import { PublicRefreshGenerationContext } from "../board/refresh";
 import { BID_UNITS_PATTERN, BidForm, type BidFormInput, parseBidUnits } from "./bid";
@@ -108,7 +108,12 @@ function renderForm(input: BidFormInput): CapturedElement[] {
       });
     },
   });
-  children(() => fixture)();
+  // 由一个 effect 持续读取：无人订阅的 memo 会连同其中的 effect 一起被回收，后续更新就看不到了。
+  createEffect(
+    children(() => fixture),
+    () => {},
+  );
+  flush();
   restoreJsx();
   return elements;
 }
@@ -222,5 +227,33 @@ test("金额输入框的 ref 回调只保存元素，不在回调内创建响应
     ).not.toThrow();
     // 聚焦由组件体内的 onSettled 执行，ref 回调本身不得触发。
     expect(focused).toEqual([]);
+  });
+});
+
+test("最低价上涨后未改写的默认金额跟随新最低价", () => {
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    const command = useConfirmCommand<PendingBidCommand>();
+    const nextBid = createCell(126_000);
+    const elements = renderForm({
+      lotId: "lot-1",
+      get nextBid() {
+        return nextBid();
+      },
+      lotStatus: "live",
+      canBid: true,
+      canSubmit: true,
+      blocked: false,
+      blockedReason: "",
+      command,
+      onSubmit: () => {},
+      onClose: () => {},
+    });
+    nextBid.set(200_000);
+    flush();
+    const submit = elements.find((node) => node.tag === "form")?.attributes.onSubmit;
+    if (typeof submit !== "function") throw new Error("表单未绑定提交事件");
+    submit({ preventDefault() {} });
+    expect(command.confirmation.peek()?.amount).toBe(200_000);
   });
 });

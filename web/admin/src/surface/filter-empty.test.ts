@@ -92,6 +92,12 @@ test("mail_filtered_empty_offers_clear_and_unfiltered_does_not", async () => {
   await mountEmpty("./mail/page.tsx", "/mail", listEmpty("intakes"), (page) => {
     expect(textParts(page.document.roots)).toContain("暂无结果。");
     expect(clearButtons(page)).toHaveLength(0);
+    // 窄屏隐藏表头后，排序只剩这个控件。
+    expect(
+      page.document
+        .querySelectorAll("div")
+        .filter((node) => node.getAttribute("class") === "admin-mobile-sort"),
+    ).toHaveLength(1);
     return Promise.resolve();
   });
 });

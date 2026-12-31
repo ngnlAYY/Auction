@@ -350,6 +350,11 @@ test("rejects_preview_for_other_delivery_or_eligible_with_blockers", () => {
   const blockers = ["sender_player_name_mismatch"];
   expect(decodeSent(preview(DELIVERY_ID, false, blockers)).ok).toBe(true);
   expect(decodeSent(preview(DELIVERY_ID, true, blockers)).ok).toBe(false);
+  // 从未进入发送尝试的投递：fence 0 只能是带阻断项的预览。
+  const unfenced = { ...preview(DELIVERY_ID, false, blockers), expected_fencing_version: 0 };
+  expect(decodeSent(unfenced).ok).toBe(true);
+  const eligible = { ...preview(DELIVERY_ID, true, []), expected_fencing_version: 0 };
+  expect(decodeSent(eligible).ok).toBe(false);
 });
 
 test("confirmation_must_echo_command_and_delivery", () => {

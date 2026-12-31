@@ -14,6 +14,7 @@ import { required } from "../solid-dom-fixture";
 import {
   clickButton,
   configPage,
+  deferredReply,
   getProvidedHost,
   maybeButton,
   networkFailure,
@@ -332,6 +333,30 @@ test("模板重试发送冻结的修订直到账本核对冲突后才允许重�
   expect(state.accepted.peek()).toBe(KEY);
   expect(state.drafts.peek().has(KEY)).toBe(false);
   expect(state.pending.contains(ENTITY)).toBe(false);
+});
+
+test("改回原文的卡片保持展开，列表重读期间正文只读", async () => {
+  const reread = deferredReply();
+  const page = configPage((request, _init, index) => {
+    expect(request.method).toBe("GET");
+    return index === 0 ? list(5) : reread.wait();
+  });
+  page.mount(() => fixture.createComponent(fixture.mailTemplates.MailTemplateCard, {}));
+  await settle();
+  const card = required(page.root.querySelector("details"), "模板卡片");
+  const field = required(card.querySelector("textarea"), "模板正文");
+  field.input("修改中的正文");
+  await settle();
+  field.input("服务器正文 5");
+  await settle();
+  expect(card.hasAttribute("open")).toBe(true);
+  expect(field.hasAttribute("readonly")).toBe(false);
+  clickButton(page.root, "刷新");
+  await settle();
+  expect(field.hasAttribute("readonly")).toBe(true);
+  reread.respond(list(5));
+  await settle();
+  expect(field.hasAttribute("readonly")).toBe(false);
 });
 
 test("保存回执在随后的列表读取失败后仍然保留", async () => {

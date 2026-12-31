@@ -51,6 +51,14 @@ export function AuditFilters(props: {
     });
   });
 
+  // 开合状态独立保存：只在需要时自动展开，清空字段不能把正在编辑的面板收起。
+  const advancedOpen = createCell(untrack(advancedActive));
+  createEffect(advancedActive, (active) => {
+    if (active) {
+      advancedOpen.set(true);
+    }
+  });
+
   return (
     <form
       class="ui-panel admin-audit-filter"
@@ -65,6 +73,9 @@ export function AuditFilters(props: {
           return;
         }
         submitted.set(true);
+        if (AUDIT_ADVANCED_FIELDS.some((field) => field === next.error)) {
+          advancedOpen.set(true);
+        }
         focusField(auditFieldNames(next.error)[1]);
       }}
     >
@@ -76,7 +87,8 @@ export function AuditFilters(props: {
       </div>
       <details
         class="ui-disclosure ui-disclosure--link admin-filter-advanced"
-        open={advancedActive()}
+        open={advancedOpen()}
+        onToggle={(event) => advancedOpen.set(event.currentTarget.open)}
       >
         <summary class="ui-disclosure__summary">{t("admin-audit-advanced-filters")}</summary>
         <div class="admin-filter-advanced__grid">

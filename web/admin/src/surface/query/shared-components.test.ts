@@ -76,6 +76,7 @@ test("开发模式下列宽、页码和页长更新，纠偏只用现时回调�
   const total = createCell(100);
   const attempts: [string, number][] = [];
   const appliedSizes: number[] = [];
+  const jumped: number[] = [];
   const correct = createCell<(target: number) => boolean>((target) => {
     attempts.push(["旧", target]);
     return false;
@@ -111,7 +112,10 @@ test("开发模式下列宽、页码和页长更新，纠偏只用现时回调�
       allowCustomPageSize: true,
       maxPageSize: 100,
       pageSizeInvalidLabel: "无效页长",
-      onPageChange: (target) => page.set(target),
+      onPageChange: (target) => {
+        jumped.push(target);
+        page.set(target);
+      },
       onPageSizeChange: (target) => {
         appliedSizes.push(target);
         size.set(target);
@@ -163,6 +167,12 @@ test("开发模式下列宽、页码和页长更新，纠偏只用现时回调�
         ["新", 1],
       ]);
       expect(jump.value).toBe("1");
+
+      // 跳到当前页不写地址。
+      const jumpForm = document.querySelector(".ui-pager__jump");
+      if (jumpForm === null) throw new Error("缺少跳页表单");
+      await submit(jumpForm);
+      expect(jumped).toEqual([]);
 
       await input(custom, "101");
       await submit(form);

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { envelope } from "@auction/web-shared/testing/envelope-fixture";
-import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
+import { jsonObjectAt, setAt, valueAt } from "../../api/api-request-fixture";
 import { adminFixtureText } from "../../api/contract-text-fixture";
 import { parseFixture } from "../../api/delivery/delivery-fixture";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture";
@@ -73,6 +73,41 @@ test("queue_rereads_on_stale_or_renamed_and_retains_an_earlier_unknown_retry", a
   }
 });
 
+test("id_column_sorts_by_the_displayed_number_instead_of_the_delivery_uuid", async () => {
+  const { page } = await DELIVERY_RENDER.queue();
+  const list = parseFixture(adminFixtureText("deliveries"));
+  // 首行的 UUID 较大而编号较小：按 UUID 或按文本比较都会得到相反顺序。
+  setAt(list, "/data/deliveries/0/origin_id", "mail-9");
+  setAt(list, "/data/deliveries/1/origin_id", "mail-10");
+  const nine = `/deliveries/${valueAt(list, "/data/deliveries/0/id")}`;
+  const ten = `/deliveries/${valueAt(list, "/data/deliveries/1/id")}`;
+  expect(nine > ten).toBe(true);
+  for (const [query, expected] of [
+    ["sort=id", [nine, ten]],
+    ["sort=id&dir=desc", [ten, nine]],
+  ] as const) {
+    await withHttp(
+      (request) => {
+        if (request.path !== LIST) throw new Error(`未预期的请求 ${request.path}`);
+        return jsonReply(list);
+      },
+      () =>
+        withDeliveryDom(
+          `https://auction.test/deliveries?page_size=50&${query}`,
+          async (dom, mount) => {
+            mount(page);
+            await settle();
+            const links = dom.root
+              .querySelectorAll("a")
+              .map((link) => link.getAttribute("href"))
+              .filter((href) => href?.startsWith("/deliveries/") === true);
+            expect(links).toEqual([...expected]);
+          },
+        ),
+    );
+  }
+});
+
 test("manual_reconcile_sends_nothing_until_fields_are_complete_and_replays_the_frozen_body", async () => {
   // 不变量：人工对账只在字段齐全时发出；发出的正文冻结当前 fence 与去空白后的外部引用，
   // 结果未知只能用同一 command_id 原样重放。
@@ -113,6 +148,11 @@ test("manual_reconcile_sends_nothing_until_fields_are_complete_and_replays_the_f
         dom.byId("delivery-reconcile-action").change("failed");
         form.submit();
         dom.byId("delivery-reconcile-action").change("succeeded");
+        // 全空白须被浏览器的原生校验拦下并提示，否则点击提交没有任何反应。
+        const pattern = dom.byId("delivery-external-reference").getAttribute("pattern");
+        const nativePattern = new RegExp(`^(?:${pattern})$`, "v");
+        expect(nativePattern.test("   ")).toBe(false);
+        expect(nativePattern.test("  MM-42  ")).toBe(true);
         dom.byId("delivery-external-reference").input("   ");
         form.submit();
         await settle();

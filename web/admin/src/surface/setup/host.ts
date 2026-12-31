@@ -138,19 +138,6 @@ function containsWhitespace(value: string): boolean {
   return false;
 }
 
-/** 判断字符串是否非空且全部为 ASCII 数字；空串返回 `false`。 */
-export function isAsciiDigits(value: string): boolean {
-  if (value.length === 0) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    if (!isAsciiDigitCode(value.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /** 判断一个 UTF-16 码元是否为 ASCII 数字 `0`–`9`。 */
 export function isAsciiDigitCode(code: number): boolean {
   return code >= 0x30 && code <= 0x39;

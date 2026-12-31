@@ -168,6 +168,8 @@ export function errorKey(code: string): string {
       return "setup-error-locked";
     case "setup_busy":
       return "setup-error-busy";
+    case "rate_limited":
+      return "setup-error-rate-limited";
     case "setup_auth":
       return "setup-error-token";
     case "setup_io":

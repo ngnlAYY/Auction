@@ -31,6 +31,7 @@ function matches(element: DomElement, selector: string): boolean {
         selector.startsWith("a[href],button") &&
         (element.tag === "button" ||
           element.tag === "input" ||
+          (element.tag === "summary" && selector.split(",").includes("summary")) ||
           element.getAttribute("href") !== null)
       );
   }

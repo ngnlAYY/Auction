@@ -5,11 +5,20 @@ import type { PublicSetLotWatchRequest } from "@auction/contracts/dto/public/wat
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { ResourceState } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
-import { cleanupAfterTest, overrideContext } from "@auction/web-shared/testing/cleanup-fixture";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 
 import type { CommandError } from "../../api/commands";
 import { PUBLIC_SESSION_CHANGE_STORAGE_KEY } from "../../api/session";
+import {
+  publishPublicSessionIdentity,
+  registerPublicSessionCheckTrigger,
+} from "../../api/session/revision";
+import { setLotWatch } from "../../api/watches";
 import {
   PublicCommandOwnerContext,
   type PublicSessionResource,
@@ -161,4 +170,45 @@ test("标记按钮在同账号复核期间禁用，确认后恢复", () => {
   session.set(authenticated);
   identity.set(null);
   expect(disabled()).toBe(true);
+});
+
+const WATCH_LOT = "00000000-0000-4000-8000-0000000000b1";
+const WATCH_PAYLOAD: PublicSetLotWatchRequest = {
+  command_id: "00000000-0000-4000-8000-0000000000b2",
+  watched: true,
+  channel: "mm",
+  expected_version: 0,
+};
+
+test("标记写入期间同账号身份证据更新：迟到失败不发布会话失效，迟到成功按结果未定返回", async () => {
+  const reasons: string[] = [];
+  cleanupAfterTest(registerPublicSessionCheckTrigger((reason) => reasons.push(reason)));
+  let response = () => reject("session_changed", 409);
+  stubGlobal(
+    "fetch",
+    Object.assign(
+      async () => {
+        publishPublicSessionIdentity({ kind: "session", session: ALICE });
+        return response();
+      },
+      { preconnect: () => {} },
+    ),
+  );
+  const write = () =>
+    setLotWatch(
+      ALICE.user_id,
+      ALICE.user_id,
+      WATCH_LOT,
+      WATCH_PAYLOAD,
+      new AbortController().signal,
+    );
+  expect(await write()).toEqual(err({ code: "session_changed", status: 409 }));
+  expect(reasons).toEqual([]);
+  response = () =>
+    success({
+      user_id: ALICE.user_id,
+      auction_id: ALICE.user_id,
+      watch: { lot_id: WATCH_LOT, watched: true, channel: "mm", version: 1 },
+    });
+  expect(await write()).toEqual(err({ code: "session_changed", status: 0 }));
 });

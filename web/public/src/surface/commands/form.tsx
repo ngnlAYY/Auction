@@ -2,7 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import type { JSX } from "@solidjs/web";
-import { onSettled, Show } from "solid-js";
+import { flush, onSettled, Show } from "solid-js";
 
 import { AmountHint } from "./pending";
 
@@ -94,6 +94,8 @@ export function BidFormActions(props: {
   readonly disabled: boolean;
   readonly describedBy: string | undefined;
   readonly onClose: () => void;
+  /** 退回编辑视图后把焦点交回金额框。 */
+  readonly onBack: () => void;
 }): JSX.Element {
   return (
     <div class="ui-dialog__actions">
@@ -103,6 +105,9 @@ export function BidFormActions(props: {
         onClick={() => {
           if (props.command.confirmation() !== null) {
             props.command.cancelConfirmation();
+            // 重新挂载的输入框不会应用 autofocus；焦点若留在本按钮，再按一次回车就成了关闭弹窗。
+            flush();
+            props.onBack();
           } else {
             props.onClose();
           }

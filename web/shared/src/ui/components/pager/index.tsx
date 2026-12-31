@@ -270,7 +270,8 @@ export function Pager(props: PagerProps): JSX.Element {
         onSubmit={(event) => {
           event.preventDefault();
           const target = jumpTarget();
-          if (target !== null) {
+          // 与页码按钮一致：目标就是当前页时不写地址，避免压入重复的历史记录。
+          if (target !== null && target !== appliedPage()) {
             changePage(target);
           }
         }}

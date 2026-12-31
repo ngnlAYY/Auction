@@ -71,3 +71,23 @@ test("只有正在横向滚动的 Markdown 表格容器可聚焦并拥有名称"
   flush();
   expect(attributes.size).toBe(0);
 });
+
+test("行内代码开头的行与表格后的块起始行不被代码块或表格吞掉", () => {
+  expect(parseBlocks("```foo```\n\n## 标题").map((block) => block.kind)).toEqual([
+    "paragraph",
+    "heading",
+  ]);
+  expect(
+    parseBlocks("| a | b |\n| - | :-: |\n| 1 | 2 |\n- 项目 | 说明").map((block) => block.kind),
+  ).toEqual(["table", "unordered_list"]);
+  expect(parseBlocks("a | b\n::: | :::")[0]?.kind).toBe("paragraph");
+});
+
+test.each(["***x", "a ~~~x", "[a](x [b](https://ok", "snake_case_name"])(
+  "没有有效闭合符的 %s 按纯文本保留",
+  (source) => {
+    expect(parseBlocks(source)).toEqual([
+      { kind: "paragraph", nodes: [{ kind: "text", value: source }] },
+    ]);
+  },
+);

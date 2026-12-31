@@ -1,6 +1,16 @@
 // 目录呈现的入口链接与分类键归一化。
 
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
+import {
+  cleanupAfterTest,
+  overrideContext,
+  stubGlobal,
+} from "@auction/web-shared/testing/cleanup-fixture";
+import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
+import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
+import { createEffect, createRoot, flush } from "solid-js";
 
 const {
   auctionStatusTone,
@@ -8,6 +18,7 @@ const {
   historicalBidLogHref,
   historicalFulfillmentHref,
   lotStatusTone,
+  useCountdownDisplay,
 } = await import("./presentation");
 
 test("historical_entries_preserve_the_current_world_scope：行内入口继承当前世界范围", () => {
@@ -56,4 +67,43 @@ test("拍品与场次状态映射到共享徽章语气：进行中为 ok，未�
   expect(auctionStatusTone("live")).toBe("ok");
   expect(auctionStatusTone("final")).toBe("ok");
   expect(auctionStatusTone("settled")).toBe("neutral");
+});
+
+test("到点后服务端时钟回退时恢复按秒重算", () => {
+  let advance = () => {};
+  stubGlobal("window", {
+    setInterval: (callback: () => void) => {
+      advance = callback;
+      return 1;
+    },
+    clearInterval: () => {},
+  });
+  cleanupAfterTest(() => {
+    setSystemTime();
+  });
+  setSystemTime(new Date("2026-12-02T00:00:00Z"));
+  const bundle = buildBundle(
+    "en",
+    readFileSync(new URL("../../../i18n/en.ftl", import.meta.url), "utf8"),
+    "en",
+    null,
+  );
+  if (!bundle.ok) throw new Error("英文译文包未能构建");
+  createRoot((dispose) => {
+    cleanupAfterTest(dispose);
+    overrideContext(SecondTickerContext, useSecondTicker());
+    overrideContext(LocaleSessionContext, createLocaleSession(bundle.value, "en"));
+    const display = useCountdownDisplay(() => "2026-12-01T00:00:00Z");
+    createEffect(display, () => {});
+    flush();
+    expect(display().expired).toBe(true);
+    setSystemTime(new Date("2026-11-30T00:00:00Z"));
+    advance();
+    flush();
+    expect(display().expired).toBe(false);
+    setSystemTime(new Date("2026-12-02T00:00:00Z"));
+    advance();
+    flush();
+    expect(display().expired).toBe(true);
+  });
 });

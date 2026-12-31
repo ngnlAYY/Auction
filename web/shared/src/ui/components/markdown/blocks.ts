@@ -1,10 +1,12 @@
 // Markdown 块级语法解析。
 
-import { rustLines, rustTrim, rustTrimStart, utf8ByteLength } from "../../../text";
+import { rustLines, rustTrim, rustTrimStart } from "../../../text";
 import { isEscapedAt, parseInline } from "./inline";
 import type { Inline, MarkdownBlock } from "./model";
 
 const MAX_USIZE = 0xffff_ffff;
+// 分隔单元格至少一个减号，两端可各带一个对齐冒号。
+const TABLE_SEPARATOR_CELL = /^:?-+:?$/u;
 
 interface FenceStart {
   readonly fence: string;
@@ -85,7 +87,8 @@ export function parseBlocks(markdown: string): MarkdownBlock[] {
             break;
           }
           const row = rustTrim(rowLine);
-          if (row.length === 0 || !row.includes("|")) {
+          // 表格在空行或另一个块起始处结束；带 `|` 的标题、列表与引用不是数据行。
+          if (row.length === 0 || !row.includes("|") || startsNonTableBlock(rowLine)) {
             break;
           }
           rows.push(splitTableRow(row).map(parseInline));
@@ -173,6 +176,19 @@ export function parseBlocks(markdown: string): MarkdownBlock[] {
   return blocks;
 }
 
+/** 单凭本行即可判定的块起始；表格要连同下一行判定，不在此列。 */
+function startsNonTableBlock(line: string): boolean {
+  const trimmed = rustTrim(line);
+  return (
+    fenceStart(line) !== null ||
+    parseHeading(trimmed) !== null ||
+    isRule(trimmed) ||
+    trimmed.startsWith(">") ||
+    unorderedItem(trimmed) !== null ||
+    orderedItem(trimmed) !== null
+  );
+}
+
 function startsBlock(lines: readonly string[], index: number): boolean {
   const line = lines[index];
   if (line === undefined) {
@@ -181,12 +197,7 @@ function startsBlock(lines: readonly string[], index: number): boolean {
   const trimmed = rustTrim(line);
   const nextLine = lines[index + 1];
   return (
-    fenceStart(line) !== null ||
-    parseHeading(trimmed) !== null ||
-    isRule(trimmed) ||
-    trimmed.startsWith(">") ||
-    unorderedItem(trimmed) !== null ||
-    orderedItem(trimmed) !== null ||
+    startsNonTableBlock(line) ||
     (trimmed.includes("|") &&
       nextLine !== undefined &&
       isTableSeparator(rustTrim(nextLine), splitTableRow(trimmed).length))
@@ -212,7 +223,12 @@ function fenceStart(value: string): FenceStart | null {
   if (length < 3) {
     return null;
   }
-  const language = rustTrim(value.slice(start + length));
+  const info = value.slice(start + length);
+  // 反引号围栏的说明串不含反引号；否则本行是带行内代码的正文，不能把后续内容吞进代码块。
+  if (marker === "`" && info.includes("`")) {
+    return null;
+  }
+  const language = rustTrim(info);
   return {
     fence: value.slice(start, start + length),
     language: language.length === 0 ? null : language,
@@ -281,16 +297,7 @@ function isTableSeparator(value: string, columns: number): boolean {
   if (cells.length !== columns) {
     return false;
   }
-  for (const cell of cells) {
-    if (!(utf8ByteLength(cell) >= 3 && [...cell].every(isTableSeparatorCharacter))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isTableSeparatorCharacter(character: string): boolean {
-  return character === "-" || character === ":";
+  return cells.every((cell) => TABLE_SEPARATOR_CELL.test(cell));
 }
 
 /** 只按未转义的 `|` 切分：`\|` 属于单元格正文，与行内解析器的转义一致。 */

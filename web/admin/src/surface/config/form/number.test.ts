@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createRoot, flush } from "solid-js";
+import { createRoot, flush, Show } from "solid-js";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { installTestDocument, required } from "../../solid-dom-fixture";
 import { loadConfigFixture } from "../config-render-fixture";
@@ -132,4 +132,59 @@ test("pending_number_announcement_uses_the_language_at_delivery", () => {
     expect(live()).toBe("0 から 20 までの整数を入力してください。");
     expect(live()).not.toContain("请输入");
   });
+});
+
+test("removing_a_number_field_cancels_its_pending_announcement", () => {
+  const scope = cleanupScope();
+  jest.useFakeTimers();
+  scope.defer(() => jest.useRealTimers());
+  const document = installTestDocument();
+  scope.defer(document.restore);
+  const shown = createCell(true);
+  const value = createCell("0");
+  const issues = createCell<readonly FieldIssue[]>([]);
+  createRoot((stop) => {
+    scope.defer(stop);
+    const announcer = useFieldAnnouncer();
+    const root = fixture.createRootElement();
+    fixture.insert(root, () =>
+      provide(FormIssuesContext, issues, () =>
+        provide(FieldAnnouncerContext, announcer, () => [
+          fixture.createComponent(Show<boolean>, {
+            get when() {
+              return shown();
+            },
+            get children() {
+              return fixture.createComponent(NumberInput, {
+                path: "removed",
+                label: "数字",
+                minimum: "0",
+                maximum: "10",
+                original: "0",
+                get value() {
+                  return value();
+                },
+                disabled: false,
+                onInput: value.set,
+              });
+            },
+          }),
+          fixture.createComponent(FieldLiveRegion, { announcer }),
+        ]),
+      ),
+    );
+    document.add(root);
+  });
+  flush();
+  const field = required(document.querySelectorAll("[data-runtime-number]")[0], "数字输入");
+  field.input("11");
+  flush();
+  field.blur();
+  flush();
+  expect(jest.getTimerCount()).toBe(1);
+  shown.set(false);
+  flush();
+  deliver();
+  expect(required(document.querySelectorAll("[aria-live]")[0], "播报区").textContent).toBe("");
+  scope.dispose();
 });

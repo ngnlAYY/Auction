@@ -137,3 +137,26 @@ test("超长支持书签与前进后退保留检索词且不查询，合法参�
     },
   );
 });
+
+test("参考编号不在输入阶段截断，改动输入后撤下互斥提示", async () => {
+  const page = await loadPage();
+  await withPage(
+    BASE,
+    page,
+    () => okReply({}),
+    async (view) => {
+      const user = byId(view.document, "support-user");
+      const reference = byId(view.document, "support-reference");
+      expect(reference.getAttribute("maxlength")).toBeNull();
+      await input(user, "player");
+      await input(reference, REFERENCE);
+      const form = onlyElement(view.document, "form");
+      await submit(form);
+      const alerts = () => form.querySelectorAll(".ui-field-message--error");
+      expect(alerts()).toHaveLength(1);
+      await input(user, "");
+      expect(alerts()).toHaveLength(0);
+      expect(view.requests).toHaveLength(0);
+    },
+  );
+});

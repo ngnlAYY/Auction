@@ -7,10 +7,12 @@ import { Show } from "solid-js";
 
 import type { AdminDashboardSnapshot } from "../../../api/dashboard";
 import {
+  Badge,
   Card,
   CountBadge,
   DashboardNote,
   DurationValue,
+  SemanticCard,
   sectionEmptyKind,
   sectionEmptyText,
 } from "./widgets";
@@ -23,6 +25,9 @@ export interface DeliveriesPanelProps {
 /** 投递水位面板；未知分区只显示无数据提示。 */
 export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
   const delivery = createValueMemo(() => props.snapshot.delivery.data);
+  const deliveryState = createValueMemo(() =>
+    props.snapshot.delivery.status === "degraded" ? "warn" : "ok",
+  );
   return (
     <section class="ui-panel admin-dashboard-panel" aria-labelledby="dashboard-deliveries-title">
       <h2 id="dashboard-deliveries-title">{t("dashboard-legacy-deliveries-by-status")}</h2>
@@ -37,6 +42,20 @@ export function DeliveriesPanel(props: DeliveriesPanelProps): JSX.Element {
       >
         {(current) => (
           <div class="admin-dashboard-cards">
+            {/* 降级还可能来自本面板未列出的维度（退件、队列延迟），状态以服务端裁决为准。 */}
+            <SemanticCard
+              id="dashboard-delivery-state"
+              label={t("common-status")}
+              state={deliveryState()}
+              value={
+                <Badge
+                  state={deliveryState()}
+                  value={
+                    deliveryState() === "warn" ? t("common-needs-attention") : t("common-healthy")
+                  }
+                />
+              }
+            />
             <Card
               label={t("dashboard-legacy-delivery-pending")}
               value={current().water.pending.toString()}

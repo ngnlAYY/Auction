@@ -53,13 +53,40 @@ export function pauseRefreshMillis(data: RuntimeSwitchListResponse): number | nu
   return total > UINT64_MAX ? null : Number(total);
 }
 
-/** 首次确认时冻结的绝对期限；超出 Timestamp 范围时返回 `null`，调用方不进入确认。 */
-export function pauseExpiry(hours: number): bigint | null {
-  if (!Number.isSafeInteger(hours)) {
+/** 收到快照时的本机时钟读数，只用于计算之后经过的时长，不当作当前时刻。 */
+export interface SnapshotClock {
+  readonly monotonic: number;
+  readonly wall: number;
+}
+
+export function readSnapshotClock(): SnapshotClock {
+  return { monotonic: performance.now(), wall: Date.now() };
+}
+
+/**
+ * 两次读数之间经过的毫秒数。单调时钟不受校时影响，但部分平台在系统睡眠期间停走；取两者中
+ * 较大的增量，唤醒后算出的暂停期限不会提前。
+ */
+export function elapsedSnapshotMillis(since: SnapshotClock, now: SnapshotClock): number {
+  return Math.max(0, now.monotonic - since.monotonic, now.wall - since.wall);
+}
+
+/**
+ * 首次确认时冻结的绝对期限：以读取时的数据库时刻加此后经过的时长为当前时刻，浏览器时钟偏差
+ * 不改变实际暂停时长。读取时刻无法解析或超出 Timestamp 范围时返回 `null`，调用方不进入确认。
+ */
+export function pauseExpiry(
+  hours: number,
+  databaseTime: string,
+  elapsedMillis: number,
+): bigint | null {
+  const readAt = parseTimestamp(databaseTime);
+  if (!Number.isSafeInteger(hours) || readAt === null) {
     return null;
   }
   const seconds = BigInt(hours) * 3_600n;
-  const nowSeconds = BigInt(Math.floor(Date.now() / 1_000));
+  const nowSeconds =
+    floorTimestampParts(readAt).seconds + BigInt(Math.floor(elapsedMillis / 1_000));
   const expires = nowSeconds + seconds;
   return expires < TIMESTAMP_MIN_SECONDS || expires > TIMESTAMP_MAX_SECONDS
     ? null

@@ -19,15 +19,11 @@ export function runtimeConfigFormSetInput(
     return form;
   }
   // 非空原始数组也可能回填为空文本。只有用户编辑后清空才写入空数组。
-  const origins = nestedValueFound(form.document, path);
-  const clearsOrigins =
-    path === "security.allowed_origins" &&
-    value === "" &&
-    origins.ok &&
-    Array.isArray(origins.value) &&
-    origins.value.length > 0;
+  const source = nestedValueFound(form.document, path);
+  const clearsList =
+    value === "" && source.ok && Array.isArray(source.value) && source.value.length > 0;
   const inputEdits =
-    !clearsOrigins && recordValue(form.inputs, path) === value
+    !clearsList && recordValue(form.inputs, path) === value
       ? withoutKey(form.inputEdits, path)
       : { ...form.inputEdits, [path]: value };
   return { ...form, inputEdits };

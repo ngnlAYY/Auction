@@ -150,6 +150,14 @@ function DeliveryRow(props: {
   );
 }
 
+/** 按屏幕上的短编号排序；补零让数字后缀按数值比较。 */
+function compareDisplayId(left: Delivery, right: Delivery): number {
+  return compareText(
+    deliveryDisplayId(left).padStart(20, "0"),
+    deliveryDisplayId(right).padStart(20, "0"),
+  );
+}
+
 /** 投递表的列定义；可排序列同时驱动表头、窄屏排序控件与当前页排序。 */
 function deliveryColumns(
   onOpen: (value: readonly [Delivery, DeliveryDialogKind]) => void,
@@ -157,7 +165,7 @@ function deliveryColumns(
   return [
     {
       label: () => t("delivery-id"),
-      sort: { key: "id", compare: (left, right) => compareText(left.id, right.id) },
+      sort: { key: "id", compare: compareDisplayId },
       cell: (delivery) => (
         <TruncatedText
           value={delivery().origin_id === "" ? delivery().id : delivery().origin_id}

@@ -167,7 +167,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
         {t("admin-intake-title", { world: adminWorldLabel(props.worldId) })}
       </h2>
       <p class="ui-panel__note">{t("admin-intake-description")}</p>
-      <form class="admin-auction-intake-form" onSubmit={onSubmit}>
+      <form class="admin-auction-intake-form" novalidate onSubmit={onSubmit}>
         <label class="ui-field" for="auction-intake-source">
           <span class="ui-field__label">{t("admin-intake-source")}</span>
           <select

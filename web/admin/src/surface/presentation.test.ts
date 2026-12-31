@@ -20,11 +20,14 @@ describe("管理端错误文案", () => {
       "模板正文未通过校验。请检查必需与允许的占位符。",
     );
     adminApiErrorMessage("poll_in_progress");
+    // 拍品状态冲突码带 `invalid_` 前缀，不能落入“请求无效”。
+    adminApiErrorMessage("invalid_lot_state");
     expect(translate.mock.calls.map(([id]) => id)).toEqual([
       "admin-error-request-timeout",
       "admin-error-conflict",
       "admin-error-invalid-mail-template",
       "admin-error-poll-in-progress",
+      "admin-error-conflict",
     ]);
   });
 });

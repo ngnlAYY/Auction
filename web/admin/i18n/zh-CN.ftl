@@ -125,6 +125,7 @@ setup-error-database = 无法连接 PostgreSQL；请检查地址、数据库、�
 setup-error-config = 生成的配置未通过校验，请检查设置。
 setup-error-locked = 配置已存在，首次设置不会覆盖它。
 setup-error-busy = 另一项设置请求正在处理，请稍后重试。
+setup-error-rate-limited = 请求过于频繁，请稍候约一分钟再重试。
 setup-error-token = 一次性部署码无效，请核对当前初始化进程的终端输出后重试；已填写的密码已清空。
 setup-error-io = 无法保存配置，请检查目录权限；服务尚未启动。
 setup-error-outcome-unknown = 保存结果暂无法确认，本页已锁定操作并清空部署码和密码。请先停止初始化进程，核对目标配置目录；不要刷新后直接重试，也不要删除或覆盖其中的文件。

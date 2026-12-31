@@ -12,6 +12,7 @@ import { jsonObject } from "../../api/json-fixture";
 import { installAdminTranslation } from "../admin-locale-fixture";
 import { createSetupDraft, type SetupDraft, setupDraftSet } from "./draft";
 import { ConfigurationForm } from "./form";
+import { errorKey } from "./index";
 
 /** 一次 setup 请求的可见部分；正文只在构造阶段是字符串。 */
 interface SeenRequest {
@@ -273,4 +274,8 @@ test("setup_unknown_outcome_requires_manual_verification：结果未知时要求
   expect(request.headers.get("x-setup-confirm-target")).toBe(
     "host=127.0.0.1&port=5432&name=auction",
   );
+});
+
+test("setup_rate_limited_has_own_message：限流响应提示稍后重试而不是结果未知", () => {
+  expect(errorKey("rate_limited")).toBe("setup-error-rate-limited");
 });

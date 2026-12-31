@@ -120,7 +120,8 @@ test("Public 和 Admin 的静态入口只可达约定的寄售模块与能力原
       ).toEqual(Object.keys(capabilityDeclarationsAndExports).sort());
       expect(
         [...publicModules.keys()].filter((path) => path.startsWith(`${publicPages}/`)),
-      ).toEqual([`${publicPages}/capability.ts`]);
+        // 导航里的能力探测失败后要自行定时重读，因此连同不含页面与 schema 的重读原语一起可达。
+      ).toEqual([`${publicPages}/capability.ts`, `${publicPages}/refresh.ts`]);
 
       // 仅检查文件路径无法发现把其他 schema 搬进已可达的窄模块。
       for (const [path, expected] of Object.entries(capabilityDeclarationsAndExports)) {

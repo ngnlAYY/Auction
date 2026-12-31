@@ -24,7 +24,7 @@ export function RealtimeEventTable(props: {
           class="ui-table ui-card-table admin-realtime-table admin-realtime-event-table"
           aria-label={t("realtime-event-title")}
         >
-          <TableColumns layout="admin-realtime-events" widths={[18, 22, 26, 6, 7, 21]} />
+          <TableColumns layout="admin-realtime-events" widths={[17, 21, 25, 10, 7, 20]} />
           <thead>
             <tr>
               <th scope="col">{t("realtime-event-created-at")}</th>

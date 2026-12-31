@@ -172,6 +172,11 @@ export function PublicPager(props: PublicPagerProps): JSX.Element {
         // 先冻结离开条目的数量（含 10），再更新 URL 和偏好；返回时不读到新偏好。
         // 只替换数量键，不能覆盖出价日志尚在防抖写回的筛选。
         const previous = readPublicQuery();
+        // 自定义输入可以提交当前数量：只记偏好，不能因此回到首页或追加历史条目。
+        if (size === (movement() ? previous.movementPageSize : previous.pageSize)) {
+          savePublicPageSize(size, movement() ? "movement" : "default");
+          return true;
+        }
         const sizes = [
           ["page_size", String(previous.pageSize)],
           ["movement_page_size", String(previous.movementPageSize)],

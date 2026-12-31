@@ -450,6 +450,8 @@ test("受限页先查回执：重新验权后先查原命令回执，已有回�
     `POST ${RIGHTS}/verify`,
     `GET ${RIGHTS}/current`,
     `GET ${RIGHTS}/current/commands/${CLAIM_REQUEST.command_id}`,
+    // 结案后重读一次权利视图，旧版本与旧动作不再可点。
+    `GET ${RIGHTS}/current`,
   ]);
   expect(claimPosts(transport.requests)).toHaveLength(0);
   expect(storage.get(CLAIM_KEY)).toBe("null");

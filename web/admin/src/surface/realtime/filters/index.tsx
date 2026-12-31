@@ -95,12 +95,13 @@ export function RealtimeFailureFilters(props: {
   readonly onLoad: (value: readonly [string, string, string]) => void;
 }): JSX.Element {
   const submitted = createCell(false);
-  const applied = createValueMemo(
-    (): readonly [FilterValue, FilterValue, FilterValue, FilterValue] => {
-      const source = props.applied;
-      return typeof source === "function" ? source() : source;
-    },
-  );
+  // 状态筛选由独立的下拉框拥有：文本草稿只跟随三个文本项，切换状态不清空尚未提交的输入，
+  // 非法的历史状态值也不阻止提交文本筛选。
+  const applied = createValueMemo((): readonly [FilterValue, FilterValue, FilterValue] => {
+    const source = props.applied;
+    const [stream, consumer, code] = typeof source === "function" ? source() : source;
+    return [stream, consumer, code];
+  });
   const draft = useFilterDraft(applied, submitted);
   const showErrors = createValueMemo(() => props.invalidApplied || submitted());
   const focusField = useFocusElementByIdAfterRender();
@@ -111,11 +112,10 @@ export function RealtimeFailureFilters(props: {
       ["failure_stream", current[0]],
       ["failure_consumer", current[1]],
       ["failure_code", current[2]],
-      ["failure_state", current[3]],
     ] as const;
     const values = validateFields(fields, submitted, focusField);
     if (values !== null) {
-      props.onLoad([values[0], values[1], values[2]]);
+      props.onLoad(values);
     }
   };
   return (
@@ -137,12 +137,7 @@ export function RealtimeFailureFilters(props: {
           value={draft()[0]}
           showErrors={showErrors()}
           onInput={(value) =>
-            draft.update((current) => [
-              filterValueFromText(value),
-              current[1],
-              current[2],
-              current[3],
-            ])
+            draft.update((current) => [filterValueFromText(value), current[1], current[2]])
           }
         />
         <FilterInput
@@ -152,12 +147,7 @@ export function RealtimeFailureFilters(props: {
           value={draft()[1]}
           showErrors={showErrors()}
           onInput={(value) =>
-            draft.update((current) => [
-              current[0],
-              filterValueFromText(value),
-              current[2],
-              current[3],
-            ])
+            draft.update((current) => [current[0], filterValueFromText(value), current[2]])
           }
         />
         <FilterInput
@@ -167,12 +157,7 @@ export function RealtimeFailureFilters(props: {
           value={draft()[2]}
           showErrors={showErrors()}
           onInput={(value) =>
-            draft.update((current) => [
-              current[0],
-              current[1],
-              filterValueFromText(value),
-              current[3],
-            ])
+            draft.update((current) => [current[0], current[1], filterValueFromText(value)])
           }
         />
         <button type="submit" class="ui-button">
@@ -252,11 +237,10 @@ function validateFields(
     readonly [FilterField, FilterValue],
     readonly [FilterField, FilterValue],
     readonly [FilterField, FilterValue],
-    readonly [FilterField, FilterValue],
   ],
   submitted: Cell<boolean>,
   focusField: (elementId: string) => void,
-): readonly [string, string, string, string] | null;
+): readonly [string, string, string] | null;
 function validateFields(
   fields: readonly (readonly [FilterField, FilterValue])[],
   submitted: Cell<boolean>,

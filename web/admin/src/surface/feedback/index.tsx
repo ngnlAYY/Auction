@@ -9,7 +9,7 @@ import { err } from "@auction/web-shared/result";
 import { PageHeader } from "@auction/web-shared/ui/components/page-header";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show, useContext } from "solid-js";
+import { createEffect, Show, useContext } from "solid-js";
 
 import { fetchAdminFeedback } from "../../api/feedback";
 import { ActionFeedbackNotice } from "../action-feedback";
@@ -60,6 +60,21 @@ export function page(): JSX.Element {
     },
   );
   const { page: ready, error } = useSectionReads(feedback, createValueMemo);
+  // 处置掉末页最后一条后当前页超出范围；改到最后一页，避免空表被读成队列已清空。
+  const pageCorrection = createValueMemo(() => {
+    const current = ready();
+    if (!current) {
+      return null;
+    }
+    const lastPage = 1 + Math.floor((Math.max(current.total, 1) - 1) / current.page_size);
+    return current.page > lastPage ? { previousPage: BigInt(current.page), lastPage } : null;
+  });
+  createEffect(pageCorrection, (correction) => {
+    const current = queryState.peek();
+    if (correction !== null && correction.previousPage === current.page) {
+      query.replace({ ...current, page: BigInt(correction.lastPage) });
+    }
+  });
 
   return (
     <PendingCommandsContext value={pending}>

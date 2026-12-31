@@ -121,6 +121,21 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
   });
 });
 
+test("处置回执版本按事件流头部返回：跨过多条事件也确认成功", async () => {
+  await withPanel(async (tree, mount) => {
+    serveRoutes(tree.requests, {
+      [RESOLVE]: (request) =>
+        reply(success({ ...receipt(commandId(request.body)), contract_version: 6 })),
+    });
+    mount();
+    await settle();
+    submitForm(tree, "refund_lost");
+    await settle();
+    expect(button(tree, "原样重试")).toBeNull();
+    expect(present(tree, "处置已记录，订单版本 6。")).toBe(true);
+  });
+});
+
 test("相反付款未了结：确定拒绝，显示专用提示且不提供重放", async () => {
   await withPanel(async (tree, mount) => {
     let posts = 0;

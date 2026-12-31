@@ -9,7 +9,7 @@ import type { Ok, Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, Match, Show, Switch } from "solid-js";
+import { type Accessor, createEffect, Match, Show, Switch } from "solid-js";
 
 import type { OwnedProxy } from "../../../api/account";
 import type { PendingProxyCommand, ProxyConfirmCommand } from "../pending";
@@ -57,6 +57,14 @@ function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
       ? input().nextBid
       : Math.max(input().nextBid, Math.min(previous.maximum_amount + 1, Number.MAX_SAFE_INTEGER));
   };
+  // 授权状态切换会换掉表单：被卸载表单的确认草稿没有界面承载，须撤销。
+  createEffect(
+    () => (confirmed() === null ? null : activeProxy() !== null),
+    (authorized) => {
+      if (authorized === null) return;
+      (authorized ? input().createCommand : input().lowerCommand).cancelConfirmation();
+    },
+  );
   const retryProxy = () => {
     const generation = input().refreshGeneration;
     generation.set(nextGeneration(generation()));

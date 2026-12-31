@@ -73,14 +73,20 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
                       <span>
                         {t("dashboard-reconciliation-custody")}{" "}
                         <Badge
-                          state={discrepancyTone(world().custody_missing_count)}
+                          state={discrepancyTone(
+                            world().custody_missing_count,
+                            reconciliationStale(),
+                          )}
                           value={world().custody_missing_count.toString()}
                         />
                       </span>
                       <span class="admin-dashboard-label">
                         {t("dashboard-reconciliation-solvency")}{" "}
                         <Badge
-                          state={discrepancyTone(world().solvency_shortfall_credits)}
+                          state={discrepancyTone(
+                            world().solvency_shortfall_credits,
+                            reconciliationStale(),
+                          )}
                           value={t("dashboard-reconciliation-credits", {
                             credits: world().solvency_shortfall_credits,
                           })}
@@ -118,7 +124,10 @@ export function ReconciliationPanel(props: ReconciliationPanelProps): JSX.Elemen
   );
 }
 
-/** 托管缺失数与偿付缺口：大于零即为差异，零为正常。 */
-function discrepancyTone(count: number): DashboardTone {
-  return count > 0 ? "error" : "ok";
+/** 托管缺失数与偿付缺口：大于零即为差异；报告过期时的零值未经确认，不显示为正常。 */
+function discrepancyTone(count: number, stale: boolean): DashboardTone {
+  if (count > 0) {
+    return "error";
+  }
+  return stale ? "warn" : "ok";
 }

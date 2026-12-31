@@ -128,10 +128,10 @@ function readResolveReceipt(
   const decoded = receiptData(response, "ok", ResolutionRecordedReceiptSchema, RECEIPT_POLICY);
   if (!decoded.ok) return decoded;
   const receipt = decoded.value;
-  const nextVersion =
-    input.expectedVersion < Number.MAX_SAFE_INTEGER ? input.expectedVersion + 1 : null;
+  // 回执版本是落账时订单事件流的头部：资金写端可能在同一事务里追加多条阶段事件，合同此前没有
+  // 事件流时也可能不前进，因此只要求不倒退；身份由命令 ID、合同与动作绑定。
   return response.status === 200 &&
-    receipt.contract_version === nextVersion &&
+    receipt.contract_version >= input.expectedVersion &&
     receipt.command_id === commandId &&
     receipt.contract_id === contractId &&
     receipt.action === input.action
