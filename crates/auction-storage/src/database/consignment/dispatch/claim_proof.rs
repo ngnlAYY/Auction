@@ -1,4 +1,4 @@
-//! 买家确领原件、载体 COD 付款与现金确领三类证明的验证器签收口径（`recipient_took_original`、
+//! 收件人确领原件、载体 COD 付款与现金确领三类证明的验证器签收口径（`recipient_took_original`、
 //! `remote_cod_paid`、`remote_cash_claimed`）。
 //!
 //! 保护不变量 4、6：观察不会自动成为结论，只有已签收的验证器版本产出的证据才能推进确领（原件交接与卖款放行、

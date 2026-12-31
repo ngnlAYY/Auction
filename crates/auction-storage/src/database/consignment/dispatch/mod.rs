@@ -1,6 +1,6 @@
 //! 寄售派发轮次、尝试、证据与首派的存储适配。
 //!
-//! 实现 `auction_application::consignment::DispatchStore` 的写操作（含买家确领原件 `prove_handoff` 与
+//! 实现 `auction_application::consignment::DispatchStore` 的写操作（含收件人确领原件 `prove_handoff` 与
 //! 系统证明未写信的起写作废 `void_attempt`），以及 [`DispatchWorkRepository`] 对
 //! `DispatchWorkStore` 的派发 / 补寄工作来源（领取、发送请求读口、补寄待办读口、补寄新轮投递备好），
 //! 并提供购买事务内的首轮原语

@@ -1,6 +1,7 @@
 //! 撤回件派发：两条真实撤回入口（直接撤回、撤回意愿在取得时兑现）同提撤回件首轮，经生产的领取、轮衔接、
 //! 尝试与起写得到唯一一次 POST 许可，position `in_custody → in_transit`，Sent 证据把投递收口为
-//! `succeeded`；撤回件被退回并精确消费后 position 回到 `in_custody`，退回处置不触发再售。
+//! `succeeded`；撤回件被退回并精确消费后 position 回到 `in_custody`，退回处置不触发再售；卖家领取后凭签收
+//! 验证器的证据收口为已交付、释放占用、挂单 `withdrawn_delivered`。
 //!
 //! 反例：Sale 合同不能借撤回件的 position 边；非撤回合同不能走撤回首轮原语。
 //! 保护不变量 1、2、3、4、6。
@@ -8,17 +9,21 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AutoRelistSetting, ConsignmentError, CustodyControlStore, DispatchService, DispatchWorkStore,
-    RecordEvidenceInput, ReturnDispositionService, ReturnDispositionStore, WithdrawDepositCommand,
-    WriteStart,
+    AutoRelistSetting, ConsignmentError, CustodyControlStore, DepositBusinessRejection,
+    DispatchService, DispatchWorkStore, HandoffReceipt, ProveHandoffInput, RecordEvidenceInput,
+    ReturnDispositionService, ReturnDispositionStore, WithdrawDepositCommand, WriteStart,
 };
 use auction_application::core::RequestHash;
-use auction_domain::consignment::dispatch::{AttemptKey, EvidenceCategory, dispatch_round_id};
+use auction_domain::consignment::dispatch::{
+    AttemptKey, DispatchRoundKey, EvidenceCategory, dispatch_round_id,
+};
 use auction_domain::consignment::recovery::{ListingEffect, RelistEligibility};
 use auction_domain::consignment::returns::{ReturnIntakeFacts, ReturnLeg};
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
 use auction_domain::{CommandId, UserId};
-use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
+use auction_storage::{
+    CollectedRoundRepository, DatabaseStore, DepositRepository, DepositSettings,
+};
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -39,6 +44,10 @@ use crate::support::query_ext::{FetchExt, RunExt, scalar};
 
 /// Sent 绑定的远端 MID（明显的假值）。
 const SENT_MID: &str = "9001";
+
+/// 已签收与未签收的领取观察验证器版本。
+const COLLECTED_VALIDATOR: &str = "consignment_dispatch_collected_v2";
+const UNSIGNED_COLLECTION: &str = "consignment_dispatch_collected_v2-unsigned";
 
 /// 玩家 UUIDv4 命令 ID。
 fn command_id(seed: u128) -> CommandId {
@@ -236,6 +245,215 @@ impl World {
         assert_eq!(status, "succeeded");
         Dispatched { contract_id, obligation_id, attempt }
     }
+
+    /// 追加一条领取观察证据。
+    async fn record_claim(&self, dispatched: &Dispatched, validator: &str) {
+        let claim = RecordEvidenceInput {
+            attempt: dispatched.attempt,
+            category: EvidenceCategory::OriginalClaim,
+            remote_observation_id: SENT_MID.to_owned(),
+            observed_at: Timestamp::now(),
+            validator_version: validator.to_owned(),
+            evidence_digest: [8; 32],
+        };
+        self.service().record_evidence(claim).await.expect("领取证据");
+    }
+
+    async fn prove(&self, dispatched: &Dispatched) -> Result<HandoffReceipt, ConsignmentError> {
+        let input = ProveHandoffInput {
+            key: DispatchRoundKey {
+                contract_id: dispatched.contract_id,
+                obligation_id: dispatched.obligation_id,
+                round: 1,
+            },
+            attempt: dispatched.attempt,
+            remote_observation_id: SENT_MID.to_owned(),
+            evidence_digest: [8; 32],
+        };
+        self.service().prove_handoff(input).await
+    }
+
+    /// 领取与确领待办里的项数。
+    async fn pending_collections(&self) -> usize {
+        CollectedRoundRepository::new(self.runtime.clone())
+            .pending(None, 32)
+            .await
+            .expect("待办")
+            .items
+            .len()
+    }
+
+    /// (挂单状态, 原因, position, 寄还履约, 在占用的实物数, 确领证明数, 撤回交接边数)。
+    async fn closure(&self) -> (String, Option<String>, String, String, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT listing.state, listing.reason_code, position.state, fulfillment.execution_state,
+                    (SELECT count(*) FROM public.consignment_equipment_claims
+                     WHERE position_id = position.id),
+                    (SELECT count(*) FROM public.consignment_handoff_proofs),
+                    (SELECT count(*) FROM public.consignment_equipment_handoffs
+                     WHERE kind = 'consignment_withdrawn')
+             FROM public.consignment_contracts AS contract
+             JOIN public.consignment_listings AS listing ON listing.id = contract.listing_id
+             JOIN public.consignment_custody_positions AS position
+               ON position.id = contract.position_id
+             JOIN public.settlement_obligations AS obligation
+               ON obligation.contract_id = contract.contract_id
+             JOIN public.settlement_obligation_fulfillments AS fulfillment
+               ON fulfillment.obligation_id = obligation.id
+             WHERE contract.kind = 'withdrawal'",
+        )
+        .one(&self.owner, "撤回收口事实")
+        .await
+    }
+
+    /// 寄还途中、尚未收口的事实。
+    fn still_withdrawing() -> (String, Option<String>, String, String, i64, i64, i64) {
+        (
+            "withdrawal_pending".to_owned(),
+            None,
+            "in_transit".to_owned(),
+            "enqueued".to_owned(),
+            1,
+            0,
+            0,
+        )
+    }
+
+    /// 接管撤回件的系统退件。
+    async fn acquire_return(&self, dispatched: &Dispatched, rts: Rts) {
+        succeeds(&self.owner, &withdrawal_rts_sql(rts)).await;
+        return_service(&Arc::new(self.runtime.clone()))
+            .acquire(ReturnIntakeFacts {
+                k: rts.key(),
+                contract_id: dispatched.contract_id,
+                obligation_id: dispatched.obligation_id,
+                original_round: 1,
+                original_attempt: dispatched.attempt,
+                sent_mid: SENT_MID.to_owned(),
+                rts_observation_id: rts.observation(),
+                rts_returned_at: Timestamp::UNIX_EPOCH,
+                leg: ReturnLeg::Original,
+                frozen_manifest_digest: MANIFEST,
+                session_id: uuid(SESSION),
+            })
+            .await
+            .expect("接管撤回件退件");
+    }
+}
+
+/// 卖家领取寄还件：同事务确领、position 已交付、释放占用、记撤回交接边、挂单 `withdrawn_delivered`、
+/// 寄还义务满足、订单完成；待办随之消失，同一轮重复确领只读原结果、不新增事实。
+#[tokio::test]
+async fn postgres_withdrawal_dispatch_seller_collection_closes_once() {
+    let world = World::withdrawn(Entry::Direct).await;
+    let dispatched = world.dispatch_to_sent().await;
+    assert_eq!(world.pending_collections().await, 1, "Sent 之后等待领取");
+    world.record_claim(&dispatched, COLLECTED_VALIDATOR).await;
+
+    let receipt = world.prove(&dispatched).await.expect("确领");
+
+    assert!(!receipt.replayed);
+    let closed = (
+        "closed".to_owned(),
+        Some("withdrawn_delivered".to_owned()),
+        "handed_over".to_owned(),
+        "satisfied".to_owned(),
+        0,
+        1,
+        1,
+    );
+    assert_eq!(world.closure().await, closed);
+    assert_eq!(
+        world
+            .count(
+                "SELECT count(*) FROM public.consignment_order_heads
+                 WHERE order_state = 'completed'"
+            )
+            .await,
+        1
+    );
+    assert_eq!(world.pending_collections().await, 0);
+    let replay = world.prove(&dispatched).await.expect("重放");
+    assert!(replay.replayed);
+    assert_eq!(replay.proof_id, receipt.proof_id);
+    assert_eq!(world.closure().await, closed);
+}
+
+/// 没有领取证据或证据出自未签收验证器：不收口，也不占命令 ID（同一命令再试仍按缺证处理），待办照旧列出。
+#[tokio::test]
+async fn postgres_withdrawal_dispatch_without_signed_collection_stays_open() {
+    let world = World::withdrawn(Entry::Direct).await;
+    let dispatched = world.dispatch_to_sent().await;
+    let unproven = |result: &Result<HandoffReceipt, ConsignmentError>| {
+        matches!(result, Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven)))
+    };
+
+    let missing = world.prove(&dispatched).await;
+    assert!(unproven(&missing), "{missing:?}");
+    world.record_claim(&dispatched, UNSIGNED_COLLECTION).await;
+    let unsigned = world.prove(&dispatched).await;
+
+    assert!(unproven(&unsigned), "{unsigned:?}");
+    assert_eq!(world.closure().await, World::still_withdrawing());
+    assert_eq!(world.pending_collections().await, 1);
+}
+
+/// 冻结发送身份被改坏（装备编号不是文本）的一轮只跳过自己：待办读取照常成功，不挡住其他轮。
+#[tokio::test]
+async fn postgres_withdrawal_dispatch_undecodable_send_identity_is_skipped() {
+    let world = World::withdrawn(Entry::Direct).await;
+    world.dispatch_to_sent().await;
+    assert_eq!(world.pending_collections().await, 1);
+    // 篡改模拟：表 owner 临时停用追加守卫触发器，改完即恢复；改后的值仍满足表上的形状约束。
+    succeeds(
+        &world.owner,
+        "ALTER TABLE public.delivery_send_attempts DISABLE TRIGGER USER;
+         UPDATE public.delivery_send_attempts
+         SET expectation = jsonb_set(expectation, '{equipment_ids}', '[1]');
+         ALTER TABLE public.delivery_send_attempts ENABLE TRIGGER USER;",
+    )
+    .await;
+
+    assert_eq!(world.pending_collections().await, 0);
+}
+
+/// 寄还件的退件已接管：领取与退回互斥，即使另有领取证据也不收口，待办不再列出。
+#[tokio::test]
+async fn postgres_withdrawal_dispatch_acquired_return_excludes_collection() {
+    let world = World::withdrawn(Entry::Direct).await;
+    let dispatched = world.dispatch_to_sent().await;
+    world.acquire_return(&dispatched, Rts::returning(SENT_MID)).await;
+    assert_eq!(world.pending_collections().await, 0);
+    world.record_claim(&dispatched, COLLECTED_VALIDATOR).await;
+
+    let refused = world.prove(&dispatched).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(world.closure().await, World::still_withdrawing());
+}
+
+/// 确领证明只绑定原件义务：Sale 的卖款义务被守卫拒绝。
+#[tokio::test]
+async fn postgres_withdrawal_dispatch_handoff_proof_rejects_a_cash_obligation() {
+    let (seeded, _started) = Seeded::first_dispatch_started().await;
+    let error = sqlx::query(
+        "INSERT INTO public.consignment_handoff_proofs
+            (id, position_id, generation, contract_id, obligation_id, delivery_id, fence,
+             validator_version, proof_digest, observed_at)
+         SELECT gen_random_uuid(), contract.position_id, contract.generation, contract.contract_id,
+                obligation.id, gen_random_uuid(), 1, $1, decode(repeat('a7', 32), 'hex'),
+                clock_timestamp()
+         FROM public.settlement_obligations AS obligation
+         JOIN public.consignment_contracts AS contract
+           ON contract.contract_id = obligation.contract_id
+         WHERE obligation.obligation_kind = 'seller_payout'",
+    )
+    .bind(COLLECTED_VALIDATOR)
+    .execute(seeded.pool())
+    .await
+    .expect_err("卖款义务不得绑定确领证明");
+    let constraint = error.as_database_error().and_then(|error| error.constraint());
+    assert_eq!(constraint, Some("c6_handoff_proof_obligation_kind"));
 }
 
 /// 撤回件的系统 RTS：同一 MID、Credits、COD 为零，附件取自冻结发送身份（夹具按 Sent 绑定反查）；接收分钟取
