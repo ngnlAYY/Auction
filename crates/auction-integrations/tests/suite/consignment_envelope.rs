@@ -43,6 +43,7 @@ use auction_test_support::stubs::{NoInvalidation, ValidOwner};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
+mod evidence;
 mod prepare_verdict;
 mod rt1_frozen_subject;
 
@@ -1262,6 +1263,7 @@ fn decide_observed(
         read_failure: false,
         already_decided: false,
         now: Timestamp::UNIX_EPOCH,
+        equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
     })
 }
 

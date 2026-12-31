@@ -166,6 +166,8 @@ pub struct CreateOfferFacts {
     pub buyer: PurchaseParty,
     pub buyer_sanction_pending: bool,
     pub has_pending_offer_from_buyer: bool,
+    /// 非寄售挂单已有一条卖家同意的砍价。
+    pub has_accepted_offer: bool,
     pub offered_price: ListingPrice,
     pub now: Timestamp,
 }
@@ -194,6 +196,10 @@ pub fn decide_create_offer(facts: &CreateOfferFacts) -> Result<Timestamp, OfferR
     }
     if !facts.allow_offers {
         return Err(OfferRejection::OffersDisabled);
+    }
+    // 寄售单的历史已同意砍价随成交封闭，重新上架后照常议价。
+    if facts.listing_mode == ListingMode::Direct && facts.has_accepted_offer {
+        return Err(OfferRejection::EquipmentCommitted);
     }
     check_parties(&facts.buyer, &seller, facts.buyer_sanction_pending)?;
     if facts.offered_price >= facts.listing_price {
@@ -290,6 +296,8 @@ pub struct AcceptDirectOfferFacts<'a> {
     pub listing_expires_at: Timestamp,
     /// 本挂单是否开启议价。
     pub allow_offers: bool,
+    /// 本挂单已有另一条卖家同意的砍价。
+    pub has_accepted_offer: bool,
     pub offer_state: OfferState,
     pub offer_expires_at: Timestamp,
     /// 买家提出的议定价。
@@ -302,7 +310,7 @@ pub struct AcceptDirectOfferFacts<'a> {
     pub now: Timestamp,
 }
 
-/// 卖家同意非寄售砍价时的判定：仅标记砍价已达成，通知买卖双方自行在游戏内交易。
+/// 卖家同意非寄售砍价时的判定：同一挂单至多一条已同意，仅标记砍价已达成，通知买卖双方自行在游戏内交易。
 pub fn decide_accept_offer_direct(
     facts: &AcceptDirectOfferFacts<'_>,
 ) -> Result<(), OfferRejection> {
@@ -322,6 +330,9 @@ pub fn decide_accept_offer_direct(
     }
     if !facts.allow_offers {
         return Err(OfferRejection::OffersDisabled);
+    }
+    if facts.has_accepted_offer {
+        return Err(OfferRejection::EquipmentCommitted);
     }
     if facts.offered_price >= facts.listing_price {
         return Err(OfferRejection::PriceNotLower);
@@ -398,6 +409,7 @@ mod tests {
             buyer: party(2, true),
             buyer_sanction_pending: false,
             has_pending_offer_from_buyer: false,
+            has_accepted_offer: false,
             offered_price: ListingPrice::new(800).unwrap(),
             now,
         };
@@ -420,6 +432,17 @@ mod tests {
         assert_eq!(
             decide_create_offer(&CreateOfferFacts { buyer: party(1, true), ..facts }),
             Err(OfferRejection::SelfOffer)
+        );
+        // 只有非寄售单的已同意砍价阻止新砍价。
+        let accepted = CreateOfferFacts { has_accepted_offer: true, ..facts };
+        assert!(decide_create_offer(&accepted).is_ok());
+        assert_eq!(
+            decide_create_offer(&CreateOfferFacts {
+                listing_mode: ListingMode::Direct,
+                listing_state: ListingState::Displayed,
+                ..accepted
+            }),
+            Err(OfferRejection::EquipmentCommitted)
         );
     }
 
@@ -482,24 +505,30 @@ mod tests {
         assert_eq!(effective_offer_state(OfferState::Pending, now, now), OfferState::Expired);
         let buyer = party(2, true);
         let seller = party(1, true);
+        let facts = AcceptDirectOfferFacts {
+            service_enabled: true,
+            listing_epoch_current: true,
+            listing_mode: ListingMode::Direct,
+            listing_state: ListingState::Displayed,
+            listing_price: ListingPrice::new(500).unwrap(),
+            listing_expires_at: now + Duration::days(5),
+            allow_offers: true,
+            has_accepted_offer: false,
+            offer_state: OfferState::Pending,
+            offer_expires_at: now + Duration::hours(1),
+            offered_price: ListingPrice::new(400).unwrap(),
+            buyer: &buyer,
+            seller: &seller,
+            buyer_sanction_pending: false,
+            now,
+        };
+        assert_eq!(decide_accept_offer_direct(&facts), Ok(()));
         assert_eq!(
             decide_accept_offer_direct(&AcceptDirectOfferFacts {
-                service_enabled: true,
-                listing_epoch_current: true,
-                listing_mode: ListingMode::Direct,
-                listing_state: ListingState::Displayed,
-                listing_price: ListingPrice::new(500).unwrap(),
-                listing_expires_at: now + Duration::days(5),
-                allow_offers: true,
-                offer_state: OfferState::Pending,
-                offer_expires_at: now + Duration::hours(1),
-                offered_price: ListingPrice::new(400).unwrap(),
-                buyer: &buyer,
-                seller: &seller,
-                buyer_sanction_pending: false,
-                now,
+                has_accepted_offer: true,
+                ..facts
             }),
-            Ok(())
+            Err(OfferRejection::EquipmentCommitted)
         );
     }
 }

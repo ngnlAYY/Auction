@@ -2199,7 +2199,7 @@ consignment-credential-unavailable = 装备读取凭证暂不可用
 # 一口价挂单 · 关闭原因
 consignment-auction-lot-created = 装备已进入拍卖；经确认取回后可重新登记。
 consignment-seller-ineligible = 卖家当前不具备挂单资格
-consignment-service-disabled = 服务停用，登记已关闭
+consignment-service-disabled = 因服务停用而中止
 consignment-seller-cancelled = 卖家已取消挂单
 consignment-admin-delisted = 管理员已下架
 consignment-lookup-deadline = 解析期限已到

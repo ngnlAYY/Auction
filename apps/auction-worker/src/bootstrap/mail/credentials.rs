@@ -16,8 +16,9 @@ use auction_integrations::mooglemail::{
 use auction_integrations::{CredentialSealer, Keyring, build_keyring};
 use auction_storage::DatabaseStore;
 
-/// 凭据域密钥环；未配置 `credential_data_key` 时为 `None`。运行凭据加载与在线检查共用。
-fn credential_keyring(config: &AppConfig) -> anyhow::Result<Option<Arc<Keyring>>> {
+/// 凭据域密钥环；未配置 `credential_data_key` 时为 `None`。运行凭据加载、在线检查与寄件装备凭证
+/// 封装共用。
+pub(super) fn credential_keyring(config: &AppConfig) -> anyhow::Result<Option<Arc<Keyring>>> {
     build_keyring(
         auction_config::DataKeyDomain::Credential,
         config.data_key_inputs(auction_config::DataKeyDomain::Credential),

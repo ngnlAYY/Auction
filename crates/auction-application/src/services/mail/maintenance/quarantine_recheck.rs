@@ -4,9 +4,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use auction_domain::consignment::OriginalMailKey;
-use auction_domain::consignment::deposit::{EnvelopeObservation, LegacyAuctionOwner, ReleaseKind};
+use auction_domain::consignment::deposit::{
+    EnvelopeObservation, LegacyAuctionOwner, ReleaseKind, equipment_evidence_readable,
+};
 use auction_domain::{EnvelopeObservationId, World};
-use auction_time::Timestamp;
+use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::disposition::{DispositionRoundRequest, lease_held};
@@ -16,10 +18,13 @@ use super::frozen_manifest::{
 use crate::ports::consignment::deposit::ObservationReceipt;
 use crate::ports::consignment::{
     AutoReleaseBinding, ConsignmentError, ConsignmentFuture, DepositBusinessRejection,
-    QuarantineRecheckFence,
+    QuarantineRecheckFence, SealedMailEvidence,
 };
 use crate::ports::settlement::MailAccountEvidenceBinding;
-use crate::services::consignment::DepositCommandService;
+use crate::services::consignment::{AppendQuarantineObservationInput, DepositCommandService};
+use crate::services::mail::processing::{
+    ConsignmentEvidenceCollector, ConsignmentEvidenceOutcome, ReobservedAttachments,
+};
 
 /// 隔离重检需要重读的原信定位；由隔离写端从原始观察持久化。
 #[derive(Clone, PartialEq, Eq)]
@@ -41,6 +46,17 @@ auction_domain::redacted_debug!(QuarantineMailLocator {
     received_at,
 });
 
+/// 领取时判定的装备页补证需要；只决定读不读页，不是接受依据。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecheckEquipmentEvidence {
+    /// 逐件都有预约码相符的有效预约，解除为接受只差装备页结论。
+    Missing,
+    /// 最新观察已逐件可交易并带受保护引用。
+    Held,
+    /// 没有逐件对应的有效预约，读到结论也不能接受。
+    Irrelevant,
+}
+
 /// 已领取的隔离重检工作。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarantineRecheckClaim {
@@ -54,6 +70,8 @@ pub struct QuarantineRecheckClaim {
     pub previous_observation_id: Uuid,
     /// 既往认证绑定；用于同名换 UID 判定。
     pub previous_binding: Option<MailAccountEvidenceBinding>,
+    /// 是否值得为本项逐件读装备页。
+    pub equipment_evidence: RecheckEquipmentEvidence,
     /// 当前 claim token。
     pub claim_token: Uuid,
     /// 该工作第几次被领取；用于计算重试到期时间。
@@ -88,6 +106,8 @@ pub struct QuarantineReobservation {
     /// 适配器观察经应用层补齐后的领域观察。
     pub observation: EnvelopeObservation,
     pub evidence_ref: Option<String>,
+    /// 重读到的附件与装备 key，只供补证读取装备页。
+    pub attachments: ReobservedAttachments,
 }
 
 /// 隔离重检只读失败闭集。
@@ -170,11 +190,15 @@ pub enum QuarantineRecheckRound {
     LeaseLost,
 }
 
+/// 装备页暂时读不到时最多退避到第几次领取；之后不带页面结论收口，不再占住人工解除。
+const EVIDENCE_ATTEMPT_LIMIT: u32 = 8;
+
 /// 隔离重检用例。
 pub struct QuarantineRecheckService {
     commands: Arc<DepositCommandService>,
     work: Arc<dyn QuarantineRecheckStore>,
     reader: Arc<dyn QuarantineRecheckReader>,
+    evidence: Option<Arc<ConsignmentEvidenceCollector>>,
 }
 
 impl QuarantineRecheckService {
@@ -184,7 +208,58 @@ impl QuarantineRecheckService {
         work: Arc<dyn QuarantineRecheckStore>,
         reader: Arc<dyn QuarantineRecheckReader>,
     ) -> Self {
-        Self { commands, work, reader }
+        Self { commands, work, reader, evidence: None }
+    }
+
+    /// 注入装备页补证器；未注入时重检只复述原信事实。
+    pub fn with_evidence(mut self, evidence: Arc<ConsignmentEvidenceCollector>) -> Self {
+        self.evidence = Some(evidence);
+        self
+    }
+
+    /// 对重读结果补证；暂时读不到装备页时返回 `None`，整轮稍后重试。
+    ///
+    /// 只在解除为接受仍差装备页结论时读取；最新观察已有逐件结论时沿用，不重复读页。
+    async fn supplement_evidence(
+        &self,
+        claim: &QuarantineRecheckClaim,
+        reobserved: &mut QuarantineReobservation,
+        deadline: Instant,
+    ) -> Option<Vec<SealedMailEvidence>> {
+        let Some(collector) = self.evidence.as_ref() else {
+            return Some(Vec::new());
+        };
+        if !equipment_evidence_readable(&reobserved.observation) {
+            return Some(Vec::new());
+        }
+        match claim.equipment_evidence {
+            RecheckEquipmentEvidence::Missing => {}
+            RecheckEquipmentEvidence::Held => {
+                // 重读与最新观察同内容才会被存储采信；带上同一结论，使本次落在已有证据的那条观察上。
+                for item in &mut reobserved.observation.items {
+                    item.tradeable = true;
+                }
+                append_evidence_identity(reobserved);
+                return Some(Vec::new());
+            }
+            RecheckEquipmentEvidence::Irrelevant => return Some(Vec::new()),
+        }
+        let outcome = collector
+            .collect(
+                &claim.mail_key,
+                &mut reobserved.observation,
+                reobserved.attachments.as_slice(),
+                Some(deadline),
+            )
+            .await;
+        match outcome {
+            ConsignmentEvidenceOutcome::Collected(envelopes) => {
+                append_evidence_identity(reobserved);
+                Some(envelopes)
+            }
+            ConsignmentEvidenceOutcome::Unproven => Some(Vec::new()),
+            ConsignmentEvidenceOutcome::Transient => None,
+        }
     }
 
     /// 领取并重读一封隔离信；只追加观察，零资产动作。
@@ -192,6 +267,7 @@ impl QuarantineRecheckService {
         &self,
         request: DispositionRoundRequest,
     ) -> Result<QuarantineRecheckRound, ConsignmentError> {
+        let started = Instant::now();
         let Some(claim) = self
             .work
             .claim_due(request.worker_id.clone(), request.now, request.lease_until)
@@ -205,7 +281,7 @@ impl QuarantineRecheckService {
         if !lease_held(self.work.check_current(&claim).await)? {
             return Ok(QuarantineRecheckRound::LeaseLost);
         }
-        let observation = match self.reader.reread(&claim, request.deadline).await? {
+        let mut observation = match self.reader.reread(&claim, request.deadline).await? {
             Ok(observation) => observation,
             Err(QuarantineRecheckReadError::TemporaryUnavailable) => {
                 self.work
@@ -230,6 +306,28 @@ impl QuarantineRecheckService {
         {
             return self.evidence_conflict(&claim).await;
         }
+        let supplemented =
+            self.supplement_evidence(&claim, &mut observation, request.deadline).await;
+        let envelopes = match supplemented {
+            Some(envelopes) => envelopes,
+            None if claim.attempt_count < EVIDENCE_ATTEMPT_LIMIT => {
+                self.work
+                    .release_for_retry(
+                        &claim,
+                        DispositionRetryReason::TemporaryUnavailable,
+                        disposition_retry_at(round_end(request.now, started), claim.attempt_count),
+                    )
+                    .await?;
+                return Ok(QuarantineRecheckRound::Retried);
+            }
+            None => {
+                tracing::warn!(
+                    attempt = claim.attempt_count,
+                    "装备页多次暂时读不到，本次隔离重检不带装备页结论收口"
+                );
+                Vec::new()
+            }
+        };
         // 重读成功后仍需核对租约；只有明确的 LeaseLost 才结束本轮。
         if !lease_held(self.work.check_current(&claim).await)? {
             return Ok(QuarantineRecheckRound::LeaseLost);
@@ -241,14 +339,15 @@ impl QuarantineRecheckService {
         // `(quarantine_id, remote_observation_id)` 去重。
         let receipt = match self
             .commands
-            .append_quarantine_observation(
-                claim.quarantine_id,
-                observation.remote_observation_id,
-                observation.observed_at,
-                observation.observation,
-                observation.evidence_ref,
-                recheck_fence(&claim),
-            )
+            .append_quarantine_observation(AppendQuarantineObservationInput {
+                quarantine_id: claim.quarantine_id,
+                remote_observation_id: observation.remote_observation_id,
+                observed_at: observation.observed_at,
+                observation: observation.observation,
+                evidence_ref: observation.evidence_ref,
+                recheck: recheck_fence(&claim),
+                envelopes,
+            })
             .await
         {
             Ok(receipt) => receipt,
@@ -361,6 +460,25 @@ impl QuarantineRecheckService {
         self.work.reconcile(claim, DispositionReconcileReason::EvidenceConflict).await?;
         Ok(QuarantineRecheckRound::Reconciled)
     }
+}
+
+/// 逐件有可交易结论时，给远端观察身份追加可交易性位图；全部不可交易时身份不变。
+fn append_evidence_identity(reobserved: &mut QuarantineReobservation) {
+    let items = &reobserved.observation.items;
+    if items.iter().any(|item| item.tradeable) {
+        let bits: String =
+            items.iter().map(|item| if item.tradeable { '1' } else { '0' }).collect();
+        reobserved.remote_observation_id =
+            format!("{}/evidence-{bits}", reobserved.remote_observation_id);
+    }
+}
+
+/// 领取时刻加上本轮已用时间。逐件读页可能持续几分钟，退避从读完算起，否则到期时间已过、立即重领。
+fn round_end(now: Timestamp, started: Instant) -> Timestamp {
+    Duration::from_std(started.elapsed())
+        .ok()
+        .and_then(|elapsed| now.checked_add_signed(elapsed))
+        .unwrap_or(now)
 }
 
 fn legacy_owner_release_kind(owner: LegacyAuctionOwner) -> ReleaseKind {

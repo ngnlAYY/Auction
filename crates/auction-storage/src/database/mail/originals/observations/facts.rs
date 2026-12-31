@@ -127,13 +127,24 @@ pub(super) fn derived_facts_json(
         "dispatch_reference": legacy_return_evidence.dispatch_reference,
         "received_minute_raw": received_minute_raw,
         "asset_count": observation.asset_count,
-        "items": observation.items.iter().map(|item| json!({
-            "ordinal": item.ordinal,
-            "world": item.world.unwrap_or(world).as_str(),
-            "tradeable": item.tradeable,
-            "history_ok": item.history_ok,
-        })).collect::<Vec<_>>(),
+        "items": derived_items_json(observation, world),
     })
+}
+
+/// 派生事实中的逐件部分；未带世界的条目记为邮箱世界。
+pub(super) fn derived_items_json(observation: &EnvelopeObservation, world: World) -> Value {
+    observation
+        .items
+        .iter()
+        .map(|item| {
+            json!({
+                "ordinal": item.ordinal,
+                "world": item.world.unwrap_or(world).as_str(),
+                "tradeable": item.tradeable,
+                "history_ok": item.history_ok,
+            })
+        })
+        .collect()
 }
 
 /// 可选的受限文本：缺省或 null 为 `None`；非字符串、空串、超长、含控制字符（及要求时首尾带空白）

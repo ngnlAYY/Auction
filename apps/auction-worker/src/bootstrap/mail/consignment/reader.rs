@@ -7,7 +7,7 @@ use std::time::Instant;
 use auction_application::consignment::{ConsignmentFuture, LegacyAuctionOwnerResolver};
 use auction_application::mail::{
     QuarantineRecheckClaim, QuarantineRecheckReadError, QuarantineRecheckReader,
-    QuarantineReobservation,
+    QuarantineReobservation, ReobservedAttachments,
 };
 use auction_domain::consignment::deposit::SenderIdentity;
 use auction_integrations::mooglemail::{
@@ -114,6 +114,7 @@ impl QuarantineRecheckReader for WorkerConsignmentRecheckReader {
                 observed_at: bound.observed_at(),
                 observation,
                 evidence_ref: None,
+                attachments: ReobservedAttachments::new(bound.equipment_attachments()),
             }))
         })
     }

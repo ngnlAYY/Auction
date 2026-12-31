@@ -7,30 +7,40 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, DepositCommandService, EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore,
-    PollEnvelopeWrite, PollRawObservation,
+    ConsignmentEquipmentReader, ConsignmentError, ConsignmentEvidenceSealError,
+    ConsignmentEvidenceSealer, ConsignmentFuture, DepositActor, DepositCommandService,
+    EnvelopeReceipt, EnvelopeStore, MailEquipmentTradeStatus, MailReadinessGate, PollEnvelopeStore,
+    PollEnvelopeWrite, PollRawObservation, SealedMailEvidence,
 };
-use auction_application::core::RequestHash;
+use auction_application::core::{ApplicationFuture, RequestHash};
 use auction_application::mail::{
-    MailAuctionIntakeCommand, MailAuctionIntakeLookup, MailAuctionIntakeService, MailAuctionItem,
-    MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin,
-    MailPollClaim, MailPollReadJournal, mail_auction_aggregate_id,
+    ConsignmentEvidenceCollector, DispositionRoundRequest, MailAuctionIntakeCommand,
+    MailAuctionIntakeLookup, MailAuctionIntakeService, MailAuctionItem, MailDeliveryCommand,
+    MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin, MailEquipmentAttachment,
+    MailPollClaim, MailPollReadJournal, QuarantineRecheckClaim, QuarantineRecheckReadError,
+    QuarantineRecheckReader, QuarantineRecheckRound, QuarantineRecheckService,
+    QuarantineRecheckStore, QuarantineReobservation, RecheckEquipmentEvidence,
+    ReobservedAttachments, mail_auction_aggregate_id,
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
-    EnvelopeRoute, LegacyReturnEvidence, LockedEnvelopeFacts, SenderIdentity, decide_envelope,
+    EnvelopeRoute, EquipmentEvidence, LegacyReturnEvidence, LockedEnvelopeFacts, ReleaseKind,
+    SenderIdentity, decide_envelope,
 };
 use auction_domain::{CommandId, EquipmentKey, UserId, World};
+use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use super::envelopes::{readiness_for, repository};
+use super::quarantine::release_request;
 use super::support::parse_uuid;
 use crate::consignment::deposit::support::{
-    CODE_SEED, SESSION, USER_1, body_codes, listing_awaiting_deposit, mail_session,
+    CODE_SEED, RESERVATION, SESSION, USER_1, body_codes, listing_awaiting_deposit, mail_session,
     reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
@@ -291,6 +301,7 @@ fn facts(
         read_failure: false,
         already_decided: false,
         now,
+        equipment_evidence: EquipmentEvidence::Read,
     }
 }
 
@@ -336,6 +347,7 @@ fn poll_write(
         polled_at: now,
         next_poll_at: now + Duration::hours(1),
         cursor_mid: cursor_mid.to_owned(),
+        envelopes: Vec::new(),
     }
 }
 
@@ -646,4 +658,261 @@ async fn postgres_poll_decision_replans_when_reservation_appears_after_preflight
         receipt.disposition,
         auction_application::consignment::ReceiptDisposition::Quarantined
     );
+}
+
+/// 寄售预约在库内时刻仍有效、验证器已签收的收件现场。
+async fn seed_live_reservation(pool: &PgPool) {
+    seed_reservation_until(pool, "2099-01-01T00:00:00Z").await;
+}
+
+async fn seed_reservation_until(pool: &PgPool, expires_at: &str) {
+    let listing =
+        listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z");
+    let reservation = reservation_issued().replace("2026-01-01T12:00:00Z", expires_at);
+    let claim = format!(
+        "INSERT INTO public.consignment_equipment_claims
+            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
+             last_fact_id)
+         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '2026-01-01T02:00:00Z',
+                 '{RESERVATION}');"
+    );
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing
+            + &mail_session()
+            + &reservation
+            + &claim
+            + &readiness_for("'validator-test'")),
+    )
+    .await;
+}
+
+/// 形状合法的信封；本层只验证落库与引用，加解密由适配器用例覆盖。
+fn sealed(id: Uuid) -> SealedMailEvidence {
+    SealedMailEvidence {
+        id,
+        aad_owner: "12345/main/20/42".to_owned(),
+        ciphertext: vec![0x0a; 32],
+        nonce: vec![0x0b; 12],
+        encryption_key_id: "fake-data-key".to_owned(),
+        fingerprint: "a".repeat(64),
+    }
+}
+
+async fn item_credentials(pool: &PgPool) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT credential_ref FROM public.consignment_deposit_items")
+        .fetch_all(pool)
+        .await
+        .expect("读取逐件凭证引用")
+}
+
+/// 首次接受：信封、观察与逐件接受同事务落库；锁内复算与按预读事实的拟定一致。
+#[tokio::test]
+async fn postgres_poll_accept_stores_the_referenced_envelope() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    seed_live_reservation(pool).await;
+    let token = Uuid::new_v4();
+    seed_poll_state(pool, "evidence-mailbox", token, "10").await;
+    let key = OriginalMailKey::new("12345", World::Main, "20").expect("原信键");
+    let envelope = sealed(Uuid::new_v4());
+    let mut observed = observation(Uuid::new_v4(), "20");
+    observed.duplicate_raw_eid = false;
+    observed.items[0].protected_ref = Some(envelope.id);
+    let preflight = store
+        .load_envelope_preflight(
+            key.clone(),
+            observed.clone(),
+            Some("FakeSellerOne".to_owned()),
+            None,
+        )
+        .await
+        .expect("锁外预读");
+    assert_eq!(preflight.history_ok_ordinals, vec![1]);
+    let facts = LockedEnvelopeFacts {
+        reservations: preflight.reservations.clone(),
+        capabilities: preflight.capabilities,
+        ..facts(key.clone(), observed.clone(), preflight.now)
+    };
+    let EnvelopeRoute::Consignment(decision) = decide_envelope(&facts) else {
+        panic!("应首次决定");
+    };
+    let command =
+        DepositCommandService::prepare_decide_envelope(facts, decision).expect("纯构造决定");
+    let mut write = poll_write(key, observed, claim("evidence-mailbox", token, 1, "10"), "20");
+    write.command_id = command.command_id;
+    write.command = Some(command);
+    write.envelopes = vec![envelope.clone()];
+    let receipt = store.decide_envelope_in_poll(write).await.expect("整封接受");
+    assert_eq!(receipt.disposition, auction_application::consignment::ReceiptDisposition::Accepted);
+    assert_eq!(item_credentials(pool).await, vec![envelope.id]);
+}
+
+/// 装备页替身：一律可交易。
+struct TradeablePage;
+
+impl ConsignmentEquipmentReader for TradeablePage {
+    fn read_trade_status<'a>(
+        &'a self,
+        _world: World,
+        _external_equipment_id: &'a str,
+        _key: &'a EquipmentKey,
+        _deadline: Option<std::time::Instant>,
+    ) -> ApplicationFuture<'a, MailEquipmentTradeStatus> {
+        Box::pin(async { Ok(MailEquipmentTradeStatus::Tradeable) })
+    }
+}
+
+struct ShapeSealer;
+
+impl ConsignmentEvidenceSealer for ShapeSealer {
+    fn seal_equipment_key(
+        &self,
+        envelope_id: Uuid,
+        aad_owner: &str,
+        _key: &EquipmentKey,
+    ) -> Result<SealedMailEvidence, ConsignmentEvidenceSealError> {
+        Ok(SealedMailEvidence { aad_owner: aad_owner.to_owned(), ..sealed(envelope_id) })
+    }
+}
+
+/// 重读同一原信：清单不变，带回附件 key。
+struct SameMail(EnvelopeObservation);
+
+impl QuarantineRecheckReader for SameMail {
+    fn reread(
+        &self,
+        claim: &QuarantineRecheckClaim,
+        _deadline: std::time::Instant,
+    ) -> ConsignmentFuture<'_, Result<QuarantineReobservation, QuarantineRecheckReadError>> {
+        let mut observation = self.0.clone();
+        observation.observation_id = claim.previous_observation_id;
+        Box::pin(async move {
+            Ok(Ok(QuarantineReobservation {
+                remote_observation_id: "same-remote-mail".to_owned(),
+                observed_at: Timestamp::now(),
+                observation,
+                evidence_ref: None,
+                attachments: ReobservedAttachments::new(vec![MailEquipmentAttachment {
+                    external_equipment_id: "42".to_owned(),
+                    key: EquipmentKey::new("0123456789").expect("固定 key"),
+                }]),
+            }))
+        })
+    }
+}
+
+/// 首判时装备页读不出结论而隔离；返回隔离 ID 与首判观察。
+async fn quarantine_without_evidence(store: &DatabaseStore) -> (Uuid, EnvelopeObservation) {
+    let pool = store.postgres_pool();
+    let token = Uuid::new_v4();
+    seed_poll_state(pool, "evidence-mailbox", token, "10").await;
+    let key = OriginalMailKey::new("12345", World::Main, "20").expect("原信键");
+    let mut unproven = observation(Uuid::new_v4(), "20");
+    unproven.duplicate_raw_eid = false;
+    unproven.items[0].tradeable = false;
+    unproven.items[0].protected_ref = None;
+    let preflight = store
+        .load_envelope_preflight(
+            key.clone(),
+            unproven.clone(),
+            Some("FakeSellerOne".to_owned()),
+            None,
+        )
+        .await
+        .expect("锁外预读");
+    let facts = LockedEnvelopeFacts {
+        reservations: preflight.reservations.clone(),
+        capabilities: preflight.capabilities,
+        equipment_evidence: EquipmentEvidence::Unproven,
+        ..facts(key.clone(), unproven.clone(), preflight.now)
+    };
+    let EnvelopeRoute::Consignment(decision) = decide_envelope(&facts) else {
+        panic!("应首次决定");
+    };
+    let command =
+        DepositCommandService::prepare_decide_envelope(facts, decision).expect("纯构造决定");
+    let mut write =
+        poll_write(key, unproven.clone(), claim("evidence-mailbox", token, 1, "10"), "20");
+    write.command_id = command.command_id;
+    write.command = Some(command);
+    let quarantine =
+        store.decide_envelope_in_poll(write).await.expect("缺证隔离").quarantine.expect("隔离引用");
+    (quarantine.quarantine_id, unproven)
+}
+
+/// 预约已过期时读到页面结论也不能接受，领取的重检标明不必读装备页。
+#[tokio::test]
+async fn postgres_recheck_without_live_reservation_needs_no_equipment_page() {
+    let (database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    seed_reservation_until(pool, "2026-01-01T12:00:00Z").await;
+    quarantine_without_evidence(&store).await;
+    let now: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时刻").await;
+    let work = QuarantineRecheckStore::claim_due(
+        &repository(&database).await,
+        "recheck-evidence".to_owned(),
+        now,
+        now + Duration::hours(1),
+    )
+    .await
+    .expect("领取重检")
+    .expect("首次隔离自动排入重检");
+    assert_eq!(work.equipment_evidence, RecheckEquipmentEvidence::Irrelevant);
+}
+
+/// 缺证隔离经重检补证追加观察，Admin 解除接受引用补证时写入的信封。
+#[tokio::test]
+async fn postgres_recheck_evidence_enables_admin_accept() {
+    let (database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    seed_live_reservation(pool).await;
+    let (quarantine_id, unproven) = quarantine_without_evidence(&store).await;
+
+    let repository = repository(&database).await;
+    let commands = Arc::new(DepositCommandService::from_repository(Arc::new(repository.clone())));
+    let service = QuarantineRecheckService::new(
+        commands,
+        Arc::new(repository.clone()),
+        Arc::new(SameMail(unproven)),
+    )
+    .with_evidence(Arc::new(ConsignmentEvidenceCollector::new(
+        Arc::new(TradeablePage),
+        Arc::new(ShapeSealer),
+    )));
+    let now: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").one(pool, "数据库时刻").await;
+    let round = service
+        .run_once(DispositionRoundRequest {
+            worker_id: "recheck-evidence".to_owned(),
+            now,
+            lease_until: now + Duration::hours(1),
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(30),
+        })
+        .await
+        .expect("重检");
+    let QuarantineRecheckRound::Appended { quarantine_version, observation_id } = round else {
+        panic!("补到结论应追加观察：{round:?}");
+    };
+    let released = repository
+        .release_quarantine(release_request(
+            CommandId::from_uuid(Uuid::new_v4()),
+            quarantine_id,
+            ReleaseKind::Accept,
+            quarantine_version,
+            observation_id,
+            DepositActor::Admin("fake-admin".to_owned()),
+            RequestHash::new([0x61; 32]),
+        ))
+        .await
+        .expect("Admin 解除并整封接受");
+    assert_eq!(released.decision_kind, ReleaseKind::Accept);
+    let credentials = item_credentials(pool).await;
+    let envelopes: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM public.mail_evidence_envelopes")
+        .fetch_all(pool)
+        .await
+        .expect("读取信封");
+    assert_eq!(credentials, envelopes);
 }

@@ -124,6 +124,14 @@ pub(super) async fn configure_mail_poll(
             reply_policy,
             Arc::clone(&external_metrics),
         )?;
+    let consignment_activated = consignment == ConsignmentActivation::Enabled;
+    let consignment_evidence = if consignment_activated {
+        let keyring = credentials::credential_keyring(config)?
+            .context("寄售已启用，但未配置当前凭据数据密钥，无法封装寄件装备凭证")?;
+        Some(consignment::consignment_evidence_collector(Arc::clone(&equipment_source), &keyring))
+    } else {
+        None
+    };
     let maintenance = Arc::new(
         auction_application::mail::MailboxMaintenanceService::new(
             Arc::new(delivery_transport.maintenance_adapter())
@@ -160,7 +168,8 @@ pub(super) async fn configure_mail_poll(
             switches: switches.clone(),
             external_metrics: Arc::clone(&external_metrics),
             // 启动时已按页面栈回执判定一次（不变量 6），这里只消费同一结果。
-            consignment_activated: consignment == ConsignmentActivation::Enabled,
+            consignment_activated,
+            consignment_evidence,
         },
         config.consignment_proof_signing_key_ring(),
     )

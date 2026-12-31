@@ -62,6 +62,7 @@ impl QuarantineRecheckReader for OwnerReader {
                     .expect("固定观察时刻"),
                 observation,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }
@@ -221,6 +222,7 @@ fn decide_quarantine(observation: EnvelopeObservation, name: &str) -> DecideEnve
             read_failure: false,
             already_decided: false,
             now: Timestamp::UNIX_EPOCH,
+            equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
         },
         decision: EnvelopeDecision::Quarantine(QuarantineReason::SuspectedSystemRts),
     }
@@ -283,6 +285,7 @@ impl QuarantineRecheckReader for ResolverReader {
                     .expect("固定观察时刻"),
                 observation,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }
@@ -535,6 +538,7 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
             observation: reobserved,
             evidence_ref: None,
             recheck: super::support::claim_fence(&first_claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加首次重检观察");

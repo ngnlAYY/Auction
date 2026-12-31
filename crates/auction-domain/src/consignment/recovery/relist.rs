@@ -38,7 +38,7 @@ pub struct RelistFacts {
     pub predecessor_closed: bool,
     /// 存在未知派发。
     pub unknown_dispatch_open: bool,
-    /// 服务 epoch 与冻结值一致；过期 epoch 一律拒绝。
+    /// 服务 epoch 与冻结值一致；过期 epoch 一律拒绝。手动重列由新代冻结当前值，恒为真。
     pub epoch_current: bool,
     pub mode: RelistMode,
 }
@@ -56,6 +56,10 @@ pub enum RelistDecision {
 
 /// 按固定顺序验证：状态、资格、止售、季界、卖家、服务、额度、原件、上代、未知派发。
 pub fn decide_relist(facts: &RelistFacts) -> RelistDecision {
+    // 在售件不能直接重列，须先经运营止售与解除回到在库下架。
+    if facts.listing_state == ListingState::Available {
+        return RelistDecision::Reject(DepositError::ActionNotAllowed);
+    }
     // 只有 held_off_market 且带原因的挂单可重列；自动模式下这也是装配错误，不留库。
     let Some(held_reason) = facts.held_reason else {
         return RelistDecision::Reject(DepositError::ListingNotActive);

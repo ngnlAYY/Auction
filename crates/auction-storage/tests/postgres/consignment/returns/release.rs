@@ -351,6 +351,7 @@ impl QuarantineRecheckReader for Reread {
                 observed_at: Timestamp::now(),
                 observation,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }
@@ -667,6 +668,7 @@ async fn postgres_consignment_returns_release_replay_keeps_same_intake_and_first
             read_failure: false,
             already_decided: false,
             now: Timestamp::UNIX_EPOCH,
+            equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
         },
         decision: EnvelopeDecision::Quarantine(QuarantineReason::DuplicateRawEid),
     };

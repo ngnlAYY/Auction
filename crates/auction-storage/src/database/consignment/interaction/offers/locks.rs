@@ -66,6 +66,21 @@ pub(super) async fn pre_read_offer(
     }))
 }
 
+/// 本挂单是否已有卖家同意的砍价。调用方须持装备会话锁并在 Serializable 事务内。
+pub(super) async fn has_accepted_offer(
+    conn: &mut PgConnection,
+    listing_id: Uuid,
+) -> Result<bool, WriteError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM public.consignment_offers WHERE listing_id = $1 AND state = 'accepted'
+         )",
+    )
+    .bind(listing_id)
+    .fetch_one(conn)
+    .await?)
+}
+
 async fn lock_offer_row(
     conn: &mut PgConnection,
     offer_id: Uuid,

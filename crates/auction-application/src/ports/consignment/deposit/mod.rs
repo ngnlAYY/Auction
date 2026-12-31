@@ -4,6 +4,7 @@ mod commands;
 mod control;
 mod disposition;
 mod envelope;
+mod evidence;
 mod owner;
 mod poll;
 mod proof_signature;
@@ -38,6 +39,10 @@ pub use envelope::{
     EnvelopeDisposition, EnvelopeReceipt, EnvelopeStore, ObservationReceipt,
     QuarantineRecheckFence, QuarantineReference, RecheckQuarantineCommand, RecheckReceipt,
     ReleaseQuarantineCommand, ReleaseReceipt, ReturnIntakeReference,
+};
+pub use evidence::{
+    ConsignmentEquipmentReader, ConsignmentEvidenceSealError, ConsignmentEvidenceSealer,
+    MailEquipmentTradeStatus, SealedMailEvidence,
 };
 pub use owner::LegacyAuctionOwnerResolver;
 pub use poll::{

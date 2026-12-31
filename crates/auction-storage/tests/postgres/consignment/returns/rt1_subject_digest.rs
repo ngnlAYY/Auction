@@ -527,6 +527,7 @@ async fn poll_parsed(
                 read_failure: false,
                 existing_decision: preflight.existing_decision,
                 now: preflight.now,
+                equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
             },
             preflight.consignment_rts,
         )
@@ -572,6 +573,7 @@ async fn poll_parsed(
         polled_at: now,
         next_poll_at: now + Duration::hours(1),
         cursor_mid: mid,
+        envelopes: Vec::new(),
     };
     store.decide_envelope_in_poll(write).await.expect("poll 同事务决定")
 }
@@ -700,6 +702,7 @@ impl QuarantineRecheckReader for SameReread {
                 observed_at: Timestamp::now(),
                 observation,
                 evidence_ref: None,
+                attachments: Default::default(),
             }))
         })
     }

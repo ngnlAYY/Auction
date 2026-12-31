@@ -7,7 +7,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use auction_application::mail::MailEquipmentAttachment;
 use auction_application::settlement::{InternalEvidenceError, MailAccountEvidenceBinding};
+use auction_domain::EquipmentKey;
 use auction_domain::consignment::{LegacyAuctionOwner, SenderIdentity};
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -74,6 +76,19 @@ impl BoundConsignmentObservation {
     /// 原始观察。
     pub fn observation(&self) -> &ConsignmentDetailObservation {
         &self.observation
+    }
+
+    /// 装备附件与短生命周期 key；只供寄件补证读取装备页。
+    pub fn equipment_attachments(&self) -> Vec<MailEquipmentAttachment> {
+        self.observation
+            .items
+            .iter()
+            .filter_map(|item| {
+                let external_equipment_id = item.canonical_eid.clone()?;
+                let key = EquipmentKey::new(item.key.as_ref()?.expose()).ok()?;
+                Some(MailEquipmentAttachment { external_equipment_id, key })
+            })
+            .collect()
     }
 
     /// 认证会话绑定。

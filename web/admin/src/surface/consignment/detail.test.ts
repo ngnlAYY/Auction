@@ -195,7 +195,7 @@ const REASONS: readonly {
       reason: "service_disabled",
       equipment: null,
     },
-    text: "服务停用，登记已关闭",
+    text: "因服务停用而中止",
   },
 ];
 

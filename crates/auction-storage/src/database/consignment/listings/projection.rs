@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
+use crate::database::consignment::eligibility::predicates::listing_sql;
 
 /// 匿名卖家锁键的 UUIDv5 命名空间；派生值的版本位是 5，不会等于本站账户的 UUIDv4。
 const ANONYMOUS_SELLER_LOCK_NAMESPACE: Uuid =
@@ -86,9 +87,9 @@ pub(crate) struct LockedListing {
     pub(crate) snapshot: ListingSnapshot,
     /// 本单所关联的安全装备快照。
     pub(crate) current_snapshot_id: Option<Uuid>,
-    /// 登记时固定的服务代次。
+    /// 当前冻结的服务代次（`registered_epoch`）。
     pub(crate) service_epoch: i64,
-    /// 登记时已见的拉黑历史事实数。
+    /// 当前冻结的拉黑历史事实数（`registered_blacklist_count`）。
     pub(crate) blacklist_count_at_register: i64,
     /// 数据库持久 `reason_code` 原值（`held_off_market` 同态改备注时沿用）。
     pub(crate) raw_reason_code: Option<String>,
@@ -165,12 +166,16 @@ pub(crate) async fn lock_listings(
     connection: &mut PgConnection,
     listing_ids: &[Uuid],
 ) -> Result<Vec<LockedListing>, WriteError> {
-    let rows = sqlx::query(
-        "SELECT id, seller_user_id, seller_game_name, world_id, external_equipment_id, mode, state,
-                state_version, price, current_snapshot_id, service_epoch,
-                blacklist_count_at_register, expires_at, reason_code, seller_note, allow_offers
-         FROM public.consignment_listings WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT l.id, l.seller_user_id, l.seller_game_name, l.world_id, l.external_equipment_id,
+                l.mode, l.state, l.state_version, l.price, l.current_snapshot_id, l.expires_at,
+                l.reason_code, l.seller_note, l.allow_offers, ",
+        listing_sql!(registered_epoch),
+        " AS service_epoch, ",
+        listing_sql!(registered_blacklist_count),
+        " AS blacklist_count_at_register
+         FROM public.consignment_listings l WHERE l.id = ANY($1) ORDER BY l.id FOR UPDATE OF l"
+    ))
     .bind(listing_ids)
     .fetch_all(connection)
     .await?;

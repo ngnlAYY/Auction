@@ -698,6 +698,19 @@ async fn postgres_direct_offer_decisions_reprice_and_withdraw_cancels() {
         OfferDecisionOutcome::Accepted(r) => r,
         other => panic!("意外结果 {other:?}"),
     };
+    let _other = fixture
+        .repository
+        .create_offer(CreateOfferCommand {
+            command_id: cmd_id(30),
+            request_hash: hash_byte(0x30),
+            listing_id: direct_id,
+            buyer_user_id: buyer_two(),
+            offered_price: ListingPrice::new(120).expect("120"),
+            note: None,
+            request_id: None,
+        })
+        .await
+        .expect("并存砍价");
     let acc = fixture
         .repository
         .accept_offer(AcceptOfferCommand {
@@ -714,6 +727,44 @@ async fn postgres_direct_offer_decisions_reprice_and_withdraw_cancels() {
         OfferDecisionOutcome::Accepted(AcceptOfferReceipt::Direct { offer_id, offered_price, .. })
             if offer_id == o3.offer_id && offered_price.value() == 170
     ));
+
+    // 同意后其余待决砍价同事务取消，之后也不接受新砍价。
+    let offers_after_accept = fixture
+        .repository
+        .list_offers_on_listing(direct_id, seller())
+        .await
+        .expect("列表")
+        .expect("可见");
+    assert!(offers_after_accept.iter().any(|o| o.offered_price.value() == 120
+        && o.state == OfferState::Cancelled
+        && o.cancel_reason == Some(OfferCancelReason::ListingSold)));
+    let late = fixture
+        .repository
+        .create_offer(CreateOfferCommand {
+            command_id: cmd_id(31),
+            request_hash: hash_byte(0x31),
+            listing_id: direct_id,
+            buyer_user_id: buyer_two(),
+            offered_price: ListingPrice::new(160).expect("160"),
+            note: None,
+            request_id: None,
+        })
+        .await
+        .expect("已同意后的砍价");
+    assert_eq!(late, OfferDecisionOutcome::Rejected(OfferRejection::EquipmentCommitted));
+
+    // 改价与撤回的取消口径在另一条直售挂单上验证。
+    let direct_id = Uuid::new_v4();
+    seed_displayed_direct_listing(
+        fixture.pool(),
+        direct_id,
+        "903",
+        SellerSeed::Account(seller().as_uuid()),
+        200,
+        true,
+        None,
+    )
+    .await;
 
     // 买家 2 发起 160 与 买家 1 发起 140（同买方已无 pending），卖家降价至 155 自动取消 >=155 的 160；
     // 随后卖家撤回直购挂单，自动取消剩余 pending 140 为 listing_inactive。

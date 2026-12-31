@@ -11,13 +11,14 @@ use auction_application::consignment::{
 use auction_application::mail::{DispositionManifest, DispositionManifestAttachment};
 use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
-use auction_domain::consignment::deposit::{EnvelopeDecision, ReturnManifest};
+use auction_domain::consignment::deposit::{EnvelopeDecision, EnvelopeObservation, ReturnManifest};
 use auction_domain::{CommandId, EnvelopeObservationId};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::envelopes::insert_evidence_envelopes;
 use super::identity::{MailKeyColumns, load_quarantine, pre_read_quarantine_key};
 use super::invariant_decoding;
 use super::observations::{self, StoredObservation};
@@ -350,6 +351,29 @@ pub(crate) fn work_action(decision: &EnvelopeDecision) -> Option<DispositionActi
     }
 }
 
+/// 重检补到可交易结论时，以已存观察为底覆盖逐件可交易性与受保护引用；没有则原样复制。
+fn supplemented_observation(
+    stored: &observations::StoredObservation,
+    reread: &EnvelopeObservation,
+) -> Option<EnvelopeObservation> {
+    if !reread.items.iter().any(|item| item.tradeable) {
+        return None;
+    }
+    let mut observation = observations::observation_from_stored(stored, None);
+    for item in &mut observation.items {
+        if let Some(read) = reread
+            .items
+            .iter()
+            .find(|read| read.ordinal == item.ordinal && read.canonical_eid == item.canonical_eid)
+        {
+            item.tradeable = read.tradeable;
+            // 沿用已有结论的重读不带引用，不能把已存引用抹掉。
+            item.protected_ref = read.protected_ref.or(item.protected_ref);
+        }
+    }
+    Some(observation)
+}
+
 /// 追加隔离观察；运行时账号只以 INSERT 复制观察，不依赖观察表的 UPDATE 权限。
 pub(crate) async fn append_observation_port(
     repository: &DepositRepository,
@@ -513,6 +537,8 @@ pub(crate) async fn append_observation_port(
                 if advanced.rows_affected() != 1 {
                     return Err(conflict(DepositBusinessRejection::StaleVersion));
                 }
+                let supplemented = supplemented_observation(&stored, &input.observation);
+                insert_evidence_envelopes(writer.connection(), &input.envelopes, now).await?;
                 let linked_observation = Uuid::new_v4();
                 observations::write_observation_in_tx(
                     writer.connection(),
@@ -523,6 +549,7 @@ pub(crate) async fn append_observation_port(
                         quarantine_id: input.quarantine_id,
                         quarantine_version: next_version,
                         legacy_auction_owner: input.observation.legacy_auction_owner,
+                        evidence: supplemented.as_ref(),
                     },
                 )
                 .await?;

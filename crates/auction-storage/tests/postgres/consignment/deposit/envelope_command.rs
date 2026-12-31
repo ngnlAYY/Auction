@@ -99,6 +99,7 @@ pub(in crate::consignment) fn accepted_command(
         read_failure: false,
         already_decided: false,
         now: Timestamp::UNIX_EPOCH,
+        equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
     };
     DecideEnvelopeCommand {
         command_id,

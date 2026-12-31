@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::decode_offer_rejection;
-use super::locks::{lock_party_eligibility, offer_party, reject_outcome};
+use super::locks::{has_accepted_offer, lock_party_eligibility, offer_party, reject_outcome};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::session::{
@@ -144,6 +144,8 @@ async fn create_offer_in_tx(
     .fetch_one(tx.connection())
     .await?;
 
+    let accepted_offer = has_accepted_offer(tx.connection(), current.listing_id).await?;
+
     let world = World::from_name(current.identity.equipment.world_id())
         .ok_or_else(|| WriteError::invariant("consignment_offer_world"))?;
     let readiness = mail_readiness(tx.connection(), world).await?;
@@ -184,6 +186,7 @@ async fn create_offer_in_tx(
         buyer: buyer_party,
         buyer_sanction_pending: buyer_sanctioned,
         has_pending_offer_from_buyer,
+        has_accepted_offer: accepted_offer,
         offered_price: command.offered_price,
         now,
     };

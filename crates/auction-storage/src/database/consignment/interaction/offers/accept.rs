@@ -7,7 +7,7 @@ use auction_application::consignment::{
 use auction_application::settlement::{FundingError, FundingPreflightFact};
 use auction_domain::World;
 use auction_domain::consignment::{
-    AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferRejection,
+    AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferCancelReason, OfferRejection,
     decide_accept_offer_consigned, decide_accept_offer_direct,
 };
 use auction_domain::{CommandId, UserId};
@@ -18,8 +18,9 @@ use uuid::Uuid;
 
 use super::decode_offer_rejection;
 use super::locks::{
-    LockedOfferRow, OfferPreRead, OfferSide, lock_owned_offer, lock_party_eligibility,
-    offer_lock_users, offer_party, pending_rejection, pre_read_offer, reject_outcome,
+    LockedOfferRow, OfferPreRead, OfferSide, has_accepted_offer, lock_owned_offer,
+    lock_party_eligibility, offer_lock_users, offer_party, pending_rejection, pre_read_offer,
+    reject_outcome,
 };
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
@@ -29,6 +30,7 @@ use crate::database::consignment::commands::session::{
 use crate::database::consignment::deposit::primitives::{
     bot_party, database_now, mail_readiness, seller_name, service_control,
 };
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::interaction::facts::item_label_for_listing;
 use crate::database::consignment::interaction::ledger::{
     InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
@@ -190,6 +192,7 @@ async fn accept_direct_in_tx(
     let buyer_sanctioned =
         buyer_sanction_pending(tx.connection(), UserId::from_uuid(buyer_uuid)).await?;
     let control = service_control(tx.connection()).await?;
+    let accepted_offer = has_accepted_offer(tx.connection(), offer.listing_id).await?;
     let readiness = mail_readiness(tx.connection(), listing_row.listing.world).await?;
     let (buyer_is_bot, seller_is_bot) = match &readiness {
         Some(r) => (
@@ -217,6 +220,7 @@ async fn accept_direct_in_tx(
         listing_price: listing_row.listing.price,
         listing_expires_at,
         allow_offers,
+        has_accepted_offer: accepted_offer,
         offer_state: offer.state,
         offer_expires_at: offer.expires_at,
         offered_price: offer.offered_price,
@@ -262,6 +266,14 @@ async fn accept_direct_in_tx(
     if updated.rows_affected() != 1 {
         return Err(WriteError::invariant("consignment_accept_direct_offer_update"));
     }
+    // 同一挂单至多一条已同意：其余待决砍价与本次同意同事务取消，按既有规则不发通知。
+    cancel_pending_offers_in_tx(
+        tx.connection(),
+        offer.listing_id,
+        OfferCancelReason::ListingSold,
+        now,
+    )
+    .await?;
 
     let world_code = listing_row.listing.world.as_str();
     let label = item_label_for_listing(

@@ -94,9 +94,8 @@ export const ListingReasonV2Schema = v.picklist(LISTING_REASON_VALUES);
 /** v2 挂单原因。 */
 export type ListingReasonV2 = v.InferOutput<typeof ListingReasonV2Schema>;
 
-/** 在库下架态的原因闭集。`seller_ineligible`/`service_disabled` 也在此列（视图本身合法），
- * 但它们同时是关闭原因，`terminalStateOf` 会把它们判为 closed，因此完整挂单投影不可能把它们
- * 与 held_off_market 组合。 */
+/** 在库下架态的原因闭集。`seller_ineligible`/`service_disabled` 同时是关闭原因：未代管件因此关闭，
+ * 已代管件（含停用或卖家失去资格时仍在售的）则按在库下架呈现，两种完整投影都合法。 */
 const HOLD_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>([
   "unpaid_recovered",
   "paid_returned",

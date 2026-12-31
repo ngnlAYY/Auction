@@ -14,8 +14,9 @@ use auction_application::consignment::{
 use auction_application::core::lower_hex;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
-    EnvelopeDecision, EnvelopeItemKind, EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts,
-    QuarantineReason, SystemRtsFirstDecision, TokenDigest, decide_envelope_with_origin,
+    EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
+    EnvelopeRoute, LockedEnvelopeFacts, QuarantineReason, SystemRtsFirstDecision, TokenDigest,
+    decide_envelope_with_origin,
 };
 use auction_domain::consignment::{
     ListingEquipmentIdentity, ListingVersion, OriginalMailKey, check_listing_history,
@@ -386,6 +387,7 @@ async fn lock_envelope_facts(
         read_failure: false,
         already_decided,
         now,
+        equipment_evidence: command_facts.equipment_evidence,
     })
 }
 
@@ -403,22 +405,30 @@ pub(super) async fn observation_with_locked_history(
 ) -> Result<EnvelopeObservation, WriteError> {
     let mut observation = observations::observation_from_stored(stored, seller);
     for item in &mut observation.items {
-        if item.kind != EnvelopeItemKind::Equipment {
-            item.history_ok = false;
-            continue;
-        }
-        let (Some(seller), Some(canonical_eid)) = (seller, item.canonical_eid.as_deref()) else {
-            item.history_ok = false;
-            continue;
-        };
-        let world = item.world.unwrap_or_else(|| key.world());
-        let Ok(identity) = ListingEquipmentIdentity::new(world.as_str(), canonical_eid) else {
-            return Err(WriteError::invariant("consignment_envelope_history_identity"));
-        };
-        let history = read_listing_history(connection, &identity).await?;
-        item.history_ok = check_listing_history(&identity, seller, &history.aliases).is_ok();
+        item.history_ok = listing_history_ok(connection, key.world(), item, seller).await?;
     }
     Ok(observation)
+}
+
+/// 单件装备的历史结论；poll 预读与锁内复算共用。非装备或缺卖家、缺规范 EID 为 `false`。
+pub(crate) async fn listing_history_ok(
+    connection: &mut PgConnection,
+    mailbox_world: World,
+    item: &EnvelopeItemObservation,
+    seller: Option<UserId>,
+) -> Result<bool, WriteError> {
+    if item.kind != EnvelopeItemKind::Equipment {
+        return Ok(false);
+    }
+    let (Some(seller), Some(canonical_eid)) = (seller, item.canonical_eid.as_deref()) else {
+        return Ok(false);
+    };
+    let world = item.world.unwrap_or(mailbox_world);
+    let Ok(identity) = ListingEquipmentIdentity::new(world.as_str(), canonical_eid) else {
+        return Err(WriteError::invariant("consignment_envelope_history_identity"));
+    };
+    let history = read_listing_history(connection, &identity).await?;
+    Ok(check_listing_history(&identity, seller, &history.aliases).is_ok())
 }
 
 pub(crate) async fn seller_by_name(
@@ -517,6 +527,7 @@ pub(super) async fn persist_quarantine(
             quarantine_id,
             quarantine_version: 1,
             legacy_auction_owner: None,
+            evidence: None,
         },
     )
     .await?;

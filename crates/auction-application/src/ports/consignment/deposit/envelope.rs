@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::ports::consignment::deposit::commands::{
     DEPOSIT_SCHEMA_VERSION, DepositActor, DepositOperation, ListingStateChange, ReceiptDisposition,
 };
+use crate::ports::consignment::deposit::evidence::SealedMailEvidence;
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
@@ -171,6 +172,8 @@ pub struct AppendQuarantineObservationCommand {
     pub evidence_ref: Option<String>,
     /// 本次追加所依据的重检领取。
     pub recheck: QuarantineRecheckFence,
+    /// 本次重读补出的装备凭证信封；与追加的观察同事务写入。
+    pub envelopes: Vec<SealedMailEvidence>,
 }
 
 /// 观察追加回执。

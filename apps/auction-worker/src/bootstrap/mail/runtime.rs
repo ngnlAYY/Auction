@@ -6,7 +6,8 @@ use std::sync::Arc;
 use anyhow::Context;
 use auction_application::consignment::MailReadinessGate;
 use auction_application::mail::{
-    ConsignmentIngressService, ConsignmentMailService, MailPollStore, MailProcessor,
+    ConsignmentEvidenceCollector, ConsignmentIngressService, ConsignmentMailService, MailPollStore,
+    MailProcessor,
 };
 use auction_application::scheduling::RecurringSchedule;
 use auction_config::PhasedMailSchedule;
@@ -43,6 +44,8 @@ pub(super) struct MailPollRuntimePorts {
         Arc<dyn auction_application::external_metrics::ExternalMetricsObserver>,
     /// 配置与制品门已激活；世界就绪仍须在每次 fetch 时按数据库实时读取。
     pub(super) consignment_activated: bool,
+    /// 寄件装备补证器；寄售启用时必有。
+    pub(super) consignment_evidence: Option<Arc<ConsignmentEvidenceCollector>>,
 }
 
 pub(super) async fn build_poll_runtimes(
@@ -63,11 +66,16 @@ pub(super) async fn build_poll_runtimes(
     let external_metrics = ports.external_metrics;
     let consignment_activated = ports.consignment_activated;
     let readiness: Arc<dyn MailReadinessGate> = store.clone();
+    let consignment_evidence = ports.consignment_evidence;
     let consignment = consignment_activated.then(|| {
-        Arc::new(ConsignmentIngressService::new(
+        let ingress = ConsignmentIngressService::new(
             Arc::new(ConsignmentMailService::planner()),
             store.clone(),
-        ))
+        );
+        Arc::new(match consignment_evidence {
+            Some(evidence) => ingress.with_evidence(evidence),
+            None => ingress,
+        })
     });
     let world_configs = mail_config.configured_worlds();
     let startup = mail_config.poll_startup(schedule.as_ref(), Timestamp::now())?;

@@ -2198,7 +2198,7 @@ consignment-credential-unavailable = The credential for reading this equipment i
 # 一口价挂单 · 关闭原因
 consignment-auction-lot-created = The equipment entered an auction. You can register it again once its return is confirmed.
 consignment-seller-ineligible = The seller is currently ineligible to list equipment.
-consignment-service-disabled = The service was disabled and the listing was closed.
+consignment-service-disabled = The service was disabled, which stopped this listing.
 consignment-seller-cancelled = The seller cancelled the listing.
 consignment-admin-delisted = An administrator removed the listing.
 consignment-lookup-deadline = The lookup deadline has passed.

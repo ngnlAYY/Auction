@@ -87,7 +87,9 @@ pub(super) async fn recall_to_custody(
 
 /// 追加 g+1 处分代并把当前指针 CAS 到 g+1，返回 position 的新版本。
 ///
-/// 新代沿用前代的取得证明、服务代次、黑名单基线与季窗（原物仍是同一次精确取得的那件）；唯一后继由
+/// 新代沿用前代的取得证明与季窗（原物仍是同一次精确取得的那件）。撤回代照抄前代的服务代次与黑名单基线；
+/// 重列代（`relist`）与自动重列一样冻结当前服务代次和卖家当前拉黑历史，停用再启用、拉黑后解禁的件
+/// 由此恢复上架。唯一后继由
 /// `(position, predecessor)` 唯一键兜底，指针只在 `current_generation = g` 且版本未变时前进
 /// （不变量 2：并发撤回、重列、购买至多一方取得该代）。
 pub(super) async fn append_successor_generation(
@@ -104,10 +106,18 @@ pub(super) async fn append_successor_generation(
         "INSERT INTO public.consignment_disposition_generations
             (position_id, generation, purpose, predecessor, proof_id, service_epoch,
              blacklist_baseline_ids, season_window_id, created_command_id, created_at)
-         SELECT position_id, generation + 1, $3, generation, proof_id, service_epoch,
-                blacklist_baseline_ids, season_window_id, $4, $5
-         FROM public.consignment_disposition_generations
-         WHERE position_id = $1 AND generation = $2",
+         SELECT g.position_id, g.generation + 1, $3, g.generation, g.proof_id,
+                CASE WHEN $3 = 'relist' THEN
+                     (SELECT c.enabled_epoch FROM public.consignment_lookup_control c WHERE c.id = 1)
+                     ELSE g.service_epoch END,
+                CASE WHEN $3 = 'relist' THEN ARRAY(
+                     SELECT h.id FROM public.consignment_custody_positions p
+                     JOIN public.user_blacklist_history h ON h.user_id = p.seller_user_id
+                     WHERE p.id = g.position_id ORDER BY h.id)
+                     ELSE g.blacklist_baseline_ids END,
+                g.season_window_id, $4, $5
+         FROM public.consignment_disposition_generations g
+         WHERE g.position_id = $1 AND g.generation = $2",
     )
     .bind(position.position_id)
     .bind(predecessor_generation)

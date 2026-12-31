@@ -1,10 +1,27 @@
 //! 寄售收件与代管写用例的输入 DTO。
 
 use auction_domain::CommandId;
-use auction_domain::consignment::deposit::ReleaseKind;
+use auction_domain::consignment::deposit::{EnvelopeObservation, ReleaseKind};
+use auction_time::Timestamp;
 use uuid::Uuid;
 
-use crate::ports::consignment::{DispositionAction, MailProofKind};
+use crate::ports::consignment::{
+    DispositionAction, MailProofKind, QuarantineRecheckFence, SealedMailEvidence,
+};
+
+/// 隔离重检追加观察的输入。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppendQuarantineObservationInput {
+    pub quarantine_id: Uuid,
+    pub remote_observation_id: String,
+    pub observed_at: Timestamp,
+    pub observation: EnvelopeObservation,
+    pub evidence_ref: Option<String>,
+    /// 本次追加所依据的重检领取。
+    pub recheck: QuarantineRecheckFence,
+    /// 本次重读补出的装备凭证信封。
+    pub envelopes: Vec<SealedMailEvidence>,
+}
 
 /// Admin 解除隔离的输入。
 #[derive(Debug, Clone, PartialEq, Eq)]

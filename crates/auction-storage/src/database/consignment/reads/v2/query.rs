@@ -115,8 +115,13 @@ pub(in crate::database::consignment::reads) fn list_query(
         sql.push(" AND l.mode = ").push_bind(mode.as_str());
     }
     if let Some(state) = query.state {
+        // 与行投影同口径：在售代管件因停用或卖家资格不可售时按在库下架归类。
         sql.push(
-            " AND COALESCE(public.consignment_reason_state(effective.forced_reason), l.state) = ",
+            " AND (CASE WHEN l.state = 'available'
+                          AND effective.forced_reason IN ('service_disabled', 'seller_ineligible')
+                     THEN 'held_off_market'
+                     ELSE COALESCE(public.consignment_reason_state(effective.forced_reason), l.state)
+                END) = ",
         )
         .push_bind(state.as_str());
     }

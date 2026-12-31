@@ -255,6 +255,15 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
   // 损失回执按 position 查询；只有服务端给出损失案件时才链接。
   const lossPosition = () =>
     props.listing.loss_case_id === null ? null : props.listing.position_id;
+  // 停用寄售或卖家失去资格时仍在售的件显示为下架，但不能直接重新上架。
+  const parked = () => {
+    const { effective_reason: reason, view, allowed_actions: actions } = props.listing;
+    return (
+      view.kind === "held_off_market" &&
+      (reason === "service_disabled" || reason === "seller_ineligible") &&
+      !actions.includes("relist")
+    );
+  };
   return (
     <section class="ui-panel public-consignment-account__detail">
       <h2>{t(listingViewKey(props.listing.view.kind))}</h2>
@@ -280,6 +289,9 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
       <Show when={equipment()}>{(value) => <EquipmentPanel equipment={value()} />}</Show>
       <Show when={props.listing.effective_reason}>
         {(reason) => <p>{t(listingReasonKey(reason()))}</p>}
+      </Show>
+      <Show when={parked()}>
+        <p>{t("consignment-parked-hint")}</p>
       </Show>
       <Show when={lastFailure()}>{(reason) => <p>{t(listingLookupReasonKey(reason()))}</p>}</Show>
       <Show

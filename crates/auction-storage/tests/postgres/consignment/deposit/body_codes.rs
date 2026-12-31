@@ -393,6 +393,7 @@ async fn postgres_partly_reserved_quarantine_cannot_be_accepted() {
             observation: source,
             evidence_ref: None,
             recheck: claim_fence(&claim),
+            envelopes: Vec::new(),
         })
         .await
         .expect("追加重检观察");

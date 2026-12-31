@@ -569,10 +569,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration as StdDuration, Instant};
 
-    use auction_domain::World;
     use auction_domain::consignment::deposit::ReleaseKind;
-    use auction_domain::consignment::deposit::{EnvelopeObservation, QuarantineReason};
+    use auction_domain::consignment::deposit::{
+        EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, QuarantineReason,
+    };
     use auction_domain::consignment::{LegacyAuctionOwner, OriginalMailKey};
+    use auction_domain::{EquipmentKey, World};
     use auction_time::Timestamp;
     use uuid::Uuid;
 
@@ -585,7 +587,7 @@ mod tests {
     use super::super::quarantine_recheck::{
         QuarantineMailLocator, QuarantineRecheckClaim, QuarantineRecheckReadError,
         QuarantineRecheckReader, QuarantineRecheckRound, QuarantineRecheckService,
-        QuarantineRecheckStore, QuarantineReobservation,
+        QuarantineRecheckStore, QuarantineReobservation, RecheckEquipmentEvidence,
     };
     use super::super::write_transport::{
         ConsignmentDispositionExecution, ConsignmentDispositionProof,
@@ -596,16 +598,23 @@ mod tests {
         DispositionRoundRequest, DispositionWorkStore, RetryWait, StartFailure, retry_transient,
         start_failure,
     };
+    use crate::errors::ApplicationError;
+    use crate::ports::admin::AdminIntakeError;
     use crate::ports::consignment::deposit::ReceiptDisposition;
     use crate::ports::consignment::deposit::test_support::{FakeDepositStore, LedgerReceipt};
     use crate::ports::consignment::{
-        AppendQuarantineObservationCommand, ConsignmentError, ConsignmentFuture,
+        AppendQuarantineObservationCommand, ConsignmentEquipmentReader, ConsignmentError,
+        ConsignmentEvidenceSealError, ConsignmentEvidenceSealer, ConsignmentFuture,
         DecideEnvelopeCommand, DepositBusinessRejection, DispositionAction, EnvelopeReceipt,
-        EnvelopeStore, ObservationReceipt, PostPermit, ProofDisposition, RecheckQuarantineCommand,
-        RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
+        EnvelopeStore, MailEquipmentTradeStatus, ObservationReceipt, PostPermit, ProofDisposition,
+        RecheckQuarantineCommand, RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
+        SealedMailEvidence,
     };
+    use crate::ports::core::ApplicationFuture;
+    use crate::ports::mail::MailEquipmentAttachment;
     use crate::ports::test_support::block_on;
     use crate::services::consignment::DepositCommandService;
+    use crate::services::mail::processing::{ConsignmentEvidenceCollector, ReobservedAttachments};
 
     fn now() -> Timestamp {
         Timestamp::UNIX_EPOCH
@@ -1719,6 +1728,7 @@ mod tests {
             },
             previous_observation_id: Uuid::from_u128(87),
             previous_binding: None,
+            equipment_evidence: RecheckEquipmentEvidence::Missing,
             claim_token,
             attempt_count: 1,
             fence,
@@ -1820,6 +1830,7 @@ mod tests {
             observed_at: now(),
             observation: observed,
             evidence_ref: None,
+            attachments: Default::default(),
         }
     }
 
@@ -1860,6 +1871,136 @@ mod tests {
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
         assert_eq!(work.totals(), (1, 0, 0));
+    }
+
+    /// 装备页与封装替身：可读时逐件给出可交易结论，并记录读取次数。
+    struct TestEquipmentPage {
+        available: bool,
+        reads: AtomicUsize,
+    }
+
+    impl ConsignmentEquipmentReader for TestEquipmentPage {
+        fn read_trade_status<'a>(
+            &'a self,
+            _world: World,
+            _external_equipment_id: &'a str,
+            _key: &'a EquipmentKey,
+            deadline: Option<Instant>,
+        ) -> ApplicationFuture<'a, MailEquipmentTradeStatus> {
+            assert!(deadline.is_some(), "重检读页必须带时限");
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            let status = if self.available {
+                Ok(MailEquipmentTradeStatus::Tradeable)
+            } else {
+                Err(ApplicationError::from(AdminIntakeError::SourceUnavailable))
+            };
+            Box::pin(async move { status })
+        }
+    }
+
+    impl ConsignmentEvidenceSealer for TestEquipmentPage {
+        fn seal_equipment_key(
+            &self,
+            envelope_id: Uuid,
+            aad_owner: &str,
+            _key: &EquipmentKey,
+        ) -> Result<SealedMailEvidence, ConsignmentEvidenceSealError> {
+            Ok(SealedMailEvidence {
+                id: envelope_id,
+                aad_owner: aad_owner.to_owned(),
+                ciphertext: vec![1; 26],
+                nonce: vec![2; 12],
+                encryption_key_id: "test-key".to_owned(),
+                fingerprint: "00".repeat(32),
+            })
+        }
+    }
+
+    fn equipment_page(
+        available: bool,
+    ) -> (Arc<TestEquipmentPage>, Arc<ConsignmentEvidenceCollector>) {
+        let page = Arc::new(TestEquipmentPage { available, reads: AtomicUsize::default() });
+        (page.clone(), Arc::new(ConsignmentEvidenceCollector::new(page.clone(), page)))
+    }
+
+    /// 带一件装备及其 key 的重读结果。
+    fn equipment_reobservation(remote: &str) -> QuarantineReobservation {
+        let mut reobserved = reobservation(remote, [6; 32]);
+        reobserved.observation.asset_count = Some(1);
+        reobserved.observation.items = vec![EnvelopeItemObservation {
+            ordinal: 1,
+            kind: EnvelopeItemKind::Equipment,
+            display_name: Some("Test Sword".to_owned()),
+            raw_eid: Some("42".to_owned()),
+            canonical_eid: Some("42".to_owned()),
+            amount: None,
+            world: Some(World::Main),
+            seller_user_id: None,
+            tradeable: false,
+            history_ok: true,
+            protected_ref: None,
+        }];
+        reobserved.attachments = ReobservedAttachments::new(vec![MailEquipmentAttachment {
+            external_equipment_id: "42".to_owned(),
+            key: EquipmentKey::new("0123456789").expect("固定 key"),
+        }]);
+        reobserved
+    }
+
+    /// 只有解除为接受仍差页面结论时才读装备页；已有结论沿用同一观察身份，其余只复述原信。
+    #[test]
+    fn quarantine_recheck_reads_equipment_page_only_when_acceptance_needs_it() {
+        for (evidence, reads, remote) in [
+            (RecheckEquipmentEvidence::Missing, 1, "r1/evidence-1"),
+            (RecheckEquipmentEvidence::Held, 0, "r1/evidence-1"),
+            (RecheckEquipmentEvidence::Irrelevant, 0, "r1"),
+        ] {
+            let (fake, work, _reader, service, quarantine_id) =
+                quarantine_setup([Ok(equipment_reobservation("r1"))]);
+            let (page, collector) = equipment_page(true);
+            let service = service.with_evidence(collector);
+            let mut claim = quarantine_claim(quarantine_id, 1, Uuid::from_u128(92), 1);
+            claim.equipment_evidence = evidence;
+            work.push(claim);
+            block_on(service.run_once(request())).expect("重检");
+            assert_eq!(page.reads.load(Ordering::Relaxed), reads, "{evidence:?}");
+            let snapshot = fake.snapshot();
+            let observations =
+                &snapshot.quarantines.get(&quarantine_id).expect("隔离").observations;
+            assert_eq!(observations.last().expect("观察").remote_observation_id, remote);
+            assert_eq!(work.totals(), (1, 0, 0));
+        }
+    }
+
+    /// 不变量 5、6：装备页暂时读不到时不写事实、按持久退避重试；多次读不到后不带结论收口。
+    #[test]
+    fn quarantine_recheck_stops_waiting_for_an_unavailable_equipment_page() {
+        let (fake, work, _reader, service, quarantine_id) = quarantine_setup([
+            Ok(equipment_reobservation("r1")),
+            Ok(equipment_reobservation("r1")),
+        ]);
+        let (page, collector) = equipment_page(false);
+        let service = service.with_evidence(collector);
+        work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(93), 1));
+        assert_eq!(
+            block_on(service.run_once(request())).expect("暂时读不到"),
+            QuarantineRecheckRound::Retried
+        );
+        assert_eq!(work.totals(), (0, 0, 1));
+        assert!(fake.snapshot().ledger.is_empty());
+
+        let mut last = quarantine_claim(quarantine_id, 1, Uuid::from_u128(94), 2);
+        last.attempt_count = 8;
+        work.push(last);
+        assert!(matches!(
+            block_on(service.run_once(request())).expect("达到上限"),
+            QuarantineRecheckRound::Appended { .. }
+        ));
+        assert_eq!(work.totals(), (1, 0, 1));
+        assert_eq!(page.reads.load(Ordering::Relaxed), 2);
+        let snapshot = fake.snapshot();
+        let observations = &snapshot.quarantines.get(&quarantine_id).expect("隔离").observations;
+        assert_eq!(observations.last().expect("观察").remote_observation_id, "r1");
     }
 
     #[test]

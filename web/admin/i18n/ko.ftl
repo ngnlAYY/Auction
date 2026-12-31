@@ -2198,7 +2198,7 @@ consignment-credential-unavailable = 장비를 읽는 데 필요한 인증 정�
 # 一口价挂单 · 关闭原因
 consignment-auction-lot-created = 장비가 경매에 등록되었습니다. 반환이 확인되면 다시 등록할 수 있습니다.
 consignment-seller-ineligible = 판매자는 현재 장비를 등록할 자격이 없습니다.
-consignment-service-disabled = 서비스가 꺼져 등록이 종료되었습니다.
+consignment-service-disabled = 서비스가 꺼져 중단되었습니다.
 consignment-seller-cancelled = 판매자가 판매를 취소했습니다.
 consignment-admin-delisted = 관리자가 판매 게시를 내렸습니다.
 consignment-lookup-deadline = 분석 기한이 지났습니다.

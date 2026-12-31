@@ -100,7 +100,8 @@ impl PrivateListingViewV2 {
         }
     }
 
-    /// 持久状态；代管态的有效态即持久态（强制终结只作用于 v1 活动态与 available）。
+    /// 对外的持久状态；代管态与有效态相同（强制终结只作用于 v1 活动态与 available）。因停用或卖家
+    /// 资格不可售的在售件库内仍是 available，这里随有效态给出在库下架，前端只接受两者一致的下架视图。
     pub const fn stored_state(&self) -> ListingState {
         match self {
             Self::Legacy(view) => view.stored_state(),

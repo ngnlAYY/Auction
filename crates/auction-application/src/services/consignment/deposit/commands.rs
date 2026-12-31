@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use auction_domain::UserId;
-use auction_domain::consignment::deposit::{
-    EnvelopeDecision, EnvelopeObservation, LockedEnvelopeFacts, ReleaseKind,
-};
+use auction_domain::consignment::deposit::{EnvelopeDecision, LockedEnvelopeFacts, ReleaseKind};
 use auction_domain::consignment::{FrozenSeason, ListingVersion};
 use auction_domain::{CommandId, ConsignmentListingId, DeliveryId, EnvelopeObservationId};
-use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::inputs::{ApplyMailProofInput, ReleaseQuarantineAdminInput, StartDispositionWriteInput};
+use super::inputs::{
+    AppendQuarantineObservationInput, ApplyMailProofInput, ReleaseQuarantineAdminInput,
+    StartDispositionWriteInput,
+};
 use crate::ports::consignment::{
     AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
     CustodyControlStore, DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionStore,
@@ -140,26 +140,22 @@ impl DepositCommandService {
     /// `LeaseLost`，过期或外来领取不能追加观察。
     pub async fn append_quarantine_observation(
         &self,
-        quarantine_id: Uuid,
-        remote_observation_id: String,
-        observed_at: Timestamp,
-        observation: EnvelopeObservation,
-        evidence_ref: Option<String>,
-        recheck: QuarantineRecheckFence,
+        input: AppendQuarantineObservationInput,
     ) -> Result<ObservationReceipt, ConsignmentError> {
         let command_id = system_command_id(
             DepositOperation::AppendQuarantineObservation,
-            &observation_business_key(quarantine_id, &remote_observation_id),
+            &observation_business_key(input.quarantine_id, &input.remote_observation_id),
         );
         let mut command = AppendQuarantineObservationCommand {
             command_id,
             request_hash: RequestHash::new([0; 32]),
-            quarantine_id,
-            remote_observation_id,
-            observed_at,
-            observation,
-            evidence_ref,
-            recheck,
+            quarantine_id: input.quarantine_id,
+            remote_observation_id: input.remote_observation_id,
+            observed_at: input.observed_at,
+            observation: input.observation,
+            evidence_ref: input.evidence_ref,
+            recheck: input.recheck,
+            envelopes: input.envelopes,
         };
         command.request_hash = canonical_append_observation(&command).request_hash();
         self.envelopes.append_quarantine_observation(command).await

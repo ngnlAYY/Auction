@@ -1,9 +1,10 @@
 //! 根据锁内事实决定整封处理；不读取时钟、数据库或外部服务。
 
 use super::{
-    EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeRoute,
-    LockedEnvelopeFacts, MatchedDepositItem, PendingReason, QuarantineReason, ReservationState,
-    ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity, TrustedConsignmentRts,
+    EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
+    EnvelopeRoute, EquipmentEvidence, LockedEnvelopeFacts, MatchedDepositItem, PendingReason,
+    QuarantineReason, ReservationState, ReturnItem, ReturnItemReason, ReturnManifest,
+    SenderIdentity, TrustedConsignmentRts,
 };
 use crate::delivery::OriginalMailKey;
 
@@ -77,6 +78,10 @@ pub fn decide_envelope(facts: &LockedEnvelopeFacts) -> EnvelopeRoute {
         return return_or_quarantine(facts, Vec::new());
     }
 
+    // 需要读装备页却读不出结论：可能是解析器落后于页面，不能据此做不可逆的退回。
+    if facts.equipment_evidence == EquipmentEvidence::Unproven {
+        return quarantine(QuarantineReason::TakeUnproven);
+    }
     match matched_items(facts) {
         EnvelopeMatch::Accepted(matched) => {
             return EnvelopeRoute::Consignment(EnvelopeDecision::Accept(matched));
@@ -88,6 +93,51 @@ pub fn decide_envelope(facts: &LockedEnvelopeFacts) -> EnvelopeRoute {
     }
     let reasons = return_items(facts, amounts_zero);
     return_or_quarantine(facts, reasons)
+}
+
+/// 整封接受的装备件数上限。
+pub const MAX_ACCEPTED_ITEMS: usize = 20;
+
+/// 观察的形状是否值得逐件读装备页：已认证的寄件主题、清单无疑点、全部为装备且不超过接受上限。
+///
+/// 隔离重检按这一条补证；首次决定另经 [`equipment_evidence_required`] 收紧。
+pub fn equipment_evidence_readable(observation: &EnvelopeObservation) -> bool {
+    observation.subject_is_consign
+        && !observation.system_rts
+        && observation.legacy_auction_owner.is_none()
+        && observation.sender_identity == SenderIdentity::Verified
+        && observation.list_detail_consistent
+        && !observation.unknown_attachment
+        && !observation.duplicate_raw_eid
+        && !observation.canonical_alias_ambiguous
+        && (1..=MAX_ACCEPTED_ITEMS).contains(&observation.items.len())
+        && observation
+            .items
+            .iter()
+            .all(|item| item.kind == EnvelopeItemKind::Equipment && item.canonical_eid.is_some())
+}
+
+/// 除可交易性之外的接受条件是否全部成立；成立时必须读装备页才能决定。
+///
+/// 不变量 6：直接用 [`decide_envelope`] 判断“假定逐件可交易会不会接受”，不另写一套条件。
+/// 取得能力未就绪时同样要读，否则隔离以后没有证据可供解除接受。
+pub fn equipment_evidence_required(facts: &LockedEnvelopeFacts) -> bool {
+    if !equipment_evidence_readable(&facts.observation) {
+        return false;
+    }
+    let mut probe = facts.clone();
+    probe.equipment_evidence = EquipmentEvidence::Read;
+    probe.read_failure = false;
+    for item in &mut probe.observation.items {
+        item.tradeable = true;
+    }
+    matches!(
+        decide_envelope(&probe),
+        EnvelopeRoute::Consignment(
+            EnvelopeDecision::Accept(_)
+                | EnvelopeDecision::Quarantine(QuarantineReason::TakeUnproven)
+        )
+    )
 }
 
 /// 轮询首判遇到可信寄售系统退件时的入口策略。
@@ -317,7 +367,7 @@ fn return_items(facts: &LockedEnvelopeFacts, amounts_zero: bool) -> Vec<ReturnIt
             });
             let reason = if item.kind != EnvelopeItemKind::Equipment || !amounts_zero {
                 ReturnItemReason::AmountsPresent
-            } else if !item.tradeable {
+            } else if !item.tradeable && facts.equipment_evidence == EquipmentEvidence::Read {
                 ReturnItemReason::NotTradeable
             } else if !item.history_ok {
                 ReturnItemReason::HistoryUnproven

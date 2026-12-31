@@ -6,8 +6,10 @@
 //! 保护的不变量：1、2（唯一后继与购买竞争由 (position, 代) 兜底）、3、6。
 
 use auction_application::consignment::{
-    ConsignmentError, CustodyRelistStore, DepositBusinessRejection, OwnedListingReadV2,
-    PurchaseCommand, PurchaseOutcome, PurchaseStore, RelistCommand,
+    ConsignmentError, CustodyControlStore, CustodyRelistStore, DepositBusinessRejection,
+    ListingDelistReason, ListingPageWindow, OwnedListingReadV2, PrivateListingQuery,
+    PurchaseCommand, PurchaseOutcome, PurchaseStore, ReleaseOperationsHoldCommand, RelistCommand,
+    SetOperationsHoldCommand,
 };
 use auction_application::core::RequestHash;
 use auction_domain::UserId;
@@ -215,6 +217,112 @@ async fn postgres_owned_detail_offers_relist_when_the_write_side_accepts() {
 
     assert_eq!(receipt.state, ListingState::Available);
     assert!(!offers_relist(&world).await);
+}
+
+/// 停用寄售期间不得重列；再启用后下架件可重列，新代冻结当前服务代次与拉黑历史。重列后的在售件再经
+/// 一次停用启用、卖家拉黑又解禁时不能直接重列，经运营止售与解除回到在库下架后可重列并恢复购买。
+#[tokio::test]
+async fn postgres_relist_after_reenabling_the_service_restores_the_sale() {
+    let world = World::sold(Closure::CancelledUnpaid).await;
+    released_for_review(&world).await;
+    succeeds(
+        &world.owner,
+        "UPDATE public.consignment_lookup_control
+         SET admitting = false, enabled_epoch = enabled_epoch + 1 WHERE id = 1",
+    )
+    .await;
+
+    assert!(!offers_relist(&world).await);
+    let refused = world.deposit.relist(relist(11, 7, 0x57)).await;
+    assert!(
+        matches!(
+            refused,
+            Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
+        ),
+        "{refused:?}"
+    );
+
+    succeeds(&world.owner, "UPDATE public.consignment_lookup_control SET admitting = true").await;
+    assert!(offers_relist(&world).await);
+    world.deposit.relist(relist(12, 7, 0x58)).await.expect("重列");
+
+    // 同时留下一条已解禁的拉黑历史：重列代也须冻结它，否则重新上架后仍不可购买。
+    succeeds(
+        &world.owner,
+        &format!(
+            "UPDATE public.consignment_lookup_control SET enabled_epoch = enabled_epoch + 1;
+             INSERT INTO public.user_blacklist_history
+                (id, user_id, public_reason, actor, blacklisted_at)
+             VALUES (gen_random_uuid(), '{}', 'Fake reason', 'fake-actor', clock_timestamp());",
+            seller().as_uuid()
+        ),
+    )
+    .await;
+    let parked = world
+        .deposit
+        .owned_detail_v2(seller(), id(LISTING))
+        .await
+        .expect("本人详情")
+        .expect("本人挂单")
+        .seller_actions();
+    assert!(parked.contains(&SellerAction::Withdraw), "{parked:?}");
+    assert!(!parked.contains(&SellerAction::Relist), "{parked:?}");
+    // 按有效态筛选与行投影同口径：只归入在库下架。
+    for (state, listed) in [
+        (ListingState::HeldOffMarket, true),
+        (ListingState::Available, false),
+        (ListingState::Closed, false),
+    ] {
+        let query = PrivateListingQuery {
+            window: ListingPageWindow::new(None, None).expect("分页"),
+            world: None,
+            mode: None,
+            state: Some(state),
+        };
+        let page = world.deposit.list_owned_v2(seller(), query).await.expect("本人列表");
+        assert_eq!(page.items.iter().any(|row| row.listing_id == id(LISTING)), listed, "{state:?}");
+    }
+    let refused = world.deposit.relist(relist(13, 8, 0x59)).await;
+    assert!(
+        matches!(
+            refused,
+            Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
+        ),
+        "{refused:?}"
+    );
+
+    let held = world
+        .deposit
+        .set_operations_hold(SetOperationsHoldCommand {
+            admin_actor: "fixture-admin".to_owned(),
+            command_id: command_id(14),
+            listing_id: id(LISTING),
+            expected_version: ListingVersion::new(8).expect("版本"),
+            request_hash: RequestHash::new([0x5a; 32]),
+            request_id: None,
+            reason: ListingDelistReason::new("恢复销售".to_owned()).expect("原因"),
+        })
+        .await
+        .expect("止售");
+    world
+        .deposit
+        .release_operations_hold(ReleaseOperationsHoldCommand {
+            admin_actor: "fixture-admin".to_owned(),
+            command_id: command_id(15),
+            listing_id: id(LISTING),
+            expected_version: held.listing_version,
+            hold_id: held.hold_id.expect("止售 ID"),
+            request_hash: RequestHash::new([0x5b; 32]),
+            request_id: None,
+        })
+        .await
+        .expect("解除止售");
+
+    assert!(offers_relist(&world).await);
+    let receipt = world.deposit.relist(relist(16, 10, 0x5c)).await.expect("未成交下架件重列");
+    assert_eq!(receipt.generation, 3);
+    let bought = world.purchases.purchase(purchase(17, 11)).await.expect("再启用后购买");
+    assert!(matches!(bought, PurchaseOutcome::Purchased(_)), "{bought:?}");
 }
 
 /// 反例：Sale 已封闭但原件腿已发出而未精确收回时，本人详情不宣告重列；写端同样拒绝，不追加处分代。

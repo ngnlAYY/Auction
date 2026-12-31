@@ -7,11 +7,12 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
+    ConsignmentEvidenceSealError, ConsignmentEvidenceSealer, ReservationSecretAad,
+    ReservationSecretCrypto, ReservationSecretCryptoError, SealedMailEvidence,
     SealedReservationSecret,
 };
 use auction_domain::consignment::{DepositError, TokenText, format_token, parse_token};
-use auction_domain::{DataKeyDomain, UserId, valid_text};
+use auction_domain::{DataKeyDomain, EquipmentKey, UserId, valid_text};
 use ring::rand::SystemRandom;
 use thiserror::Error;
 use uuid::Uuid;
@@ -201,6 +202,43 @@ impl ConsignmentSecretSealer {
 }
 
 auction_domain::redacted_debug!(ConsignmentSecretSealer { .. });
+
+impl ConsignmentEvidenceSealer for ConsignmentSecretSealer {
+    fn seal_equipment_key(
+        &self,
+        envelope_id: Uuid,
+        aad_owner: &str,
+        key: &EquipmentKey,
+    ) -> Result<SealedMailEvidence, ConsignmentEvidenceSealError> {
+        let sealed = key.with_bytes(|bytes| {
+            self.seal_evidence(
+                envelope_id,
+                MailEvidencePurpose::EquipmentCredential,
+                aad_owner,
+                bytes,
+            )
+        });
+        let envelope = match sealed {
+            Ok(Ok(envelope)) => envelope,
+            Ok(Err(error)) => {
+                tracing::warn!(error = ?error, "寄件装备凭证加密失败");
+                return Err(ConsignmentEvidenceSealError);
+            }
+            Err(error) => {
+                tracing::warn!(error = ?error, "寄件装备凭证明文不可读");
+                return Err(ConsignmentEvidenceSealError);
+            }
+        };
+        Ok(SealedMailEvidence {
+            id: envelope_id,
+            aad_owner: aad_owner.to_owned(),
+            ciphertext: envelope.ciphertext,
+            nonce: envelope.nonce.to_vec(),
+            encryption_key_id: envelope.encryption_key_id,
+            fingerprint: envelope.fingerprint,
+        })
+    }
+}
 
 /// 信封读取器；只接受凭据域密钥环。
 pub struct ConsignmentSecretOpener {

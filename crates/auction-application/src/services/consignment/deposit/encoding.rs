@@ -715,6 +715,7 @@ mod tests {
             read_failure: false,
             already_decided: false,
             now: Timestamp::UNIX_EPOCH,
+            equipment_evidence: auction_domain::consignment::deposit::EquipmentEvidence::Read,
         }
     }
 
@@ -769,6 +770,7 @@ mod tests {
             observation: observation(),
             evidence_ref: None,
             recheck: fence(1),
+            envelopes: Vec::new(),
         }
     }
 
@@ -831,6 +833,7 @@ mod tests {
                 },
                 evidence_ref: Some("ev-1".to_owned()),
                 recheck: fence(1),
+                envelopes: Vec::new(),
             }),
             APPEND_HEX,
             APPEND_SHA,

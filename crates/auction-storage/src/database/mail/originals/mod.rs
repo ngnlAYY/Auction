@@ -4,6 +4,7 @@
 
 pub(crate) mod admin_read;
 pub(crate) mod disposition;
+pub(crate) mod envelopes;
 pub(crate) mod first_quarantine;
 pub(crate) mod identity;
 pub(crate) mod observations;

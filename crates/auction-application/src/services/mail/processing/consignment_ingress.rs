@@ -1,6 +1,7 @@
 //! 寄售来信的 poll 编排：寄售候选预读、纯分类与同事务提交。
 //!
-//! 本服务不读取远端、不持有正文或装备 key；首次决定和游标推进都在
+//! 只有整封能否接受取决于装备页时才经 [`ConsignmentEvidenceCollector`] 读取远端，且在事务之外；
+//! 装备 key 只随附件交给补证器，不进入观察。首次决定、凭证信封和游标推进都在
 //! [`PollEnvelopeStore`] 的同一顶层事务中完成。旧路由必须已在调用方先行。
 
 use std::fmt::Display;
@@ -9,14 +10,15 @@ use std::sync::Arc;
 use auction_domain::World;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
-    EnvelopeObservation, LegacyReturnEvidence, PendingReason,
+    EnvelopeDecision, EnvelopeObservation, EquipmentEvidence, LegacyReturnEvidence,
+    LockedEnvelopeFacts, PendingReason, equipment_evidence_required,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    ConsignmentError, ConsignmentRtsLocator, EnvelopeReceipt, PollEnvelopeStore, PollEnvelopeWrite,
-    PollRawObservation,
+    ConsignmentError, ConsignmentRtsLocator, EnvelopePreflight, EnvelopeReceipt, PollEnvelopeStore,
+    PollEnvelopeWrite, PollRawObservation, SealedMailEvidence,
 };
 use crate::ports::mail::{MailMessage, MailPollClaim};
 use crate::ports::settlement::{
@@ -24,6 +26,9 @@ use crate::ports::settlement::{
 };
 use crate::services::mail::processing::consignment::{
     ConsignmentMailInput, ConsignmentMailPlan, ConsignmentMailService,
+};
+use crate::services::mail::processing::equipment_evidence::{
+    ConsignmentEvidenceCollector, ConsignmentEvidenceOutcome,
 };
 
 /// 候选输入无效；安全日志只保留错误种类，不回显原标题或正文。
@@ -130,16 +135,87 @@ pub enum ConsignmentIngressOutcome {
     Recovered(EnvelopeReceipt),
 }
 
+/// 一次首判用到的装备页证据。
+struct IngressEvidence {
+    observation: EnvelopeObservation,
+    equipment_evidence: EquipmentEvidence,
+    read_failure: bool,
+    envelopes: Vec<SealedMailEvidence>,
+}
+
 /// 寄售候选的 poll 编排服务。
 pub struct ConsignmentIngressService {
     mail: Arc<ConsignmentMailService>,
     store: Arc<dyn PollEnvelopeStore>,
+    evidence: Option<Arc<ConsignmentEvidenceCollector>>,
 }
 
 impl ConsignmentIngressService {
     /// 注入纯分类服务与同一事务存储端口。
     pub fn new(mail: Arc<ConsignmentMailService>, store: Arc<dyn PollEnvelopeStore>) -> Self {
-        Self { mail, store }
+        Self { mail, store, evidence: None }
+    }
+
+    /// 注入装备页补证器；未注入时需要装备页的来信一律按读不出结论处理。
+    pub fn with_evidence(mut self, evidence: Arc<ConsignmentEvidenceCollector>) -> Self {
+        self.evidence = Some(evidence);
+        self
+    }
+
+    /// 补齐卖家与历史；只有整封能否接受取决于装备页时才读远端。
+    async fn gather_evidence(
+        &self,
+        key: &OriginalMailKey,
+        message: &MailMessage,
+        candidate: &ConsignmentMailCandidate,
+        preflight: &EnvelopePreflight,
+    ) -> IngressEvidence {
+        let mut observation = candidate.observation.clone();
+        for item in &mut observation.items {
+            item.seller_user_id = preflight.seller_user_id;
+            item.history_ok = preflight.history_ok_ordinals.contains(&item.ordinal);
+        }
+        let probe = LockedEnvelopeFacts {
+            mail_key: Some(key.clone()),
+            observation,
+            reservations: preflight.reservations.clone(),
+            envelope_seller_user_id: preflight.seller_user_id,
+            capabilities: preflight.capabilities,
+            read_failure: false,
+            already_decided: preflight.existing_decision.is_some(),
+            now: preflight.now,
+            equipment_evidence: EquipmentEvidence::Read,
+        };
+        let required = equipment_evidence_required(&probe);
+        let mut evidence = IngressEvidence {
+            observation: probe.observation,
+            equipment_evidence: EquipmentEvidence::NotRead,
+            read_failure: false,
+            envelopes: Vec::new(),
+        };
+        if !required {
+            return evidence;
+        }
+        if evidence.observation.items.iter().all(|item| item.tradeable) {
+            evidence.equipment_evidence = EquipmentEvidence::Read;
+            return evidence;
+        }
+        let Some(collector) = self.evidence.as_ref() else {
+            evidence.equipment_evidence = EquipmentEvidence::Unproven;
+            return evidence;
+        };
+        // 整封处理由收件轮询的批次预算约束，这里不另设时限。
+        match collector.collect(key, &mut evidence.observation, &message.attachments, None).await {
+            ConsignmentEvidenceOutcome::Collected(envelopes) => {
+                evidence.equipment_evidence = EquipmentEvidence::Read;
+                evidence.envelopes = envelopes;
+            }
+            ConsignmentEvidenceOutcome::Unproven => {
+                evidence.equipment_evidence = EquipmentEvidence::Unproven;
+            }
+            ConsignmentEvidenceOutcome::Transient => evidence.read_failure = true,
+        }
+        evidence
     }
 
     /// 预读、分类并在寄售事务内提交首次决定或恢复既有决定。
@@ -207,6 +283,7 @@ impl ConsignmentIngressService {
         if preflight.legacy_disposition && preflight.existing_decision.is_none() {
             return Ok(ConsignmentIngressOutcome::NotApplicable);
         }
+        let evidence = self.gather_evidence(&key, message, candidate, &preflight).await;
         let origin = preflight.consignment_rts;
         let plan = self
             .mail
@@ -214,13 +291,14 @@ impl ConsignmentIngressService {
                 ConsignmentMailInput {
                     message,
                     mail_key: Some(key.clone()),
-                    observation: candidate.observation.clone(),
+                    observation: evidence.observation.clone(),
                     reservations: preflight.reservations,
                     envelope_seller_user_id: preflight.seller_user_id,
                     capabilities: preflight.capabilities,
-                    read_failure: false,
+                    read_failure: evidence.read_failure,
                     existing_decision: preflight.existing_decision.clone(),
                     now: preflight.now,
+                    equipment_evidence: evidence.equipment_evidence,
                 },
                 origin,
             )
@@ -234,6 +312,7 @@ impl ConsignmentIngressService {
                     command_id: receipt.command_id,
                     command: None,
                     raw: None,
+                    envelopes: Vec::new(),
                     claim: request.claim.clone(),
                     polled_at: request.polled_at,
                     next_poll_at: request.next_poll_at,
@@ -247,6 +326,13 @@ impl ConsignmentIngressService {
             }
             ConsignmentMailPlan::First(command) => {
                 let command_id = command.command_id;
+                // 信封只随可能用到它的接受或隔离决定落库。
+                let envelopes = match command.decision {
+                    EnvelopeDecision::Accept(_) | EnvelopeDecision::Quarantine(_) => {
+                        evidence.envelopes
+                    }
+                    _ => Vec::new(),
+                };
                 let raw = PollRawObservation {
                     mail_key: key.clone(),
                     session_id: preflight.session_id,
@@ -262,7 +348,7 @@ impl ConsignmentIngressService {
                     // Accept/Return 缺收件人仍由存储层 create_work_in_tx 失败关闭。
                     recipient: candidate.recipient.clone(),
                     raw_count: candidate.raw_count,
-                    observation: candidate.observation.clone(),
+                    observation: evidence.observation,
                     legacy_evidence: candidate.legacy_evidence.clone(),
                     received_minute_raw: candidate.received_minute_raw.clone(),
                     received_timezone: "UTC".to_owned(),
@@ -274,6 +360,7 @@ impl ConsignmentIngressService {
                     command_id,
                     command: Some(*command),
                     raw: Some(raw),
+                    envelopes,
                     claim: request.claim.clone(),
                     polled_at: request.polled_at,
                     next_poll_at: request.next_poll_at,
@@ -331,6 +418,7 @@ mod tests {
             Box::pin(async move {
                 Ok(EnvelopePreflight {
                     seller_user_id: None,
+                    history_ok_ordinals: Vec::new(),
                     reservations: Vec::new(),
                     existing_decision: None,
                     session_id: Uuid::from_u128(4),

@@ -118,6 +118,8 @@ pub(crate) enum ObservationWrite<'a> {
         quarantine_version: u64,
         /// 本次重读识别出的旧拍卖 owner；只覆盖派生事实中的该键。
         legacy_auction_owner: Option<LegacyAuctionOwner>,
+        /// 重检补到装备页证据时的完整逐件事实；覆盖清单与派生事实中的逐件部分。
+        evidence: Option<&'a EnvelopeObservation>,
     },
 }
 

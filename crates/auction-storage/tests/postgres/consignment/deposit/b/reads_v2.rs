@@ -404,16 +404,16 @@ async fn postgres_v2_reads_survive_disable_with_the_read_only_repository() {
     );
     let owned = reader.list_owned_v2(fixture.seller, query()).await.expect("停用后本人历史可读");
     assert_eq!((owned.total, owned.items.len()), (1, 1));
-    assert_eq!(owned.items[0].view.effective_state(), ListingState::Closed);
+    assert_eq!(owned.items[0].view.effective_state(), ListingState::HeldOffMarket);
     let detail = reader.owned_detail_v2(fixture.seller, fixture.listing).await.expect("本人详情");
     assert!(detail.is_some());
     let admin = reader.admin_detail_v2(fixture.listing).await.expect("Admin 详情");
     assert!(admin.is_some());
 }
 
-/// 有效态筛选与总数同一过滤；强制终结（停用）把 available 读成关闭而不是整页失败。
+/// 有效态筛选与总数同一过滤；停用把 available 读成在库下架：卖家仍可撤回，但不能直接重新上架。
 #[tokio::test]
-async fn postgres_v2_state_filter_and_forced_closure_stay_readable() {
+async fn postgres_v2_state_filter_and_parked_listing_stay_readable() {
     let fixture = fixture(Shape::Available).await;
     let mut by_state = query();
     by_state.state = Some(ListingState::Available);
@@ -428,8 +428,12 @@ async fn postgres_v2_state_filter_and_forced_closure_stay_readable() {
         .run(fixture.database.store().await.expect("运行账号").postgres_pool(), "停用寄售")
         .await;
     let record = current(&fixture).await;
-    assert_eq!(record.view.effective_state(), ListingState::Closed);
+    assert_eq!(record.view.effective_state(), ListingState::HeldOffMarket);
     assert_eq!(record.view.effective_reason_code(), Some("service_disabled"));
-    assert_eq!(record.view.stored_state(), ListingState::Available);
-    assert!(record.seller_actions().is_empty() && record.admin_actions().is_empty());
+    let actions = record.seller_actions();
+    assert!(actions.contains(&SellerAction::Withdraw), "{actions:?}");
+    assert!(!actions.contains(&SellerAction::Relist), "{actions:?}");
+    assert_eq!(record.admin_actions(), vec![AdminAction::Delist]);
+    let page = fixture.repository.list_owned_v2(fixture.seller, by_state).await.expect("按态");
+    assert_eq!((page.total, page.items.len()), (1, 1));
 }
