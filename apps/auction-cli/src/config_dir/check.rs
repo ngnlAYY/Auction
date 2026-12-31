@@ -259,6 +259,12 @@ fn shared_database(
         if !config.same_data_keyring(public, DataKeyDomain::Equipment) {
             anyhow::bail!("Public、Admin 与 Worker 必须使用相同的 equipment 数据密钥环");
         }
+        // Public 只在配置了该密钥时参与比对：密钥不一致时它加解密的凭据信封无法互读。
+        if public.data_key_current(DataKeyDomain::Credential).is_some()
+            && !config.same_data_keyring(public, DataKeyDomain::Credential)
+        {
+            anyhow::bail!("Public、Admin 与 Worker 必须使用相同的 credential 数据密钥环");
+        }
     }
     Ok(())
 }
@@ -411,7 +417,7 @@ mod tests {
     use auction_config::{AppConfig, ConfigError, Role};
     use uuid::Uuid;
 
-    use super::{check, validate_consignment};
+    use super::{check, shared_database, validate_consignment};
     use crate::config_dir::ConfigDir;
 
     #[test]
@@ -444,6 +450,37 @@ mod tests {
         let config = AppConfig::load_from_path(Role::Public, directory.join("public.toml"));
         fs::remove_dir_all(directory).unwrap();
         config.unwrap()
+    }
+
+    #[test]
+    fn public_credential_keyring_must_match_the_other_roles() {
+        let directory =
+            std::env::temp_dir().join(format!("auction-cli-keyring-{}", Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+        fs::write(directory.join("common.toml"), "").unwrap();
+        let load = |role: Role, key: Option<&str>| {
+            let secrets = key.map_or_else(String::new, |key| {
+                format!(
+                    "credential_data_key_id = '{key}'\ncredential_data_key = '{}='\n",
+                    "A".repeat(43)
+                )
+            });
+            let database = "database_url = 'postgres://auction_runtime:x@127.0.0.1:5432/auction'\n";
+            fs::write(directory.join("secrets.toml"), format!("{secrets}{database}")).unwrap();
+            let path = directory.join(format!("{}.toml", role.name()));
+            fs::write(&path, "common_file = 'common.toml'\nsecrets_file = 'secrets.toml'\n")
+                .unwrap();
+            AppConfig::load_from_path(role, path).unwrap()
+        };
+        let admin = load(Role::Admin, Some("shared"));
+        let worker = load(Role::Worker, Some("shared"));
+        assert!(shared_database(&load(Role::Public, Some("shared")), &admin, &worker).is_ok());
+        // Public 未配置该密钥时不在此拒绝。
+        assert!(shared_database(&load(Role::Public, None), &admin, &worker).is_ok());
+        let error = shared_database(&load(Role::Public, Some("other")), &admin, &worker)
+            .expect_err("Public 密钥环不一致必须拒绝");
+        assert!(error.to_string().contains("credential"));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

@@ -72,11 +72,7 @@ pub(super) async fn run(
         // 关闭异机副本时 ready 段不会被上传；报告必须如实反映待上传积压。坏暂存项与其他
         // 失败一样以非零退出，不能只写一条 JSON 就报成功。
         report.remaining = scan.ready.len();
-        report.outcome = if report.base.failed.is_empty() && report.invalid.is_empty() {
-            UploadOutcome::Skipped
-        } else {
-            UploadOutcome::Failed
-        };
+        report.outcome = disabled_outcome(&report);
         print_json(&report)?;
         if report.outcome == UploadOutcome::Failed {
             anyhow::bail!("暂存项校验或本地保留清理失败；按报告逐项核对");
@@ -207,6 +203,15 @@ pub(super) async fn run(
         anyhow::bail!("WAL/基础备份上传未全部完成；本地暂存保留，按报告逐项核对");
     }
     Ok(())
+}
+
+/// 异机副本关闭时的结论：上传证据清理（`failed`）、坏暂存项与本地保留清理任一失败都非零退出。
+fn disabled_outcome(report: &Report) -> UploadOutcome {
+    if report.failed.is_empty() && report.base.failed.is_empty() && report.invalid.is_empty() {
+        UploadOutcome::Skipped
+    } else {
+        UploadOutcome::Failed
+    }
 }
 
 #[cfg(test)]

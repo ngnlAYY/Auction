@@ -90,18 +90,24 @@ async fn execute(
 
 /// 只从 stdin 读取，去掉末尾换行；Cookie 不经命令行参数或环境变量。
 fn read_cookie() -> anyhow::Result<String> {
-    // 与 Admin 导入共用同一上限，超出即视为误输入。
-    let limit = MAX_ADMIN_CREDENTIAL_SECRET_BYTES as u64;
+    cookie_from(std::io::stdin())
+}
+
+fn cookie_from(source: impl Read) -> anyhow::Result<String> {
+    // 与 Admin 导入共用同一上限，超出即视为误输入。上限只约束 Cookie 本身，末尾的 `\r\n` 不计；
+    // 多读一字节使超长输入在去换行前就能识别，不会被静默截断。
+    let limit = MAX_ADMIN_CREDENTIAL_SECRET_BYTES;
     let mut input = String::new();
-    std::io::stdin()
-        .take(limit + 1)
+    source
+        .take(limit as u64 + 3)
         .read_to_string(&mut input)
         .context("从 stdin 读取 Cookie 失败")?;
-    if input.len() as u64 > limit {
-        anyhow::bail!("Cookie 超过 {limit} 字节上限");
-    }
+    let too_long = input.len() > limit + 2;
     let trimmed = input.trim_end_matches(['\r', '\n']).len();
     input.truncate(trimmed);
+    if too_long || input.len() > limit {
+        anyhow::bail!("Cookie 超过 {limit} 字节上限");
+    }
     if input.trim().is_empty() {
         anyhow::bail!("stdin 中没有 Cookie");
     }
@@ -120,5 +126,23 @@ const fn credential_world(world: CredentialWorldArg) -> AdminCredentialWorld {
         CredentialWorldArg::Main => AdminCredentialWorld::Main,
         CredentialWorldArg::Isekai => AdminCredentialWorld::Isekai,
         CredentialWorldArg::Shared => AdminCredentialWorld::Shared,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_ADMIN_CREDENTIAL_SECRET_BYTES, cookie_from};
+
+    #[test]
+    fn cookie_limit_excludes_the_trailing_newline() {
+        let limit = MAX_ADMIN_CREDENTIAL_SECRET_BYTES;
+        let exact = "a".repeat(limit);
+        for suffix in ["", "\n", "\r\n"] {
+            let input = format!("{exact}{suffix}");
+            assert_eq!(cookie_from(input.as_bytes()).expect("恰好到上限"), exact);
+        }
+        for input in ["a".repeat(limit + 1), format!("{exact}\n\n\nb")] {
+            assert!(cookie_from(input.as_bytes()).is_err());
+        }
     }
 }

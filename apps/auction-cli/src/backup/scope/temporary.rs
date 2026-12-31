@@ -9,6 +9,7 @@ use std::{
 
 use anyhow::Context;
 
+use crate::app::progress;
 use crate::support::files::{self, openat};
 
 /// 在已固定的 `0700` 私有目录内创建 `0600` 临时文件并立即解除目录项，只返回匿名 inode 句柄：
@@ -56,6 +57,38 @@ pub(super) fn create_unlinked_private_temp(
     anyhow::bail!("无法分配唯一的{label}文件名")
 }
 
+/// 删除其他 archive 名下被强杀遗留的 `.<archive>.scope.partial` 明文：定时备份的 archive 名含
+/// 一次性 UUID，同名恢复永远扫不到它们。
+///
+/// 不变量：只在取得该 archive 的范围锁后删除（生成方从创建明文到退出一直持有），只删当前账号的
+/// owner-only 单链接文件；尽力而为，失败只写日志，不阻断本次备份。
+pub(super) fn discard_abandoned_plaintexts(output_dir: &Path, lock_suffix: &str) {
+    if let Err(error) = sweep_plaintexts(output_dir, lock_suffix) {
+        progress(format_args!("清理遗留范围明文失败：{error:#}"));
+    }
+}
+
+fn sweep_plaintexts(output_dir: &Path, lock_suffix: &str) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(output_dir).context("枚举范围输出目录失败")? {
+        let name = entry.context("读取范围输出目录项失败")?.file_name();
+        let Some(archive) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix('.'))
+            .and_then(|name| name.strip_suffix(".scope.partial"))
+        else {
+            continue;
+        };
+        let lock_path = output_dir.join(format!(".{archive}{lock_suffix}"));
+        // 取不到锁表示生成方仍在运行（含本次调用自身的 archive）。
+        let Ok(_lock) = files::lock_file(&lock_path, "范围仍在生成") else { continue };
+        let path = output_dir.join(&name);
+        files::open_private_regular(&path)?;
+        remove_if_present(&path)?;
+        files::sync_parent(&path)?;
+    }
+    Ok(())
+}
+
 /// 发布前成对暂存的密文与 sidecar；未完成配对时回滚两个路径。
 pub(super) struct ScopePairTemps {
     bundle: PathBuf,
@@ -94,7 +127,7 @@ pub(super) fn remove_if_present(path: &Path) -> anyhow::Result<()> {
         .with_context(|| format!("清理范围暂存文件失败：{}", path.display()))
 }
 
-/// 明文暂存在任何退出路径上都被删除；封存成功后立即主动删除。
+/// 明文暂存（以及尚未发布的 age 临时密文）在任何退出路径上都被删除；明文封存成功后立即主动删除。
 pub(super) struct PlaintextGuard {
     path: PathBuf,
     armed: bool,

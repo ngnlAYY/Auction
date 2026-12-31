@@ -252,8 +252,14 @@ pub(super) fn status(web_root: &Path) -> anyhow::Result<Value> {
     let mut surfaces = serde_json::Map::new();
     for surface in [Surface::Public, Surface::Admin] {
         let surface_root = web_root.join(surface.as_str());
-        if fs::symlink_metadata(&surface_root).is_err() {
-            continue;
+        // 只有目录不存在才算该端未部署；其他读取错误失败关闭。
+        match fs::symlink_metadata(&surface_root) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("读取 surface 目录失败：{}", surface_root.display()));
+            }
         }
         require_real_directory(&surface_root)?;
         let pointer = match read_pointer(&surface_root, surface) {

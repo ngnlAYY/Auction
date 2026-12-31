@@ -75,7 +75,7 @@ pub(super) fn restore_quarantined_directory(
     } != 0
     {
         return Err(std::io::Error::last_os_error())
-            .context(format!("无法恢复隔离的私有子目录 {display_name}"));
+            .context(format!("无法恢复隔离的私有目录项 {display_name}"));
     }
     Ok(())
 }

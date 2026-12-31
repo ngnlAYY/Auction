@@ -373,6 +373,9 @@ async fn write_cipher(
     let cipher_sha256 = sha256_file(&temp).await?;
     fs::hard_link(&temp, &cipher)
         .with_context(|| format!("无覆盖发布基础备份密文失败：{}", cipher.display()))?;
+    // 不变量：密文与 manifest 要么成对留下，要么都不留。manifest 未发布就失败时回收本次密文，
+    // 否则下一次运行派生新身份，这份整库大小的孤儿密文永远没有清理路径。
+    let mut unpaired = TempPathGuard::new(cipher.clone());
     fs::remove_file(&temp)
         .with_context(|| format!("清理基础备份密文临时链接失败：{}", temp.display()))?;
     temporary.disarm();
@@ -388,8 +391,13 @@ async fn write_cipher(
         cipher_sha256: cipher_sha256.clone(),
     };
     let bytes = serde_json::to_vec_pretty(&record).context("序列化基础备份 manifest 失败")?;
-    write_staged_manifest(&base_manifest_path(directory, backup_id), &bytes)
-        .context("发布基础备份 manifest 失败")?;
+    let manifest = base_manifest_path(directory, backup_id);
+    let published = write_staged_manifest(&manifest, &bytes);
+    // manifest 可能已链接到最终名、仅目录同步失败：此时成对保留密文。
+    if manifest.is_file() {
+        unpaired.disarm();
+    }
+    published.context("发布基础备份 manifest 失败")?;
     progress(format_args!(
         "wal_base_backup status=created backup_id={backup_id} plaintext={plaintext} cipher={cipher_bytes}"
     ));
@@ -567,6 +575,19 @@ mod tests {
         drop(held);
         discard_interrupted(&staging).expect("再次清理");
         assert!(!staging.join(&kept[1]).exists(), "创建进程退出后回收");
+    }
+
+    #[tokio::test]
+    async fn manifest_publication_failure_reclaims_the_cipher() {
+        let fixture = Fixture::new();
+        let source = fixture.source(b"tar-stream-bytes");
+        let tools = tools(&source, "/bin/cat");
+        // 最终名被目录占住：密文已发布而 manifest 无法发布。
+        fs::create_dir(base_manifest_path(&fixture.staging(), BACKUP_ID)).expect("占位目录");
+        super::publish(&tools, &fixture.staging(), BACKUP_ID, 1_000)
+            .await
+            .expect_err("manifest 发布失败必须传播");
+        assert!(!base_cipher_path(&fixture.staging(), BACKUP_ID).exists(), "不得留下孤儿密文");
     }
 
     #[tokio::test]

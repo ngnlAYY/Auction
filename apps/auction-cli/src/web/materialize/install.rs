@@ -5,7 +5,7 @@
 //! 暂存目录被清除，入口指针从不在这里改动。已存在的同名 build 只在逐项核对完全一致时视为成功。
 
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -16,7 +16,7 @@ use super::layout::{
     BuildManifest, FILES_DIR, MANIFEST_FILE, MAX_FILE_BYTES, MAX_FILES, MAX_MANIFEST_BYTES,
     MAX_TOTAL_BYTES, ManifestFile, Stack, Surface, validate_build_id,
 };
-use super::verify::{require_real_directory, verify_build_dir};
+use super::verify::{MAX_DIRECTORY_DEPTH, require_real_directory, verify_build_dir};
 use crate::support::files;
 
 /// 待安装的一个文件；`bytes` 已在调用方核对过摘要。
@@ -72,16 +72,28 @@ pub(super) fn ensure_surface_root(
 ) -> anyhow::Result<std::path::PathBuf> {
     require_real_directory(web_root)?;
     let surface_root = web_root.join(surface.as_str());
-    if fs::symlink_metadata(&surface_root).is_err() {
-        DirBuilder::new()
-            .mode(0o755)
-            .create(&surface_root)
-            .with_context(|| format!("创建 surface 目录失败：{}", surface_root.display()))?;
-        fs::set_permissions(&surface_root, fs::Permissions::from_mode(0o755))
-            .context("设置 surface 目录权限失败")?;
+    match fs::symlink_metadata(&surface_root) {
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => create_surface_root(&surface_root)?,
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("读取 surface 目录失败：{}", surface_root.display()));
+        }
     }
     require_real_directory(&surface_root)?;
     Ok(surface_root)
+}
+
+/// 并发首次安装时另一进程可能已经建好目录；类型由调用方随后复核。
+fn create_surface_root(surface_root: &Path) -> anyhow::Result<()> {
+    match DirBuilder::new().mode(0o755).create(surface_root) {
+        Ok(()) => fs::set_permissions(surface_root, fs::Permissions::from_mode(0o755))
+            .context("设置 surface 目录权限失败"),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => {
+            Err(error).with_context(|| format!("创建 surface 目录失败：{}", surface_root.display()))
+        }
+    }
 }
 
 /// 安装一个 build；调用前内存里的字节已逐个核对，这里只负责“要么完整、要么不存在”。
@@ -116,11 +128,12 @@ pub(super) fn install_build(web_root: &Path, build: &NewBuild) -> anyhow::Result
         let concurrent = verify_build_dir(&surface_root, build.surface, &build.build_id)
             .is_ok_and(|existing| existing.manifest == manifest);
         if concurrent {
+            // 先清暂存目录：目录同步失败提前返回时不能把它留下。
+            if let Err(cleanup) = unseal_and_remove(&staging) {
+                return Err(error.context(format!("且清理暂存目录失败：{cleanup:#}")));
+            }
             files::sync_directory(&surface_root, "surface 目录")?;
-            return match unseal_and_remove(&staging) {
-                Ok(()) => Ok(Installed::AlreadyPresent),
-                Err(cleanup) => Err(error.context(format!("且清理暂存目录失败：{cleanup:#}"))),
-            };
+            return Ok(Installed::AlreadyPresent);
         }
         return Err(remove_staging(&staging, error));
     }
@@ -140,6 +153,10 @@ fn enforce_limits(build: &NewBuild) -> anyhow::Result<()> {
             anyhow::bail!("单个文件超过上限 {MAX_FILE_BYTES} 字节：{}", file.path);
         }
         total += length;
+        // 深度按文件之上的目录层数计，与安装后核对的目录遍历同一口径。
+        if file.path.split('/').count() > MAX_DIRECTORY_DEPTH + 1 {
+            anyhow::bail!("路径目录深度超过上限 {MAX_DIRECTORY_DEPTH}：{}", file.path);
+        }
     }
     if total > MAX_TOTAL_BYTES {
         anyhow::bail!("build 总字节超过上限 {MAX_TOTAL_BYTES}");

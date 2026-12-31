@@ -100,7 +100,8 @@ pub(crate) fn record(
         action,
         outcome,
         started_at,
-        finished_at: Timestamp::now(),
+        // 系统时钟可能在操作期间回拨；回执不能因此写不出来。
+        finished_at: Timestamp::now().max(started_at),
         actor: context.actor.clone(),
         actor_uid: context.actor_uid,
         backup_id: context.backup_id.clone(),
@@ -143,7 +144,8 @@ pub(crate) fn record_deploy(
         action,
         outcome,
         started_at,
-        finished_at: Timestamp::now(),
+        // 系统时钟可能在操作期间回拨；回执不能因此写不出来。
+        finished_at: Timestamp::now().max(started_at),
         actor: context.actor.clone(),
         actor_uid: context.actor_uid,
         backup_id: context.backup_id.clone(),
@@ -297,6 +299,29 @@ mod tests {
             },
         )
         .expect("显示回执");
+    }
+
+    /// 操作期间时钟回拨时回执仍能写出，完成时刻不早于开始时刻。
+    #[test]
+    fn record_survives_a_clock_step_backwards() {
+        let fixture = Fixture::new();
+        let state = PrivateDirectory::open_trusted(&fixture.root, false)
+            .expect("固定状态目录")
+            .expect("状态目录存在");
+        let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
+        let started_at = Timestamp::now() + auction_time::TimeDelta::hours(1);
+        let receipt = record(
+            &state,
+            Action::Start,
+            Outcome::Succeeded,
+            started_at,
+            &context,
+            None,
+            Vec::new(),
+            None,
+        )
+        .expect("写入回执");
+        assert_eq!(receipt.finished_at, started_at);
     }
 
     #[test]

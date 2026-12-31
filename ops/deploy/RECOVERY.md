@@ -178,7 +178,7 @@ df -h /var/lib/auction/wal-staging
 | 现象 | 处置 |
 | --- | --- |
 | `failed_count` 增长、`zstd 压缩失败`/`age 加密失败` | 以 postgres 手工执行 `wal archive`，核对 PATH、公钥与目录权限；修复后 PostgreSQL 自动重试，不要手工删 `pg_wal` |
-| manifest 存在但密文缺失 | 保留证据人工核对；确认密文不存在且段未被确认时，删除残留 manifest 让重试重新归档 |
+| manifest 存在但密文缺失（`alert report` 给出 `wal_invalid_entries`） | 保留证据人工核对；确认密文不存在且段未被确认时，删除残留 manifest 让重试重新归档；段已被确认归档且远端也没有该对象时，时间点恢复在此段断开，核对后立即重做一次基础备份 |
 | 同名段不同源内容 | 失败关闭不覆盖；核对段名复用或目录复制，保留全部证据 |
 | `offsite_object_conflict` | 远端同名对象长度/摘要不同：保留本地密文，按[异机异常处置](#异机异常处置)核对，不覆盖或改名 |
 | `pg_basebackup 失败` | 查 journal 的 stderr：连接、`REPLICATION`、额外表空间或 WAL 已回收；修复后手工重跑 |
@@ -410,7 +410,7 @@ ROLLBACK;
 3. 记录中的程序都换回后，再对 `<install-dir>/` 下这些程序逐个 `sha256sum`，必须全部等于 `record.json`；任一不符就停在停止状态排查，不要启动。
 4. 按换回来源处置：
    - `deploy`：用**安装目录中的** CLI 启动：`<install-dir>/auction-cli --config-dir … service start --owner-secrets …`，沿用本次部署的 `--state-dir` 与 unit 参数。不要用制品 CLI，它会先把 schema 迁到新版本。启动后按[升级](../README.md#升级)的部署后核对确认 `/proc/<MainPID>/exe` 摘要等于旧程序。
-   - `rollback`：安装目录已恢复为回退前的程序，处置与回退在停机后、安装前中止相同（见[apps/auction-cli/README.md#回退](../../apps/auction-cli/README.md#回退)）。`auction-cli` 从未被替换，且回退前已核对它与数据库同版本，因此可用安装目录中的 CLI 执行 `service start --owner-secrets …`（沿用 `--config-dir`、`--state-dir` 与 unit 参数，迁移为空操作）恢复原状，或修复原因后用 `rollback --receipt-id <原记录 ID>` 重试回退。省略 `--receipt-id` 的 `rollback` 会选中带失败回执的反向记录并在停机前拒绝：手工换回后的安装目录已不是失败回执记录的混合程序，而且正是该记录保留的程序。
+   - `rollback`：安装目录已恢复为回退前的程序，处置与回退在停机后、安装前中止相同（见[apps/auction-cli/README.md#回退](../../apps/auction-cli/README.md#回退)）。`auction-cli` 从未被替换，且回退前已核对它与数据库同版本，因此可用安装目录中的 CLI 执行 `service start --owner-secrets …`（沿用 `--config-dir`、`--state-dir` 与 unit 参数，迁移为空操作）恢复原状，或修复原因后用 `rollback --receipt-id <原记录 ID> --install-dir <安装目录>` 重试回退。省略 `--receipt-id` 的 `rollback` 会选中带失败回执的反向记录并在停机前拒绝：手工换回后的安装目录已不是失败回执记录的混合程序，而且正是该记录保留的程序。
 5. 自动或手工换回本身都不另写回执；`service start` 会追加一条 `action=start` 回执，重试成功的 `rollback` 追加 `action=rollback` 回执，安装中途失败的那条 `failed` 回执（`action=deploy` 或 `action=rollback`）保留为历史证据。
 
 ### 重建安装目录信任

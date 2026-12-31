@@ -140,7 +140,7 @@ date -u +%FT%TZ
 
 `downtime.measured_seconds` 是从旧 Public 停止请求到新 Public/Admin/Worker 全部 readiness 的实测秒数，包含旧角色排空、切换准备、迁移、顺序启动和等待；备份恢复在此之前完成，恢复耗时另记。如果演练没有覆盖生产所需的停机后备份、制品安装或其他步骤，把其测量依据和额外预算逐项记入 `estimate_basis`，令 `estimated_seconds` 不小于实测值并覆盖这些成本。巡检若阻挡恢复业务，也计入停机估计。不要把单独的迁移耗时当作完整停机时长。
 
-运维按 `ceil(3 × max(measured_seconds, estimated_seconds) / 60)` 得到窗口下限，通常保留默认 60 分钟或选更大的值，并在回执记录实际选择：
+迁移起止须落在 `downtime.started_at` 至 `ready_at` 之内。运维按 `ceil(3 × max(measured_seconds, estimated_seconds) / 60)` 得到窗口下限（没有实测值时以 `ready_at - started_at` 代替 `measured_seconds`），通常保留默认 60 分钟或选更大的值，并在回执记录实际选择：
 
 ```bash
 auction-cli --config-dir /etc/auction service restart \

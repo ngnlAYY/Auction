@@ -1,8 +1,8 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-use super::report::BaseReport;
+use super::report::{BaseReport, Failed, Report, UploadOutcome};
 use super::transfer::{destination_identity, prune, write_wal_upload_receipt};
-use super::{BASE_PREFIX, BASE_UPLOAD_FORMAT, WAL_PREFIX};
+use super::{BASE_PREFIX, BASE_UPLOAD_FORMAT, WAL_PREFIX, disabled_outcome};
 use crate::backup::object_key;
 use crate::backup::wal::model::manifest::{BaseManifest, BaseStaged, WalUploadReceipt};
 use crate::backup::wal::model::paths::{
@@ -68,6 +68,24 @@ fn wal_upload_receipt_is_readable_by_archive_account() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o644, "postgres archive 账号必须能读取上传证据");
+}
+
+#[test]
+fn disabled_offsite_reports_receipt_cleanup_failures() {
+    let mut report = Report {
+        outcome: UploadOutcome::Completed,
+        staging_dir: "/staging".into(),
+        uploaded: Vec::new(),
+        already_present: Vec::new(),
+        failed: Vec::new(),
+        invalid: Vec::new(),
+        incomplete: Vec::new(),
+        remaining: 0,
+        base: BaseReport::default(),
+    };
+    assert_eq!(disabled_outcome(&report), UploadOutcome::Skipped);
+    report.failed.push(Failed { name: "-".to_owned(), reason: "清理失败".to_owned() });
+    assert_eq!(disabled_outcome(&report), UploadOutcome::Failed);
 }
 
 #[test]

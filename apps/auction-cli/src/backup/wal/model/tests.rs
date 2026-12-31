@@ -6,10 +6,12 @@ use super::manifest::{
 };
 use super::paths::{
     base_cipher_path, base_id, base_id_from_file_name, base_manifest_path, base_receipt_path,
-    retention_plan, valid_base_id, valid_recipient, valid_segment_name, wal_upload_path,
+    manifest_path, retention_plan, valid_base_id, valid_recipient, valid_segment_name,
+    wal_upload_path, wal_upload_retention_plan,
 };
-use super::scan::{classify, staged};
+use super::scan::{classify, staged, staged_summary};
 use super::{BASE_MANIFEST_FORMAT, BASE_RECEIPT_FORMAT, MANIFEST_FORMAT, WAL_UPLOAD_FORMAT};
+use crate::support::temp_root::TempRoot;
 
 #[test]
 fn segment_names_match_postgresql_forms() {
@@ -93,6 +95,23 @@ fn durable_upload_proof_classifies_without_cipher_or_manifest() {
     let changed = SourceIdentity { bytes: 128, mtime_ns: 8, sha256: source.sha256 };
     assert!(classify(&directory, segment, &changed).is_err());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// 本地清理中断后只剩 manifest 的段靠回执证明已上传：回执过期也不清理，否则会被误报为密文丢失。
+#[test]
+fn upload_receipt_outlives_retention_while_its_manifest_remains() {
+    let root = TempRoot::new("wal-receipt-retention", 0o700);
+    let segment = "000000010000000000000001";
+    let receipt = wal_upload_path(&root, segment);
+    let manifest = manifest_path(&root, segment);
+    std::fs::write(&receipt, b"{}").expect("写入上传证据");
+    std::fs::write(&manifest, b"{}").expect("写入残留 manifest");
+
+    assert!(wal_upload_retention_plan(&root, 0).expect("清理计划").is_empty());
+    assert_eq!(staged_summary(&root).expect("扫描暂存").invalid, 0);
+
+    std::fs::remove_file(&manifest).expect("补完本地清理");
+    assert_eq!(wal_upload_retention_plan(&root, 0).expect("清理计划"), [receipt]);
 }
 
 fn base_record(backup_id: &str) -> BaseManifest {
@@ -231,6 +250,15 @@ fn staged_marks_base_sets_uploaded_only_with_valid_receipt() {
         scan.base[0].receipt_destination.as_deref(),
         Some("https://example.invalid\u{241f}bucket\u{241f}prefix/base")
     );
+
+    // 符号链接即使指向有效证据也不采信，且不使整次扫描失败。
+    let elsewhere = root.join("elsewhere.json");
+    fs::rename(&receipt_path, &elsewhere).expect("移走证据");
+    std::os::unix::fs::symlink(&elsewhere, &receipt_path).expect("建立符号链接证据");
+    let scan = staged(&root).expect("符号链接证据扫描");
+    assert_eq!(scan.base.len(), 1);
+    assert!(!scan.base[0].uploaded);
+    fs::remove_file(&receipt_path).expect("移除符号链接");
 
     // 身份不符的证据不能把未上传的组当成已上传。
     let wrong = BaseReceipt { backup_id: "base-20261111T031500Z".to_owned(), ..receipt };

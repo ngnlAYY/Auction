@@ -138,7 +138,6 @@ fn verified_archive_snapshot(path: &Path, expected_sha256: &str) -> anyhow::Resu
     // 内核会回收 inode，不会在共享临时目录遗留明文备份；unlink 失败必须失败关闭，不能吞掉。
     fs::remove_file(&snapshot_path).context("立即解除恢复 archive 快照目录项失败")?;
     std::io::copy(&mut source, &mut snapshot).context("复制已打开的恢复 archive 失败")?;
-    snapshot.sync_all().context("同步恢复 archive 快照失败")?;
     snapshot.seek(SeekFrom::Start(0)).context("定位恢复 archive 快照失败")?;
     let (actual_sha256, _) = crate::support::digest::sha256_reader(&mut snapshot)?;
     if actual_sha256 != expected_sha256 {

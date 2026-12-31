@@ -7,8 +7,9 @@
 //! “未决”处理。Worker 未暂停、能力不可用或证据不完整时明确失败或把回执标记为不完整，不能用
 //! “未观察到”推断“未发送”。
 //!
-//! 不变量：隔离与阻塞是两个独立事务。隔离已提交而阻塞失败时，先写回执（`apply_outcome =
-//! block_failed`）再返回错误；同一 `--scan-id` 原样重放时已处理项幂等跳过。
+//! 不变量：隔离与阻塞是两个独立事务。任一事务返回错误时结果可能未知，先写回执
+//! （`apply_outcome = quarantine_unknown` 或 `block_failed`）再返回错误；同一 `--scan-id`
+//! 原样重放时已处理项幂等跳过。
 
 use std::{collections::BTreeSet, path::Path, time::Duration};
 
@@ -138,7 +139,7 @@ async fn execute(
     let (applied, apply_error) = match options.actor {
         Some(actor) => {
             require_complete_scan(&facts)?;
-            apply(store, &facts.plan, options.scan_id, actor).await?
+            apply(store, &facts.plan, options.scan_id, actor).await
         }
         None => (Applied::default(), None),
     };
@@ -146,16 +147,24 @@ async fn execute(
     let written = write_receipt(options.receipt_path, &receipt)
         .with_context(|| format!("恢复核对回执写入失败（scan_id={}）", options.scan_id));
     if let Some(error) = apply_error {
-        // 隔离已提交、阻塞失败：回执已如实标记阻塞未完成，随后仍返回阻塞的原错误。
+        // 回执已如实标记未完成的事务，随后仍返回该事务的原错误。
         return Err(match written {
             Ok(()) => error.context(format!(
-                "隔离已提交、阻塞未完成；回执 {} 标记 apply_outcome=block_failed",
+                "{}；回执 {}",
+                apply_failure_summary(applied.outcome),
                 options.receipt_path.display()
             )),
             Err(write_error) => anyhow::anyhow!("{error:#}；{write_error:#}"),
         });
     }
-    written?;
+    // 走到这里的 `--apply` 已提交两个事务，回执写不出时不能让错误读起来像没有写入。
+    written.with_context(|| match options.actor {
+        Some(_) => format!(
+            "隔离与阻塞已提交、回执缺失；用同一 --scan-id {} 与新的 --receipt 路径原样重放",
+            options.scan_id
+        ),
+        None => "演练未写入数据库".to_owned(),
+    })?;
     print_json(&json!({
         "format": EXTERNAL_RECOVERY_RECEIPT_FORMAT,
         "scan_id": options.scan_id,
@@ -280,7 +289,8 @@ fn require_complete_scan(facts: &ScanFacts) -> anyhow::Result<()> {
         &facts.first.errors,
         detail_errors,
         !facts.plan.detail_refs.is_empty() && facts.second.is_none(),
-        facts.expectations >= MAX_EXTERNAL_RECOVERY_DELIVERIES,
+        // 读取超过上限时存储层直接报错；恰好等于上限并未截断。
+        facts.expectations > MAX_EXTERNAL_RECOVERY_DELIVERIES,
     );
     if !blockers.is_empty() {
         anyhow::bail!(
@@ -291,24 +301,32 @@ fn require_complete_scan(facts: &ScanFacts) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 依次提交隔离与阻塞两个事务。隔离失败或没有隔离可提交时直接返回错误；隔离已提交而阻塞
-/// 失败时返回 `block_failed` 结果与阻塞错误，由调用方先写回执再返回错误。
+/// 依次提交隔离与阻塞两个事务。任一事务失败时返回对应的 `apply_outcome` 与原错误，由调用方
+/// 先写回执再返回错误；隔离失败后不再执行阻塞。
 async fn apply(
     store: &DatabaseStore,
     plan: &SentMatchPlan,
     scan_id: Uuid,
     actor: &str,
-) -> anyhow::Result<(Applied, Option<anyhow::Error>)> {
+) -> (Applied, Option<anyhow::Error>) {
     let quarantine_matches = plan.quarantine_matches();
     let unresolved_blocks = plan.unresolved_blocks();
     let mut applied = Applied { outcome: Some("completed"), ..Applied::default() };
-    let quarantine_committed = !quarantine_matches.is_empty();
-    if quarantine_committed {
-        let outcomes = store
+    if !quarantine_matches.is_empty() {
+        match store
             .quarantine_external_sent_matches(scan_id, actor.to_owned(), quarantine_matches)
             .await
-            .with_context(|| replay_hint("隔离精确匹配投递失败", scan_id))?;
-        applied.quarantined = outcomes.iter().map(outcome_projection).collect();
+        {
+            Ok(outcomes) => {
+                applied.quarantined = outcomes.iter().map(outcome_projection).collect();
+            }
+            Err(error) => {
+                let error =
+                    anyhow::Error::new(error).context(replay_hint("隔离精确匹配投递失败", scan_id));
+                applied.outcome = Some("quarantine_unknown");
+                return (applied, Some(error));
+            }
+        }
     }
     // 无法唯一归属 Sent 的投递必须显式阻塞：备份后可能已经寄出，继续 pending 会被重发。
     if !unresolved_blocks.is_empty() {
@@ -320,15 +338,20 @@ async fn apply(
             Err(error) => {
                 let error =
                     anyhow::Error::new(error).context(replay_hint("阻塞未决投递失败", scan_id));
-                if !quarantine_committed {
-                    return Err(error);
-                }
                 applied.outcome = Some("block_failed");
-                return Ok((applied, Some(error)));
+                return (applied, Some(error));
             }
         }
     }
-    Ok((applied, None))
+    (applied, None)
+}
+
+/// 写入失败时附在错误上的阶段说明。
+fn apply_failure_summary(outcome: Option<&str>) -> &'static str {
+    match outcome {
+        Some("quarantine_unknown") => "隔离结果未知、阻塞未执行",
+        _ => "阻塞未完成",
+    }
 }
 
 /// 写入步骤的错误都带 scan_id：结果可能未知，只能用同一 scan_id 原样重放。
@@ -364,7 +387,7 @@ fn build_receipt(facts: &ScanFacts, applied: &Applied, options: &ReconcileOption
         },
         "local": {
             "pending_claimed_deliveries": facts.expectations,
-            "pending_claimed_truncated": facts.expectations >= MAX_EXTERNAL_RECOVERY_DELIVERIES,
+            "pending_claimed_truncated": facts.expectations > MAX_EXTERNAL_RECOVERY_DELIVERIES,
             "frozen_expectations": plan.frozen_count,
             "restored_payload_expectations": plan.restored_payload_count,
             "published_forum_threads": facts.forum_threads,

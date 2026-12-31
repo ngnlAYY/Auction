@@ -79,6 +79,8 @@ fn execution_command(args: EquipmentLossArgs) -> anyhow::Result<Option<Equipment
         expected_seller_amount: args.seller_amount.context("--seller-amount 必填")?,
         buyer_compensation_external: true,
     };
+    // 连接前拒绝非法参数：写入阶段的错误一律提示结果未知，输入错误不能走到那里。
+    command.validate().context("参数无效：核对版本、--seller-amount 与 --funding-uid")?;
     let expected = confirmation(
         command.lot_id,
         &command.funding_uid,
@@ -152,4 +154,38 @@ fn confirmation(
         "RESOLVE EQUIPMENT LOSS {lot_id} {funding_uid} {recovery_version} {payment_version} \
          {delivery_fencing_version} {seller_amount} EXTERNAL BUYER COMPENSATION"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::{confirmation, execution_command};
+    use crate::cli::EquipmentLossArgs;
+
+    fn args(seller_amount: i64) -> EquipmentLossArgs {
+        let lot_id = Uuid::from_u128(1);
+        EquipmentLossArgs {
+            lot_id,
+            execute: true,
+            command_id: Some(Uuid::from_u128(2)),
+            actor: Some("ops".to_owned()),
+            reason: Some("装备损失".to_owned()),
+            funding_uid: Some("7001".to_owned()),
+            expected_recovery_version: Some(1),
+            expected_payment_version: Some(1),
+            expected_delivery_fencing_version: Some(0),
+            seller_amount: Some(seller_amount),
+            buyer_compensation_external: true,
+            confirm: Some(confirmation(lot_id, "7001", 1, 1, 0, seller_amount)),
+        }
+    }
+
+    /// 确认短语匹配也不能放行非法金额：必须在连接数据库之前拒绝。
+    #[test]
+    fn invalid_values_are_rejected_before_connecting() {
+        assert!(execution_command(args(10)).expect("合法参数").is_some());
+        let error = execution_command(args(0)).expect_err("零金额");
+        assert!(format!("{error:#}").contains("参数无效"), "{error:#}");
+    }
 }

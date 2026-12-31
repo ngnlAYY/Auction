@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use anyhow::Context;
+use auction_process::TerminationShield;
 use auction_storage::PostgresRecoveryPreflight;
 use auction_time::Timestamp;
 
@@ -67,11 +68,19 @@ pub(super) async fn run(options: Options<'_>) -> anyhow::Result<()> {
         }));
     }
     let receipt = options.receipt.context("实际恢复必须提供 --receipt")?;
+    // 首次校验的匿名快照已不再使用：先释放，二次校验期间临时目录只需容纳一份 archive。
+    drop(verified.archive_file);
     // 空库检查与恢复之间重新校验恢复点，拒绝被替换或改写的 archive/manifest。
     let current = verify_pair(options.manifest, options.database).await?;
     if current.manifest_sha256 != verified.manifest_sha256 {
         anyhow::bail!("备份 manifest 在预检期间发生变化，已停止恢复");
     }
+    // 破坏性操作必须有回执：从发出 pg_restore 到回执写出为止屏蔽终止信号。终端 Ctrl-C 仍会送达
+    // 同进程组的 pg_restore，单事务恢复由此回滚。
+    let _shield = TerminationShield::engage(|signal| {
+        progress(format_args!("收到 {signal}：恢复已开始，将继续执行到写出回执"));
+    })
+    .context("无法在恢复前屏蔽终止信号，未开始恢复")?;
     progress(format_args!("pg_restore → {}", options.database));
     environment
         .restore(options.database, &current.archive_file)

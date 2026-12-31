@@ -196,6 +196,11 @@ pub(super) fn read_package(web_root: &Path) -> anyhow::Result<Option<PackageReco
     let Some(bytes) = read_raw(web_root)? else {
         return Ok(None);
     };
-    let package = serde_json::from_slice(&bytes).context("已有的页面栈回执无法解析")?;
+    let receipt: Value = serde_json::from_slice(&bytes).context("已有的页面栈回执无法解析")?;
+    // 包事实会被原样盖上本版本的 schema 重写，只接受同一 schema 与栈标识的回执。
+    if receipt["schema"] != RECEIPT_SCHEMA || receipt["web_stack_id"] != WEB_STACK_ID {
+        anyhow::bail!("已有的页面栈回执无法解析：schema 或栈标识不符");
+    }
+    let package = serde_json::from_value(receipt).context("已有的页面栈回执无法解析")?;
     Ok(Some(package))
 }

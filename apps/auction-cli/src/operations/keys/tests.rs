@@ -94,6 +94,14 @@ fn apply_actor_must_be_a_trimmed_single_line() {
     }
 }
 
+/// `--domain` 接受文档与配置使用的下划线写法，原有的连字符写法仍可用。
+#[test]
+fn domain_accepts_snake_case_and_hyphen_spelling() {
+    for domain in ["user_login", "user-login", "mail_diagnostics", "mail-diagnostics"] {
+        parse(&["--domain", domain]).expect("可解析");
+    }
+}
+
 #[test]
 fn mail_diagnostics_domain_is_rejected_before_connecting() {
     let args = parse(&["--domain", "mail-diagnostics"]).expect("可解析");

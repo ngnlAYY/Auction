@@ -12,6 +12,7 @@ use anyhow::Context;
 use auction_application::core::CliOperatorIdentity;
 use auction_config::DataKeyDomain;
 use auction_integrations::Keyring;
+use auction_process::TerminationShield;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::json;
@@ -19,7 +20,7 @@ use uuid::Uuid;
 
 use self::rewrite::{DomainFailure, DomainOutcome, FailureStage, reencrypt_domain};
 use super::keyring;
-use crate::app::print_json;
+use crate::app::{print_json, progress};
 use crate::cli::{KeysCommand, KeysReencryptArgs};
 use crate::config_dir::ConfigDir;
 use crate::support::{digest, files, text};
@@ -202,6 +203,14 @@ async fn reencrypt(config_dir: &ConfigDir, args: KeysReencryptArgs) -> anyhow::R
         async |store| {
             let started_at = Timestamp::now();
             if let Some(identity) = &plan.apply {
+                // 不变量：首个改写提交后必须走到回执与审计，SIGHUP/SIGINT/SIGTERM 不能截断进程；
+                // 订阅失败时尚未写入任何信封。
+                let _termination_shield = TerminationShield::engage(|signal| {
+                    progress(format_args!(
+                        "收到 {signal}：密钥重加密正在改写信封，将继续执行到写出回执"
+                    ));
+                })
+                .context("无法屏蔽终止信号，未改写任何信封")?;
                 let task = tokio::spawn(reencrypt_apply_task(
                     Arc::clone(store),
                     keyrings.clone(),

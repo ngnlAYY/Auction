@@ -64,9 +64,10 @@ impl UnitState {
     }
 
     /// 迁移与恢复只接受明确停止的 unit；转换中的 activating/deactivating 不算停止。
+    /// unit 文件删除后 daemon-reload，仍在运行的进程显示为 `not-found` + `active`，因此只看
+    /// `active_state`。
     pub(crate) fn stopped(&self) -> bool {
-        self.load_state == "not-found"
-            || matches!(self.active_state.as_str(), "inactive" | "failed")
+        matches!(self.active_state.as_str(), "inactive" | "failed")
     }
 }
 
@@ -317,6 +318,14 @@ pub(crate) fn require_config_binding(
         .config_file
         .as_deref()
         .with_context(|| format!("{} unit 未设置 Environment=AUCTION_CONFIG_FILE", role.name()))?;
+    // 相对路径由进程按 unit 的 WorkingDirectory 解析，这里按 CLI 的工作目录解析会核对到别的文件。
+    if !configured.is_absolute() {
+        anyhow::bail!(
+            "{} unit 的 AUCTION_CONFIG_FILE 必须是绝对路径：{}",
+            role.name(),
+            configured.display()
+        );
+    }
     let configured = std::fs::canonicalize(configured)
         .with_context(|| format!("解析 {} unit 的 AUCTION_CONFIG_FILE 失败", role.name()))?;
     let expected = std::fs::canonicalize(expected)
@@ -515,6 +524,8 @@ exit 0
             ("loaded", "inactive", true),
             ("loaded", "failed", true),
             ("not-found", "inactive", true),
+            ("not-found", "active", false),
+            ("not-found", "deactivating", false),
             ("loaded", "activating", false),
             ("loaded", "deactivating", false),
             ("loaded", "active", false),
@@ -647,6 +658,10 @@ exit 0
         unit.config_file = Some(other);
         let error = require_config_binding(ManagedRole::Admin, &unit, &real).expect_err("不同文件");
         assert!(format!("{error:#}").contains("不一致"));
+        unit.config_file = Some(PathBuf::from("worker.toml"));
+        let error =
+            require_config_binding(ManagedRole::Worker, &unit, &real).expect_err("相对路径");
+        assert!(format!("{error:#}").contains("绝对路径"));
         unit.config_file = Some(dir.join("missing.toml"));
         assert!(require_config_binding(ManagedRole::Worker, &unit, &real).is_err());
         unit.config_file = Some(real);

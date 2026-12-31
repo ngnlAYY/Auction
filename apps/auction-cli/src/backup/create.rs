@@ -142,6 +142,8 @@ pub(crate) async fn create_backup(
 }
 
 fn targets(output: &Path) -> anyhow::Result<(&str, PathBuf)> {
+    // 结果 JSON 要序列化完整路径：在产生任何副作用之前拒绝非 UTF-8 路径。
+    output.to_str().context("--output 路径必须是合法 UTF-8")?;
     let archive_name = output
         .file_name()
         .and_then(|name| name.to_str())

@@ -58,8 +58,8 @@ fn execution_command(
         return Ok(None);
     }
     let version = args.expected_fencing_version.context("--expected-fencing-version 必填")?;
-    if version < 0 {
-        anyhow::bail!("--expected-fencing-version 不得为负数");
+    if version <= 0 {
+        anyhow::bail!("--expected-fencing-version 必须为正数");
     }
     let command = SentConfirmationCommand {
         command_id: text::command_id(

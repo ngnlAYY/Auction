@@ -9,6 +9,7 @@ use std::{
 
 use anyhow::Context;
 
+use super::temporary::PlaintextGuard;
 use crate::support::{files, process};
 
 /// 用 age 公钥加密一个已封闭的明文文件，随后以硬链接无覆盖发布并同步父目录。
@@ -16,6 +17,9 @@ pub(crate) async fn seal_file(input: &Path, output: &Path, recipient: &str) -> a
     files::require_private_target(output)?;
     let temporary = partial(output);
     process::remove_stale(&temporary, "残留临时文件")?;
+    // 临时名随本次调用变化，事后无人能按名清理：超时取消（future 在 age 运行中被丢弃）与
+    // 任何提前返回都必须在这里删掉未发布的密文。
+    let _temporary_guard = PlaintextGuard::new(temporary.clone());
     let (status, captured) = process::age_encrypt(recipient, &temporary, input).await?;
     if !status.success() {
         let _ = fs::remove_file(&temporary);
