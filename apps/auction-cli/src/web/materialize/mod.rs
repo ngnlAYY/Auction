@@ -108,6 +108,7 @@ async fn materialize(
     policy: WebFetchPolicy,
 ) -> anyhow::Result<Installed> {
     verify::require_trusted_web_root(web_root)?;
+    let _lock = lock_web_root(web_root)?;
     validate_build_id(old_build_id)?;
     let client = WebFetchClient::new(origin, policy)?;
     let files: Vec<InstallFile> = fetch::fetch_all(&client, list).await?;
@@ -147,6 +148,7 @@ fn install_new(args: &InstallArgs) -> anyhow::Result<()> {
         anyhow::bail!("--install-dir 必须是绝对路径");
     }
     verify::require_trusted_web_root(&args.web_root)?;
+    let _lock = lock_web_root(&args.web_root)?;
     let verified = verify_package(&args.package, Timestamp::now())?;
     let identity =
         verified.artifact.web_stack.as_ref().context("发布包没有页面凭据 docs/WEB-STACK.v1")?;
@@ -235,6 +237,7 @@ fn binaries_of(
 /// 回切旧壳先写回执（启用校验随即拒绝）再换指针，换入 Solid 先换指针再写回执；多端写入或回执落盘失败时回滚已换指针。
 fn switch(args: &SwitchArgs) -> anyhow::Result<()> {
     verify::require_trusted_web_root(&args.web_root)?;
+    let _lock = lock_web_root(&args.web_root)?;
     let targets = args.surface.surfaces();
     let mut planned = Vec::with_capacity(targets.len());
     for &surface in targets {
@@ -263,15 +266,31 @@ fn switch(args: &SwitchArgs) -> anyhow::Result<()> {
 
     match args.to {
         SwitchTarget::Old => {
-            write_receipt()?;
+            // 回执可能在改名之后的目录同步上失败，新内容已经可见，同样要回滚。
+            if let Err(error) = write_receipt() {
+                return Err(rollback_receipt(&args.web_root, previous_receipt.as_deref(), error));
+            }
             if let Err(error) = write_planned_pointers(&args.web_root, &planned) {
+                // 有一端的指针退不回去时保留新回执：不能让回执声称 Solid 而指针在旧壳。
+                if !planned
+                    .iter()
+                    .all(|(surface, plan)| holds_previous(&args.web_root, *surface, plan))
+                {
+                    return Err(error.context("入口指针未全部退回，页面栈回执保持旧壳记录"));
+                }
                 return Err(rollback_receipt(&args.web_root, previous_receipt.as_deref(), error));
             }
         }
         SwitchTarget::New => {
             write_planned_pointers(&args.web_root, &planned)?;
             if let Err(error) = write_receipt() {
-                return Err(rollback_pointers(&args.web_root, &planned, error));
+                // 先恢复回执再退指针：回执恢复不了时保持新指针，不能让回执声称 Solid 而指针在旧壳。
+                return Err(match restore_receipt(&args.web_root, previous_receipt.as_deref()) {
+                    Ok(()) => rollback_pointers(&args.web_root, &planned, error),
+                    Err(restore) => error.context(format!(
+                        "且回滚页面栈回执失败，入口指针保持新 build：{restore:#}"
+                    )),
+                });
             }
         }
     }
@@ -317,7 +336,8 @@ fn write_planned_pointers(
     for (index, (surface, plan)) in planned.iter().enumerate() {
         let surface_root = web_root.join(surface.as_str());
         if let Err(error) = pointer::write_pointer(&surface_root, &plan.next) {
-            return Err(rollback_pointers(web_root, &planned[..index], error));
+            // 含当前端：改名之后的目录同步失败时，它的指针已经换掉。
+            return Err(rollback_pointers(web_root, &planned[..=index], error));
         }
     }
     Ok(())
@@ -330,6 +350,9 @@ fn rollback_pointers(
 ) -> anyhow::Error {
     let mut error = cause;
     for (surface, plan) in written.iter().rev() {
+        if holds_previous(web_root, *surface, plan) {
+            continue;
+        }
         let surface_root = web_root.join(surface.as_str());
         if let Err(rollback_error) = pointer::write_pointer(&surface_root, &plan.previous) {
             error = error
@@ -339,16 +362,39 @@ fn rollback_pointers(
     error
 }
 
+/// 该端磁盘上的指针是否就是切换前的那一份；读不出时按“不是”处理。
+fn holds_previous(web_root: &Path, surface: Surface, plan: &SwitchPlan) -> bool {
+    pointer::read_pointer(&web_root.join(surface.as_str()), surface)
+        .is_ok_and(|current| current.as_ref() == Some(&plan.previous))
+}
+
 fn rollback_receipt(
     web_root: &Path,
     previous_receipt: Option<&[u8]>,
     cause: anyhow::Error,
 ) -> anyhow::Error {
-    let Some(bytes) = previous_receipt else {
-        return cause;
-    };
-    match receipt::write_bytes(web_root, bytes) {
+    match restore_receipt(web_root, previous_receipt) {
         Ok(()) => cause,
         Err(rollback_error) => cause.context(format!("且回滚页面栈回执失败：{rollback_error:#}")),
     }
+}
+
+/// 把回执恢复成切换前的字节。没有旧回执时本次也不会写出回执（包事实只能从旧回执读回）。
+fn restore_receipt(web_root: &Path, previous_receipt: Option<&[u8]>) -> anyhow::Result<()> {
+    let Some(bytes) = previous_receipt else {
+        return Ok(());
+    };
+    if receipt::read_raw(web_root)?.as_deref() == previous_receipt {
+        return Ok(());
+    }
+    match receipt::write_bytes(web_root, bytes) {
+        Err(error) if receipt::read_raw(web_root)?.as_deref() != previous_receipt => Err(error),
+        // 内容已经恢复；仅目录同步失败时由原始错误提示操作者。
+        _ => Ok(()),
+    }
+}
+
+/// 写命令之间互斥：读指针与回执、规划、写盘与失败回滚必须看到同一份状态。
+fn lock_web_root(web_root: &Path) -> anyhow::Result<files::FileLock> {
+    files::lock_directory(web_root, "另一个 auction-cli web 操作正在进行")
 }

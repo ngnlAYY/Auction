@@ -13,7 +13,7 @@ use super::manifest::{
 };
 use super::paths::{
     base_cipher_path, base_id_from_file_name, base_manifest_path, base_receipt_path, cipher_path,
-    manifest_path, valid_segment_name, wal_upload_path,
+    entry_exists, manifest_path, valid_segment_name, wal_upload_path,
 };
 use super::{CIPHER_SUFFIX, MANIFEST_SUFFIX, MAX_MANIFEST_BYTES};
 use crate::support::{digest::sha256_reader, files};
@@ -234,7 +234,7 @@ pub(crate) struct StagedSummary {
     pub(crate) ready: usize,
     /// 这些段中最老的归档时刻（UNIX 秒）；没有待上传段时为 None。
     pub(crate) oldest_archived_unix_seconds: Option<u64>,
-    /// 无法解析或长度不一致的暂存项数量。
+    /// 无法解析、长度不一致或密文已丢失的暂存项数量。
     pub(crate) invalid: usize,
 }
 
@@ -254,7 +254,12 @@ pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> 
         let manifest = manifest_path(directory, &segment);
         let cipher_file = match open_pair(&cipher, &manifest)? {
             Pair::Ready(cipher_file, _) => cipher_file,
-            Pair::Missing => continue,
+            Pair::Missing => {
+                if cipher_lost(directory, &segment)? {
+                    summary.invalid += 1;
+                }
+                continue;
+            }
             Pair::Invalid(_) => {
                 summary.invalid += 1;
                 continue;
@@ -283,6 +288,14 @@ pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> 
     Ok(summary)
 }
 
+/// 密文先于 manifest 发布，上传器先写回执才删本地文件：manifest 在、密文缺且没有回执表示密文
+/// 已丢失。按 manifest、密文、回执的顺序查看，与归档、上传并发时不误判。
+fn cipher_lost(directory: &Path, segment: &str) -> anyhow::Result<bool> {
+    Ok(entry_exists(&manifest_path(directory, segment))?
+        && !entry_exists(&cipher_path(directory, segment))?
+        && !entry_exists(&wal_upload_path(directory, segment))?)
+}
+
 /// 有界读取一份 JSON 证据；拒绝符号链接、特殊文件与超出上限的输入。
 fn read_json<T: DeserializeOwned>(path: &Path, what: &'static str) -> anyhow::Result<T> {
     let bytes = files::read_bounded(path, MAX_MANIFEST_BYTES)?;
@@ -300,8 +313,11 @@ pub(super) fn read_base_receipt(
     backup_id: &str,
 ) -> anyhow::Result<Option<BaseReceipt>> {
     let path = base_receipt_path(directory, backup_id);
-    let Some(metadata) = regular_or_none(&path)? else { return Ok(None) };
-    if metadata.len() > MAX_MANIFEST_BYTES {
+    // 符号链接与特殊文件同样按无效回执处理，不让单个坏回执中止整次上传：重传后由改名覆盖，
+    // 目录占位无法覆盖时由写回执失败单独上报。元数据与读取的 I/O 错误仍失败关闭。
+    let StagedOpen::File(file) = open_staged(&path)? else { return Ok(None) };
+    if file.metadata().context("读取基础备份上传回执元数据失败")?.len() > MAX_MANIFEST_BYTES
+    {
         return Ok(None);
     }
     let bytes = files::read_bounded(&path, MAX_MANIFEST_BYTES)?;

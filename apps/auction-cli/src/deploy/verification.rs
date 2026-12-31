@@ -1,5 +1,7 @@
 //! 部署前后的制品与运行状态核对。
 
+use std::ffi::CString;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use anyhow::Context;
@@ -136,7 +138,22 @@ pub(super) fn require_backup_dir(path: &Path) -> anyhow::Result<()> {
     if !path.is_absolute() {
         anyhow::bail!("--backup-dir 必须是绝对路径");
     }
-    files::require_private_directory(path, "备份目录")
+    files::require_private_directory(path, "备份目录")?;
+    require_writable(path)
+}
+
+/// 属主口径也接受 root 所有的目录；非 root 部署还须确认当前账号写得进去，否则停机后才失败。
+fn require_writable(path: &Path) -> anyhow::Result<()> {
+    let name = CString::new(path.as_os_str().as_bytes()).context("备份目录路径包含 NUL")?;
+    // SAFETY：name 是调用期间有效的 NUL 结尾字符串；faccessat 只读查询权限。
+    let status = unsafe {
+        libc::faccessat(libc::AT_FDCWD, name.as_ptr(), libc::W_OK | libc::X_OK, libc::AT_EACCESS)
+    };
+    if status != 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("当前账号无法写入备份目录：{}", path.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -178,6 +195,12 @@ mod tests {
         assert!(require_backup_dir(&root).is_err(), "group 可写必须拒绝");
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置权限");
         assert!(require_backup_dir(&root).is_ok());
+        // root 不受权限位限制，只在非 root 下核对写权限。
+        if crate::support::files::effective_uid() != 0 {
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).expect("设置权限");
+            assert!(require_backup_dir(&root).is_err(), "当前账号不可写必须拒绝");
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置权限");
+        }
         assert!(require_backup_dir(Path::new("relative")).is_err());
         let link = root.with_extension("link");
         std::os::unix::fs::symlink(&root, &link).expect("符号链接");

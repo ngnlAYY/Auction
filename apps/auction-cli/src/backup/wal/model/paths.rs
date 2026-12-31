@@ -92,7 +92,8 @@ pub(crate) fn wal_upload_path(directory: &Path, segment: &str) -> PathBuf {
 
 /// 超过保留时长的旧 WAL 上传证据路径。上传成功后回执永久保留会让暂存目录随历史线性增长，
 /// 而 `staged`/告警扫描每次都要枚举整目录；这里按 mtime 判定，不读取内容。PostgreSQL 不会
-/// 重试这么久以前的段，删除其回执不会让已归档段重新加密。
+/// 重试这么久以前的段，删除其回执不会让已归档段重新加密。本地清理中断而留下 manifest 的段
+/// 保留回执：先删回执会让这份 manifest 被当成密文丢失。
 pub(crate) fn wal_upload_retention_plan(
     directory: &Path,
     retention_seconds: u64,
@@ -107,9 +108,7 @@ pub(crate) fn wal_upload_retention_plan(
             entry.with_context(|| format!("读取暂存目录项失败：{}", directory.display()))?;
         let file_name = entry.file_name();
         let Some(file_name) = file_name.to_str() else { continue };
-        if !file_name.ends_with(WAL_UPLOAD_SUFFIX) {
-            continue;
-        }
+        let Some(segment) = file_name.strip_suffix(WAL_UPLOAD_SUFFIX) else { continue };
         let path = entry.path();
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -126,11 +125,22 @@ pub(crate) fn wal_upload_retention_plan(
         let modified = metadata
             .modified()
             .with_context(|| format!("读取 WAL 上传证据时间失败：{}", path.display()))?;
-        if now.duration_since(modified).unwrap_or_default() >= retention {
+        if now.duration_since(modified).unwrap_or_default() >= retention
+            && !entry_exists(&manifest_path(directory, segment))?
+        {
             stale.push(path);
         }
     }
     Ok(stale)
+}
+
+/// 暂存目录项是否存在；只看目录项、不打开文件，因此不受并发删除影响。符号链接与特殊文件也算存在。
+pub(super) fn entry_exists(path: &Path) -> anyhow::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("读取暂存项失败：{}", path.display())),
+    }
 }
 
 /// 基础备份 ID 固定为 `base-YYYYMMDDTHHMMSSZ`；只从 UTC 时刻派生，不含路径分隔符。

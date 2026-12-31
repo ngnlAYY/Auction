@@ -66,7 +66,10 @@ pub(super) async fn report_solvency(
         },
     )
     .await?;
-    files::write_private(output, &serde_json::to_vec_pretty(&report)?)?;
+    // 报告此时已追加保存且不可撤销：写文件失败也要带出 report_id，避免操作者重跑后再追加一条。
+    files::write_private(output, &serde_json::to_vec_pretty(&report)?).with_context(|| {
+        format!("偿付能力报告 {} 已追加保存，但写入输出文件失败", report.report_id)
+    })?;
     print_json(&serde_json::json!({
         "report_id": report.report_id,
         "output": output,

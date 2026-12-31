@@ -51,7 +51,12 @@ pub(crate) fn latest_terminal_run(state_dir: &Path) -> anyhow::Result<Option<Ter
             continue;
         }
         let path = entry.path();
-        let metadata = fs::symlink_metadata(&path).context("读取备份回执属性失败")?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            // 并发下条目已消失：不是可读证据，跳过。
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).context("读取备份回执属性失败"),
+        };
         if !metadata.file_type().is_file() || metadata.len() > MAX_READ_BYTES {
             continue;
         }

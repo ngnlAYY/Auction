@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `equipment` | `equipment_data_key_id` / `equipment_data_key` | `equipment_secrets` 的装备短时 key 信封；寄售 `consignment_registration_secrets` 的活动登记信封（只计未退休的行）与 `consignment_replay_keys` 的逻辑重放比较钥包装 | Public、Admin、Worker |
 | `user_login` | `user_login_data_key_id` / `user_login_data_key` | `user_login_key_envelopes` 的 MoogleMail 登录 key 信封，以及 `user_admin_commands` 中持久化的命令响应信封 | Admin、Worker |
-| `credential` | `credential_data_key_id` / `credential_data_key` | `credential_keys` 的外部 Cookie 信封；寄售 `consignment_reservation_secrets` 的预约码密文与 `mail_evidence_envelopes` 的受保护证据密文（均只计未退休的行）；`consignment_right_notice_outbox` 中仍带密文（`sealed_payload` 非空）的权利通知挑战码 | Admin、Worker |
+| `credential` | `credential_data_key_id` / `credential_data_key` | `credential_keys` 的外部 Cookie 信封；寄售 `consignment_reservation_secrets` 的预约码密文与 `mail_evidence_envelopes` 的受保护证据密文（均只计未退休的行）；`consignment_right_notice_outbox` 中仍带密文（`sealed_payload` 非空）的权利通知挑战码 | Public（已配置时）、Admin、Worker |
 | `mail_diagnostics` | `mail_diagnostics_data_key_id` / `mail_diagnostics_data_key` | MoogleMail 加密诊断归档 | Worker、`auction-cli mail export-evidence` |
 
 规则：

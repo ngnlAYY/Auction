@@ -99,7 +99,7 @@ async fn prepare(cli: &Cli, config_dir: &Path) -> anyhow::Result<Vec<configurati
     };
     tokio::time::timeout(std::time::Duration::from_secs(30), ready).await
         .context("数据库就绪检查超时")?
-        .context("数据库 schema 未就绪；停止 auction-server 后以同一服务账号执行 auction-cli --config-dir <配置目录> db migrate")?;
+        .context("数据库 schema 未就绪；停止 auction-server 后以同一服务账号执行 auction-cli --config-dir <配置目录> db migrate --owner-secrets <迁移 owner 凭据文件>")?;
     Ok(plans)
 }
 

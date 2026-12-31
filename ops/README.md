@@ -216,6 +216,8 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 | `000175` 资金占用释放 | breaking | 对 `settlement_funding_entries`、`settlement_fulfillment_dispatches` 取 `SHARE ROW EXCLUSIVE` 表锁，重建两处 CHECK（既有行都满足）、派发历史新增一列，并新增表 `settlement_unsent_releases` | 恢复升级前备份之前按[程序回退](deploy/RECOVERY.md#程序回退)清点释放事实 |
 | `000176` 收款预留 | compatible | 只新增表 `settlement_funding_collection_reserves` 及其守卫，旧程序不读不写 | 升级后重新 `funds preview`（见[Bot 资金账户解冻前清点](#bot-资金账户解冻前清点)）；换回旧程序前按[程序回退](deploy/RECOVERY.md#程序回退)清点已预留未入账的付款 |
 | `000177` 寄售退件接管的同 MID 约束 | breaking | 只把 `consignment_return_intakes` 的 CHECK `c6_intake_mail_distinct_ck` 换成方向相反的 `c6_intake_mail_same_ck`（`NOT VALID`，不校验也不改写存量行；替换时短暂持有该表的排他锁），不建表、不动数据；旧程序按“两个 MID 不同”放行的接管写入被库拒绝 | 升级前执行[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点；恢复升级前备份之前按该节“寄售退件的人工解除接管”末尾的说明保存“接管后跟踪”清点的全部输出 |
+| `000178` 资金分录来源索引 | compatible | 只新增部分索引 `settlement_funding_entries_source_idx`；建索引期间阻止该表写入，在停机门禁下无影响 | 无 |
+| `000179` 韩语预置规则补全 | compatible | 只更正从未在 Admin 发布过的韩语规则文档，不改结构 | 韩语规则由运营者发布过的库不受影响，须在 Admin“规则内容”页自行补上“最终阶段进入后不会恢复 Slow” |
 
 同一版本另有不随迁移、升级后由 Worker 自动执行的存量处理（付款提醒的收口、带阻断记录的付款实收、已完成恢复记录的自愈、同一装备再次成交时资产冲突检查的放行、结果未知的恢复收回 Take 的系统证明、COD 退回队列不再被队头堵住、收回 Take 完成后不再被失败过的付款提醒重新阻断、未开户库的内部留存、主题不是全小写 `consign` 的寄售处置（其中 Return 会把资产寄还发件人）），升级前按三个小节清点：[结算恢复存量的升级前清点](#结算恢复存量的升级前清点)、[未开户库内部留存的升级前清点](#未开户库内部留存的升级前清点)、[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点（有寄售存量时）。
 
@@ -558,6 +560,93 @@ ROLLBACK;
 - 为假的行是等待寄出的普通卖方货款，不受影响。邮件凭据没有登记角色名、或只配置了敏感 TOML 的邮件 Cookie 时该列恒为假，改按 `seller` 是否就是 Bot 的角色名人工判断。
 - 清单是上界：留存还要求运行期认证身份与收件人一致、Bot 的 UID 没有任何账户行、成交未被恢复流程撤销并通过资产冲突检查，不满足的保持等待。
 - 非空时把清单与金额合计交维护者确认。留存是纯记账，不动 Bot 现金，没有需要先做的操作；之后开户前等它做完（预览里该 lot 的 `legacy_seller_unsettled` 消失）即可。
+
+### 收件、履约与派发存量的升级前清点
+
+含迁移 `000178`、`000179` 的版本有一批修复会让 Worker 在升级后自动推进存量：整封拒收退回不再只认一种决定码、超大来信与读取失败的寄售工作不再卡死、Sent 证明容忍收件人大小写与截断标题。它们都不重发外部写入（结果未知的一律只读对账），但会让此前停住的收口与后续履约继续。升级前在只读事务里执行下面的清点并保存输出；非空的行按各条注释处理后再升级。两条迁移本身不需要清点。
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+
+-- A. 整封拒收退回放宽后会自动解除资产冲突、可能随即继续履约的义务。清单是上界，逐行核对装备确在 Bot 库存。
+SELECT im.world_id, im.external_mail_id, im.decision_code, d.id AS return_delivery_id, d.completed_at,
+       eid.value AS external_equipment_id, o.id AS obligation_id, o.lot_id, o.obligation_kind,
+       COALESCE(f.execution_state, 'no_fulfillment') AS execution_state, f.last_error_code
+FROM public.deliveries d
+JOIN public.inbound_mail im ON im.external_mail_id = d.payload->>'external_mail_id'
+ AND im.world_id = d.payload_world AND im.mailbox_key = 'mooglemail:' || im.world_id
+CROSS JOIN LATERAL jsonb_array_elements_text(
+  CASE WHEN jsonb_typeof(d.payload->'attachment_ids') = 'array'
+       THEN d.payload->'attachment_ids' ELSE '[]'::jsonb END) AS eid(value)
+JOIN public.equipment e ON e.world_id = d.payload_world AND e.external_equipment_id = eid.value
+JOIN public.settlement_obligations o ON o.equipment_id = e.id
+LEFT JOIN public.settlement_obligation_fulfillments f ON f.obligation_id = o.id
+WHERE d.origin_kind = 'mail_intake' AND d.payload_operation = 'return' AND d.status = 'succeeded'
+  AND im.status = 'rejected'
+  AND im.decision_code IN ('auction_assets_rejected','unknown_assets_rejected','user_assets_rejected')
+  AND COALESCE(f.execution_state, 'pending') <> 'satisfied' AND NOT COALESCE(f.dormant, false);
+
+-- B. 带前导零的历史装备行。这些实物再次来信投稿时按同一件装备命中并整封退回；0 行则无影响。
+SELECT id, world_id, external_equipment_id, name FROM public.equipment WHERE external_equipment_id ~ '^0' ORDER BY world_id, external_equipment_id;
+
+-- C. 连续收件失败的邮箱。若卡在超出边界的寄售来信，升级后会自动推进，并可能产生寄售领取或退回决定，先看清是哪封信。
+SELECT mailbox_key, cursor_value, last_poll_at, next_poll_at, consecutive_failures, paused FROM public.mail_poll_state WHERE consecutive_failures > 0 ORDER BY mailbox_key;
+
+-- D. 待读来信。预期 0 行；legacy_disposition 为真的行升级后仍走旧路由，其余行在寄售收件打开时按寄售重新分类。
+SELECT p.read_sequence, p.mailbox_key, p.world_id, p.external_mail_id, p.received_at, p.staged_at,
+  p.received_minute_raw IS NULL AS missing_list_snapshot,
+  EXISTS (SELECT 1 FROM public.deliveries d WHERE d.origin_kind = 'mail_intake' AND d.payload_world = p.world_id AND d.payload->>'external_mail_id' = p.external_mail_id AND d.payload_operation IN ('take','return')) AS legacy_disposition,
+  EXISTS (SELECT 1 FROM public.mail_initial_decisions c WHERE c.world_id = p.world_id AND c.external_mid = p.external_mail_id) AS consignment_decided,
+  EXISTS (SELECT 1 FROM public.inbound_mail i WHERE i.mailbox_key = p.mailbox_key AND i.external_mail_id = p.external_mail_id) AS inbound_recorded
+FROM public.mail_poll_pending_reads p
+ORDER BY p.mailbox_key, p.read_sequence;
+
+-- E. 旧路由已入队领取或退回、但没有入站事实的来信。预期 0 行；有行时先确认原信去向。
+SELECT d.id, d.payload_world, d.payload->>'external_mail_id' AS external_mail_id, d.payload_operation, d.status, d.created_at
+FROM public.deliveries d
+WHERE d.origin_kind = 'mail_intake' AND d.payload_operation IN ('take','return')
+  AND NOT EXISTS (SELECT 1 FROM public.inbound_mail i WHERE i.world_id = COALESCE(d.payload_world, 'main') AND i.external_mail_id = d.payload->>'external_mail_id')
+ORDER BY d.created_at;
+
+-- F. 同一封信同时有旧路由处置与寄售首决。预期 0 行；有行说明历史上已出现双重处置，人工核对。
+SELECT d.id AS delivery_id, d.payload_operation, d.status, c.id AS decision_id, c.kind, c.world_id, c.external_mid, c.decided_at
+FROM public.mail_initial_decisions c
+JOIN public.deliveries d ON d.origin_kind = 'mail_intake' AND d.payload_world = c.world_id
+  AND d.payload->>'external_mail_id' = c.external_mid AND d.payload_operation IN ('take','return')
+ORDER BY c.decided_at;
+
+-- G. 未收口的寄售处置工作。未起写的工作读不出页面时改为重试、不再转人工；已在 manual_reconcile 的行不会被改写。
+SELECT w.action, d.status, d.failure_code, count(*) AS total, count(s.work_id) AS write_started
+FROM public.mail_disposition_work w
+JOIN public.deliveries d ON d.id = w.delivery_id
+LEFT JOIN public.mail_disposition_write_starts s ON s.work_id = w.id
+WHERE w.action IN ('take','return') AND d.status IN ('pending','claimed','sending','manual_reconcile')
+GROUP BY w.action, d.status, d.failure_code
+ORDER BY w.action, d.status;
+
+-- H. 没有冻结尝试的历史结算发送。升级后标题在 Sent 列表里被截断的也会进入详情核对，证明齐全时自动收口，不重发。
+SELECT d.id, d.origin_id, d.recipient, d.sending_at FROM public.deliveries d WHERE d.status = 'manual_reconcile' AND d.origin_kind = 'settlement' AND d.payload->>'operation' = 'send' AND d.external_reference IS NULL AND NOT EXISTS (SELECT 1 FROM public.delivery_send_attempts a WHERE a.delivery_id = d.id) ORDER BY d.sending_at;
+
+-- I. 仍为 sending、租约已过且没有 Sent 绑定的寄售派发轮。升级后只读补证可能为仅收件人大小写不同的轮补记绑定，不重发。
+SELECT r.contract_id, r.obligation_id, r.round, r.world_id, d.id AS delivery_id, d.recipient, d.sending_at FROM public.consignment_dispatch_rounds r JOIN public.deliveries d ON d.id = r.delivery_id WHERE d.status = 'sending' AND d.lease_expires_at < now() AND NOT EXISTS (SELECT 1 FROM public.delivery_sent_bindings b WHERE b.delivery_id = d.id) ORDER BY d.sending_at;
+
+-- J. 已因证据不符转人工的履约。升级后不会自动恢复，其中仅收件人大小写不同的须人工处理。
+SELECT f.obligation_id, f.delivery_id, d.recipient, d.external_reference, f.updated_at FROM public.settlement_obligation_fulfillments f LEFT JOIN public.deliveries d ON d.id = f.delivery_id WHERE f.execution_state = 'manual_reconcile' AND f.last_error_code = 'evidence_mismatch' ORDER BY f.updated_at;
+
+-- K. 收件人已改名、尚未开始发送的关注提醒。升级后不再领取，按已改名退役。
+SELECT d.id, d.status, n.recipient, u.username FROM public.deliveries d JOIN public.lot_watch_notifications n ON n.delivery_id = d.id JOIN public.users u ON u.id = n.user_id WHERE d.origin_kind = 'lot_watch' AND d.status IN ('pending', 'claimed') AND u.username IS DISTINCT FROM n.recipient ORDER BY d.created_at;
+
+-- L. 缺固定楼层的已发布论坛主题。升级后改为只读对账，查不到时停在 write_authorization_required。
+SELECT auction_id, thread_id, catalog_post_id, system_log_post_id, updated_at FROM public.auction_forum_sync WHERE status = 'published' AND (catalog_post_id IS NULL OR system_log_post_id IS NULL) ORDER BY updated_at;
+
+-- M. 带阻断动作而父记录指针为空的未完成恢复。代码修复不改写存量，须人工处理。
+SELECT r.id, r.stage, r.blocking_code, a.kind, a.delivery_id FROM public.settlement_recoveries AS r JOIN public.settlement_recovery_actions AS a ON a.recovery_id = r.id WHERE r.stage <> 'completed' AND r.resolution IS NULL AND r.manual_reconcile_delivery_id IS NULL AND a.execution_state = 'manual_reconcile' AND NOT (a.kind = 'payment_reminder' AND r.stage <> 'payment_overdue');
+
+COMMIT;
+```
+
+**配置与部署侧**：升级前用新版本的 `auction-cli config check --strict` 检查三个角色的配置；下列情况现在会在停机前或启动时被拒绝：Public 配置的 credential 密钥环与 Admin、Worker 不一致，`[database_pool].max_connections` 在 Public 小于 3 或 Admin 小于 2（默认 16 不受影响），systemd unit 里的 `AUCTION_CONFIG_FILE` 不是绝对路径。迁移演练回执的迁移起止时间必须落在它登记的停机时间线之内；不满足的旧回执按[迁移演练](deploy/MIGRATION-DRILL.md)重做。
 
 ## 反向代理
 
@@ -1102,9 +1191,9 @@ ORDER BY void.fence;
 
 | 日志码 | 级别 | 含义与处理 |
 | --- | --- | --- |
-| `compose_discard_deferred` | info | 本轮维护的剩余时间不足总预算（`fetch_timeout_seconds`）的三分之一，不读取寄售候选、不取授权，留给下一轮（只带 `world`）。偶发属正常；长期出现说明 Sent 扫描与恢复占满了维护预算，寄售草稿持续被推迟、该世界账号持续被 `compose_not_clean` 挡住，应调大 `fetch_timeout_seconds` 或排查 Sent 读取为何变慢 |
+| `compose_discard_deferred` | info | 本轮维护的剩余时间不足总预算（`fetch_timeout_seconds`）的三分之一，不读取寄售候选（或读完写信页后发现不足）、不取授权，留给下一轮（只带 `world`）。偶发属正常；长期出现说明 Sent 扫描与恢复占满了维护预算，寄售草稿持续被推迟、该世界账号持续被 `compose_not_clean` 挡住，应调大 `fetch_timeout_seconds` 或排查 Sent 读取为何变慢 |
 | `compose_discard_record_rejected` | warn | 丢弃已确认，但一次记录尝试没有写入（`reason` 为存储给出的原因，带投递 ID 与 fence）；进程内按下一行的次数原样重试，单独出现而没有下一行的日志时说明后续重试已成功 |
-| `compose_discard_record_failed` | error | 草稿已确认丢弃，但“已丢弃”的记录没有写成（带投递 ID 与 fence）：记录在进程内原样重试至多 5 次（间隔 200 毫秒、1 秒、2 秒、4 秒）后耗尽，或记录任务在得出结论前被中断。记录是独立任务，不随本轮维护的截止时间取消；Worker 停机时在关键段预算（`critical_write_timeout_seconds`）内等它结束，即使 Worker 主任务已先结束。中断只发生在关键段预算耗尽、第二次终止信号、该预算设为 0 时的停机、Worker 主任务未经停机流程自行结束，或进程被杀。此后草稿已清、该轮停在 `sending`，本 fence 不会再丢弃、也不会重发：属于上节第 2 类，等自动补证或人工核对 |
+| `compose_discard_record_failed` | error | 草稿（通用投递或寄售派发轮）已确认丢弃，但“已丢弃”的记录没有写成（带投递 ID 与 fence）：记录在进程内原样重试至多 5 次（间隔 200 毫秒、1 秒、2 秒、4 秒）后耗尽，或记录任务在得出结论前被中断。记录是独立任务，不随本轮维护的截止时间取消；Worker 停机时在关键段预算（`critical_write_timeout_seconds`）内等它结束，即使 Worker 主任务已先结束。中断只发生在关键段预算耗尽、第二次终止信号、该预算设为 0 时的停机、Worker 主任务未经停机流程自行结束，或进程被杀。此后草稿已清、投递停在原状态，本 fence 不会再丢弃、也不会重发：寄售派发轮属于上节第 2 类，等自动补证或人工核对；通用投递缺少丢弃记录时按结果未知人工核对 |
 
 自动清理不了时（无可匹配草稿、匹配不唯一、存量轮、丢弃请求结果未知、围栏已消费）账号会一直被挡住，按下面的步骤人工处理：
 

@@ -1,5 +1,6 @@
 //! 身份核验后的私有目录项及子目录删除。
 
+use std::ffi::CString;
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 
 use anyhow::Context;
@@ -44,26 +45,12 @@ impl PrivateDirectory {
         if let Some(failure) = failure {
             // Restore without replacing a name another writer may have created meanwhile. If it
             // cannot be restored, keep the quarantined entry for operator recovery.
-            // SAFETY: both names remain validated single components under the same pinned fd.
-            if unsafe {
-                libc::renameat2(
-                    directory,
-                    target.as_ptr(),
-                    directory,
-                    source.as_ptr(),
-                    libc::RENAME_NOREPLACE,
-                )
-            } != 0
-            {
-                return Err(failure.context(format!(
-                    "且无法恢复隔离文件 {quarantine}：{}",
-                    std::io::Error::last_os_error()
-                )));
-            }
-            return Err(failure);
+            return Err(with_restore(failure, self.restore(&target, &source, &quarantine)));
         }
         let _quarantined_file = quarantined_file?;
-        self.unlink(&quarantine)?;
+        if let Err(error) = self.unlink(&quarantine) {
+            return Err(with_restore(error, self.restore(&target, &source, &quarantine)));
+        }
         self.sync()
     }
 
@@ -108,24 +95,18 @@ impl PrivateDirectory {
             Err(error) => Some(error.context("隔离后的子目录无法读取")),
         };
         if let Some(failure) = failure {
-            return Err(with_restore(
-                failure,
-                restore_quarantined_directory(directory, &target, &source, &quarantine),
-            ));
+            return Err(with_restore(failure, self.restore(&target, &source, &quarantine)));
         }
         let empty = match child.names() {
             Ok(names) => names.is_empty(),
             Err(error) => {
-                return Err(with_restore(
-                    error,
-                    restore_quarantined_directory(directory, &target, &source, &quarantine),
-                ));
+                return Err(with_restore(error, self.restore(&target, &source, &quarantine)));
             }
         };
         if !empty {
             return Err(with_restore(
                 anyhow::anyhow!("隔离后的私有子目录不为空，已停止删除"),
-                restore_quarantined_directory(directory, &target, &source, &quarantine),
+                self.restore(&target, &source, &quarantine),
             ));
         }
         // SAFETY：隔离名仍位于固定父目录下；目录锁和 owner-only 权限排除非协作外部写入。
@@ -133,9 +114,25 @@ impl PrivateDirectory {
             return Err(with_restore(
                 anyhow::Error::from(std::io::Error::last_os_error())
                     .context("删除已核验的空私有子目录失败"),
-                restore_quarantined_directory(directory, &target, &source, &quarantine),
+                self.restore(&target, &source, &quarantine),
             ));
         }
+        self.sync()
+    }
+
+    /// 把隔离项改回原名并同步父目录；不落盘的恢复在崩溃后仍停留在隔离名下。
+    fn restore(
+        &self,
+        quarantine_name: &CString,
+        original: &CString,
+        display_name: &str,
+    ) -> anyhow::Result<()> {
+        restore_quarantined_directory(
+            self.directory.as_raw_fd(),
+            quarantine_name,
+            original,
+            display_name,
+        )?;
         self.sync()
     }
 }

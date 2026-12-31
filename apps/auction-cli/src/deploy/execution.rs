@@ -154,10 +154,11 @@ pub(super) async fn deploy_locked(
             let failure = error.context(format!(
                 "新程序已安装但启动失败；本次启动已请求停止相关 unit，实际状态以 service status 与 \
                  下方回滚结果为准。迁移已完成时用安装目录的 \
-                 auction-cli rollback --receipt-id {deploy_receipt_id} 回退；迁移未完成时 rollback \
-                 会拒绝，修复原因后用安装目录的 CLI 执行 service start 完成升级，或按 \
+                 auction-cli rollback --receipt-id {deploy_receipt_id} --install-dir {} 回退；\
+                 迁移未完成时 rollback 会拒绝，修复原因后用安装目录的 CLI 执行 service start 完成升级，或按 \
                  ops/deploy/RECOVERY.md 的“安装中途失败的手工换回”用本次回滚记录整体换回。\
-                 {ROLLBACK_CONSIGNMENT_NOTE}"
+                 {ROLLBACK_CONSIGNMENT_NOTE}",
+                install_dir.display()
             ));
             // 没有可核对的运行进程：失败回执的 artifacts 来自已安装制品摘要，不伪造运行进程。
             return Err(failed.publish(failure, None, installed_artifacts(artifact)));

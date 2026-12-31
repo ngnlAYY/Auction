@@ -344,6 +344,7 @@ fn stopped_before_install_describes_the_pre_rollback_state() {
     assert!(text.contains("--state-dir") && text.contains("数据库未改变（版本 2）"), "{text}");
     assert!(text.contains("迁移为空操作"), "{text}");
     assert!(text.contains(&format!("rollback --receipt-id {}", retained.record_id)), "{text}");
+    assert!(text.contains("--install-dir /opt/auction/bin"), "{text}");
     assert!(text.contains("/var/lib/auction/rollback/reverse"), "{text}");
     assert!(text.ends_with("保留当前程序失败: 磁盘已满"), "{text}");
 }

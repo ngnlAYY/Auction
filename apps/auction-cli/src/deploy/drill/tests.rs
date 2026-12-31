@@ -241,6 +241,37 @@ fn incomplete_or_unreviewed_receipts_are_rejected() {
 }
 
 #[test]
+fn migration_must_lie_within_downtime() {
+    let artifact = artifact();
+    rejects(&artifact, |v| {
+        v["migration"]["started_at"] = json!("2026-11-05T03:08:00Z");
+        v["migration"]["finished_at"] = json!("2026-11-05T03:09:00Z");
+    });
+}
+
+#[test]
+fn timeline_bounds_the_window_when_downtime_was_only_estimated() {
+    let artifact = artifact();
+    let mut value = receipt();
+    value["downtime"]["measured_seconds"] = json!(null);
+    value["downtime"]["estimated_seconds"] = json!(20);
+    value["downtime"]["minimum_window_minutes"] = json!(null);
+    // 时间线 03:09:00 → 03:12:00 共 180 秒，下限为 9 分钟而不是估算值得出的 1 分钟。
+    assert_eq!(check(&value, &artifact).expect("回执有效").minimum_window_minutes, 9);
+}
+
+/// 实测值与按秒截断的时间线允许差 1 秒；下限按实测值计算，不因这 1 秒多要求一分钟。
+#[test]
+fn measured_downtime_takes_precedence_over_the_truncated_timeline() {
+    let artifact = artifact();
+    let mut value = receipt();
+    value["downtime"]["ready_at"] = json!("2026-11-05T03:12:01Z");
+    value["downtime"]["estimated_seconds"] = json!(null);
+    value["downtime"]["minimum_window_minutes"] = json!(9);
+    assert_eq!(check(&value, &artifact).expect("回执有效").minimum_window_minutes, 9);
+}
+
+#[test]
 fn window_budget_must_cover_three_times_downtime() {
     let artifact = artifact();
     rejects(&artifact, |v| v["downtime"]["minimum_window_minutes"] = json!(4));

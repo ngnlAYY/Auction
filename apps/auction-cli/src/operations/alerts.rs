@@ -25,6 +25,9 @@ use crate::cli::AlertCommand;
 use crate::config_dir::ConfigDir;
 use crate::support::files::{DiskUsage, disk_usage};
 
+/// 演练回执可能出自另一台主机，允许的时钟偏差。
+const DRILL_CLOCK_TOLERANCE_SECONDS: i64 = 300;
+
 /// 单个来源的观察结果与固定告警码；告警码只说明证据缺失原因，不含路径或原始错误。
 struct Observation {
     source: OperationsAlertSource,
@@ -172,9 +175,15 @@ fn backup_observation(
     // 演练证据只读运维留存的成功回执；目录不可读时来源不完整，不关闭历史告警。
     let restore_drill = match restore_drill_dir.map(latest_restore_drill) {
         None => OperationsAlertHostRestoreDrill::NotChecked,
-        Some(Ok(latest)) => OperationsAlertHostRestoreDrill::Known {
-            latest_success_age_seconds: latest
-                .map(|finished_at| now.signed_duration_since(finished_at).num_seconds().max(0)),
+        Some(Ok(latest)) => match latest.map(|finished_at| drill_age_seconds(finished_at, now)) {
+            Some(None) => {
+                progress(format_args!("alert_report restore_drill_clock_ahead"));
+                warnings.push("restore_drill_clock_ahead");
+                OperationsAlertHostRestoreDrill::Unreadable
+            }
+            age => {
+                OperationsAlertHostRestoreDrill::Known { latest_success_age_seconds: age.flatten() }
+            }
         },
         Some(Err(error)) => {
             progress(format_args!("alert_report restore_drill_unreadable: {error:#}"));
@@ -197,6 +206,13 @@ fn backup_observation(
         warnings,
         observation: evaluate_host_backup(&facts)?,
     })
+}
+
+/// 演练完成至今的秒数。完成时刻超出时钟偏差地落在未来时返回 `None`：这样的回执不可信，
+/// 当作刚完成演练会关闭逾期告警。
+fn drill_age_seconds(finished_at: Timestamp, now: Timestamp) -> Option<i64> {
+    let age = now.signed_duration_since(finished_at).num_seconds();
+    (age >= -DRILL_CLOCK_TOLERANCE_SECONDS).then(|| age.max(0))
 }
 
 fn wal_observation(
@@ -300,4 +316,20 @@ struct SignalReport {
     age_seconds: i64,
     fingerprint: String,
     summary: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+
+    use super::drill_age_seconds;
+
+    #[test]
+    fn drill_age_rejects_completion_times_beyond_clock_skew() {
+        let at = |value| Timestamp::parse_from_rfc3339(value).expect("固定时刻");
+        let now = at("2026-12-10T00:00:00Z");
+        assert_eq!(drill_age_seconds(at("2026-12-09T23:59:00Z"), now), Some(60));
+        assert_eq!(drill_age_seconds(at("2026-12-10T00:05:00Z"), now), Some(0));
+        assert_eq!(drill_age_seconds(at("2026-12-10T00:05:01Z"), now), None);
+    }
 }

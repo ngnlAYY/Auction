@@ -15,7 +15,9 @@ use auction_config::AppConfig;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use self::temporary::{PlaintextGuard, ScopePairTemps, remove_if_present};
+use self::temporary::{
+    PlaintextGuard, ScopePairTemps, discard_abandoned_plaintexts, remove_if_present,
+};
 use crate::support::digest::{sha256_bytes, sha256_file, sha256_reader};
 use crate::support::files::{self, FileIdentity, is_not_found};
 
@@ -87,6 +89,7 @@ pub(crate) async fn create(
     let recipient_sha256 = sha256_bytes(recipient.as_bytes());
     let lock_path = output_dir.join(format!(".{archive_name}{SCOPE_LOCK_SUFFIX}"));
     let _scope_lock = files::lock_file(&lock_path, "同一备份范围正在生成或恢复")?;
+    discard_abandoned_plaintexts(&output_dir, SCOPE_LOCK_SUFFIX);
     if let Some(summary) =
         recover_scope_pair(&output_dir, archive, &archive_name, &recipient_sha256).await?
     {
@@ -352,9 +355,11 @@ fn recover_scope_pair_blocking(
         {
             anyhow::bail!("待恢复的备份范围密文与 sidecar 不一致：{}", expected_bundle.display());
         }
-        let _staged_sidecar = open_staged_pair(&temporary_sidecar, &sidecar_path, " sidecar ")?;
+        let staged_sidecar = open_staged_pair(&temporary_sidecar, &sidecar_path, " sidecar ")?;
+        // 目标已存在只有在它就是本暂存文件的第二个硬链接时才算发布过；否则失败关闭并保留暂存证据。
+        let published = staged_sidecar.metadata()?.nlink() == 2;
         if let Err(error) = fs::hard_link(&temporary_sidecar, &sidecar_path)
-            && error.kind() != std::io::ErrorKind::AlreadyExists
+            && !(published && error.kind() == std::io::ErrorKind::AlreadyExists)
         {
             return Err(error)
                 .with_context(|| format!("恢复备份范围 sidecar 失败：{}", sidecar_path.display()));
@@ -640,6 +645,61 @@ mod tests {
         assert_eq!(output.metadata().expect("读取输出大小").len(), 0);
     }
 
+    // 定时备份超时会在 age 运行中丢弃 future；半成品密文不能留在输出目录。
+    #[tokio::test]
+    async fn cancelled_seal_removes_partial_ciphertext() {
+        if !tool_available("age") || !tool_available("age-keygen") {
+            eprintln!("跳过：本机没有 age/age-keygen");
+            return;
+        }
+        let tree = TempRoot::new("scope-mod-cancel", 0o700);
+        let generated = std::process::Command::new("age-keygen")
+            .arg("--output")
+            .arg(tree.0.join("identity.txt"))
+            .output()
+            .expect("age-keygen");
+        assert!(generated.status.success(), "age-keygen 失败");
+        let public = String::from_utf8_lossy(&generated.stderr);
+        let recipient =
+            public.split_whitespace().find(|token| token.starts_with("age1")).expect("公钥");
+
+        // 输入用写端不关闭的 FIFO，使 age 写出部分密文后停在读取上。
+        let fifo = tree.0.join("input.fifo");
+        let fifo_c =
+            std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(fifo.as_os_str()))
+                .expect("FIFO 路径");
+        // SAFETY: 传入以 NUL 结尾的有效路径，调用不保留该指针。
+        assert_eq!(unsafe { libc::mkfifo(fifo_c.as_ptr(), 0o600) }, 0, "创建 FIFO");
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let writer_path = fifo.clone();
+        std::thread::spawn(move || {
+            let mut writer = fs::OpenOptions::new().write(true).open(writer_path).expect("写端");
+            // 读端随 age 被杀而关闭时写入报错属于预期；随后阻塞到用例结束，写端一直不关闭。
+            if std::io::Write::write_all(&mut writer, &vec![0_u8; 200_000]).is_ok() {
+                hold.recv().ok();
+            }
+        });
+
+        let sealed = tree.0.join("bundle.age");
+        let partial = tree.0.join(".bundle.age.partial");
+        let appeared = async {
+            while !partial.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            result = super::crypto::seal_file(&fifo, &sealed, recipient) => {
+                panic!("写端未关闭时不应结束：{result:?}");
+            }
+            result = tokio::time::timeout(std::time::Duration::from_secs(10), appeared) => {
+                result.expect("age 应已创建临时密文");
+            }
+        }
+        assert!(!partial.exists(), "取消后不得留下半成品密文");
+        assert!(!sealed.exists());
+        drop(release);
+    }
+
     #[tokio::test]
     async fn verify_accepts_matching_pair_and_rejects_tampering() {
         let tree = TempRoot::new("scope-mod-verify", 0o700);
@@ -698,6 +758,50 @@ mod tests {
         // group 可写仍属不安全来源，不能因为放宽到 0640 而放过。
         fs::set_permissions(&role, fs::Permissions::from_mode(0o660)).expect("权限");
         assert!(collect::collect(&plan).is_err());
+    }
+
+    #[test]
+    fn abandoned_plaintexts_of_other_archives_are_discarded() {
+        let tree = TempRoot::new("scope-mod-abandoned", 0o700);
+        let abandoned = write_private_file(&tree, ".old.dump.scope.partial", b"secret");
+        let running = write_private_file(&tree, ".busy.dump.scope.partial", b"secret");
+        let pair = write_private_file(
+            &tree,
+            ".old.dump.scope.11111111-1111-4111-8111-111111111111.partial",
+            b"{}",
+        );
+        let _lock = files::lock_file(&tree.0.join(".busy.dump.scope.lock"), "占用").expect("持锁");
+        super::temporary::discard_abandoned_plaintexts(&tree.0, super::SCOPE_LOCK_SUFFIX);
+        assert!(!abandoned.exists());
+        assert!(running.exists(), "生成方仍持锁时保留");
+        assert!(pair.exists(), "配对暂存由同名恢复处理");
+    }
+
+    #[tokio::test]
+    async fn recovery_keeps_staged_evidence_when_another_sidecar_is_published() {
+        let tree = TempRoot::new("scope-mod-foreign-sidecar", 0o700);
+        let archive = create_file(&tree, "scheduled.dump", b"dump");
+        let bytes = b"age-ciphertext-bytes";
+        let id = "11111111-1111-4111-8111-111111111111";
+        let bundle_temporary =
+            write_private_file(&tree, &format!(".scheduled.dump.scope.bundle.{id}.partial"), bytes);
+        let record = sidecar(&bundle_temporary, bytes.len() as u64);
+        let sidecar_temporary = write_private_file(
+            &tree,
+            &format!(".scheduled.dump.scope.{id}.partial"),
+            &record.to_bytes().expect("序列化"),
+        );
+        write_private_file(&tree, &sidecar::sidecar_file_name("scheduled.dump"), b"{}");
+        let recovered = super::recover_scope_pair(
+            &tree.0,
+            &archive,
+            "scheduled.dump",
+            &record.age_recipient_sha256,
+        )
+        .await;
+        assert!(recovered.is_err());
+        assert!(sidecar_temporary.exists(), "不得删除唯一有效的暂存 sidecar");
+        assert!(bundle_temporary.exists(), "不得删除暂存密文");
     }
 
     #[tokio::test]

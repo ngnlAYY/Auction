@@ -8,8 +8,11 @@ use clap::{Args, Subcommand, ValueEnum};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum DataKeyDomainArg {
     Equipment,
+    // 取值与密钥域字符串、敏感 TOML 前缀一致；连字符写法保留为别名。
+    #[value(name = "user_login", alias = "user-login")]
     UserLogin,
     Credential,
+    #[value(name = "mail_diagnostics", alias = "mail-diagnostics")]
     MailDiagnostics,
 }
 

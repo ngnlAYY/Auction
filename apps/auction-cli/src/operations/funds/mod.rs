@@ -201,11 +201,13 @@ async fn reconcile(
         return ready(&result.account_status);
     }
     store.funding_cash_gate().context("完整现金发送门尚未接线，不能执行对账")?;
+    // 证据装配与提交共用同一截止时刻，外层超时只兜底。
+    let deadline = Instant::now() + BUDGET;
     let result = tokio::time::timeout(BUDGET, async {
         let reader = evidence::build(config, Arc::clone(store)).await?;
         let service =
             FundingReconciliationService::new(store.clone(), store.clone(), reader, store.clone());
-        service.apply(command, Instant::now() + BUDGET).await.map_err(anyhow::Error::from)
+        service.apply(command, deadline).await.map_err(anyhow::Error::from)
     })
     .await
     .context("资金对账超出 30 秒预算；如已开始提交，必须按原 command-id 与参数重新执行核对")??;

@@ -304,6 +304,13 @@ impl DrillReceipt {
         if started < drill_started || ready > drill_finished {
             anyhow::bail!("迁移演练回执的停机时间线超出演练起止时间");
         }
+        // 迁移是停机的一部分：它落在停机区间之外时，时间线描述的就不是本次演练的真实停机，
+        // 由它派生的窗口下限会被压低。
+        if self.migration.started_at.is_none_or(|migration| migration < started)
+            || self.migration.finished_at.is_none_or(|migration| migration > ready)
+        {
+            anyhow::bail!("迁移演练回执的迁移时间超出停机时间线");
+        }
         let measured = self.downtime.measured_seconds;
         let estimated = self.downtime.estimated_seconds;
         if measured.is_none() && estimated.is_none() {
@@ -322,7 +329,9 @@ impl DrillReceipt {
         {
             anyhow::bail!("迁移演练回执的实测停机时长与时间线不一致");
         }
-        let seconds = measured.into_iter().chain(estimated).fold(0.0_f64, f64::max);
+        // 缺少实测值时由时间线区间代替：偏小的估算不能压低窗口下限。实测值已在上面与区间核对，
+        // 不再与按秒截断的区间取大，否则容差内的 1 秒会让按实测值算出的下限被误拒。
+        let seconds = measured.unwrap_or(measured_interval).max(estimated.unwrap_or(0.0));
         let required_window = (seconds / 20.0).ceil();
         if !seconds.is_finite()
             || seconds <= 0.0

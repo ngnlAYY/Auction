@@ -27,7 +27,12 @@ pub(crate) fn latest_restore_drill(directory: &Path) -> anyhow::Result<Option<Ti
             continue;
         }
         let path = entry.path();
-        let metadata = fs::symlink_metadata(&path).context("读取恢复演练回执属性失败")?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            // 并发下条目已消失：与打开步骤同样跳过。
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).context("读取恢复演练回执属性失败"),
+        };
         if !metadata.file_type().is_file() || metadata.len() > MAX_RECEIPT_BYTES {
             continue;
         }

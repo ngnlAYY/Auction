@@ -12,7 +12,9 @@ use axum::http::HeaderMap;
 use super::super::install::install_build;
 use super::super::layout::{Stack, Surface};
 use super::super::pointer::{SwitchSurface, SwitchTarget, init_pointer, read_pointer};
-use super::super::receipt::{BinaryRecord, PackageRecord, PendingPointers, render, write};
+use super::super::receipt::{
+    BinaryRecord, PackageRecord, PendingPointers, read_package, render, write,
+};
 use super::super::verify::DIOXUS_CONTENT_SECURITY_POLICY;
 use super::{Files, build_of_surface, old_files, overwrite, switch};
 use crate::cli::SwitchArgs;
@@ -333,4 +335,46 @@ fn pointer_and_receipt_are_published_with_0644_and_untrusted_web_root_is_rejecte
         .is_err()
     );
     assert!(super::super::pointer::status(&root.0.join("..").join("missing")).is_err());
+}
+
+#[test]
+fn switch_refuses_while_another_web_command_holds_the_mount_root() {
+    let root = mounted_root();
+    receipt_bytes(&root);
+    let held = crate::support::files::lock_directory(&root.0, "占用").unwrap();
+    let args = SwitchArgs {
+        surface: SwitchSurface::Public,
+        to: SwitchTarget::Old,
+        build_id: "legacy-1".to_owned(),
+        web_root: root.0.clone(),
+    };
+    let error = super::super::switch(&args).unwrap_err();
+    assert!(format!("{error:#}").contains("另一个 auction-cli web 操作"), "{error:#}");
+    let current = read_pointer(&root.0.join("public"), Surface::Public).unwrap().unwrap();
+    assert_eq!(current.build_id, BUILD);
+    drop(held);
+    super::super::switch(&args).unwrap();
+}
+
+#[test]
+fn package_facts_are_read_only_from_a_receipt_of_this_schema_and_stack() {
+    let root = mounted_root();
+    let bytes = receipt_bytes(&root);
+    assert!(read_package(&root.0).unwrap().is_some());
+    for field in ["schema", "web_stack_id"] {
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        value[field] = serde_json::Value::from("other");
+        write(&root.0, &value).unwrap();
+        assert!(read_package(&root.0).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn install_rejects_a_build_deeper_than_the_verifier_walks() {
+    let root = TempRoot::new("web", 0o755);
+    let mut files = solid_files();
+    files.push((format!("{}deep.js", "d/".repeat(65)), b"x".to_vec()));
+    let build = build_of_surface(Surface::Public, BUILD, Stack::Solid, &files);
+    assert!(install_build(&root.0, &build).is_err());
+    assert!(!root.0.join("public").join(BUILD).exists());
 }

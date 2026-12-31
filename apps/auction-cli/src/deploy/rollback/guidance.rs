@@ -79,10 +79,12 @@ fn pre_rollback_recovery(install_dir: &Path, record: &RollbackRecord) -> String 
     format!(
         "恢复原状请用 {} service start --owner-secrets <迁移 owner 凭据>（沿用本次的 --config-dir、\
          --state-dir 与 unit 参数；保留的 CLI 与数据库同版本，迁移为空操作），或修复原因后用 {} \
-         rollback --receipt-id {} 重试回退（rollback 只接受安装目录的 CLI，沿用本次的 \
-         --config-dir、--state-dir 与 unit 参数）。{ROLLBACK_CONSIGNMENT_NOTE}",
+         rollback --receipt-id {} --install-dir {} 重试回退（角色已停止，无法再推导安装目录；\
+         rollback 只接受安装目录的 CLI，沿用本次的 --config-dir、--state-dir 与 unit 参数）。\
+         {ROLLBACK_CONSIGNMENT_NOTE}",
         cli.display(),
         cli.display(),
-        record.record_id
+        record.record_id,
+        install_dir.display()
     )
 }

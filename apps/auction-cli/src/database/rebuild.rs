@@ -105,6 +105,8 @@ pub(super) async fn run(options: Options<'_>) -> anyhow::Result<()> {
         }
     }
     let receipt_path = options.receipt.context("实际重建必须提供 --receipt")?;
+    // 不变量：DROP 一旦开始就必须留下回执；默认信号处置会直接结束进程，所以屏蔽到本函数返回。
+    let _termination_shield = crate::deploy::engage_shield("数据库重建")?;
     progress(format_args!("开始 DROP/CREATE {}", options.database));
     let mut receipt = json!({
         "format": RECEIPT_FORMAT,

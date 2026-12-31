@@ -172,11 +172,12 @@ pub(super) async fn wait_ready(
         }
     };
     match tokio::time::timeout_at(deadline, observe).await {
-        Ok(result) if tokio::time::Instant::now() < deadline => {
-            let current = result?;
+        // 越过截止后的成功不算就绪；已经取得的失败原因原样上报，不改写成超时。
+        Ok(Ok(current)) if tokio::time::Instant::now() < deadline => {
             progress(format_args!("{} 已就绪（MainPID {}）", role.name(), current.main_pid));
             Ok(current)
         }
+        Ok(Err(error)) => Err(error),
         _ => anyhow::bail!(
             "{} 未在 {} 秒内通过 readiness；请查看 journalctl -u {}",
             role.name(),

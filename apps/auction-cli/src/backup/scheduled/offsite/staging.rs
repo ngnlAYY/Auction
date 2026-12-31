@@ -57,6 +57,8 @@ pub(super) async fn seal(
             match staging.open(name) {
                 Ok(_) => {}
                 Err(error) if is_not_found(&error) => {
+                    // 强杀遗留的半截密文已从可用空间中扣除，先回收再按完整密文预算。
+                    encryption::discard_partial(&staging, name)?;
                     reserve = reserve
                         .checked_add(encrypted_upper_bound(plain_bytes)?)
                         .context("待上传空间预算溢出")?;

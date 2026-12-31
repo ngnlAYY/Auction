@@ -291,9 +291,10 @@ async fn apply(
     if let Err(error) = require_cli_unchanged(install_dir, plan.kept_cli_sha256) {
         let failure = error.context(format!(
             "三个角色程序已换回但安装目录的 auction-cli 在回退期间被改变，未启动服务；人工核对后可用 \
-             auction-cli rollback --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复。\
-             {ROLLBACK_CONSIGNMENT_NOTE}",
-            reverse.record_id
+             auction-cli rollback --receipt-id {} --install-dir {} 重新前进，或按 \
+             ops/deploy/RECOVERY.md 恢复。{ROLLBACK_CONSIGNMENT_NOTE}",
+            reverse.record_id,
+            install_dir.display()
         ));
         return Err(failed.publish(
             failure,
@@ -314,9 +315,10 @@ async fn apply(
         Err(error) => {
             let failure = error.context(format!(
                 "旧角色程序已安装但启动失败；服务当前停止。可用 auction-cli rollback \
-                     --receipt-id {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复。\
+                     --receipt-id {} --install-dir {} 重新前进，或按 ops/deploy/RECOVERY.md 恢复。\
                      {ROLLBACK_CONSIGNMENT_NOTE}",
-                reverse.record_id
+                reverse.record_id,
+                install_dir.display()
             ));
             // 没有可核对的运行进程：用保留记录的摘要描述已安装的旧程序。
             let artifacts = installed_retained_artifacts(record, install_dir);

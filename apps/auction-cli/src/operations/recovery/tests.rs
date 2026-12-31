@@ -418,3 +418,27 @@ fn apply_actor_uses_the_shared_single_line_rule() {
         assert!(error.to_string().contains("--actor 必须是 1-128 字节"), "{error}");
     }
 }
+
+/// 隔离失败与阻塞失败在错误中区分阶段。
+#[test]
+fn apply_failure_summary_names_the_failed_transaction() {
+    assert_eq!(apply_failure_summary(Some("quarantine_unknown")), "隔离结果未知、阻塞未执行");
+    assert_eq!(apply_failure_summary(Some("block_failed")), "阻塞未完成");
+}
+
+/// 待核对投递恰好等于单次上限时没有截断，不阻止 --apply。
+#[test]
+fn delivery_count_at_the_limit_is_not_truncated() {
+    let facts = ScanFacts {
+        expectations: auction_application::recovery::MAX_EXTERNAL_RECOVERY_DELIVERIES,
+        forum_threads: 0,
+        first: scan_response(),
+        second: None,
+        plan: SentMatchPlan::new(&[], Timestamp::now() - TimeDelta::hours(1)),
+        missing_inbound: Vec::new(),
+        paused: true,
+    };
+    require_complete_scan(&facts).expect("恰好等于上限");
+    let receipt = build_receipt(&facts, &Applied::default(), &reconcile_options(None));
+    assert_eq!(receipt["local"]["pending_claimed_truncated"], false);
+}

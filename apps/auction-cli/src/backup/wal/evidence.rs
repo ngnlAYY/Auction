@@ -2,7 +2,7 @@
 //!
 //! 上传器在远端校验通过后删除本地密文与 manifest，因此暂存目录里“密文 + manifest 齐全”
 //! 的 WAL 段就是尚未上传的积压。归档进程刚发布密文、尚未发布 manifest 的项属于进行中，
-//! 不参与积压判定；格式错误的项单独计数，不阻断其他证据。
+//! 不参与积压判定；格式错误的项与只剩 manifest（密文丢失）的项单独计数，不阻断其他证据。
 
 use std::path::Path;
 
@@ -15,7 +15,7 @@ pub(crate) struct StagedWalFacts {
     pub staged_segments: i64,
     /// 最老暂存段自归档完成以来的秒数；没有暂存段时为 0。
     pub oldest_staged_age_seconds: i64,
-    /// 无法解析的暂存项数量；只用于报告，不参与阈值。
+    /// 无法解析或密文丢失的暂存项数量；只用于报告，不参与阈值。
     pub invalid_entries: i64,
 }
 
@@ -85,13 +85,19 @@ mod tests {
         let fixture = Fixture::new();
         fixture.segment("000000010000000000000001", b"cipher-1", 1_000);
         fixture.segment("000000010000000000000002", b"cipher-2", 1_900);
-        // 只有 manifest、缺密文：归档尚未确认，不参与积压判定。
+        // 只有 manifest、缺密文且没有上传证据：密文已丢失，计入异常项而不是积压。
         fs::write(fixture.root.join("000000010000000000000003.zst.age.manifest.json"), b"{}")
             .expect("写入残缺 manifest");
 
         let facts = staged_wal_facts(&fixture.root, 2_000).expect("读取暂存事实");
         assert_eq!(facts.staged_segments, 2);
         assert_eq!(facts.oldest_staged_age_seconds, 1_000);
+        assert_eq!(facts.invalid_entries, 1);
+
+        // 上传证据存在时只是本地清理做了一半，不算异常。
+        fs::write(fixture.root.join("000000010000000000000003.wal-upload.json"), b"{}")
+            .expect("写入上传证据");
+        let facts = staged_wal_facts(&fixture.root, 2_000).expect("读取暂存事实");
         assert_eq!(facts.invalid_entries, 0);
     }
 

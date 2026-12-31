@@ -370,6 +370,8 @@ fn publish_filesystem_purge_artifact(
         .mode(0o700)
         .create(&directory_path)
         .with_context(|| format!("创建文件清理证据目录失败：{}", directory_path.display()))?;
+    // 新目录项要随父目录落盘，否则掉电后回执引用的删除清单可能整个消失。
+    files::sync_parent(&directory_path)?;
     let directory = files::PrivateDirectory::open_existing(&directory_path)?;
     directory.write("artifact.json", &bytes, false)?;
     let path = directory_path.join("artifact.json");

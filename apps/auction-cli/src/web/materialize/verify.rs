@@ -124,7 +124,8 @@ pub(super) fn reject_conflicts(left: &BuildManifest, right: &BuildManifest) -> a
     let right_digests: BTreeMap<&str, &str> =
         right.files.iter().map(|file| (file.path.as_str(), file.sha256.as_str())).collect();
     for file in &left.files {
-        if file.path == INDEX_HTML {
+        // 与服务端挂载加载器一致：入口文档及其预压缩副本按入口类别各自取用，不走跨 build 路径回退。
+        if file.path == INDEX_HTML || file.path == "index.html.br" {
             continue;
         }
         if right_digests.get(file.path.as_str()).is_some_and(|digest| *digest != file.sha256) {
@@ -189,7 +190,33 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{MAX_DIRECTORY_DEPTH, require_trusted_web_root, walk};
+    use super::super::layout::{BuildManifest, ManifestFile, Stack, Surface};
+    use super::{MAX_DIRECTORY_DEPTH, reject_conflicts, require_trusted_web_root, walk};
+
+    fn manifest(marker: &str, asset: &str) -> BuildManifest {
+        let files = [("index.html", marker), ("index.html.br", marker), ("assets/a.js", asset)]
+            .into_iter()
+            .map(|(path, digest)| ManifestFile {
+                path: path.to_owned(),
+                sha256: digest.to_owned(),
+                brotli_entity: path.ends_with(".br"),
+            })
+            .collect();
+        BuildManifest {
+            surface: Surface::Public,
+            build_id: marker.to_owned(),
+            stack: Stack::Solid,
+            payload_sha256: marker.to_owned(),
+            files,
+        }
+    }
+
+    #[test]
+    fn conflicts_ignore_the_entry_document_and_its_precompressed_copy() {
+        reject_conflicts(&manifest("old", "same"), &manifest("new", "same"))
+            .expect("入口页及其预压缩副本允许不同");
+        assert!(reject_conflicts(&manifest("old", "one"), &manifest("new", "two")).is_err());
+    }
 
     struct TempDir(PathBuf);
 
