@@ -234,6 +234,7 @@ admin-error-conflict = 데이터가 변경되었거나 이전 요청과 명령�
 admin-error-feature-not-supported = 현재 배포에서는 이 작업을 제공하지 않습니다. 데이터베이스가 설정되지 않았거나 필요한 설정 항목이 없을 수 있습니다.
 admin-error-storage-unavailable = 필요한 서비스를 일시적으로 사용할 수 없습니다. 나중에 재시도하세요.
 admin-error-reconciliation-required = 결과가 확정되지 않았습니다. 수동 대조가 끝나기 전에는 재시도하지 마세요.
+admin-error-runtime-candidate-rejected = 설정값이 검증을 통과하지 못해 이번 변경은 적용되지 않았습니다. 수정한 뒤 다시 제출하세요.
 admin-error-invalid-auction-intake = 유효한 장비 출처, 양의 정수 시작가, 판매자의 게임 내 이름(대금·반송품 수취인)을 입력하세요.
 admin-error-unsupported-equipment-source = 장비 URL 또는 페이지 내용이 검증을 통과하지 못했습니다. 장비 ID와 10자리 16진수 key가 포함된 hentaiverse.org의 equip 링크를 사용하세요. 페이지가 열리지만 장비가 Soulbound라면 runtime 설정의 equipment_source.require_tradeable 스위치를 확인하세요.
 admin-error-equipment-source-unavailable = 장비 페이지를 일시적으로 읽을 수 없습니다. 장비 소스가 설정되어 있고 자격 증명 관리에 해당 월드의 유효한 MM Cookie가 있는지 확인하세요. 둘 다 정상이면 잠시 후 재시도하세요.

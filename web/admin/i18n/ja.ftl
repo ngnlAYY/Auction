@@ -234,6 +234,7 @@ admin-error-conflict = データが変更されたか、以前のリクエスト
 admin-error-feature-not-supported = 現在のデプロイではこの操作を利用できません。データベースが未設定か、必要な設定項目が不足している可能性があります。
 admin-error-storage-unavailable = 必要なサービスを一時的に利用できません。後でもう一度お試しください。
 admin-error-reconciliation-required = 結果が確定していません。手動照合が完了するまで再試行しないでください。
+admin-error-runtime-candidate-rejected = 設定値が検証を通らなかったため、この変更は反映されていません。修正してから再送信してください。
 admin-error-invalid-auction-intake = 有効な装備情報、正の整数の開始価格、出品者のゲーム内名（代金・返送品の宛先）を入力してください。
 admin-error-unsupported-equipment-source = 装備 URL またはページ内容が検証に合格しませんでした。装備 ID と 10 桁の 16 進 key を含む hentaiverse.org の equip リンクを使用してください。ページを開けても装備が Soulbound の場合は、runtime 設定の equipment_source.require_tradeable スイッチを確認してください。
 admin-error-equipment-source-unavailable = 装備ページを一時的に読み取れません。装備ソースが設定済みで、認証情報管理に対象ワールドの有効な MM Cookie があることを確認してください。両方に問題がなければ、しばらく待って再試行してください。

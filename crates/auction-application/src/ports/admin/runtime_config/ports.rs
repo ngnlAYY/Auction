@@ -67,6 +67,8 @@ pub trait AdminRuntimeFileStore: Send + Sync {
     ) -> ApplicationFuture<'a, AdminRuntimeSnapshot>;
 
     /// 在调用方已经持有 workflow guard 时替换文件，避免递归获取文件锁。
+    /// `AdminRuntimeFileError::Unavailable` 与 `Conflict` 只能表示文件确定没有被替换；替换可能已经
+    /// 发生的失败一律返回 `OutcomeUnknown`，账本据此决定命令能否按未生效收口。
     fn replace_locked<'a>(
         &'a self,
         guard: &'a Self::WorkflowGuard,

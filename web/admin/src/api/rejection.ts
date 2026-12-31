@@ -153,6 +153,8 @@ const REJECTION_GROUPS: ReadonlyArray<readonly [number, Rejection, readonly stri
       "rename_not_revertable",
       "mail_template_conflict",
       "runtime_switch_conflict",
+      // 账本已把该命令记为未生效，同一命令 ID 的任何尝试都不会再写入。
+      "runtime_candidate_rejected",
       "already_disposed",
       "stale_settlement_return_state",
       "settlement_return_untrusted",

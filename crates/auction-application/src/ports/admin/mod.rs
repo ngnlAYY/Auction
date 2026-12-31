@@ -100,11 +100,12 @@ pub use rules::{
     MAX_RULE_REQUEST_ID_BYTES, MAX_RULE_TITLE_BYTES,
 };
 pub use runtime_config::{
-    ADMIN_RUNTIME_DIGEST_VERSION, ADMIN_RUNTIME_LEGACY_DIGEST_VERSION, AdminRuntimeAlertsConfig,
-    AdminRuntimeAuditRecord, AdminRuntimeCommandError, AdminRuntimeCommandState,
-    AdminRuntimeCommandStore, AdminRuntimeConfigError, AdminRuntimeConfigPort,
-    AdminRuntimeDashboardMailbox, AdminRuntimeDeliveryConfig, AdminRuntimeDocument,
-    AdminRuntimeEconomicsConfig, AdminRuntimeEquipmentColorRule, AdminRuntimeEquipmentColorsConfig,
+    ADMIN_RUNTIME_CANDIDATE_REJECTED, ADMIN_RUNTIME_DIGEST_VERSION,
+    ADMIN_RUNTIME_LEGACY_DIGEST_VERSION, AdminRuntimeAlertsConfig, AdminRuntimeAuditRecord,
+    AdminRuntimeCommandError, AdminRuntimeCommandState, AdminRuntimeCommandStore,
+    AdminRuntimeConfigError, AdminRuntimeConfigPort, AdminRuntimeDashboardMailbox,
+    AdminRuntimeDeliveryConfig, AdminRuntimeDocument, AdminRuntimeEconomicsConfig,
+    AdminRuntimeEquipmentColorRule, AdminRuntimeEquipmentColorsConfig,
     AdminRuntimeEquipmentFilterConfig, AdminRuntimeEquipmentLevelConfig,
     AdminRuntimeEquipmentSourceConfig, AdminRuntimeFileError, AdminRuntimeFileStore,
     AdminRuntimeForumConfig, AdminRuntimeFulfillmentConfig, AdminRuntimeListenMode,

@@ -155,6 +155,8 @@ export function adminApiErrorMessage(code: string): string {
       return t("admin-error-recipient-is-sender");
     case "write_unknown":
       return t("admin-error-write-unknown");
+    case "runtime_candidate_rejected":
+      return t("admin-error-runtime-candidate-rejected");
     case "reconciliation_required":
     case "outcome_unknown":
       return t("admin-error-reconciliation-required");

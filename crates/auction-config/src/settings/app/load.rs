@@ -543,6 +543,7 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
                 assert_eq!(row.request_hash, request_hash);
                 assert_eq!(row.audit_id, audit.id);
                 row.state = AdminRuntimeCommandState::Applied;
+                row.unknown_category = None;
                 row.result_document = Some(row.candidate_document.clone());
                 row.updated_at = applied_at;
                 row.applied_at = Some(applied_at);
@@ -552,12 +553,21 @@ user_login_data_key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
 
         fn mark_unknown(
             &self,
-            _command_id: CommandId,
-            _request_hash: RequestHash,
-            _category: String,
-            _updated_at: Timestamp,
+            command_id: CommandId,
+            request_hash: RequestHash,
+            category: String,
+            updated_at: Timestamp,
         ) -> ApplicationFuture<'_, AdminRuntimeStoredCommand> {
-            panic!("夹具不模拟结果未知")
+            Box::pin(async move {
+                let mut stored = self.0.lock().unwrap();
+                let row = stored.as_mut().unwrap();
+                assert_eq!(row.command_id, command_id);
+                assert_eq!(row.request_hash, request_hash);
+                row.state = AdminRuntimeCommandState::Unknown;
+                row.unknown_category = Some(category);
+                row.updated_at = updated_at;
+                Ok(row.clone())
+            })
         }
 
         fn reopen(

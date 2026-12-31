@@ -44,4 +44,7 @@ pub use restart::{
     WORKER_COLD_CONFIG_HEARTBEAT_KEY, WorkerColdConfigDigest, WorkerColdConfigReader,
     WorkerRestartState,
 };
-pub use validation::{valid_allowlist_host, valid_allowlist_path_prefix, valid_listener_group};
+pub use validation::{
+    ADMIN_RUNTIME_CANDIDATE_REJECTED, valid_allowlist_host, valid_allowlist_path_prefix,
+    valid_listener_group,
+};

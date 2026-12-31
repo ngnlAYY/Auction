@@ -1,8 +1,8 @@
 //! PostgreSQL runtime 命令账本的 pending、applied、unknown 和 reopen 事务。
 
 use auction_application::admin::{
-    AdminRuntimeAuditRecord, AdminRuntimeCommandError, AdminRuntimeCommandState,
-    AdminRuntimeStoredCommand,
+    ADMIN_RUNTIME_CANDIDATE_REJECTED, AdminRuntimeAuditRecord, AdminRuntimeCommandError,
+    AdminRuntimeCommandState, AdminRuntimeStoredCommand,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_domain::CommandId;
@@ -121,6 +121,10 @@ pub(super) async fn apply_postgres(
             .await
             .map_err(|error| command_sql_failed(&error, "提交 runtime 配置重放事务失败"))?;
         return Ok(current);
+    }
+    // 已记为未生效的命令是终态，不能再改成已应用。
+    if current.unknown_category.as_deref() == Some(ADMIN_RUNTIME_CANDIDATE_REJECTED) {
+        return Err(AdminRuntimeCommandError::Conflict.into());
     }
 
     insert_audit(
@@ -282,11 +286,12 @@ RETURNING ",
     runtime_command_columns!()
 );
 
+// 记为未生效（candidate_rejected）的行是终态：不改写其分类，也不能重开。
 const UPDATE_UNKNOWN: &str = concat!(
     "UPDATE public.runtime_config_admin_commands
 SET state = 'unknown', unknown_category = $3, updated_at = $4, applied_at = NULL
 WHERE command_id = $1 AND request_digest = $2
-  AND state IN ('pending', 'unknown')
+  AND state IN ('pending', 'unknown') AND unknown_category <> 'candidate_rejected'
 RETURNING ",
     runtime_command_columns!()
 );
@@ -295,6 +300,7 @@ const UPDATE_REOPEN: &str = concat!(
     "UPDATE public.runtime_config_admin_commands
 SET state = 'pending', unknown_category = '', updated_at = $3
 WHERE command_id = $1 AND request_digest = $2 AND state = 'unknown'
+  AND unknown_category <> 'candidate_rejected'
 RETURNING ",
     runtime_command_columns!()
 );
