@@ -367,12 +367,15 @@ receipt=$fixture/receipt.v1
 output=$(verify_package "$archive" v0.1.9 --receipt "$receipt") || fail "双 Solid 夹具包应通过部署校验：$output"
 [[ $(stat -c %a "$receipt") == 600 ]] || fail '验证回执必须是 0600'
 package_name=${archive##*/}
-[[ $(sed -n '1,3p' "$receipt") == "schema=auction-package-verification/1
+[[ $(sed -n '1,3p' "$receipt") == "schema=auction-package-verification/2
 archive_sha256=$(sha256sum "$archive" | cut -d' ' -f1)
 package=${package_name%.tar.gz}" ]] || fail "验证回执前三行不符：$(<"$receipt")"
 grep -qx "source_commit=$commit" "$receipt" && grep -qx 'tag=v0.1.9' "$receipt" &&
 	grep -qx 'provenance=skipped' "$receipt" && grep -qx 'web_stack_id=public-solid_admin-solid' "$receipt" &&
 	grep -Eq '^verified_at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' "$receipt" || fail "验证回执字段不符：$(<"$receipt")"
+# 回执里的清单摘要必须是归档内 SHA256SUMS 的摘要：deploy 靠它绑定解压目录。
+grep -qx "package_checksums_sha256=$(sha256sum "${archive%.tar.gz}/SHA256SUMS" | cut -d' ' -f1)" "$receipt" ||
+	fail "验证回执的包内清单摘要不符：$(<"$receipt")"
 before=$(<"$receipt")
 if verify_package "$archive" v0.1.9 --receipt "$receipt" >/dev/null; then fail '验证回执不得覆盖既有文件'; fi
 [[ $(<"$receipt") == "$before" ]] || fail '覆盖被拒绝后回执内容被改动'

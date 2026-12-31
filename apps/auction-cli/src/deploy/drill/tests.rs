@@ -22,6 +22,7 @@ fn artifact() -> Artifact {
         package: "auction-rust-0.1.0-aaaaaaaaaaaa".to_owned(),
         source_commit: "a".repeat(40),
         source_fingerprint: "b".repeat(64),
+        checksums_sha256: "f".repeat(64),
         binaries: vec![ArtifactBinary {
             name: "auction-cli",
             file: File::open(&path).expect("固定真实制品文件句柄"),

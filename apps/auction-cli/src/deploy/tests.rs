@@ -153,6 +153,7 @@ pub(super) fn artifact_fixture(root: &Path, directory: &str, tag: &str) -> Artif
         package: format!("auction-rust-0.1.0-{}", tag.repeat(12)),
         source_commit: tag.repeat(40),
         source_fingerprint: tag.repeat(64),
+        checksums_sha256: tag.repeat(64),
         binaries,
         public_payload_sha256: tag.repeat(64),
         admin_payload_sha256: tag.repeat(64),

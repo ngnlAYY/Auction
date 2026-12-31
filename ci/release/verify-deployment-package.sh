@@ -198,6 +198,9 @@ package_root="$temporary_root/$base"
 	cd "$package_root"
 	sha256sum --check --strict SHA256SUMS >/dev/null
 ) || fail '包内 SHA256SUMS 校验失败'
+# 回执记下本次解包所核对的清单摘要，auction-cli deploy 用它确认解压目录就是这份内容。
+package_checksums_sha256=$(sha256sum "$package_root/SHA256SUMS" | awk '{print $1}')
+[[ $package_checksums_sha256 =~ ^[0-9a-f]{64}$ ]] || fail '无法计算包内 SHA256SUMS 的摘要'
 
 manifest="$package_root/RELEASE-MANIFEST.v1"
 [[ -f $manifest && ! -L $manifest ]] || fail '归档缺少 RELEASE-MANIFEST.v1'
@@ -400,14 +403,15 @@ if [[ -n $receipt ]]; then
 		fail "无法创建验证回执临时文件：$receipt"
 	chmod 0600 -- "$receipt_tmp" || fail "无法设置验证回执权限：$receipt"
 	printf '%s\n' \
-		'schema=auction-package-verification/1' \
+		'schema=auction-package-verification/2' \
 		"archive_sha256=$archive_sha256" \
 		"package=$base" \
 		"source_commit=$commit" \
 		"tag=$tag" \
 		"provenance=$provenance" \
 		"web_stack_id=$web_stack_id" \
-		"verified_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >"$receipt_tmp" ||
+		"verified_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+		"package_checksums_sha256=$package_checksums_sha256" >"$receipt_tmp" ||
 		fail "无法写出验证回执：$receipt"
 	if ! ln -- "$receipt_tmp" "$receipt" 2>/dev/null; then
 		[[ -e $receipt || -L $receipt ]] && fail "验证回执已存在，拒绝覆盖：$receipt"
