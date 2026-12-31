@@ -147,23 +147,28 @@ impl RecordingDeliveries {
                 .into()
         })
     }
+
+    /// 记录命令；启用摘要核对时，同一命令 ID 的不同请求报摘要冲突且不记录。
+    fn record(&self, command: MailDeliveryCommand) -> Result<MailDeliveryResult, ApplicationError> {
+        let mut commands = self.commands.lock().unwrap();
+        if self.digest_conflicts
+            && commands.iter().any(|existing| {
+                existing.command_id == command.command_id
+                    && existing.request_hash != command.request_hash
+            })
+        {
+            return Err(RepositoryError::Failed("命令摘要冲突".to_owned()).into());
+        }
+        commands.push(command);
+        Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
+    }
 }
 
 impl MailDeliveryEnqueuer for RecordingDeliveries {
     fn enqueue(&self, command: MailDeliveryCommand) -> ApplicationFuture<'_, MailDeliveryResult> {
         Box::pin(async move {
             Self::admit(&command)?;
-            let mut commands = self.commands.lock().unwrap();
-            if self.digest_conflicts
-                && commands.iter().any(|existing| {
-                    existing.command_id == command.command_id
-                        && existing.request_hash != command.request_hash
-                })
-            {
-                return Err(RepositoryError::Failed("命令摘要冲突".to_owned()).into());
-            }
-            commands.push(command);
-            Ok(MailDeliveryResult { delivery_id: Uuid::new_v4() })
+            self.record(command)
         })
     }
 
@@ -178,8 +183,7 @@ impl MailDeliveryEnqueuer for RecordingDeliveries {
             if self.suppressed {
                 return Ok(MailNoticeEnqueue::Suppressed);
             }
-            self.commands.lock().unwrap().push(command);
-            Ok(MailNoticeEnqueue::Enqueued(MailDeliveryResult { delivery_id: Uuid::new_v4() }))
+            self.record(command).map(MailNoticeEnqueue::Enqueued)
         })
     }
 

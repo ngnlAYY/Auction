@@ -105,7 +105,8 @@ pub(super) async fn apply_preview_plan_postgres(
             "INSERT INTO public.auction_preview_items
                 (auction_id, equipment_id, display_order, start_price, source_revision, collected_at)
              SELECT lot.auction_id, lot.equipment_id, lot.lot_number, lot.start_price,
-                    auction.preview_revision, equipment.collected_at
+                    auction.preview_revision,
+                    COALESCE(lot.equipment_collected_at, equipment.collected_at)
              FROM public.lots AS lot
              INNER JOIN public.auctions AS auction ON auction.id = lot.auction_id
              INNER JOIN public.equipment AS equipment ON equipment.id = lot.equipment_id

@@ -1,4 +1,5 @@
-//! 从不可变投稿与命令账本恢复邮件接受决定，不依赖可变的远端正文和附件列表。
+//! 从不可变投稿与命令账本恢复邮件接受决定，不依赖可变的远端正文和附件列表；没有接受决定时核对
+//! 本信是否已按投稿拒收安排退回。
 
 use auction_application::core::CompetitionTransactionError;
 use auction_application::mail::MailAuctionIntakeResult;
@@ -10,6 +11,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::database::auction::competition::{PostgresCompetitionTransaction, map_sql_error};
+use crate::database::mail::delivery::disposition::refuse_frozen_rejection;
 use crate::database::mail::intake::failed;
 
 pub(super) async fn load_accepted(
@@ -36,6 +38,7 @@ pub(super) async fn load_accepted(
     .await
     .map_err(map_sql_error)?;
     let Some(row) = row else {
+        refuse_frozen_rejection(transaction, &lookup.world_id, &lookup.external_mail_id).await?;
         return Ok(None);
     };
     let command_kind: String = row.try_get("command_kind").map_err(map_sql_error)?;

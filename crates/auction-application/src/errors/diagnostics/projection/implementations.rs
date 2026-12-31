@@ -147,6 +147,7 @@ impl DiagnosticError for crate::ports::core::CompetitionTransactionError {
             | Error::IntakeClosed
             | Error::AdminIntakeSellerBlacklisted
             | Error::AdminIntakeEquipmentConflict
+            | Error::MailEquipmentConflict { .. }
             | Error::MailReturnScheduled { .. }
             | Error::EquipmentHeld
             | Error::StaleState

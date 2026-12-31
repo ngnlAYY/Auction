@@ -43,7 +43,8 @@ async fn postgres_recovery_relist_enters_difference_with_reused_submission() {
     let take_delivery = Uuid::new_v4();
     let return_mail = Uuid::new_v4();
     batch(&mut tx, &format!(r#"
-        UPDATE public.lots SET leader_user_id='{OTHER}', current_price=50000 WHERE id='{old_lot}';
+        UPDATE public.lots SET leader_user_id='{OTHER}', current_price=50000,
+            equipment_attributes='{{"level":120}}', equipment_collected_at='{START}' WHERE id='{old_lot}';
         INSERT INTO public.auction_commands (command_id,command_kind,aggregate_id,request_hash,result_code)
         VALUES ('{command_id}','fake_settlement','{old_auction}',decode(repeat('11',32),'hex'),'accepted');
         INSERT INTO public.settlement_obligations
@@ -119,6 +120,19 @@ async fn postgres_recovery_relist_enters_difference_with_reused_submission() {
     )
     .await;
     assert_eq!(new_submission, submission_id);
+    let snapshot_kept: bool = scalar(
+        service,
+        "SELECT relisted.equipment_attributes = original.equipment_attributes
+                AND relisted.equipment_collected_at = original.equipment_collected_at
+         FROM public.lots AS relisted
+         JOIN public.lots AS original ON original.equipment_id = relisted.equipment_id
+                                     AND original.id <> relisted.id
+         WHERE relisted.id = $1",
+        new_lot,
+        "重列沿用原 lot 的属性快照",
+    )
+    .await;
+    assert!(snapshot_kept);
 
     let mut after = service.acquire().await.expect("重列后新快照");
     assert_eq!(

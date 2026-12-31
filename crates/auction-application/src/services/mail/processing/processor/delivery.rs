@@ -42,13 +42,16 @@ where
         template: MailNotificationTemplate,
         decision_code: &str,
         reason_code: &str,
+        equipment_detail: Option<String>,
     ) -> Result<MailProcessingDecision, ApplicationError> {
         if !message.returnable {
             return Err(MailProcessingError::UnsafeDisposition.into());
         }
         let attachment_count = attachment_ids.len();
         let return_id = self.enqueue_return(message, attachment_ids).await?;
-        let notice_id = self.enqueue_explanation(message, template, reason_code).await?;
+        let notice_id = self
+            .enqueue_detailed_explanation(message, template, reason_code, equipment_detail)
+            .await?;
         let mut delivery_ids = vec![return_id];
         delivery_ids.extend(notice_id);
         decision(
@@ -184,13 +187,50 @@ where
         template: MailNotificationTemplate,
         result_code: &str,
     ) -> Result<Option<Uuid>, ApplicationError> {
+        let command = self.notice_command(message, template, result_code, None)?;
+        self.enqueue_limited_explanation(message, command).await
+    }
+
+    /// 带装备清单的说明信；清单与结果码一起冻结进载荷。
+    ///
+    /// 同一封来信的说明信可能已按不带清单的载荷入队（升级前的程序写入），重放会报摘要冲突；这时
+    /// 改用原载荷匹配那一行，不让收件停在这封信上。
+    async fn enqueue_detailed_explanation(
+        &self,
+        message: &MailMessage,
+        template: MailNotificationTemplate,
+        result_code: &str,
+        equipment_detail: Option<String>,
+    ) -> Result<Option<Uuid>, ApplicationError> {
+        if equipment_detail.is_some() {
+            let command = self.delivery_command(
+                message,
+                MailDeliveryOperation::Send,
+                Some(template),
+                Some(result_code.to_owned()),
+                None,
+                Vec::new(),
+                equipment_detail,
+            )?;
+            match self.enqueue_limited_explanation(message, command).await {
+                Err(ApplicationError::Repository(RepositoryError::Failed(_))) => {}
+                result => return result,
+            }
+        }
+        self.enqueue_explanation(message, template, result_code).await
+    }
+
+    async fn enqueue_limited_explanation(
+        &self,
+        message: &MailMessage,
+        command: MailDeliveryCommand,
+    ) -> Result<Option<Uuid>, ApplicationError> {
         let policy = self.reply_policy();
         let limit = crate::ports::mail::explanation_notice_limit(
             policy.explanation_mail_window_seconds,
             policy.explanation_mail_limit,
             self.clock.now(),
         );
-        let command = self.notice_command(message, template, result_code, None)?;
         match self.deliveries.enqueue_within_limit(command, limit).await? {
             MailNoticeEnqueue::Enqueued(result) => Ok(Some(valid_delivery_id(result)?)),
             MailNoticeEnqueue::Suppressed => {
@@ -240,7 +280,8 @@ where
         valid_delivery_id(result)
     }
 
-    /// `notification_body` 只用于已冻结正文的通知（投稿回执）；其他通知必须为 `None`。
+    /// `notification_body` 只用于入队时冻结文本的通知（投稿回执正文、拒收说明的装备清单）；其他
+    /// 通知必须为 `None`。
     // 入队参数逐项对应冻结命令字段，拆容器会模糊必填/可选边界。
     #[allow(clippy::too_many_arguments)]
     fn delivery_command(

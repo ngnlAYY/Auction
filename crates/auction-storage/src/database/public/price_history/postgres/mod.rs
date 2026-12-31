@@ -60,7 +60,8 @@ pub fn cursor_query_sql() -> &'static str {
             l.category_number AS lot_number,
             e.name AS equipment_name,
             e.category AS equipment_category,
-            COALESCE(e.attributes -> 'level', 'null'::jsonb) AS equipment_level,
+            COALESCE(COALESCE(l.equipment_attributes, e.attributes) -> 'level', 'null'::jsonb)
+                AS equipment_level,
             buyer.username AS buyer_name,
             COALESCE(submission.seller, '—')::text AS seller_name,
             l.current_price AS price,

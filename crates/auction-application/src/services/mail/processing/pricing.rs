@@ -8,7 +8,7 @@ use crate::ports::core::decimal_identity;
 use crate::ports::mail::{EquipmentRejectionReason, MailEquipmentAttachment};
 
 /// 起拍价解析失败时用于审计的安全诊断；只允许固定代码和数字上下文。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct PricingFailure {
     /// 写入拒收说明的原因，只取起拍价系列。
     pub(super) reason: EquipmentRejectionReason,
@@ -17,6 +17,14 @@ pub(super) struct PricingFailure {
     pub(super) token_count: usize,
     pub(super) field_index: Option<usize>,
     pub(super) attachment_count: usize,
+    /// 出错的指令点名的装备编号，供说明信写明是哪一件；指令没有点名装备时为空。
+    pub(super) equipment_id: Option<String>,
+}
+
+impl PricingFailure {
+    fn naming(self, equipment_id: &str) -> Self {
+        Self { equipment_id: Some(equipment_id.to_owned()), ..self }
+    }
 }
 
 struct PricingToken<'a> {
@@ -46,6 +54,7 @@ pub(super) fn resolve_start_price_plan(
         token_count,
         field_index,
         attachment_count,
+        equipment_id: None,
     };
     let invalid = |detail_code, field_index| {
         fail(EquipmentRejectionReason::StartPriceInvalid, detail_code, field_index)
@@ -173,6 +182,7 @@ pub(super) fn resolve_start_price_plan(
                 "attachment_not_found",
                 Some(field_indices[index * 3]),
             )
+            .naming(equipment_id)
         })?;
         let matched = attachments[target]
             .key
@@ -183,17 +193,20 @@ pub(super) fn resolve_start_price_plan(
                 EquipmentRejectionReason::StartPriceIdentityMismatch,
                 "identity_mismatch",
                 Some(field_indices[index * 3]),
-            ));
+            )
+            .naming(equipment_id));
         }
         if seen[target] {
             return Err(fail(
                 EquipmentRejectionReason::StartPriceDuplicate,
                 "duplicate_attachment",
                 Some(field_indices[index * 3]),
-            ));
+            )
+            .naming(equipment_id));
         }
-        prices[target] = parse_start_price_amount(directive[2])
-            .ok_or_else(|| invalid("invalid_amount", Some(field_indices[index * 3 + 2])))?;
+        prices[target] = parse_start_price_amount(directive[2]).ok_or_else(|| {
+            invalid("invalid_amount", Some(field_indices[index * 3 + 2])).naming(equipment_id)
+        })?;
         seen[target] = true;
     }
     Ok(prices)
@@ -392,6 +405,28 @@ mod tests {
         resolve_start_price_plan(body, &[attachment], default_price)
             .expect_err("起拍价指令必须被拒收")
             .reason
+    }
+
+    /// 指令点名了具体装备时失败带上它的编号，说明信据此写明是哪一件；整封通用的错误不带编号。
+    #[test]
+    fn pricing_failures_name_the_referenced_equipment() {
+        let named = |body: &str| {
+            let attachment = MailEquipmentAttachment {
+                external_equipment_id: "900000001".to_owned(),
+                key: EquipmentKey::new("0123456789").expect("固定装备 key"),
+            };
+            resolve_start_price_plan(body, &[attachment], 50_000)
+                .expect_err("起拍价指令必须被拒收")
+                .equipment_id
+        };
+        for (body, expected) in [
+            ("https://hentaiverse.org/equip/999/0123456789 start 5k", Some("999")),
+            ("https://hentaiverse.org/equip/900000001/abcdefabcd start 5k", Some("900000001")),
+            ("https://hentaiverse.org/equip/900000001/0123456789 start 5kk", Some("900000001")),
+            ("start 5kk", None),
+        ] {
+            assert_eq!(named(body).as_deref(), expected, "{body}");
+        }
     }
 
     /// 起拍价解析的每条失败路径都产出模板表闭集内的原因，说明信能够入队；从闭集删掉任一原因，

@@ -5,7 +5,7 @@ use auction_time::Timestamp;
 use serde_json::json;
 
 use super::super::commands::{auction_request_hash, decision, stable_command_id};
-use super::super::pricing::resolve_start_price_plan;
+use super::super::pricing::{PricingFailure, resolve_start_price_plan};
 use super::{AUCTION_OPERATION, MailProcessorService};
 use crate::errors::ApplicationError;
 use crate::ports::admin::AdminIntakeError;
@@ -15,41 +15,42 @@ use crate::ports::mail::{
     EquipmentRejectionReason, MailAuctionIntakeCommand, MailAuctionIntakeLookup,
     MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryEnqueuer, MailEquipmentReader,
     MailMessage, MailNotificationTemplate, MailProcessingDecision, MailProcessingError,
-    MailUserPort, mail_auction_aggregate_id,
+    MailUserPort, RejectedEquipment, mail_auction_aggregate_id,
 };
 use crate::ports::mail::{
     MailEquipmentDiagnosticCategory, MailEquipmentDiagnosticContext, MailEquipmentDiagnosticStage,
     MailEquipmentEvidenceStatus, MailEquipmentObservation, MailEquipmentReadOutcome,
 };
 
-/// 录入事务给出的、应整封退回的拒收原因；`None` 表示不属于单封邮件的业务结论。
-fn intake_refusal(error: &ApplicationError) -> Option<EquipmentRejectionReason> {
+/// 录入事务给出的、应整封退回的拒收原因与说明信要附的装备清单；`None` 表示不属于单封邮件的业务
+/// 结论。
+fn intake_refusal(error: &ApplicationError) -> Option<(EquipmentRejectionReason, Option<String>)> {
     let ApplicationError::CompetitionTransaction(error) = error else {
         return None;
     };
-    match error {
+    let reason = match error {
         // 赛季前最后一场开拍后至新赛季开始，收件目标拒收装备。
-        CompetitionTransactionError::IntakeClosed => {
-            Some(EquipmentRejectionReason::SeasonIntakeClosed)
-        }
-        // 已登记的外部装备 ID 不再进入可重试业务错误。是否允许已售装备再次拍卖属于独立所有权
-        // 规则，不能用放宽唯一约束代替。
-        CompetitionTransactionError::AdminIntakeEquipmentConflict => {
-            Some(EquipmentRejectionReason::EquipmentConflict)
+        CompetitionTransactionError::IntakeClosed => EquipmentRejectionReason::SeasonIntakeClosed,
+        // 已登记的装备能否再次上拍由录入事务按上一场的交付证明判定；不能证明在来信人手里的不进入
+        // 可重试业务错误，整封退回并列出是哪几件。
+        CompetitionTransactionError::MailEquipmentConflict { equipment } => {
+            let reason = EquipmentRejectionReason::EquipmentConflict;
+            return Some((reason, reason.equipment_detail(equipment)));
         }
         CompetitionTransactionError::AdminIntakeSellerBlacklisted => {
-            Some(EquipmentRejectionReason::SellerBlacklisted)
+            EquipmentRejectionReason::SellerBlacklisted
         }
         CompetitionTransactionError::AdminIntakeUnavailable => {
-            Some(EquipmentRejectionReason::IntakeUnavailable)
+            EquipmentRejectionReason::IntakeUnavailable
         }
-        // 不变量 1：退回意图先于批次提交落库；重放必须沿用已冻结的原因，让稳定命令 ID 命中原退回
-        // 与说明信。没有说明信时只能给通用原因，不推测当时的拒收依据。
-        CompetitionTransactionError::MailReturnScheduled { reason } => {
-            Some(reason.unwrap_or(EquipmentRejectionReason::Unverified))
+        // 不变量 1：退回意图先于批次提交落库；重放必须沿用已冻结的原因与清单，让稳定命令 ID 命中
+        // 原退回与说明信。没有说明信时只能给通用原因，不推测当时的拒收依据。
+        CompetitionTransactionError::MailReturnScheduled { reason, detail } => {
+            return Some((reason.unwrap_or(EquipmentRejectionReason::Unverified), detail.clone()));
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some((reason, None))
 }
 
 impl<E, A, D, U, C> MailProcessorService<E, A, D, U, C>
@@ -64,7 +65,7 @@ where
         &self,
         message: &MailMessage,
     ) -> Result<Option<MailProcessingDecision>, ApplicationError> {
-        let Some(accepted) = self
+        let accepted = self
             .auctions
             .find_accepted(MailAuctionIntakeLookup {
                 command_id: stable_command_id(message, AUCTION_OPERATION),
@@ -74,9 +75,21 @@ where
                 seller: message.sender.clone(),
                 received_at: message.received_at,
             })
-            .await?
-        else {
-            return Ok(None);
+            .await;
+        let accepted = match accepted {
+            Ok(Some(accepted)) => accepted,
+            Ok(None) => return Ok(None),
+            // 不变量 1：退回已安排时沿用冻结的原因与清单，不重读装备页；两次读到的结果可以不同，
+            // 重新判定会让同一命令 ID 报摘要冲突，收件停在这封信上。
+            Err(ApplicationError::CompetitionTransaction(
+                CompetitionTransactionError::MailReturnScheduled { reason: Some(reason), detail },
+            )) => {
+                return self
+                    .reject_equipment(message, message.sorted_attachment_ids(), reason, detail)
+                    .await
+                    .map(Some);
+            }
+            Err(error) => return Err(error),
         };
         accepted.validate()?;
         self.finish_accepted_auction(message, accepted.result, accepted.attachment_ids)
@@ -101,27 +114,12 @@ where
                     MailNotificationTemplate::AuctionAssetsRejected,
                     "auction_assets_rejected",
                     "auction_assets_rejected",
+                    None,
                 )
                 .await;
         }
         if message.attachments.is_empty() {
-            let notice_id = self
-                .enqueue_explanation(
-                    &message,
-                    MailNotificationTemplate::AuctionNoAttachments,
-                    "auction_no_attachments",
-                )
-                .await?;
-            return decision(
-                "equipment",
-                MailIntakeStatus::Rejected,
-                "auction_no_attachments",
-                json!({
-                    "attachment_count": 0,
-                    "delivery_ids": notice_id.into_iter().collect::<Vec<_>>(),
-                    "notice_suppressed": notice_id.is_none(),
-                }),
-            );
+            return self.reject_without_attachments(&message).await;
         }
         if !message.claimable {
             return Err(MailProcessingError::UnsafeDisposition.into());
@@ -130,25 +128,8 @@ where
         let start_prices =
             match resolve_start_price_plan(&message.body, &message.attachments, self.start_price) {
                 Ok(prices) => prices,
-                // 不可退回的邮件由 `reject_equipment` 直接返回 `UnsafeDisposition`。
                 Err(failure) => {
-                    let mut result =
-                        self.reject_equipment(&message, attachment_ids, failure.reason).await;
-                    if let Ok(decision) = &mut result
-                        && let Some(metadata) = decision.metadata.as_object_mut()
-                    {
-                        metadata.insert(
-                            "pricing_diagnostic".to_owned(),
-                            json!({
-                                "detail_code": failure.detail_code,
-                                "body_bytes": failure.body_bytes,
-                                "token_count": failure.token_count,
-                                "field_index": failure.field_index,
-                                "attachment_count": failure.attachment_count,
-                            }),
-                        );
-                    }
-                    return result;
+                    return self.reject_start_price(&message, attachment_ids, failure).await;
                 }
             };
 
@@ -189,10 +170,12 @@ where
                     // 只有来源明确无效才安排退回；暂时不可用等错误保留给 Jobs 重试，诊断仍留证。
                     let result = match error {
                         ApplicationError::AdminIntake(AdminIntakeError::InvalidSource) => {
-                            self.reject_equipment(
+                            self.reject_attachment(
                                 &message,
                                 attachment_ids,
                                 EquipmentRejectionReason::Unverified,
+                                external_equipment_id,
+                                None,
                             )
                             .await
                         }
@@ -216,11 +199,14 @@ where
             let identity_mismatch = snapshot.external_equipment_id != external_equipment_id;
             if identity_mismatch || validation_issue.is_some() {
                 snapshot.clear_secret();
+                // 快照本身不可信，只写来信附件的编号。
                 let result = self
-                    .reject_equipment(
+                    .reject_attachment(
                         &message,
                         attachment_ids,
                         EquipmentRejectionReason::Unverified,
+                        external_equipment_id,
+                        None,
                     )
                     .await;
                 let (category, detail) = if identity_mismatch {
@@ -243,7 +229,15 @@ where
             if let Some(reason) = self.equipment_filter.evaluate_with(&snapshot, received_qualities)
             {
                 snapshot.clear_secret();
-                let result = self.reject_equipment(&message, attachment_ids, reason).await;
+                let result = self
+                    .reject_attachment(
+                        &message,
+                        attachment_ids,
+                        reason,
+                        external_equipment_id,
+                        Some(snapshot.name),
+                    )
+                    .await;
                 return self.defer_equipment_diagnostic(
                     result,
                     observation,
@@ -295,13 +289,69 @@ where
             // 单封邮件的确定性业务结论：整封退回并说明，不收取附件，也不让整个世界的收件游标停在
             // 这封信上（不变量 6 只要求不录入，不要求停住后续邮件）；其余错误照常失败关闭。
             Err(error) => {
-                let Some(reason) = intake_refusal(&error) else {
+                let Some((reason, equipment_detail)) = intake_refusal(&error) else {
                     return Err(error);
                 };
-                return self.reject_equipment(&message, attachment_ids, reason).await;
+                return self
+                    .reject_equipment(&message, attachment_ids, reason, equipment_detail)
+                    .await;
             }
         };
         self.finish_accepted_auction(&message, result, attachment_ids).await
+    }
+
+    /// 没有附件的投稿只回信提示，没有资产可退。
+    async fn reject_without_attachments(
+        &self,
+        message: &MailMessage,
+    ) -> Result<MailProcessingDecision, ApplicationError> {
+        let notice_id = self
+            .enqueue_explanation(
+                message,
+                MailNotificationTemplate::AuctionNoAttachments,
+                "auction_no_attachments",
+            )
+            .await?;
+        decision(
+            "equipment",
+            MailIntakeStatus::Rejected,
+            "auction_no_attachments",
+            json!({
+                "attachment_count": 0,
+                "delivery_ids": notice_id.into_iter().collect::<Vec<_>>(),
+                "notice_suppressed": notice_id.is_none(),
+            }),
+        )
+    }
+
+    /// 起拍价指令解析失败时整封退回，处理决定附带不含正文的诊断。不可退回的邮件由
+    /// `reject_equipment` 直接返回 `UnsafeDisposition`。
+    async fn reject_start_price(
+        &self,
+        message: &MailMessage,
+        attachment_ids: Vec<String>,
+        failure: PricingFailure,
+    ) -> Result<MailProcessingDecision, ApplicationError> {
+        // 指令点名了具体装备时写明编号；此时还没有读取装备页，名称未知。
+        let named = failure
+            .equipment_id
+            .map(|external_equipment_id| RejectedEquipment { external_equipment_id, name: None });
+        let detail = failure.reason.equipment_detail(named.as_slice());
+        let mut decision =
+            self.reject_equipment(message, attachment_ids, failure.reason, detail).await?;
+        if let Some(metadata) = decision.metadata.as_object_mut() {
+            metadata.insert(
+                "pricing_diagnostic".to_owned(),
+                json!({
+                    "detail_code": failure.detail_code,
+                    "body_bytes": failure.body_bytes,
+                    "token_count": failure.token_count,
+                    "field_index": failure.field_index,
+                    "attachment_count": failure.attachment_count,
+                }),
+            );
+        }
+        Ok(decision)
     }
 
     /// 整封退回并寄出装备拒收说明。原因只取自拒收枚举，模板表的结果码闭集由同一枚举的 `ALL`
@@ -312,6 +362,7 @@ where
         message: &MailMessage,
         attachment_ids: Vec<String>,
         reason: EquipmentRejectionReason,
+        equipment_detail: Option<String>,
     ) -> Result<MailProcessingDecision, ApplicationError> {
         self.reject_with_return_and_notice(
             message,
@@ -319,8 +370,22 @@ where
             MailNotificationTemplate::AuctionEquipmentRejected,
             MailNotificationTemplate::AuctionEquipmentRejected.as_str(),
             reason.as_str(),
+            equipment_detail,
         )
         .await
+    }
+
+    /// 某一件附件不合格时整封退回，说明信写明是哪一件。
+    async fn reject_attachment(
+        &self,
+        message: &MailMessage,
+        attachment_ids: Vec<String>,
+        reason: EquipmentRejectionReason,
+        external_equipment_id: String,
+        name: Option<String>,
+    ) -> Result<MailProcessingDecision, ApplicationError> {
+        let detail = reason.equipment_detail(&[RejectedEquipment { external_equipment_id, name }]);
+        self.reject_equipment(message, attachment_ids, reason, detail).await
     }
 
     async fn finish_accepted_auction(

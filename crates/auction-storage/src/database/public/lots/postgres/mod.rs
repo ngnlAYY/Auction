@@ -17,7 +17,7 @@ macro_rules! preview_lot_sql {
                 e.external_equipment_id,
                 e.name AS equipment_name,
                 e.category AS equipment_category,
-                e.attributes AS equipment_attributes
+                COALESCE(l.equipment_attributes, e.attributes) AS equipment_attributes
              FROM public.lots AS l
              JOIN public.auctions AS a ON a.id = l.auction_id
              JOIN public.worlds AS w ON w.id = a.world_id AND w.enabled
@@ -51,7 +51,7 @@ macro_rules! live_lot_sql {
                 e.external_equipment_id,
                 e.name AS equipment_name,
                 e.category AS equipment_category,
-                e.attributes AS equipment_attributes
+                COALESCE(l.equipment_attributes, e.attributes) AS equipment_attributes
              FROM public.lots AS l
              JOIN public.auctions AS a ON a.id = l.auction_id
              JOIN public.worlds AS w

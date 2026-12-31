@@ -57,7 +57,9 @@ pub fn numbered_query_sql() -> &'static str {
                     page_lots.auction_sequence, page_lots.ordering_lot_number,
                     l.category_number AS lot_number,
                     e.name AS equipment_name, e.category AS equipment_category,
-                    COALESCE(e.attributes -> 'level', 'null'::jsonb) AS equipment_level,
+                    COALESCE(
+                        COALESCE(l.equipment_attributes, e.attributes) -> 'level', 'null'::jsonb
+                    ) AS equipment_level,
                     buyer.username AS buyer_name,
                     COALESCE(submission.seller, '—')::text AS seller_name,
                     page_lots.price, page_lots.closed_at

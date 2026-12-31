@@ -85,7 +85,7 @@ where
             return Err(MailProcessingError::InvalidConfiguration.into());
         }
         // 标的提交与领取入队之间可能发生取消；接受事实优先于当前远端内容，禁止重试时
-        // 因页面暂时不可读或附件已被领取而改判为退回。
+        // 因页面暂时不可读或附件已被领取而改判为退回。已安排的投稿退回同样沿用冻结的决定。
         if let Some(decision) = self.resume_accepted_auction(&message).await? {
             return Ok(LegacyMessageRoute::Decision(decision));
         }

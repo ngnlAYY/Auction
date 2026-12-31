@@ -11,9 +11,9 @@ use crate::clients::mooglemail::forms::valid_body;
 use crate::clients::mooglemail::protocol::valid_line;
 use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
 use crate::clients::mooglemail::transport::{
-    MailDeliveryPayload, SettlementDeliveryPayload, decode_payload, decode_settlement_payload,
-    invalid_payload, login_key_error, render_notification, render_settlement, send_receipt,
-    transport_error,
+    MailDeliveryPayload, NotificationFacts, SettlementDeliveryPayload, decode_payload,
+    decode_settlement_payload, invalid_payload, login_key_error, render_notification,
+    render_settlement, send_receipt, transport_error,
 };
 use crate::clients::mooglemail::{MoogleMailInventoryCategory, parser::canonical_mail_body_digest};
 use crate::clients::mooglemail::{MoogleMailMessageFields, MoogleMailSendRequest, MoogleMailWorld};
@@ -185,9 +185,12 @@ impl MoogleMailDeliveryTransport {
                 &template,
                 result_code,
                 login_key.as_ref(),
-                &claim.recipient,
-                &payload.world,
-                &payload.external_mail_id,
+                NotificationFacts {
+                    recipient: &claim.recipient,
+                    world: &payload.world,
+                    reference: &payload.external_mail_id,
+                    equipment_detail: payload.body.as_deref(),
+                },
             )
             .ok_or_else(invalid_payload)?
         };
