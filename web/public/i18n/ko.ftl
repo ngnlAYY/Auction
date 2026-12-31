@@ -72,6 +72,7 @@ auction-history-lots = 품목
 auction-history-sold = 낙찰
 auction-history-unsold = 유찰
 auction-history-total = 낙찰 합계
+auction-history-total-note = 낙찰 합계는 각 물품의 낙찰가를 더한 값이며 세금과 보상은 포함하지 않습니다.
 auction-history-links = 보기
 auction-history-link-lots = 출품
 auction-history-link-bidlog = 입찰 로그

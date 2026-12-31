@@ -74,6 +74,7 @@ auction-history-lots = Lots
 auction-history-sold = Sold
 auction-history-unsold = Unsold
 auction-history-total = Total
+auction-history-total-note = Totals add up each sold lot’s final price; tax and compensation are not included.
 auction-history-links = View
 auction-history-link-lots = Lots
 auction-history-link-bidlog = Bid log
