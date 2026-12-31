@@ -52,15 +52,29 @@ sub group_of {
     return $std{$first} ? 0 : ($local_root{$first} || $local->{$first}) ? 2 : 1;
 }
 
+# $start 行起的一条属性可能跨行，返回它的末行（按方括号深度配对）。
+sub attribute_end {
+    my ($masked_lines, $start) = @_;
+    my ($end, $depth) = ($start, 0);
+    while ($end < @$masked_lines) {
+        $depth += () = $masked_lines->[$end] =~ /\[/g;
+        $depth -= () = $masked_lines->[$end] =~ /\]/g;
+        last if $depth <= 0;
+        $end++;
+    }
+    return $end;
+}
+
 # 从 $start 起识别一个导入块；返回 (块结束行, 违规说明或 undef)。
 sub check_block {
     my ($masked_lines, $comment_lines, $start, $local) = @_;
     my ($i, $indent, @groups, @gaps) = ($start);
-    my ($pending_attrs, $blank_before, $commented) = (0, 0, 0);
+    my ($pending_attrs, $blank_before, $commented, $comment_seen) = (0, 0, 0, 0);
     while ($i < @$masked_lines) {
         my $line = $masked_lines->[$i];
         # 注释行在掩码文本里是空白；README 口径是含注释的块不检查，从原文掩码里找回注释。
-        $commented ||= $comment_lines->[$i] =~ m{//|/\*};
+        # 之后还有 use 时这条注释才属于本块；块尾之后下一条目的注释不算。
+        $comment_seen ||= $comment_lines->[$i] =~ m{//|/\*};
         if ($line =~ /^\s*$/) {
             return ($i, undef) if $pending_attrs;
             $blank_before++;
@@ -68,13 +82,19 @@ sub check_block {
             next;
         }
         if ($line =~ /^\s*#\[/ && $line !~ /^\s*#\[cfg\(test\)\]/) {
-            $pending_attrs++;
-            $i++;
+            my $last = attribute_end($masked_lines, $i);
+            for my $at ($i .. $last) {
+                $comment_seen ||= ($comment_lines->[$at] // '') =~ m{//|/\*};
+            }
+            $pending_attrs += $last - $i + 1;
+            $i = $last + 1;
             next;
         }
         my ($this_indent, $first) = $line =~ $use_start or last;
         $indent //= $this_indent;
         last if $this_indent ne $indent;
+        $commented ||= $comment_seen;
+        $comment_seen = 0;
         my ($end, $depth, $comment) = ($i, 0, 0);
         while ($end < @$masked_lines) {
             my $text = $masked_lines->[$end];
@@ -103,7 +123,7 @@ sub check_block {
 }
 
 # 导入区检查的解析状态：当前文件的掩码文本、本地模块名与违规列表。
-my ($region_file, $masked, $region_local, @region_failures);
+my ($region_file, $masked, $region_local, @region_failures, %module_use_lines);
 
 sub line_at {
     my ($offset) = @_;
@@ -159,6 +179,7 @@ sub check_region {
         $masked =~ /\Gpub\s*\([^()]*\)\s+/gc unless $public;
         if ($masked =~ /\Guse\s+([^;]*);/gc) {
             my ($tree, $end) = ($1, pos($masked));
+            $module_use_lines{line_at($start)} = 1;
             while ($tree =~ /\bas\s+((?:r\#)?[A-Za-z_][A-Za-z0-9_]*)/g) {
                 $region_local->{$1} = 1;
             }
@@ -223,6 +244,7 @@ sub check_files {
         $masked = $masked_file;
         my $structure_valid = defined check_region(0, 0);
         @region_failures = ();
+        %module_use_lines = ();
         $structure_valid = defined check_region(0, 0) if $structure_valid;
         push @region_failures, "$file: 无法识别模块结构（括号不平衡），导入区未检查"
             unless $structure_valid;
@@ -231,9 +253,13 @@ sub check_files {
         while ($i < @masked_lines) {
             my $line = $masked_lines[$i];
             my $j = $i;
-            $j++ while $at_block_start && $j < @masked_lines && $masked_lines[$j] =~ /^\s*#\[/
+            $j = attribute_end(\@masked_lines, $j) + 1
+                while $at_block_start && $j < @masked_lines && $masked_lines[$j] =~ /^\s*#\[/
                 && $masked_lines[$j] !~ /^\s*#\[cfg\(test\)\]/;
-            if ($at_block_start && $j < @masked_lines && $masked_lines[$j] =~ $use_start) {
+            # 只有模块级 use 开启导入块；函数体等块内的 use 不检查。
+            if ($at_block_start && $j < @masked_lines && $masked_lines[$j] =~ $use_start
+                && $module_use_lines{$j + 1})
+            {
                 my ($end, $failure) =
                     check_block(\@masked_lines, \@comment_lines, $i, \%local);
                 push @failures, sprintf('%s:%d: %s', $file, $i + 1, $failure) if $failure;

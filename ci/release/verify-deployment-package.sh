@@ -5,6 +5,8 @@
 # 该脚本不安装程序、不改数据库、不联网以外的行为；--offline 只用于离线核对，不能作为部署依据。
 
 set -euo pipefail
+# 成员清单与解包是两次独立读取；环境里的附加选项（如 --transform）会让两者语义错位。
+unset TAR_OPTIONS
 
 script_root=$(cd "$(dirname "$0")/../.." && pwd)
 repository_root=$script_root
@@ -356,11 +358,12 @@ if [[ $offline != true ]]; then
 	command -v gh >/dev/null 2>&1 || fail '缺少 gh；无法校验来源证明（离线核对请显式使用 --offline）'
 	if [[ -z $release_repo ]]; then
 		origin=$(git -C "$repository_root" remote get-url origin 2>/dev/null || true)
-		release_repo=$(sed -E 's#^(https://|ssh://git@|git@)github\.com[:/]##; s#\.git$##' <<<"$origin")
+		# 先去掉 HTTPS 地址里的访问令牌等 userinfo。
+		release_repo=$(sed -E 's#^(https://)[^/@]*@#\1#; s#^(https://|ssh://git@|git@)github\.com[:/]##; s#\.git$##' <<<"$origin")
 		[[ -n $release_repo ]] || fail '无法从 origin 推断 GitHub 仓库；传入 --release-repo'
 	fi
 	[[ $release_repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
-		fail "GitHub 仓库格式无效：$release_repo"
+		fail 'GitHub 仓库格式无效；用 --release-repo 传入 owner/name，或检查 origin 地址'
 	for attempt in 1 2 3; do
 		verified=true
 		for subject in "$archive" "$checksums" "$dependencies"; do

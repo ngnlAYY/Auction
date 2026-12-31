@@ -52,10 +52,18 @@ web_build_inputs_unchanged() {
 	current_build_environment=$(build_env_fingerprint) || return 1
 	current_build_id=$(web_build_identity) || return 1
 	current_dependencies_tree=$(solid_prepared_tree_sha256) || return 1
+	# 凭据只记录准备时的摘要；安装树在构建期间被就地改写时须按实际内容重算才能发现。
+	solid_installed_tree_matches "$solid_dependencies_tree" || return 1
 	[[ "$current_source_identity" == "$source_identity" &&
 		"$current_build_environment" == "$build_environment" &&
 		"$current_build_id" == "$AUCTION_BUILD_ID" &&
 		"$current_dependencies_tree" == "$solid_dependencies_tree" ]]
+}
+
+solid_installed_tree_matches() {
+	local installed
+	installed=$(bash "$repository_root/ci/release/web-dependency-tree.sh" "$repository_root/web/node_modules") || return 1
+	[[ "$installed" == "$1" ]]
 }
 
 # 构建阶段不联网：依赖凭据由 mise run web-prepare 在安装成功后写入，这里只核对凭据。
@@ -143,8 +151,11 @@ install_generated_directory() {
 	fi
 	if ! mv -T -- "$next" "$current"; then
 		if [[ -n "$backup" ]]; then
-			mv -T -- "$backup/payload" "$current" || return 1
-			rmdir -- "$backup" || return 1
+			if ! mv -T -- "$backup/payload" "$current"; then
+				printf '旧 Web payload 恢复失败，仍保留在：%s/payload\n' "$backup" >&2
+				return 1
+			fi
+			rmdir -- "$backup" || printf '旧 Web payload 已恢复，但备份目录未清理：%s\n' "$backup" >&2
 		fi
 		return 1
 	fi

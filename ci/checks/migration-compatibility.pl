@@ -85,19 +85,21 @@ sub identifier {
 }
 
 sub registrations {
-    my ($statements, $nested) = @_;
+    my ($statements, $nested, $in_dynamic_body) = @_;
     my @found;
     for my $index (0 .. $#$statements) {
         my $statement = $statements->[$index];
         my $tokens = $statement->{tokens};
         my $head = join ' ', map { identifier($_) } @$tokens;
         my $procedural = $head =~ /^(?:do\b|create (?:or replace )?(?:function|procedure)\b)/;
-        my $dynamic = grep { identifier($_) eq 'execute' } @$tokens;
+        my $dynamic = $in_dynamic_body || grep { identifier($_) eq 'execute' } @$tokens;
         for my $offset (0 .. $#$tokens) {
             my $token = $tokens->[$offset];
             if ($token->{kind} eq 'dollar' && $procedural) {
                 # 函数/DO 中的登记也计入次数，但不能充当合法的顶层登记。
-                push @found, registrations(statements($token->{text}), 1);
+                # 过程体内先赋值、另一句再 EXECUTE 同样是动态登记，按整个过程体判定。
+                push @found, registrations(statements($token->{text}), 1,
+                    $dynamic || $token->{text} =~ /\bexecute\b/i);
             }
             if ($dynamic && $token->{kind} =~ /^(?:string|dollar)$/ && $token->{text} =~ /\b$table\b/i) {
                 die "禁止在字符串中引用兼容登记表（动态登记不可审阅）\n";

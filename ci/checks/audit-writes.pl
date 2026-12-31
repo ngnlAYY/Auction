@@ -49,10 +49,17 @@ for my $file (@files) {
     for my $literal (@literals) {
         my ($start, $end) = @$literal;
         $sites++;
-        # 语句到本层或外层的 `;` 为止；已离开字面量所在调用后遇到 `}` 说明包围块结束。
-        my ($depth, $stop) = (0, length $masked);
+        # 语句到本层或外层的 `;` 为止；已离开字面量所在调用后遇到 `}` 说明包围块结束。语句级 `.await`
+        # 之后才打开的块（如 `match … .await { }`）是本次执行结果的分支：到它的 `{` 为止，不能借用
+        # 分支内或后继语句的分类调用。参数里的 `{`（`$low` 之上）与选择 SQL 的 `else {` 不算。
+        my ($depth, $low, $stop) = (0, 0, length $masked);
         for my $index ($end .. length($masked) - 1) {
             my $char = substr($masked, $index, 1);
+            if ($char eq '{' && $depth == $low
+                && substr($masked, $end, $index - $end) =~ /\.await\b/) {
+                $stop = $index;
+                last;
+            }
             if ($char =~ /[(\[{]/) {
                 $depth++;
             } elsif ($char =~ /[)\]]/) {
@@ -64,6 +71,7 @@ for my $file (@files) {
                 $stop = $index;
                 last;
             }
+            $low = $depth if $depth < $low;
         }
         my $statement = substr($masked, $end, $stop - $end);
         next if $statement =~ /\.await\s*\.record_audit_failure\s*\(\s*\)/;

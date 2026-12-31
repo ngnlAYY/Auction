@@ -184,6 +184,13 @@ run_gate '拼接与插值模板按动态键处理' 0 'Fluent 平铺子集检查�
 
 reset_fixture
 cat >"$fixture/web/shared/src/shared.ts" <<'TS'
+const keep = t("shared-only");
+if (/:\/\//u.test(keep)) t("absent");
+TS
+run_gate '正则里的转义斜杠不开启注释' 1 'web/shared/src/shared.ts:2: t("absent")'
+
+reset_fixture
+cat >"$fixture/web/shared/src/shared.ts" <<'TS'
 const label = `${ /* t("ghost") */ t("absent") }`;
 TS
 run_gate '模板插值里的调用与注释' 1 'web/shared/src/shared.ts:1: t("absent")' 'ghost'

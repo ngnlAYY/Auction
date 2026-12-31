@@ -12,7 +12,7 @@
 #   R2 写语句：UPDATE 要 UPDATE、DELETE FROM 要 DELETE、INSERT INTO 要 INSERT；
 #      INSERT ... ON CONFLICT ... DO UPDATE 的目标表还要 UPDATE。
 # 不在清单里的名字（CTE、别名、函数）一律忽略，新表的登记由清单漂移用例保证。
-# 含行锁却解析不到任何表的字面量（宏、concat! 拼接的片段）失败关闭，须在放行文件登记；
+# 含行锁却解析不到任何表、或 OF 指明的别名在本字面量里解析不到的字面量（宏、concat! 拼接的片段）失败关闭，须在放行文件登记；
 # 放行只豁免这类字面量，同文件里可解析的字面量照常检查；放行项不再需要时同样失败，防止过期。
 
 use strict;
@@ -70,7 +70,8 @@ sub tables_in_scope {
     my ($depth, $top) = (0, '');
     for my $ch (split //, $sql) {
         if ($ch eq '(') { $depth++; $top .= ' '; next }
-        if ($ch eq ')') { $depth--; $top .= ' '; next }
+        # concat! 片段可以从上一段的括号内开始：不配对的 `)` 结束的是那一段，它之前的内容不属于本层。
+        if ($ch eq ')') { if ($depth) { $depth--; $top .= ' ' } else { $top = '' } next }
         $top .= $depth == 0 ? $ch : ' ';
     }
     my %aliases;
@@ -121,16 +122,21 @@ for my $file (@files) {
             }
             my $aliases = tables_in_scope(substr($before, $scope_start));
             my @locked;
+            my $unknown_of = 0;
             if (defined $of) {
-                push @locked, $aliases->{$_} // $_ for split /\s*,\s*/, $of;
+                # 别名只在本字面量里解析；解析不到且也不是清单表名时，不能当作“非运行账号表”放过。
+                for my $target (split /\s*,\s*/, $of) {
+                    if (exists $aliases->{$target}) { push @locked, $aliases->{$target} }
+                    elsif ($known{$target}) { push @locked, $target }
+                    else { $unknown_of = 1 }
+                }
             } else {
                 my %unique = map { $_ => 1 } values %$aliases;
                 @locked = sort keys %unique;
             }
-            if (!@locked) {
+            if (!@locked || $unknown_of) {
                 # 片段字面量解析不到表：仅放行文件登记的文件可豁免。
                 if (exists $allowed{$file}) { $allowed{$file}++ } else { $report->('?', '行锁无法解析表') }
-                next;
             }
             for my $table (@locked) {
                 $report->($table, '行锁') if $known{$table} && !$update{$table};

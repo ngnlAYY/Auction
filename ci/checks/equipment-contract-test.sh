@@ -41,7 +41,8 @@ check_decoder_comments() {
 	local decoder="$fixture/$source" diagnostic
 	local reason_line='^[[:space:]]*(\||detailCode ===) "equipment_quality_unknown"'
 	sed_applied "$decoder" '// "equipment_quality_unknown"' "$label 注释里的已有原因" \
-		-e '/"equipment_name_invalid"/s|$| // "equipment_quality_unknown"|' \
+		-e '/"equipment_name_invalid"/s|$| // "equipment_quality_unknown"|'
+	sed_applied "$decoder" "$block_comment" "$label 块注释里的已有原因" \
 		-e "/\"equipment_kind_unknown\"/s|$| $block_comment|"
 	bash "$fixture/ci/checks/equipment-contract.sh" ||
 		fail "$label 解码器在注释中提及已有原因时应通过"
@@ -128,6 +129,13 @@ must_fail diagnostic '数据库诊断原因缺项应失败' bash "$fixture/ci/ch
 [[ "$diagnostic" == *'数据库诊断原因'* ]] || fail "数据库诊断原因缺项缺少明确诊断：$diagnostic"
 cp "$sql" "$fixture/$sql"
 
+# 原分支不动，另加一条不限原因的 protocol_drift 分支即可放宽闭集。
+sed_applied "$fixture/$sql" "'category' = 'protocol_drift'" '重复的 protocol_drift 分支' \
+	"s/^\( *\)OR (equipment_diagnostic ->> 'category' NOT IN/\1OR (equipment_diagnostic ->> 'category' = 'protocol_drift')\n&/"
+must_fail diagnostic '重复的 protocol_drift 分支应失败' bash "$fixture/ci/checks/equipment-contract.sh"
+expect_has "$diagnostic" 'protocol_drift 分支必须唯一' "重复的 protocol_drift 分支缺少明确诊断：$diagnostic"
+cp "$sql" "$fixture/$sql"
+
 # 迁移目录正反例：允许 README.md，拒绝 .sql/.down.sql 与子目录绕过 *.up.sql 扫描。
 printf '# migrations\n' >"$fixture/migrations/postgres/README.md"
 bash "$fixture/ci/checks/equipment-contract.sh" || fail '包含 README.md 的正例应通过'
@@ -153,6 +161,13 @@ printf 'ALTER TABLE public.inbound_mail DROP CONSTRAINT inbound_mail_equipment_d
 must_fail diagnostic '后续迁移删除闭集约束应失败' bash "$fixture/ci/checks/equipment-contract.sh"
 [[ "$diagnostic" == *'装备诊断数据库约束已由'* && "$diagnostic" == *'000999'* ]] ||
 	fail "约束被删除缺少明确诊断：$diagnostic"
+# 带引号的约束名、删列与改列名同样摘除闭集。
+for statement in 'DROP CONSTRAINT "inbound_mail_equipment_diagnostic_check"' \
+	'DROP COLUMN equipment_diagnostic' 'RENAME COLUMN equipment_diagnostic TO equipment_note'; do
+	printf 'ALTER TABLE public.inbound_mail %s;\n' "$statement" >"$fixture/$drop"
+	must_fail diagnostic "后续迁移 $statement 应失败" bash "$fixture/ci/checks/equipment-contract.sh"
+	expect_has "$diagnostic" '装备诊断数据库约束已由' "$statement 缺少明确诊断：$diagnostic"
+done
 rm -f "$fixture/$drop"
 
 # 完全没有约束（迁移缺失对应 ADD）也必须失败。

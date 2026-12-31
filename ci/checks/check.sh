@@ -263,7 +263,7 @@ check_systemd_templates() {
 			awk -v file="$file" '
         BEGIN { section = ""; bad = 0 }
         /^[[:space:]]*\[/ { section = $0; next }
-        section == "[Unit]" && /^[[:space:]]*(After|Wants|Requires)[[:space:]]*=/ {
+        section == "[Unit]" && /^[[:space:]]*(After|Wants|Requires|Requisite|BindsTo|PartOf)[[:space:]]*=/ {
           key = $0
           sub(/[[:space:]]*=.*/, "", key)
           gsub(/[[:space:]]/, "", key)
@@ -273,9 +273,9 @@ check_systemd_templates() {
           for (i = 1; i <= count; i++) {
             dep = deps[i]
             if (dep == "") continue
-            # 角色之间只能 Wants=：Requires= 会把停止与失败传播到 Public/Admin。
-            if (key == "Requires" && (dep == "auction-worker.service" || dep == "auction-admin-api.service")) {
-              printf "%s:%d: 角色依赖不得使用 Requires=：%s=%s\n", file, FNR, key, dep
+            # 角色之间只能 Wants=：Requires= 一类会把停止与失败传播到另一个角色。
+            if (key != "After" && key != "Wants" && dep ~ /^auction-(public-api|admin-api|worker)\.service$/) {
+              printf "%s:%d: 角色依赖不得使用 %s=：%s=%s\n", file, FNR, key, key, dep
               bad = 1
             }
             if (key == "After" || key == "Wants") seen[key SUBSEP dep] = 1
@@ -628,7 +628,7 @@ check_i18n() {
 # MSRV 等于固定工具链：项目不为更旧的 Rust 保留兼容，升级工具链时 rust-version 一起提高。
 # 两处漂移时，Clippy 会按旧 MSRV 屏蔽新写法的提示，文档里的版本也会失真。
 check_rust_version() {
-	local toolchain msrv manifest failures=""
+	local toolchain msrv manifest manifests failures=""
 	toolchain=$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml)
 	msrv=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml)
 	if [[ -z "$toolchain" || -z "$msrv" ]]; then
@@ -638,10 +638,15 @@ check_rust_version() {
 	if [[ "$toolchain" != "$msrv" ]]; then
 		failures+="Cargo.toml 的 rust-version（$msrv）与 rust-toolchain.toml 的 channel（$toolchain）不一致"$'\n'
 	fi
+	# 进程替换会丢掉退出码，清单读不到时逐包检查会被静默跳过。
+	if ! manifests=$(git ls-files 'apps/*/Cargo.toml' 'crates/*/Cargo.toml') || [[ -z "$manifests" ]]; then
+		printf '%s\n' "无法枚举工作区包的 Cargo.toml" >&2
+		return 1
+	fi
 	while IFS= read -r manifest; do
 		grep -qxF 'rust-version.workspace = true' "$manifest" ||
 			failures+="$manifest 未继承工作区的 rust-version"$'\n'
-	done < <(git ls-files 'apps/*/Cargo.toml' 'crates/*/Cargo.toml')
+	done <<<"$manifests"
 	if [[ -n "$failures" ]]; then
 		printf '%s\n' "MSRV 必须等于固定的工具链版本：" >&2
 		printf '%s' "$failures" >&2
@@ -781,7 +786,7 @@ check_work_item_ids() {
 	rg_scan hits "工作项编号扫描失败" --hidden --only-matching --line-number --with-filename \
 		-g '!.git' -g '!**/target/**' -g '!migrations/postgres/*.sql' -g '!Cargo.lock' \
 		-g '!mise.lock' -g '!**/tests/fixtures/**' -g '!**/tests/assets-fixture/**' \
-		-e '(?-u:\b)W[0-9]+\.[0-9]+(?-u:\b)' -e '决策 ?[0-9]+' -e 'D-W[0-9]' -- . || return 1
+		-e '(?-u:\b)W(?:[0-9]+\.)+[0-9]+(?-u:\b)' -e '决策 ?[0-9]+' -e 'D-W[0-9]' -- . || return 1
 	hits=$(grep -v ':W11\.4$' <<<"$hits" || true)
 	if [[ -n "$hits" ]]; then
 		printf '%s\n' "不得引用已删除计划台账的工作项或决策编号（文件:行:编号）：" >&2

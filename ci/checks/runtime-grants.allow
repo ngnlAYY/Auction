@@ -1,5 +1,22 @@
-# 含行锁但被宏或 concat! 拆成片段、静态解析不到表的字面量；只豁免这类字面量，其余照常核对。
+# 含行锁但被宏或 concat! 拆成片段、静态解析不到表（或 FOR UPDATE OF 的别名）的字面量；只豁免这类字面量，其余照常核对。
 # 每行「路径<TAB>中文原因」。放行项在该文件不再有无法解析的行锁字面量时会被门禁判为过期。
 crates/auction-storage/src/database/consignment/recovery/withdrawal/generation.rs	concat!(position_sql!(), " FOR UPDATE") 锁 consignment_custody_positions，该表有列级 UPDATE
 crates/auction-storage/src/database/settlement/returns/take.rs	concat!(action_select!(), …) 锁 settlement_return_actions，该表有表级 UPDATE
 crates/auction-storage/src/database/delivery/scheduler/claims.rs	多段 concat! 拼接锁 deliveries，该表有表级 UPDATE
+crates/auction-storage/src/database/consignment/deposit/season_end.rs	FOR UPDATE OF position 锁 consignment_custody_positions，该表有列级 UPDATE
+crates/auction-storage/src/database/consignment/deposit/take_season_close.rs	FOR UPDATE OF position, delivery 锁 consignment_custody_positions（列级 UPDATE）与 deliveries（表级 UPDATE）
+crates/auction-storage/src/database/consignment/dispatch/claim.rs	FOR UPDATE OF f 锁 settlement_obligation_fulfillments，该表有表级 UPDATE
+crates/auction-storage/src/database/consignment/eligibility/occupancy.rs	FOR UPDATE OF l 锁 consignment_listings，该表有列级 UPDATE
+crates/auction-storage/src/database/consignment/lookup/claim.rs	FOR UPDATE OF w 锁 consignment_lookup_work，该表有列级 UPDATE
+crates/auction-storage/src/database/consignment/lookup/reclaim.rs	FOR UPDATE OF w 锁 consignment_lookup_work，该表有列级 UPDATE
+crates/auction-storage/src/database/consignment/returns/take_work.rs	FOR UPDATE OF d 锁 deliveries，该表有表级 UPDATE
+crates/auction-storage/src/database/delivery/scheduler/disposition_work.rs	FOR UPDATE OF d 锁 deliveries，该表有表级 UPDATE
+crates/auction-storage/src/database/forum/sync/claims.rs	FOR UPDATE OF sync 锁 auction_forum_sync，该表有 UPDATE
+crates/auction-storage/src/database/recovery/commands/cod_return/mod.rs	FOR UPDATE OF recovery 锁 settlement_recoveries，该表有表级 UPDATE
+crates/auction-storage/src/database/recovery/scheduler/actions/claim.rs	FOR UPDATE OF action 锁 settlement_recovery_actions，该表有表级 UPDATE
+crates/auction-storage/src/database/recovery/scheduler/advance.rs	concat!(…, " FOR UPDATE OF recovery") 锁 settlement_recoveries，该表有表级 UPDATE
+crates/auction-storage/src/database/recovery/scheduler/reminder_closure.rs	FOR UPDATE OF action / recovery 锁 settlement_recovery_actions 与 settlement_recoveries，两表有表级 UPDATE
+crates/auction-storage/src/database/recovery/scheduler/returns/record.rs	FOR UPDATE OF recovery 锁 settlement_recoveries，该表有表级 UPDATE
+crates/auction-storage/src/database/settlement/fulfillment/claims/postgres.rs	FOR UPDATE OF f 锁 settlement_obligation_fulfillments，该表有表级 UPDATE
+crates/auction-storage/src/database/settlement/fulfillment/internal/locks.rs	FOR UPDATE OF d 锁 deliveries，该表有表级 UPDATE
+crates/auction-storage/src/database/settlement/returns/cases.rs	concat!(case_select!(), …) FOR UPDATE OF c 锁 settlement_return_cases，该表有表级 UPDATE

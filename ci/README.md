@@ -25,7 +25,7 @@ bash ci/checks/check.sh <检查项>...
 | `import-groups` | 导入块 std → 外部 crate → 本 crate 分组与导入区位置，口径见[ci/checks/README.md#导入分组](checks/README.md#导入分组) |
 | `module-docs` | `apps/*/src` 与 `crates/*/src` 的每个非测试 `.rs` 文件首行必须是 `//!` 模块说明（`tests/`、`tests.rs`、`*_tests.rs` 除外） |
 | `hot-fields` | Admin 参数页的热字段字面量数组必须与应用层闭集 `WORKER_HOT_FIELD_PATHS` 逐项同序，见[热字段镜像](checks/README.md#热字段镜像) |
-| `systemd-templates` | [ops/deploy/systemd](../ops/deploy/systemd)与[ops/monitoring](../ops/monitoring)的 unit 模板：角色间只用 `After=`/`Wants=` 不用 `Requires=`，`*.service.example` 须声明资源上限、`LimitCORE=0`、`RestrictAddressFamilies=` 与沙箱基线（逐项清单以 `check_systemd_templates` 为准） |
+| `systemd-templates` | [ops/deploy/systemd](../ops/deploy/systemd)与[ops/monitoring](../ops/monitoring)的 unit 模板：角色间只用 `After=`/`Wants=`，不用 `Requires=`、`Requisite=`、`BindsTo=`、`PartOf=`，`*.service.example` 须声明资源上限、`LimitCORE=0`、`RestrictAddressFamilies=` 与沙箱基线（逐项清单以 `check_systemd_templates` 为准） |
 | `config` | `ops/config/examples/**/*.toml` 每个赋值字段（含注释掉的示例字段）前必须紧邻含“可选”或“必填”的注释 |
 | `i18n` | 五种语言 `.ftl` 的文件集合与键集合一致、变量集合一致、键名无点号且不重复；代码中的字面量键调用必须存在且参数与译文变量一致，`en.ftl` 的键必须可达，译文须属于 TypeScript 加载器的平铺子集；口径见[ci/checks/README.md#译文门禁i18n](checks/README.md#译文门禁i18n) |
 | `equipment-contract` | 核对装备解析诊断原因闭集、Admin 页面中逐原因对应的文案键与五种语言译文，见[装备诊断闭集](checks/README.md#装备诊断闭集) |

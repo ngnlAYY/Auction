@@ -68,6 +68,7 @@ sub map_files_in_parallel {
     my ($worker, @files) = @_;
     my $jobs = ($ENV{AUCTION_GATE_JOBS} // 4) + 0;
     $jobs = 1 if $jobs < 1;
+    return () unless @files;
     $jobs = @files if $jobs > @files;
     my $size = int((@files + $jobs - 1) / $jobs);
     my @children;

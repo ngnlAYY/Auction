@@ -72,7 +72,7 @@ bash ci/checks/check.sh published-migrations
 bash ci/checks/published-migrations-test.sh
 ```
 
-[ci/checks/published-migrations.sh](published-migrations.sh)把每个 `v<数字>` 发布 tag 视为已发布版本，读取该 tag 的 `migrations/postgres/*.up.sql`，要求当前工作树中同一路径仍然是普通文件、且字节内容与 tag 中的 Git blob 完全一致。修改、重命名或删除任一已发布迁移都会失败；文件名不是六位编号前缀（`^[0-9]{6}_`）同样失败。新迁移只能追加在已发布最大编号之后：编号不大于该值的文件必须是某个 tag 中已存在的同一路径，否则失败——SQLx 会按编号顺序把这种文件插到历史中间执行，已升级的库不会重放它。检查只比较 Git 对象与工作树，不执行 SQL、不联网，也不修改 tag；[ci/checks/published-migrations-test.sh](published-migrations-test.sh)在临时 Git 仓库里用真实 tag 覆盖上述通过与拒绝用例；fixture 与 git 调用隔离用户/系统级配置，并覆盖无发布 tag、非 `v<数字>` tag、annotated tag、六位编号与浅克隆守卫。
+[ci/checks/published-migrations.sh](published-migrations.sh)把每个 `v<数字>` 发布 tag 视为已发布版本，读取该 tag 的 `migrations/postgres/*.up.sql`，要求当前工作树中同一路径仍然是普通文件、且字节内容与 tag 中的 Git blob 完全一致。修改、重命名或删除任一已发布迁移都会失败；文件名不是六位编号前缀（`^[0-9]{6}_`）同样失败，这一项在没有发布 tag 时也检查。新迁移只能追加在已发布最大编号之后：编号不大于该值的文件必须是某个 tag 中已存在的同一路径，否则失败——SQLx 会按编号顺序把这种文件插到历史中间执行，已升级的库不会重放它。检查只比较 Git 对象与工作树，不执行 SQL、不联网，也不修改 tag；[ci/checks/published-migrations-test.sh](published-migrations-test.sh)在临时 Git 仓库里用真实 tag 覆盖上述通过与拒绝用例；fixture 与 git 调用隔离用户/系统级配置，并覆盖无发布 tag、非 `v<数字>` tag、annotated tag、六位编号与浅克隆守卫。
 
 为实现失败关闭，检查拒绝浅克隆：`git rev-parse --is-shallow-repository` 必须为 `false`，CI 的 `docs` 作业因此使用 `fetch-depth: 0`。本地缺少 tag 时先执行 `git fetch --tags`；没有发布 tag 时输出“仅有未发布的迁移”并通过。发布工作流的 `guard` 作业在构建前独立运行这一检查。
 
@@ -167,6 +167,7 @@ bash ci/checks/i18n-test.sh
 
 ```bash
 bash ci/checks/check.sh import-groups
+bash ci/checks/import-groups-test.sh
 ```
 
 稳定版 rustfmt 只在连续的 `use` 段内排序，不负责分组。[ci/checks/import-groups.pl](import-groups.pl)按 std/core/alloc → 外部 crate（含工作区其他 crate）→ 本 crate（`crate::`、`super::`、`self::`、本文件声明的子模块或 `as` 别名）三组分两层检查，覆盖 `apps/` 与 `crates/` 下的全部 Rust 源码（含测试）：
@@ -216,11 +217,12 @@ bash ci/checks/check.sh ratchet
 
 ```bash
 bash ci/checks/check.sh audit-writes
+bash ci/checks/audit-writes-test.sh
 ```
 
 审计失败分类（`auction_audit_write_failures_total`、心跳 `audit_failure_count` 与 readiness）只能经 `AuditWriteResult::record_audit_failure` 进入；漏接的写入路径在影子观察期对分类与就绪门禁失明。[ci/checks/audit-writes.pl](audit-writes.pl)扫描 `crates/auction-storage/src` 的生产源码（跳过 `tests.rs`、`*_tests.rs` 与内联 `#[cfg(test)] mod x { … }` 之后的内容），先切分注释与字符串/字符字面量，再对每个含 `INSERT INTO [public.]audit_records`（关键字大小写与空白不限，可跨行）的字符串字面量，要求它所在的执行语句内出现 `.await` 紧接 `.record_audit_failure()`。
 
-语句边界取字面量之后第一个语句级 `;`，或离开字面量所在调用后遇到的包围块 `}`；注释中的示例不计。因此审计 INSERT 必须内联在执行语句中（可用多行原始字符串或 `concat!`），并在 `.await` 处直接接入；放进 `const`、返回未执行查询的函数或宏定义的写法无法证明已接入，一律失败关闭，需改为内联。门禁不展开宏、不解析完整 Rust 语法，也不证明错误随后被正确传播；一次也没有扫描到写入时失败，防止扫描范围失效后静默通过。
+语句边界取字面量之后第一个语句级 `;`、离开字面量所在调用后遇到的包围块 `}`，或语句级 `.await` 之后打开的块（如 `match … .await { … }`）的 `{`，分支内与后继语句的分类调用都不算；注释中的示例不计。因此审计 INSERT 必须内联在执行语句中（可用多行原始字符串或 `concat!`），并在 `.await` 处直接接入；放进 `const`、返回未执行查询的函数或宏定义的写法无法证明已接入，一律失败关闭，需改为内联。门禁不展开宏、不解析完整 Rust 语法，也不证明错误随后被正确传播；一次也没有扫描到写入时失败，防止扫描范围失效后静默通过。
 
 ## SQL 时钟
 
@@ -273,6 +275,7 @@ bash ci/checks/check.sh test-module-paths
 
 ```bash
 bash ci/checks/check.sh markdown-links
+bash ci/checks/markdown-links-test.sh
 ```
 
 [ci/checks/markdown-links.pl](markdown-links.pl)检查仓库全部未被忽略的 `.md` 文件（扩展名大小写均可，包含隐藏目录中的文档），排除 `.git/` 与任意 `target/`。支持行内链接、图片及已定义的完整/折叠/快捷引用链接；目标按所在文档目录解析，检查文件或目录是否存在。查询串不参与路径检查，路径和锚点的百分号编码按 UTF-8 解码。围栏/缩进代码块、行内代码及 HTML 注释中的示例不作为链接。

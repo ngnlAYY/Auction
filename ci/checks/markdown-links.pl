@@ -19,6 +19,17 @@ my %documents;
 my $failures = 0;
 my $link_count = 0;
 
+# 按出现顺序切分：代码里的 HTML 注释与 <pre> 起始符只是文本，不能吞掉后面的正文。
+my $code_or_hidden = qr{
+    (?<code>
+        ^[ \t>]*(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)?(?<fence>`{3,}+|~{3,}+)[^\n]*
+        (?:\n(?![ \t>]*\k<fence>[`~]*[ \t]*$)[^\n]*)*+
+        (?:\n[^\n]*)?
+      | (?<!`)(?<ticks>`++)(?:(?!\n[ \t]*\n).)*?(?<!`)\k<ticks>(?!`)
+    )
+    | (?<hidden> <!--.*?(?:-->|\z) | (?i:<pre\b[^>]*>.*?</pre>) )
+}xms;
+
 sub blank {
     my ($text) = @_;
     $text =~ s/[^\n]/ /g;
@@ -71,8 +82,7 @@ sub document {
     my $text = do { local $/; <$input> };
     # CRLF/CR 行尾先归一：标题 slug、围栏和链接目标都按 `\n` 分行解析。
     $text =~ s/\r\n?/\n/g;
-    $text =~ s/<!--.*?(?:-->|\z)/blank($&)/gse;
-    $text =~ s{<pre\b[^>]*>.*?</pre>}{blank($&)}gise;
+    $text =~ s/$code_or_hidden/defined $+{hidden} ? blank($&) : $&/ge;
     my @lines = split /\n/, $text, -1;
     my @heading_lines;
     my @list_indents;
@@ -133,10 +143,14 @@ sub document {
     # 代码示例中的 HTML id 不能成为真实锚点。
     $text =~ s/(?<!`)(`+)(?!`)(.*?)\1(?!`)/blank($&)/gse;
     $text =~ s{<code\b[^>]*>.*?</code>}{blank($&)}gise;
-    # 属性名必须以空白开头：`data-id`、`?id=` 这类值不是锚点。
-    while ($text =~ /<(?:a|h[1-6])\b[^>]*\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))[^>]*>/gis) {
-        my $anchor = defined $1 ? $1 : defined $2 ? $2 : $3;
-        $anchors{entities($anchor)} = 1;
+    # 先按引号配对取出整段属性，再逐个属性匹配：属性值里的文字与 `data-id` 这类名字都不是锚点。
+    while ($text =~ /<(?:a|h[1-6])\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi) {
+        my $attributes = $1;
+        while ($attributes =~ /([^\s"'=\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g) {
+            my ($name, $anchor) = (lc $1, $2 // $3 // $4);
+            next unless ($name eq 'id' || $name eq 'name') && defined $anchor;
+            $anchors{entities($anchor)} = 1;
+        }
     }
     my %references;
     $text =~ s{(?m:^ {0,3}\[([^\]\n]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))[^\n]*)}{
@@ -198,24 +212,34 @@ sub check_link {
 # 分隔线）才结束表格。HTML 注释、代码块与行内代码已在 document() 中掩为空白，不参与判断。
 sub check_table_continuation {
     my ($file, $text) = @_;
-    my @lines = split /\n/, $text, -1;
+    # 引用前缀单独记层数：表格可以写在引用块内，层数变化即换了块。
+    my (@lines, @quotes);
+    for my $line (split /\n/, $text, -1) {
+        my $prefix = $line =~ s/^ {0,3}((?:> ?)+)// ? $1 : '';
+        push @quotes, ($prefix =~ tr/>//);
+        push @lines, $line;
+    }
     my $cells = sub {
         my ($line) = @_;
         $line =~ s/^\s*\|//;
-        $line =~ s/\|\s*$//;
-        return split /\|/, $line;
+        $line =~ s/(?<!\\)\|\s*$//;
+        return split /(?<!\\)\|/, $line, -1;
     };
-    my $is_table_row = sub { scalar($cells->($_[0])) >= 2 };
+    my $is_table_row = sub { $_[0] =~ /(?<!\\)\|/ && scalar($cells->($_[0])) >= 1 };
     my $is_delimiter = sub {
         return 0 unless $is_table_row->($_[0]);
-        return !grep { $_ !~ /^\s*:?-{3,}:?\s*$/ } $cells->($_[0]);
+        return !grep { $_ !~ /^\s*:?-+:?\s*$/ } $cells->($_[0]);
     };
     for (my $index = 2; $index < @lines; $index++) {
-        next unless $is_table_row->($lines[$index - 2]) && $is_delimiter->($lines[$index - 1]);
+        my ($header, $delimiter) = ($index - 2, $index - 1);
+        next unless $is_table_row->($lines[$header]) && $is_delimiter->($lines[$delimiter]);
+        # GFM：表头与分隔行的列数一致才成表。
+        next unless $quotes[$header] == $quotes[$delimiter]
+            && scalar(() = $cells->($lines[$header])) == scalar(() = $cells->($lines[$delimiter]));
         for (my $row = $index; $row < @lines; $row++) {
             my $line = $lines[$row];
-            last if $line !~ /\S/;
-            last if $line =~ /^ {0,3}(?:>|<|\#{1,6}(?:[ \t]|$)|[-+*][ \t]|[0-9]{1,9}[.)][ \t]|(?:[-*_][ \t]*){3,}\r?$)/;
+            last if $line !~ /\S/ || $quotes[$row] != $quotes[$delimiter];
+            last if $line =~ /^ {0,3}(?:<|\#{1,6}(?:[ \t]|$)|[-+*][ \t]|[0-9]{1,9}[.)][ \t]|(?:[-*_][ \t]*){3,}\r?$)/;
             next if $is_table_row->($line);
             printf STDERR "%s:%d: 表格行之后紧跟非表格文本，会被渲染进表格；表格后须空一行\n",
                 $file, $row + 1;
@@ -233,7 +257,12 @@ for my $file (@files) {
     my $text = $doc->{text};
     $text =~ s/$inline_link/
         my ($offset, $target, $matched) = ($-[0], defined $+{angle} ? $+{angle} : $+{bare}, $&);
+        my $label = $+{label};
         check_link($file, $doc->{text}, $offset, $target);
+        # 链接标签里嵌的图片（徽章写法）随外层一起被掩掉，须在此单独检查。
+        while ($label =~ m{!$inline_link}g) {
+            check_link($file, $doc->{text}, $offset, defined $+{angle} ? $+{angle} : $+{bare});
+        }
         blank($matched);
     /gex;
     while ($text =~ /(?<!\\)$brackets(?:[ \t]*\[(?<reference>[^\]\n]*)\])?/g) {

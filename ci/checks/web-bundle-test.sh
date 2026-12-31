@@ -6,6 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 repository_root=$PWD
 unset AUCTION_WEB_STACK
+# 夹具按自身声明的触发上下文运行，不能继承宿主 CI 的正式发行身份。
+unset GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_REF_TYPE GITHUB_REF_NAME GITHUB_WORKFLOW_REF GITHUB_REPOSITORY
 source ci/release/build-identity.sh
 source ci/release/web-bundle.sh
 

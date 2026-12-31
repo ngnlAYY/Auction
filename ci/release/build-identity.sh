@@ -36,13 +36,15 @@ workspace_version() {
 # release-build.yml 在安装工具前、release.sh 在任何工具与目录副作用前各调用一次；失败不产生副作用。
 # 可复用工作流里 GITHUB_EVENT_NAME、GITHUB_REF_TYPE 与 GITHUB_WORKFLOW_REF 是调用方（release.yml）的值。
 assert_formal_release_identity() {
+	local version
 	is_formal_release || return 0
 	if [[ ${GITHUB_WORKFLOW_REF-} != "${GITHUB_REPOSITORY-}/.github/workflows/release.yml@refs/tags/"* ]]; then
 		printf '正式发行必须由 release.yml 的 tag push 调用：%s\n' "${GITHUB_WORKFLOW_REF-}" >&2
 		return 1
 	fi
-	if [[ -z ${GITHUB_REF_NAME-} || ${GITHUB_REF_NAME-} != "v$(workspace_version)" ]]; then
-		printf '正式发行 tag 必须等于工作区版本 v%s：%s\n' "$(workspace_version)" "${GITHUB_REF_NAME-}" >&2
+	# 版本读不出时失败关闭，否则名为 v 的 tag 会与空版本相等。
+	if ! version=$(workspace_version) || [[ -z $version || ${GITHUB_REF_NAME-} != "v$version" ]]; then
+		printf '正式发行 tag 必须等于工作区版本 v%s：%s\n' "${version-}" "${GITHUB_REF_NAME-}" >&2
 		return 1
 	fi
 }
@@ -420,7 +422,7 @@ web_payload_checksums() (
 		return 1
 	fi
 	checksums=$(
-		find . -type f ! -name auction-web-manifest.v1 -print0 |
+		find . -type f ! -path './auction-web-manifest.v1' -print0 |
 			LC_ALL=C sort -z | xargs -0 -r sha256sum
 		local -a stages=("${PIPESTATUS[@]}")
 		if ((stages[0] != 0)); then

@@ -133,7 +133,10 @@ for my $path (@migration_paths) {
     my $source = read_source($path);
     while ($source =~ /
         ADD\s+CONSTRAINT\s+inbound_mail_equipment_diagnostic_check\s+CHECK\s*\((.*?)\);
-        | DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?inbound_mail_equipment_diagnostic_check\b
+        | DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?"?inbound_mail_equipment_diagnostic_check\b"?
+        # 删列会连带删掉单列 CHECK，改列名会让约束改查新名字：都视为闭集摘除。
+        | ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:public\.)?inbound_mail\b[^;]*?
+          \b(?:DROP|RENAME)\s+COLUMN\s+(?:IF\s+EXISTS\s+)?"?equipment_diagnostic\b
     /sgx) {
         if (defined $1) {
             ($constraint, $migration) = ($1, $path);
@@ -152,6 +155,9 @@ my ($sql_codes) = $constraint =~ /
     AND\s+equipment_diagnostic\s*->>\s*'detail_code'\s+IN\s*\(([^)]+)\)
 /sx;
 die "$migration 缺少 parse/protocol_drift 原因闭集分支\n" unless defined $sql_codes;
+# 再多一条 protocol_drift 分支就能放宽闭集而不改动上面匹配到的那条。
+my @drift_branches = $constraint =~ /'category'\s*=\s*'protocol_drift'/g;
+die "$migration 的 protocol_drift 分支必须唯一\n" unless @drift_branches == 1;
 my @sql_codes = $sql_codes =~ /'([^']+)'/g;
 equal_set('数据库诊断原因', \@codes, \@sql_codes);
 

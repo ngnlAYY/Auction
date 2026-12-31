@@ -19,6 +19,10 @@ SELFTEST_LABEL='正式发行身份回归失败'
 source ci/checks/selftest.sh
 
 selftest_fixture
+# 夹具仓库里的 commit/tag 不得受调用者的签名与钩子配置影响。
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false \
+	GIT_CONFIG_KEY_1=tag.gpgSign GIT_CONFIG_VALUE_1=false \
+	GIT_CONFIG_KEY_2=core.hooksPath GIT_CONFIG_VALUE_2=/dev/null
 version=$(bash -c 'source ci/release/build-identity.sh; workspace_version')
 [[ -n $version ]] || fail '无法读取工作区版本'
 
