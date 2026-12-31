@@ -156,7 +156,7 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 
 ## 制品部署与回退
 
-`deploy` 把一份解压后的 CI 发布包换成线上运行程序，只支持分体部署；合并部署的支持另行决定。命令必须由制品内的 `auction-cli` 执行。`--package-sha256` 对新格式包（带 `docs/WEB-STACK.v1`，0.1.9 起）一律必填，旧格式包含迁移时必填：这是由 `ci/release/verify-deployment-package.sh` 校验来源后、对该次 Release 外层 tar.gz 计算的 64 位小写 SHA-256，解压目录本身不能代替此摘要。新格式包还必须传 `--verification-receipt`（与 `web materialize` 同名同文件）：`verify-deployment-package.sh` 必须带 `--receipt` 运行，回执随包带到服务器；回执摘要须等于 `--package-sha256`，并核对包名、提交、tag、`provenance=verified`、`web_stack_id` 与 24 小时有效期（演练与正式执行各自都要在期内，超期重新验证）。缺回执、缺摘要或任一不符，在 `--backup-dir` 检查与任何锁、systemctl、数据库访问之前拒绝，`--dry-run` 同样执行，不停机、不安装、不写部署回执。旧格式包（`< 0.1.9`）回执可缺，给了则必须同时给摘要并全部对上。`rollback` 不接收发布包，不适用。`artifact.previous_version` 必须等于当前安装的三个角色 SHA-256 匹配到的最新成功 deploy/rollback 身份回执中的 `deploy.roles.package`；它表示停机测量时的旧角色制品包，不是 schema 版本或 CLI package。找不到匹配的旧角色身份时含迁移部署失败关闭。迁移集合与期望 schema 版本仍来自正在运行的二进制，因此运行程序 SHA-256 必须等于制品 `bin/auction-cli`，否则在任何停机前拒绝。
+`deploy` 把一份解压后的 CI 发布包换成线上运行程序，只支持分体部署；合并部署的支持另行决定。命令必须由制品内的 `auction-cli` 执行。`--package-sha256` 对新格式包（带 `docs/WEB-STACK.v1`，0.1.9 起）一律必填，旧格式包含迁移时必填：这是由 `ci/release/verify-deployment-package.sh` 校验来源后、对该次 Release 外层 tar.gz 计算的 64 位小写 SHA-256，解压目录本身不能代替此摘要。新格式包还必须传 `--verification-receipt`（与 `web materialize` 同名同文件）：`verify-deployment-package.sh` 必须带 `--receipt` 运行，回执随包带到服务器；回执须由待部署版本 tag 检出中的脚本生成（`auction-package-verification/2`，缺包内清单摘要的旧版本回执被拒），回执摘要须等于 `--package-sha256`，解压目录的 `SHA256SUMS` 摘要须等于回执的 `package_checksums_sha256`（目录不是从已验证压缩包解出时在此拒绝），并核对包名、提交、tag、`provenance=verified`、`web_stack_id` 与 24 小时有效期（演练与正式执行各自都要在期内，超期重新验证）。缺回执、缺摘要或任一不符，在 `--backup-dir` 检查与任何锁、systemctl、数据库访问之前拒绝，`--dry-run` 同样执行，不停机、不安装、不写部署回执。旧格式包（`< 0.1.9`）回执可缺，给了则必须同时给摘要并全部对上。`rollback` 不接收发布包，不适用。`artifact.previous_version` 必须等于当前安装的三个角色 SHA-256 匹配到的最新成功 deploy/rollback 身份回执中的 `deploy.roles.package`；它表示停机测量时的旧角色制品包，不是 schema 版本或 CLI package。找不到匹配的旧角色身份时含迁移部署失败关闭。迁移集合与期望 schema 版本仍来自正在运行的二进制，因此运行程序 SHA-256 必须等于制品 `bin/auction-cli`，否则在任何停机前拒绝。
 
 **停机窗口内的信号。** 从停机之前到成功或失败回执写出为止，`deploy`、`rollback` 与 `service restart` 屏蔽 SIGHUP、SIGINT、SIGTERM 的默认终止行为（经 `auction_process::TerminationShield`；`database rebuild --execute` 从开始 DROP 前到命令结束同样屏蔽），收到信号只打印“部署已进入停机窗口，将继续执行到写出回执”一类提示，流程照常走完或经现有失败路径写出失败回执；窗口之前的门禁与 `--dry-run` 保持默认行为。局限：SIGKILL 不可捕获，被 SIGKILL 杀死后须按[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)手工换回；终端 Ctrl-C 仍会送达同一前台进程组中的子进程（`pg_dump`、`systemctl`、旧 CLI），子进程失败会形成失败回执，这是可接受的结果；订阅信号失败时在停机前拒绝。终端断开（SIGHUP 的主要来源）后 stderr 不可写，进度提示与最终错误行会被静默丢弃（尽力而为输出，不 panic、不影响流程），结果以持久回执为准。建议在 tmux 或 `systemd-run` 下执行部署，避免终端断开。
 
@@ -396,7 +396,7 @@ auction-cli db rebuild --database auction \
 
 - 必须提供已通过校验的 `--backup-manifest`，或用 `--ephemeral` 明确声明目标是可丢弃的一次性库（此时确认短语为 `EPHEMERAL <库名>`）。`--mode empty-for-restore` 强制要求备份，并在 DROP 前复用 `backup restore` 的版本门禁，拒绝高于当前二进制支持版本的备份；通过后只建立空库等待恢复。`--mode fresh-schema`（默认）建库后立即执行全部迁移。
 - 维护连接取得与建库相同的 advisory lock，并要求：维护库为 `postgres`、PostgreSQL 主版本 18、可写主节点、目标允许连接且非模板、无自定义 ACL 或库级设置、UTF8 编码、维护角色为 superuser 或“目标 owner + CREATEDB”、目标零活动会话、无预备事务、无活动逻辑复制槽与订阅。
-- 执行时在 DROP 前复核恢复点与目标身份，以原 owner、编码、locale provider、tablespace 与连接上限 `DROP DATABASE … WITH (FORCE)` 后 `CREATE DATABASE … TEMPLATE template0`。
+- 执行时在 DROP 前复核恢复点与目标身份，以原 owner、编码、locale provider、tablespace 与连接上限 `DROP DATABASE … WITH (FORCE)` 后 `CREATE DATABASE … TEMPLATE template0`。预检会话的语句超时为 30 秒，进入禁用连接、`DROP`、`CREATE` 这一段前放宽到 10 分钟（锁等待仍为 5 秒），命令本身不另设截止时间。
 - 一旦进入 DROP，无论成败都写入 `--receipt`，记录 `database_dropped`/`database_recreated`（`null` 表示远端结果未知）。未知结果不能推断为未执行，禁止盲目重试 DROP；保持全部角色停止并人工核对。
 
 ## 备份与恢复

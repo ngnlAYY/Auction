@@ -54,6 +54,8 @@ pub(crate) struct Artifact {
     pub(crate) package: String,
     pub(crate) source_commit: String,
     pub(crate) source_fingerprint: String,
+    /// 本次逐文件核对所用的 `SHA256SUMS` 字节的摘要，供与来源验证回执比对。
+    pub(crate) checksums_sha256: String,
     pub(crate) binaries: Vec<ArtifactBinary>,
     pub(crate) public_payload_sha256: String,
     pub(crate) admin_payload_sha256: String,
@@ -223,6 +225,7 @@ fn inspect_at(root: &Path, first_web_stack_version: &str) -> anyhow::Result<Arti
         package: manifest.package,
         source_commit: manifest.source_commit,
         source_fingerprint: manifest.source_fingerprint,
+        checksums_sha256: sha256_bytes(&checksums_bytes),
         binaries,
         public_payload_sha256: public_payload,
         admin_payload_sha256: admin_payload,

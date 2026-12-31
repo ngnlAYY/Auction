@@ -277,7 +277,7 @@ jobs:
             printf 'bash ci/release/verify-deployment-package.sh %s --tag %s \\\n' "$archive" "$TAG"
             printf '  --receipt verification-receipt.v1\n'
             printf '```\n\n'
-            printf '部署只接受本发行中的 CI 制品；构建提交必须可从发布 tag 到达。`--receipt` 写出的来源验证回执要随包带到服务器，部署时用 `--verification-receipt` 传入，并用 `--package-sha256` 传入上面的 SHA-256。回执 24 小时内有效，缺失、过期或不符时 `auction-cli deploy` 在停机前拒绝。\n'
+            printf '部署只接受本发行中的 CI 制品；构建提交必须可从发布 tag 到达。`--receipt` 写出的来源验证回执要随包带到服务器，部署时用 `--verification-receipt` 传入，并用 `--package-sha256` 传入上面的 SHA-256。回执同时记下包内清单的摘要，部署用的解压目录须出自这份 tar.gz。回执 24 小时内有效，缺失、过期或不符时 `auction-cli deploy` 在停机前拒绝。\n'
           } >release-notes.md
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \

@@ -59,6 +59,7 @@ fn artifact(root: &Path) -> Artifact {
         package: "auction-rust-0.1.0-aaaaaaaaaaaa".to_owned(),
         source_commit: "a".repeat(40),
         source_fingerprint: "b".repeat(64),
+        checksums_sha256: "e".repeat(64),
         binaries,
         public_payload_sha256: "c".repeat(64),
         admin_payload_sha256: "d".repeat(64),

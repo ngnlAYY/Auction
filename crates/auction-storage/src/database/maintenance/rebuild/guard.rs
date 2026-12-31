@@ -105,6 +105,12 @@ impl PostgresDatabaseRebuildGuard {
         // 保持数据完整但拒绝新连接，须由维护人员显式恢复后再重试重建。
         let allow_sql = format!("ALTER DATABASE {database_identifier} WITH ALLOW_CONNECTIONS true");
         let target_database_name = self.preflight.target_database_name.clone();
+        // DROP/CREATE DATABASE 要等检查点落盘，慢盘上可能超过预检会话的语句超时；中途取消会
+        // 留下结果未知甚至无效的库，因此进入破坏性序列前放宽本会话的上限，锁等待上限不变。
+        sqlx::query("SET statement_timeout = '10min'")
+            .execute(&mut *connection)
+            .await
+            .map_err(|source| query_error("destructive_statement_timeout", source))?;
         // DROP/CREATE 在独立任务内执行：调用方取消 recreate_empty 不会在 DROP 完成后、
         // CREATE 完成前停下并释放连接；任务继续完成破坏性序列后才交付结果。
         let Some(mut connection) = self.connection.take() else {

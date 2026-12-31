@@ -32,7 +32,7 @@ pub(crate) struct VerifyArgs {
     /// 已校验的外层 Release tarball SHA-256；必须等于验证回执里的 archive_sha256（`deploy` 共用同一回执）。
     #[arg(long, value_name = "SHA256")]
     pub(crate) package_sha256: String,
-    /// `ci/release/verify-deployment-package.sh --receipt` 写出的验证回执（`auction-package-verification/1`）。
+    /// `ci/release/verify-deployment-package.sh --receipt` 写出的验证回执（`auction-package-verification/2`，旧 tag 脚本写出的版本 1 也接受）。
     #[arg(long, value_name = "FILE")]
     pub(crate) verification_receipt: PathBuf,
 }

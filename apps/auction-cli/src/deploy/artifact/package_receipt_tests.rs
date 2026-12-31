@@ -37,6 +37,7 @@ fn receipt(artifact: &Artifact, version: &str) -> PackageVerification {
             .as_ref()
             .map_or_else(|| "none".to_owned(), WebStackIdentity::id),
         verified_at: now() - Duration::hours(1),
+        package_checksums_sha256: Some(artifact.checksums_sha256.clone()),
     }
 }
 
@@ -65,10 +66,11 @@ fn receipt_bindings_are_enforced() {
     let fixture = Fixture::solid();
     let (artifact, _root) = artifact(&fixture);
     let good = receipt(&artifact, fixture.version);
-    let cases: [(&str, Mutation); 8] = [
+    let cases: [(&str, Mutation); 9] = [
         ("外层摘要不符", Box::new(|r| r.archive_sha256 = "2".repeat(64))),
         ("包名不符", Box::new(|r| r.package.push_str("-x"))),
         ("提交不符", Box::new(|r| r.source_commit = "c".repeat(40))),
+        ("解压目录清单不符", Box::new(|r| r.package_checksums_sha256 = Some("3".repeat(64)))),
         ("tag 不符", Box::new(|r| r.tag = "v9.9.9".to_owned())),
         ("来源证明被跳过", Box::new(|r| r.provenance = Provenance::Skipped)),
         ("页面栈标识不符", Box::new(|r| r.web_stack_id = "none".to_owned())),
@@ -85,13 +87,20 @@ fn receipt_bindings_are_enforced() {
 #[test]
 fn receipt_text_is_strictly_parsed() {
     let text = format!(
-        "schema=auction-package-verification/1\narchive_sha256={OUTER}\npackage=auction-rust-0.2.0-aaaaaaaaaaaa\nsource_commit={}\ntag=v0.2.0\nprovenance=verified\nweb_stack_id=public-solid_admin-solid\nverified_at={NOW}\n",
+        "schema=auction-package-verification/2\narchive_sha256={OUTER}\npackage=auction-rust-0.2.0-aaaaaaaaaaaa\nsource_commit={}\ntag=v0.2.0\nprovenance=verified\nweb_stack_id=public-solid_admin-solid\nverified_at={NOW}\npackage_checksums_sha256={OUTER}\n",
         "a".repeat(40)
     );
     let parsed = parse(text.as_bytes()).expect("脚本写出的回执必须能解析");
     assert_eq!(parsed.provenance, Provenance::Verified);
     assert_eq!(parsed.verified_at, now());
+    assert_eq!(parsed.package_checksums_sha256.as_deref(), Some(OUTER));
+    // 旧 tag 脚本写出的版本 1 仍能读取，只是没有包内清单摘要。
+    let tail = format!("package_checksums_sha256={OUTER}\n");
+    let old = text.replace("verification/2", "verification/1").replace(&tail, "");
+    assert!(parse(old.as_bytes()).expect("版本 1 回执").package_checksums_sha256.is_none());
     for bad in [
+        text.replace(&tail, ""),
+        text.replace("verification/2", "verification/1"),
         text.replace("provenance=verified", "provenance=maybe"),
         text.replace("tag=v0.2.0\nprovenance=verified\n", "provenance=verified\ntag=v0.2.0\n"),
         text.replace(
@@ -109,13 +118,15 @@ fn receipt_text_is_strictly_parsed() {
 /// 把回执按 `verify-deployment-package.sh --receipt` 的格式写到制品根目录旁的测试文件。
 fn write_receipt(dir: &Path, receipt: &PackageVerification) -> std::path::PathBuf {
     let text = format!(
-        "schema=auction-package-verification/1\narchive_sha256={}\npackage={}\nsource_commit={}\n\
-         tag={}\nprovenance=verified\nweb_stack_id={}\nverified_at=2026-11-24T11:00:00Z\n",
+        "schema=auction-package-verification/2\narchive_sha256={}\npackage={}\nsource_commit={}\n\
+         tag={}\nprovenance=verified\nweb_stack_id={}\nverified_at=2026-11-24T11:00:00Z\n\
+         package_checksums_sha256={}\n",
         receipt.archive_sha256,
         receipt.package,
         receipt.source_commit,
         receipt.tag,
-        receipt.web_stack_id
+        receipt.web_stack_id,
+        receipt.package_checksums_sha256.as_deref().expect("版本 2 回执带清单摘要")
     );
     let path = dir.join("verification-receipt.test");
     std::fs::write(&path, text).expect("写入回执");
@@ -142,6 +153,13 @@ fn deploy_gate_requires_receipt_and_digest_for_new_format_package() {
     assert!(require_source_binding(&artifact, Some(&path), Some(&other), now()).is_err());
     let later = now() + Duration::hours(25);
     assert!(require_source_binding(&artifact, Some(&path), Some(OUTER), later).is_err(), "过期");
+    // 版本 1 回执绑定不了解压目录，部署新格式包不接受。
+    let text = std::fs::read_to_string(&path).expect("读回回执文本");
+    let old = text
+        .replace("verification/2", "verification/1")
+        .replace(&format!("package_checksums_sha256={}\n", artifact.checksums_sha256), "");
+    std::fs::write(&path, old).expect("改写为版本 1");
+    assert!(require_source_binding(&artifact, Some(&path), Some(OUTER), now()).is_err(), "版本 1");
 }
 
 #[test]

@@ -164,7 +164,7 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
   --verification-receipt "$VERIFICATION_RECEIPT" --dry-run
 ```
 
-新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本须带 `--receipt` 运行，回执随包带到服务器，缺失或不符在停机前拒绝（规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）；请保存该回执文件，以便与成功回执的 `deploy.source_verification` 比对。
+新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本须带 `--receipt` 运行，回执随包带到服务器，缺失或不符在停机前拒绝；回执记有包内 `SHA256SUMS` 的摘要，解压目录须出自同一个已验证的压缩包，脚本须取自待部署版本的 tag 检出（回执格式须与包内 `auction-cli` 一致；规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）；请保存该回执文件，以便与成功回执的 `deploy.source_verification` 比对。
 
 **失败与未知结果**（各失败步骤的系统状态与处置见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)，回执与回滚记录的对应关系见[apps/auction-cli/README.md#部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)）：
 
