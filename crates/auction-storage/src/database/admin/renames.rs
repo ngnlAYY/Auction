@@ -90,19 +90,8 @@ async fn list_postgres(
         .collect::<Result<Vec<_>, _>>()?;
 
     transaction.commit().await.sql_context("提交 Admin 改名历史读取事务失败")?;
-    // SQL `lower()` 走数据库排序规则，读模型的 `AdminRenamePage::validate` 用 Rust Unicode
-    // `to_lowercase`；两者对少数非 ASCII 字符（如土耳其 İ、词尾 Σ）折叠不同。以读模型口径
-    // 再筛一次，避免 SQL 命中、validate 拒绝导致整页 500。`total` 仍按数据库口径统计。
-    let needle = name.map(str::to_lowercase);
-    let entries = entries
-        .into_iter()
-        .filter(|entry| {
-            needle.as_deref().is_none_or(|needle| {
-                entry.previous_username.to_lowercase().contains(needle)
-                    || entry.next_username.to_lowercase().contains(needle)
-            })
-        })
-        .collect::<Vec<_>>();
+    // 名称筛选只由上面的 SQL 决定：计数、分页与返回行同一口径，不在应用侧按另一套大小写
+    // 折叠规则二次筛选（会让已计入 total 的记录在任何一页都取不到）。
     let page = AdminRenamePage { entries, total, limit: request.limit, offset: request.offset };
     if page.validate(&request) {
         Ok(page)

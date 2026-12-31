@@ -28,13 +28,16 @@ pub(super) async fn quarantine_mail_dispositions(
         SET status = 'manual_reconcile', lease_token = NULL, lease_expires_at = NULL,
             completed_at = GREATEST($1, delivery.created_at, delivery.claimed_at),
             external_reference = NULL, failure_code = 'mail_disposition_conflict',
-            result_metadata = '{"outcome_unknown":true,"preflight_blocked":true,"reason_code":"mail_disposition_conflict"}'::jsonb,
+            result_metadata = '{"outcome_unknown":true,"preflight_blocked":true,"reason_code":"mail_disposition_conflict"}'::jsonb
+                || CASE WHEN delivery.result_metadata ? 'sweep_retries'
+                    THEN jsonb_build_object('sweep_retries', delivery.result_metadata->'sweep_retries')
+                    ELSE '{}'::jsonb END,
             fencing_version = delivery.fencing_version + 1,
             updated_at = GREATEST(CURRENT_TIMESTAMP, $1, delivery.created_at, delivery.claimed_at)
         FROM conflicted
         WHERE delivery.id = conflicted.id
         RETURNING delivery.id, delivery.command_id, delivery.fencing_version,
-                  delivery.attempt_count"#
+                  delivery.attempt_count, delivery.completed_at"#
     ))
     .bind(now)
     .fetch_all(&mut **transaction)
@@ -45,11 +48,13 @@ pub(super) async fn quarantine_mail_dispositions(
         let command_id: Uuid = row.try_get("command_id").map_err(map_storage_error)?;
         let fencing_version: i64 = row.try_get("fencing_version").map_err(map_storage_error)?;
         let attempt_count: i32 = row.try_get("attempt_count").map_err(map_storage_error)?;
+        // 审计时刻取落库的完成时间：进程时钟落后时不能早于投递自身的创建与领取。
+        let completed_at: Timestamp = row.try_get("completed_at").map_err(map_storage_error)?;
         let request_id = command_id.to_string();
         append_delivery_audit(
             transaction,
             DeliveryAudit {
-                occurred_at: now,
+                occurred_at: completed_at,
                 actor_type: "worker",
                 actor_id: "delivery-worker",
                 action: crate::database::delivery::audit::QUARANTINE_MAIL_DISPOSITION,

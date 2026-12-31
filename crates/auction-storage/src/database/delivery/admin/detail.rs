@@ -4,8 +4,6 @@
 //! 避免 Worker 推进状态时把不同时刻的证据拼成一条详情。所有字段都是安全投影：
 //! 不返回 payload、request digest、lease token、Cookie 或登录 key 正文。
 
-use std::collections::HashSet;
-
 use auction_application::delivery::{
     DeliveryAdminAttempt, DeliveryAdminCustody, DeliveryAdminDetail, DeliveryAdminDisposition,
     DeliveryAdminError, DeliveryAdminGuardBlocker, DeliveryAdminGuardSnapshot,
@@ -89,13 +87,7 @@ async fn read_detail(
     let observations = observations(&result_metadata)?;
     let custody = custody(&observations, &confirmation_rows);
     dispositions.extend(confirmation_rows.iter().map(confirmation_disposition));
-    let mut seen: HashSet<Uuid> = dispositions.iter().map(|item| item.command_id).collect();
-    dispositions.extend(
-        unified_dispositions(transaction, delivery_id)
-            .await?
-            .into_iter()
-            .filter(|item| seen.insert(item.command_id)),
-    );
+    merge_unified(&mut dispositions, unified_dispositions(transaction, delivery_id).await?);
     let evidence = evidence(observations, &confirmation_rows);
     let (obligation, recovery) = origin_chain(transaction, delivery_id).await?;
     dispositions.sort_by(|left, right| {
@@ -111,6 +103,23 @@ async fn read_detail(
         recovery,
     };
     Ok((detail, payload, result_metadata, command_snapshot_readable))
+}
+
+/// 并入统一处置表：同一命令身份只展示一条。命令账本投影没有操作者与原因，从处置事实补齐，
+/// 不随去重丢失（不变量 8）。
+fn merge_unified(
+    dispositions: &mut Vec<DeliveryAdminDisposition>,
+    unified: Vec<DeliveryAdminDisposition>,
+) {
+    for item in unified {
+        match dispositions.iter_mut().find(|known| known.command_id == item.command_id) {
+            Some(known) => {
+                known.actor = known.actor.take().or(item.actor);
+                known.reason = known.reason.take().or(item.reason);
+            }
+            None => dispositions.push(item),
+        }
+    }
 }
 
 /// 统一处置表的安全投影。部分种类没有命令账本身份（自动 Sent 证明、预检退役），
@@ -572,10 +581,36 @@ async fn origin_chain(
 mod tests {
     use std::assert_matches;
 
-    use auction_application::delivery::DeliveryAdminError;
+    use auction_application::delivery::{DeliveryAdminDisposition, DeliveryAdminError};
+    use auction_time::Timestamp;
     use serde_json::json;
+    use uuid::Uuid;
 
-    use super::observations;
+    use super::{merge_unified, observations};
+
+    #[test]
+    fn unified_disposition_backfills_actor_and_reason_of_the_same_command() {
+        let entry =
+            |command: u128, actor: Option<&str>, reason: Option<&str>| DeliveryAdminDisposition {
+                command_id: Uuid::from_u128(command),
+                kind: "admin_failed".to_owned(),
+                occurred_at: Timestamp::UNIX_EPOCH,
+                status: None,
+                fencing_version: None,
+                failure_code: None,
+                external_reference: None,
+                actor: actor.map(str::to_owned),
+                reason: reason.map(str::to_owned),
+            };
+        let mut dispositions = vec![entry(1, None, None)];
+        merge_unified(
+            &mut dispositions,
+            vec![entry(1, Some("admin"), Some("fake reason")), entry(2, Some("system"), None)],
+        );
+        assert_eq!(dispositions.len(), 2);
+        assert_eq!(dispositions[0].actor.as_deref(), Some("admin"));
+        assert_eq!(dispositions[0].reason.as_deref(), Some("fake reason"));
+    }
 
     #[test]
     fn legacy_observation_projects_missing_ids_as_none() {

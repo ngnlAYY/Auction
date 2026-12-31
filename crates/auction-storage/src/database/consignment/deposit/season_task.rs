@@ -139,14 +139,18 @@ impl SeasonTaskStore for DepositRepository {
             if season.world != World::Isekai {
                 return Ok(Vec::new());
             }
+            // 与通知目标同一季末界：过季后才补建投递会把“季末前撤回”发给已无从撤回的卖家。
             let rows = sqlx::query(
-                "SELECT notice.id, notice.position_id, notice.seller_user_id, users.username
+                "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+                 SELECT notice.id, notice.position_id, notice.seller_user_id, users.username
                  FROM public.consignment_season_notices AS notice
                  JOIN public.consignment_season_windows AS season_window
                    ON season_window.id = notice.season_window_id
                  JOIN public.users AS users ON users.id = notice.seller_user_id
+                 CROSS JOIN sql_clock
                  WHERE season_window.world_id = 'isekai'
                    AND season_window.season_id = $1
+                   AND sql_clock.at < season_window.end_utc
                    AND notice.kind = 'preclose_withdrawal'
                    AND NOT EXISTS (
                        SELECT 1 FROM public.mail_disposition_work AS work

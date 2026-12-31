@@ -102,7 +102,8 @@ fn create_proxy_record(
         actor_type: "admin",
         actor_id: context.actor_id.as_uuid().to_string(),
         action: "lot.proxy_authorization_created",
-        entity_type: "auction",
+        // 动作作用于 lot，entity_id 也是 lot；写 auction 会让按 lot 查询审计时漏掉该行。
+        entity_type: "lot",
         entity_id: plan.final_lot.lot_id.as_uuid().to_string(),
         source: "admin",
         metadata: json!({
@@ -143,7 +144,8 @@ fn lower_proxy_record(
         actor_type: "admin",
         actor_id: context.actor_id.as_uuid().to_string(),
         action: "lot.proxy_authorization_lowered",
-        entity_type: "auction",
+        // 动作作用于 lot，entity_id 也是 lot；写 auction 会让按 lot 查询审计时漏掉该行。
+        entity_type: "lot",
         entity_id: plan.final_lot.lot_id.as_uuid().to_string(),
         source: "admin",
         metadata: json!({

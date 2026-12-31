@@ -10,7 +10,8 @@ use auction_application::admin::AdminMailReader;
 use auction_application::forum::ForumReplyStore;
 use auction_application::operations::{
     OperationsAlertClaimRequest, OperationsAlertCollectionOverdueRead, OperationsAlertConsole,
-    OperationsAlertDispatchErrorCode, OperationsAlertKind, OperationsAlertSource,
+    OperationsAlertDispatchErrorCode, OperationsAlertKind, OperationsAlertObserveCommand,
+    OperationsAlertRuntimeStatus, OperationsAlertSource, OperationsAlertSourceObservation,
     OperationsAlertSourceReader, OperationsAlertStore, OperationsAlertTarget, evaluate_snapshot,
 };
 use auction_storage::postgres_expected_migration_version;
@@ -1659,6 +1660,39 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
     assert_eq!(counter.created.lock().expect("计数锁").len(), 1);
 }
 
+/// 上一封摘要放不下的已恢复项在下一个摘要窗口打开时已恢复超过 24 小时，仍须进入该摘要。
+#[tokio::test]
+async fn postgres_operations_alert_digest_keeps_items_resolved_over_one_interval_ago() {
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
+    let pool = admin.postgres_pool();
+    sqlx::query(
+        "INSERT INTO public.operations_alert_signals
+            (fingerprint, kind, scope, source, active, first_seen_at, last_seen_at, resolved_at,
+             count_value, age_seconds, state_version)
+         VALUES (decode(repeat('2c', 32), 'hex'), 'queue_latency', 'delivery', 'delivery', false,
+                 now() - interval '30 hours', now() - interval '25 hours',
+                 now() - interval '25 hours', 1, 5, 2)",
+    )
+    .run(pool, "写入一个间隔之前恢复的摘要 signal")
+    .await;
+    let now = Timestamp::now();
+    let claim = service
+        .claim_due_batch(OperationsAlertClaimRequest {
+            target: OperationsAlertTarget {
+                world_id: "main".to_owned(),
+                recipient: "operator".to_owned(),
+            },
+            now,
+            lease_until: now + auction_time::Duration::seconds(120),
+            max_items: 20,
+            max_body_bytes: 4_096,
+        })
+        .await
+        .expect("领取摘要")
+        .expect("超过一个摘要间隔的已恢复项仍应生成摘要");
+    assert!(claim.summary.contains("已恢复：queue_latency"), "{}", claim.summary);
+}
+
 /// 摘要批次待重试期间收件人变更：旧批次确定未发出而终结，其中的已恢复项必须归还，
 /// 由紧接着生成的新摘要重新包含。以运行账号执行。
 #[tokio::test]
@@ -2180,4 +2214,131 @@ async fn postgres_alert_console_lists_each_status_with_active_and_resolved_signa
         (0, 1, 0)
     );
     assert!(delivery_history.entries.is_empty());
+}
+
+/// 较早观察时刻的快照后提交时，不能把较新观察见过的信号当作已恢复。
+#[tokio::test]
+async fn postgres_operations_alert_stale_observation_keeps_newer_signal_active() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let now = Timestamp::now();
+    store
+        .publish_runtime_status(OperationsAlertRuntimeStatus { enabled: true, updated_at: now })
+        .await
+        .expect("启用告警扫描");
+    insert_signal(&store, "stale-observe", "queue_latency", "delivery", "delivery")
+        .await
+        .expect("写入活动 signal");
+    let observe = |at: Timestamp| OperationsAlertObserveCommand {
+        observations: OperationsAlertSource::WORKER
+            .into_iter()
+            .map(|source| {
+                OperationsAlertSourceObservation::available(source, Vec::new()).expect("构造空观察")
+            })
+            .collect(),
+        now: at,
+        batch_window: Duration::from_secs(120),
+    };
+    let active = "SELECT active FROM public.operations_alert_signals";
+
+    store.observe(observe(now - auction_time::Duration::hours(1))).await.expect("较早观察");
+    let still_active: bool =
+        sqlx::query_scalar(active).one(store.postgres_pool(), "读取 signal").await;
+    assert!(still_active);
+
+    store.observe(observe(now + auction_time::Duration::minutes(1))).await.expect("较新观察");
+    let resolved: bool = sqlx::query_scalar(active).one(store.postgres_pool(), "读取 signal").await;
+    assert!(!resolved);
+}
+
+/// 观察时刻之后才落库的失败行，最老年龄按 0 计，整轮评估仍然成立。
+#[tokio::test]
+async fn postgres_operations_alert_failure_newer_than_observation_has_zero_age() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let now = Timestamp::now();
+    let auction_id = Uuid::new_v4();
+    let policy = historic_policy(
+        now,
+        100,
+        100_000,
+        100,
+        serde_json::json!({"version": 1, "mode": "hold_curve_v1", "anchors": []}),
+        serde_json::json!({"version": 1, "mode": "remind_v1"}),
+    );
+    let window = (now - auction_time::Duration::hours(1), now + auction_time::Duration::hours(1));
+    AuctionRow::new(auction_id, "main", 1, "future failure", "live", window, &policy)
+        .opened()
+        .insert(pool, "写入场次")
+        .await;
+    sqlx::query(
+        "INSERT INTO public.auction_forum_sync (auction_id, status, last_error_code, updated_at)
+         VALUES ($1, 'failed', 'write_rejected', $2)",
+    )
+    .bind(auction_id)
+    .bind(now + auction_time::Duration::seconds(30))
+    .run(pool, "写入观察时刻之后的失败行")
+    .await;
+
+    let snapshot = store
+        .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
+        .await
+        .expect("读取告警快照");
+    let forum = snapshot.forum.expect("论坛水位");
+    assert_eq!(forum.sync_failed_count, 1);
+    assert_eq!(forum.oldest_sync_failed_age_seconds, 0);
+    evaluate_snapshot(&snapshot, &alert_policy()).expect("快照必须可评估");
+}
+
+/// 批次终结只归还它自己那次恢复的标记，之后再次恢复并进入新摘要的标记保持不变。
+#[tokio::test]
+async fn postgres_operations_alert_terminal_batch_keeps_later_resolution_mark() {
+    let (_database, admin, service) = support::TestDatabase::owner_runtime().await;
+    let pool = admin.postgres_pool();
+    sqlx::query(
+        "INSERT INTO public.operations_alert_signals
+            (fingerprint, kind, scope, source, active, first_seen_at, last_seen_at, resolved_at,
+             count_value, age_seconds, state_version)
+         VALUES (decode(repeat('2c', 32), 'hex'), 'queue_latency', 'delivery', 'delivery', false,
+                 now() - interval '1 hour', now() - interval '1 minute',
+                 now() - interval '1 minute', 1, 5, 2)",
+    )
+    .run(pool, "写入已恢复的摘要 signal")
+    .await;
+    let now = Timestamp::now();
+    let claim = service
+        .claim_due_batch(OperationsAlertClaimRequest {
+            target: OperationsAlertTarget {
+                world_id: "main".to_owned(),
+                recipient: "operator".to_owned(),
+            },
+            now,
+            lease_until: now + auction_time::Duration::seconds(120),
+            max_items: 20,
+            max_body_bytes: 4_096,
+        })
+        .await
+        .expect("领取摘要")
+        .expect("已恢复项应生成摘要");
+    sqlx::query(
+        "UPDATE public.operations_alert_signals
+         SET resolved_at = $1, last_seen_at = $1, resolution_notified_at = $1",
+    )
+    .bind(now + auction_time::Duration::seconds(1))
+    .run(pool, "模拟之后再次恢复并进入新摘要")
+    .await;
+
+    service
+        .mark_claim_failed(
+            claim,
+            OperationsAlertDispatchErrorCode::DependencyMismatch,
+            Duration::from_secs(1),
+        )
+        .await
+        .expect("终结旧批次");
+    let marked: bool = sqlx::query_scalar(
+        "SELECT resolution_notified_at IS NOT NULL FROM public.operations_alert_signals",
+    )
+    .one(pool, "读取恢复标记")
+    .await;
+    assert!(marked);
 }

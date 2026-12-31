@@ -72,8 +72,6 @@ pub(crate) struct AuctionBidQueueLease {
     auction_id: Option<Uuid>,
     /// 进程内排队凭证；释放顺序必须在解锁会话锁之后。
     gate: Option<OwnedMutexGuard<()>>,
-    /// 是否已经走完正常释放路径；未释放的 `Drop` 记为取消。
-    released: bool,
     /// 解锁语句正在等待；期间被取消的连接可能带着半个查询，只能关闭会话，不能复用。
     unlocking: bool,
     recorder: DatabaseRecorder,
@@ -87,7 +85,6 @@ impl AuctionBidQueueLease {
             queue: None,
             auction_id: None,
             gate: None,
-            released: false,
             unlocking: false,
             recorder: DatabaseRecorder::default(),
         }
@@ -106,22 +103,22 @@ impl AuctionBidQueueLease {
             queue: Some(queue),
             auction_id: Some(auction_id),
             gate: Some(gate),
-            released: false,
             unlocking: false,
             recorder,
         }
     }
 
     /// 正常结束路径：确认解锁后归还连接，再释放进程内凭证。
-    /// 只有解锁真正返回后才置 `released`；等待期间被取消时由 `Drop` 关闭会话并记取消。
+    /// 只有解锁真正返回后才清空 `session`；等待期间被取消时由 `Drop` 关闭会话并记取消。
+    /// 返回时进程内凭证已释放、空闲 gate 已回收，不依赖后续任务调度。
     pub(crate) async fn release(mut self) {
         if let Some(session) = self.session.as_mut() {
             self.unlocking = true;
             session.unlock().await;
             self.unlocking = false;
         }
-        self.released = true;
-        drop(self);
+        self.session = None;
+        self.reclaim();
     }
 
     /// 先释放进程内凭证，再回收空闲 gate。
@@ -140,9 +137,8 @@ impl Drop for AuctionBidQueueLease {
             self.reclaim();
             return;
         };
-        if !self.released {
-            self.recorder.bid_queue_outcome(BidQueueOutcome::Canceled);
-        }
+        // 正常释放已清空 `session`；走到这里说明调用方没有走完释放路径。
+        self.recorder.bid_queue_outcome(BidQueueOutcome::Canceled);
         // 解锁已被取消：连接上可能有执行到一半的查询，不能再次发语句，只能关闭会话。
         if self.unlocking {
             drop(session);

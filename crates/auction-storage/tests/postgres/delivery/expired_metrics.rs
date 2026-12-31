@@ -110,3 +110,60 @@ async fn postgres_expired_sending_metrics_count_once_across_a_serialization_retr
         &["failed", "failure", "latency"]
     );
 }
+
+/// 排在最前的过期行持续写入失败时，只保留它自身的 sending，其余过期行照常回收。
+#[tokio::test]
+async fn postgres_expired_sending_reclaim_skips_a_persistently_failing_row() {
+    let (database, owner) = support::TestDatabase::owner().await;
+    let pool = owner.postgres_pool();
+    let poisoned = Uuid::new_v4();
+    let healthy = Uuid::new_v4();
+    for (id, origin_id, hours) in
+        [(poisoned, "expired-poisoned", 2_i32), (healthy, "expired-healthy", 1)]
+    {
+        let payload =
+            frozen_notice("send", "main", &id.to_string(), "auction_seller_summary", "test");
+        insert_pending_delivery(pool, id, 0x34, "seller_summary", origin_id, "player", &payload)
+            .await;
+        sqlx::query(
+            "UPDATE public.deliveries
+             SET status = 'sending', fencing_version = 1, attempt_count = 1,
+                 lease_token = gen_random_uuid(),
+                 lease_expires_at = now() - make_interval(hours => $2),
+                 claimed_at = now() - interval '3 hours', sending_at = now() - interval '3 hours',
+                 created_at = now() - interval '4 hours'
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(hours)
+        .run(pool, "投递改为租约已过期的 sending")
+        .await;
+    }
+    sqlx::raw_sql(
+        "CREATE FUNCTION public.fixture_reject_update() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+             RAISE EXCEPTION 'fixture poisoned row';
+         END $$;
+         CREATE TRIGGER fixture_reject_update
+         BEFORE UPDATE ON public.deliveries
+         FOR EACH ROW WHEN (OLD.origin_id = 'expired-poisoned')
+         EXECUTE FUNCTION public.fixture_reject_update();",
+    )
+    .execute(pool)
+    .await
+    .expect("安装单行写入失败");
+
+    let store = database.store().await.expect("以运行账号连接");
+    store
+        .begin_claim_cycle(Timestamp::now(), Duration::from_secs(60))
+        .await
+        .expect("单行失败不阻断领取周期");
+
+    for (id, expected) in [(poisoned, "sending"), (healthy, "manual_reconcile")] {
+        let status: String =
+            scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", id, "读取投递状态")
+                .await;
+        assert_eq!(status, expected);
+    }
+}

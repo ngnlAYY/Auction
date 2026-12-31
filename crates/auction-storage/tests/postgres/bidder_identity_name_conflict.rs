@@ -143,3 +143,34 @@ async fn postgres_forum_free_name_creates_user_and_unbound_namesake_is_reused() 
     let (_, forum_account_id, _) = user_snapshot(pool, unbound).await;
     assert_eq!(forum_account_id.as_deref(), Some("444"));
 }
+
+/// Admin 把既有用户的论坛账号改判给别的 showuser 后，原账号以新名回帖应建立新用户，
+/// 不与遗留行的占位 Key 哈希相撞。
+#[tokio::test]
+async fn postgres_forum_account_reassigned_by_admin_can_be_registered_again() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    let first = store
+        .resolve_bidder(World::Main, "222".to_owned(), "FirstName".to_owned())
+        .await
+        .expect("建立论坛用户");
+    // 账号与身份的一致性由延迟约束在提交时核对，两处改判须在同一事务内完成。
+    sqlx::query(
+        "WITH moved AS (
+             UPDATE public.forum_bidder_identities SET external_account_id = '333'
+             WHERE user_id = $1
+         )
+         UPDATE public.users SET forum_account_id = '333' WHERE id = $1",
+    )
+    .bind(first.user_id.as_uuid())
+    .run(pool, "改判论坛账号与身份")
+    .await;
+
+    let second = store
+        .resolve_bidder(World::Main, "222".to_owned(), "SecondName".to_owned())
+        .await
+        .expect("原账号应能建立新用户");
+
+    assert_ne!(second.user_id, first.user_id);
+}

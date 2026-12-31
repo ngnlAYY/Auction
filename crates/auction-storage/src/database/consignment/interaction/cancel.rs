@@ -8,12 +8,14 @@ use uuid::Uuid;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 将挂单下全部未决砍价原子标记为 `cancelled`，不写入 `decision_command_id`。
+/// 已过期的行先落为 `expired`：写入的终态须与 `effective_offer_state` 的读投影一致。
 pub(in crate::database::consignment) async fn cancel_pending_offers_in_tx(
     connection: &mut PgConnection,
     listing_id: Uuid,
     reason: OfferCancelReason,
     now: Timestamp,
 ) -> Result<(), WriteError> {
+    expire_listing_offers_in_tx(connection, listing_id, now).await?;
     sqlx::query(
         "UPDATE public.consignment_offers
          SET state = 'cancelled',
@@ -37,6 +39,7 @@ pub(in crate::database::consignment) async fn cancel_pending_offers_above_price_
     new_price: ListingPrice,
     now: Timestamp,
 ) -> Result<(), WriteError> {
+    expire_listing_offers_in_tx(connection, listing_id, now).await?;
     sqlx::query(
         "UPDATE public.consignment_offers
          SET state = 'cancelled',

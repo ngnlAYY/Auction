@@ -75,7 +75,7 @@ pub(crate) async fn resume_after_take_proof(
              WHERE other.recovery_id=$1 AND other.id<>$2 AND ",
         action_blocks_recovery!("other", "parent"),
         "
-             ORDER BY other.id LIMIT 1
+             ORDER BY (other.execution_state = 'manual_reconcile') DESC, other.id LIMIT 1
          )
          UPDATE public.settlement_recoveries
          SET blocking_code=(SELECT code FROM other_blocker),

@@ -97,14 +97,15 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     if recovery_handoff {
         return Err(repository_error("结算退件已交给恢复流程").into());
     }
+    // 已消费事实先于分区判定回放：此后才建立的恢复记录不能让同一邮件的重复调用改口。
+    let case_consumed: bool = row.try_get("case_consumed")?;
+    if case_consumed {
+        return existing_consumption(transaction, return_mail_id).await;
+    }
     // 与恢复消费者共用同一分区谓词：系统 RTS 且绑定恢复付款/交割义务的退件只能由恢复消费。
     let recovery_owned: bool = row.try_get("recovery_owned")?;
     if recovery_owned {
         return Err(repository_error("结算退件属于恢复流程").into());
-    }
-    let case_consumed: bool = row.try_get("case_consumed")?;
-    if case_consumed {
-        return existing_consumption(transaction, return_mail_id).await;
     }
     let mail_kind: String = row.try_get("mail_kind")?;
     let status: String = row.try_get("status")?;

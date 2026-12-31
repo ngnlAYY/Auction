@@ -177,10 +177,15 @@ pub(super) async fn quarantine_one(
     .await
     .sql_context("写入投递外部隔离事实失败")?;
     if inserted.is_none() {
-        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
-            candidate.delivery_id,
-            "already_quarantined",
-        ));
+        return resolve_insert_conflict(
+            transaction,
+            scan_id,
+            actor_id,
+            candidate,
+            now,
+            consignment_contracts,
+        )
+        .await;
     }
 
     let updated = sqlx::query(manual_reconcile_update!(
@@ -242,6 +247,43 @@ pub(super) async fn quarantine_one(
     .await
     .sql_context("写入恢复隔离审计失败")?;
     Ok(ExternalRecoveryQuarantineOutcome::quarantined(candidate.delivery_id, next_fencing))
+}
+
+/// 隔离事实插入冲突的处置。
+///
+/// 不变量 4、6：同一 MID 只能证明一条投递。该 MID 已证明别的投递时（较早一次扫描写下的事实），
+/// 本投递不能原样跳过而留在可派发状态，按未决阻塞转人工对账。
+async fn resolve_insert_conflict(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    scan_id: Uuid,
+    actor_id: &str,
+    candidate: &ExternalRecoveryQuarantineMatch,
+    now: Timestamp,
+    consignment_contracts: &mut BTreeSet<Uuid>,
+) -> Result<ExternalRecoveryQuarantineOutcome, ApplicationError> {
+    let proves_another: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM public.delivery_external_quarantines
+                        WHERE world_id = $1 AND external_mail_id = $2 AND delivery_id <> $3)",
+    )
+    .bind(&candidate.world_id)
+    .bind(&candidate.external_mail_id)
+    .bind(candidate.delivery_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .sql_context("核对投递外部隔离事实归属失败")?;
+    if !proves_another {
+        return Ok(ExternalRecoveryQuarantineOutcome::skipped(
+            candidate.delivery_id,
+            "already_quarantined",
+        ));
+    }
+    let block = ExternalRecoveryUnresolvedBlock {
+        delivery_id: candidate.delivery_id,
+        fencing_version: candidate.fencing_version,
+        reason: EXTERNAL_RECOVERY_AMBIGUOUS_REASON.to_owned(),
+        candidate_mail_ids: vec![candidate.external_mail_id.clone()],
+    };
+    block_unresolved_one(transaction, scan_id, actor_id, &block, now, consignment_contracts).await
 }
 
 /// 没有唯一外部证据的未决投递：只做本地阻塞，不写 `delivery_external_quarantines`。

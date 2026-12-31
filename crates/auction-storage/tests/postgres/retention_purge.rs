@@ -880,4 +880,11 @@ async fn postgres_retention_purge_keeps_first_failure_when_remaining_count_fails
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0].0, "failure");
     assert_eq!(audits[0].1["failure_code"], "delete_batch_failed");
+    assert!(
+        audits[0].1["notes"].as_array().is_some_and(|notes| notes.iter().any(|note| note
+            .as_str()
+            .is_some_and(|note| note.contains("剩余候选计数失败的表：realtime_events")))),
+        "{:?}",
+        audits[0].1["notes"]
+    );
 }

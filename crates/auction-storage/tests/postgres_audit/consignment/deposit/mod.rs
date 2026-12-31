@@ -139,7 +139,7 @@ async fn postgres_deposit_audit_failure_rolls_back_multi_listing_command() {
         ("awaiting_deposit".into(), 2)
     );
     assert_eq!(test_deposit_event_count(&store, COMMAND).await.expect("事件数"), 0);
-    assert!(!test_deposit_command_exists(&store, COMMAND).await);
+    assert!(!test_deposit_command_exists(&store, COMMAND).await.expect("读取寄售账本事实"));
 
     accept_audits(owner.postgres_pool()).await;
     store
@@ -155,7 +155,7 @@ async fn postgres_deposit_audit_failure_rolls_back_multi_listing_command() {
         ("deposit_accepted".into(), 3)
     );
     assert_eq!(test_deposit_event_count(&store, COMMAND).await.expect("事件数"), 2);
-    assert!(test_deposit_command_exists(&store, COMMAND).await);
+    assert!(test_deposit_command_exists(&store, COMMAND).await.expect("读取寄售账本事实"));
 }
 
 async fn fact_counts(pool: &sqlx::PgPool, command: Uuid) -> (i64, i64, i64, i64, i64, i64, i64) {

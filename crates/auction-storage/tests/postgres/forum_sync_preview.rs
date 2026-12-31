@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::lock_waiters::lock_wait_observed;
 use crate::support::query_ext::{FetchExt, RunExt, scalar};
 use crate::support::rows::{CommandRow, EquipmentRow, LotRow};
 
@@ -819,4 +820,91 @@ async fn postgres_unopened_preview_final_and_prepublish_cancelled_are_never_clai
             .one(pool, "查询未发布已取消场次同步行")
             .await;
     assert_eq!(sync_row.try_get::<String, _>("status").expect("status"), "pending");
+}
+
+/// 从未领取过的 pending 行在场次结算后不得再建帖。
+#[tokio::test]
+async fn postgres_settled_auction_with_unclaimed_row_gets_no_late_first_topic() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    let started = Timestamp::now() - Duration::hours(1);
+    let auction_id = seed_auction_with_lot(
+        pool,
+        AuctionSeed {
+            suffix: "unclaimed-settled",
+            world: "main",
+            sequence: 151,
+            status: "live",
+            preview_opened_at: Some(started),
+            opened_at: Some(started),
+            lot_status: "live",
+        },
+    )
+    .await;
+    // 只领取另一世界：main 的行随本轮建立但保持 pending。
+    let now = Timestamp::now() + Duration::seconds(1);
+    let none = ForumSyncStore::claim_due(
+        &store,
+        "worker-unclaimed-test".to_owned(),
+        now,
+        now + Duration::minutes(5),
+        None,
+        vec![World::Isekai],
+        10,
+    )
+    .await
+    .expect("领取论坛同步任务");
+    assert!(none.is_empty());
+    let mut tx = pool.begin().await.expect("开启状态推进事务");
+    sqlx::query("UPDATE public.lots SET status = 'unsold' WHERE auction_id = $1")
+        .bind(auction_id)
+        .run(&mut *tx, "推进 lot 状态")
+        .await;
+    sqlx::query("UPDATE public.auctions SET status = 'settled' WHERE id = $1")
+        .bind(auction_id)
+        .run(&mut *tx, "推进场次状态")
+        .await;
+    tx.commit().await.expect("提交状态推进事务");
+
+    let later = Timestamp::now() + Duration::seconds(2);
+    assert!(claim_sync(&store, later, Some(later)).await.is_empty(), "结算后不得补帖");
+}
+
+/// 快照读取跨过租约截止时不得把快照交给过期的 claim。
+#[tokio::test]
+async fn postgres_forum_snapshot_rejects_lease_expired_during_read() {
+    let (database, store) = support::TestDatabase::runtime().await;
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    seed_user(pool, stable_id(SEED, "seller"), "PreviewSeller").await;
+    seed_main_preview(pool, "lease-during-read", 161).await;
+    let now = Timestamp::now() + Duration::seconds(1);
+    let claim = ForumSyncStore::claim_due(
+        &store,
+        "worker-lease-test".to_owned(),
+        now,
+        now + Duration::seconds(1),
+        None,
+        vec![World::Main],
+        10,
+    )
+    .await
+    .expect("领取论坛同步任务");
+    let claim = claim.into_iter().next().expect("存在 preview claim");
+
+    // 锁住 lots 让快照读取停在中途，直到租约过期。
+    let mut blocker = pool.begin().await.expect("开启阻塞事务");
+    sqlx::query("LOCK TABLE public.lots IN ACCESS EXCLUSIVE MODE")
+        .run(&mut *blocker, "锁定 lots")
+        .await;
+    let reader = store.clone();
+    let pending = tokio::spawn(async move { ForumSyncStore::load_snapshot(&reader, claim).await });
+    assert!(lock_wait_observed(pool).await, "快照读取应被阻塞");
+    tokio::time::sleep(std::time::Duration::from_millis(2_200)).await;
+    blocker.commit().await.expect("释放阻塞");
+
+    let error = pending.await.expect("读取任务结束").expect_err("过期租约不得拿到快照");
+    assert!(format!("{error:?}").contains("读取期间已失效"), "{error:?}");
 }

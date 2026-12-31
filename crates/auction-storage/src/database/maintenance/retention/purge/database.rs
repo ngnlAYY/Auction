@@ -143,23 +143,10 @@ pub(super) async fn delete_batch(
         Err(source) => {
             // 提交错误不证明回滚：若服务器已提交，同事务的批次审计已可见。以该持久事实
             // 对账，避免把已删除的批次在回执中记成 0，也避免把未提交批次算作已删除。
-            let committed = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1 FROM public.audit_records WHERE id = $1)",
-            )
-            .bind(batch_id)
-            .fetch_one(store.pool())
-            .await;
-            match committed {
-                Ok(true) => Ok((rows, bytes)),
-                Ok(false) => Err(RetentionPurgeError::Commit { stage: "commit_batch", source }),
-                Err(error) => {
-                    crate::database::log_discarded_sql_error(
-                        &error,
-                        "retention_purge_commit_check",
-                        "核对保留期清理批次是否已提交失败",
-                    );
-                    Err(RetentionPurgeError::Commit { stage: "commit_batch", source })
-                }
+            if commit_is_visible(store.pool(), batch_id).await {
+                Ok((rows, bytes))
+            } else {
+                Err(RetentionPurgeError::Commit { stage: "commit_batch", source })
             }
         }
     }
@@ -205,6 +192,8 @@ pub(super) async fn append_audit(
             "deleted_row_bytes": report.deleted_row_bytes,
             "filesystem": report.filesystem,
             "mutation_executed": report.mutation_executed,
+            // 失败后跳过的数据族与计数失败的表只记在备注里，审计须能独立区分它们。
+            "notes": report.notes,
         }),
     );
     let mut transaction = pool
@@ -239,11 +228,39 @@ pub(super) async fn append_audit(
     )
     .await
     .map_err(|source| RetentionPurgeError::Query { stage: "audit_insert", source })?;
-    transaction
-        .commit()
-        .await
-        .map_err(|source| RetentionPurgeError::Commit { stage: "audit_commit", source })?;
-    Ok(id)
+    match transaction.commit().await {
+        Ok(()) => Ok(id),
+        // 与删除批次同一口径：提交错误不证明回滚，以审计行是否可见对账，避免回执与已落库的
+        // 审计互相矛盾。
+        Err(source) => {
+            if commit_is_visible(pool, id).await {
+                Ok(id)
+            } else {
+                Err(RetentionPurgeError::Commit { stage: "audit_commit", source })
+            }
+        }
+    }
+}
+
+/// 提交返回错误后按审计行主键核对事务是否实际已提交；核对本身失败按未提交处理。
+async fn commit_is_visible(pool: &TrackedPool<sqlx::Postgres>, audit_id: Uuid) -> bool {
+    let committed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM public.audit_records WHERE id = $1)",
+    )
+    .bind(audit_id)
+    .fetch_one(pool)
+    .await;
+    match committed {
+        Ok(committed) => committed,
+        Err(error) => {
+            crate::database::log_discarded_sql_error(
+                &error,
+                "retention_purge_commit_check",
+                "核对保留期清理事务是否已提交失败",
+            );
+            false
+        }
+    }
 }
 
 /// 回执只保留失败码；数据库错误的阶段、SQLSTATE、约束与表名等安全投影进日志，驱动原文不进日志。

@@ -189,18 +189,27 @@ impl AuctionBidQueue {
                 pool.recorder().bid_queue_outcome(BidQueueOutcome::Failed);
                 return Err(CompetitionTransactionError::Failed("出价队列连接守卫失效".to_owned()));
             };
-            let row = match sqlx::query(
-                "WITH queue_key AS (SELECT hashtextextended($1::text, 0) AS value)
-                 SELECT value, pg_try_advisory_lock(value) AS locked FROM queue_key",
+            // 加锁语句同样受排队预算约束：连接黑洞时服务端超时到不了客户端，挂起会长期占住 gate
+            // 与锁连接配额。超时后是否持锁不明，返回时由守卫关闭会话。
+            let row = match tokio::time::timeout_at(
+                deadline,
+                sqlx::query(
+                    "WITH queue_key AS (SELECT hashtextextended($1::text, 0) AS value)
+                     SELECT value, pg_try_advisory_lock(value) AS locked FROM queue_key",
+                )
+                .bind(&key_text)
+                .fetch_one(&mut **connection),
             )
-            .bind(&key_text)
-            .fetch_one(&mut **connection)
             .await
             {
-                Ok(row) => row,
-                Err(error) => {
+                Ok(Ok(row)) => row,
+                Ok(Err(error)) => {
                     pool.recorder().bid_queue_outcome(BidQueueOutcome::Failed);
                     return Err(map_sql_error(error));
+                }
+                Err(tokio::time::error::Elapsed { .. }) => {
+                    pool.recorder().bid_queue_outcome(BidQueueOutcome::TimedOut);
+                    return Err(CompetitionTransactionError::QueueWaitTimeout);
                 }
             };
             let key: i64 = row.try_get("value").map_err(map_sql_error)?;

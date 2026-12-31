@@ -103,6 +103,10 @@ pub(super) async fn health_postgres(
     .fetch_optional(pool)
     .await
     .sql_context("读取 operations alert 最近错误失败")?;
+    let last_failure_at: Option<Timestamp> =
+        batch_row.field("last_failure_at", "读取 operations alert 最近失败时间失败")?;
+    // 两条语句各取快照：聚合之后才提交的首个失败批次，其错误码不能配空的失败时间。
+    let last_error_code = last_error_code.filter(|_| last_failure_at.is_some());
     let health = OperationsAlertHealth {
         enabled,
         active_signal_count: signal_row
@@ -125,8 +129,7 @@ pub(super) async fn health_postgres(
         last_observed_at,
         last_success_at: batch_row
             .field("last_success_at", "读取 operations alert 最近成功时间失败")?,
-        last_failure_at: batch_row
-            .field("last_failure_at", "读取 operations alert 最近失败时间失败")?,
+        last_failure_at,
         last_error_code: last_error_code.unwrap_or_default(),
     };
     health.validate().map_err(ApplicationError::from).map(|_| health)

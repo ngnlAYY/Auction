@@ -211,6 +211,7 @@ pub(super) async fn pending_counts_postgres(
 
 /// 与 `allowed_recovery_commands` 同一准入的计数：reclaiming、证据齐全、恰好一个候选结果、
 /// 需要黑名单的动作已满足（main 收回始终需要；isekai 取消在退回次数达到冻结上限或付款违约时需要）。
+/// 发送归属阻断需要逐次核对发送事实，这里不判定，计数是可确认对象的上界。
 /// 只改变展示计数，不构成确认授权。
 pub(super) async fn recovery_confirmation_count(
     pool: &TrackedPool<sqlx::Postgres>,
@@ -220,7 +221,7 @@ pub(super) async fn recovery_confirmation_count(
          FROM public.settlement_recoveries AS recovery
          WHERE recovery.stage = 'reclaiming'
            AND recovery.blocking_code IS NULL
-           AND recovery.custody_proof_kind IS NOT NULL
+           AND recovery.custody_proof_kind = 'delivery_recovery_take_succeeded'
            AND recovery.custody_proof_observed_at IS NOT NULL
            AND EXISTS (
                SELECT 1 FROM public.settlement_recovery_actions AS action

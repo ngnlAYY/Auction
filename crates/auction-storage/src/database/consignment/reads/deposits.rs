@@ -38,10 +38,21 @@ impl DepositRead for DepositRepository {
             let window =
                 current_season(&mut tx, now).await.map_err(WriteError::into_application)?;
             let funding = funding_ready(&mut tx).await.map_err(storage_error)?;
+            // 与登记命令的世界门同口径：停用或不可用的世界不公告为可登记。
+            let registrable: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM public.worlds
+                 WHERE id IN ('main', 'isekai') AND enabled AND availability = 'available'",
+            )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage_error)?;
             tx.commit().await.map_err(storage_error)?;
             let main_ready = main.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_ready = isekai.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_state = season_state(World::Isekai, window.as_ref(), now);
+            // 季态未知时不公告任何能力（状态契约同口径）：收件心跳有效不能单独放开 isekai。
+            let isekai_ready =
+                isekai_ready && isekai_state != auction_domain::consignment::SeasonState::Unknown;
             // 购买能力可计算；验证器签收清单全为 false 时恒为 false。
             let main_purchase = purchase_ready(
                 World::Main,
@@ -51,7 +62,13 @@ impl DepositRead for DepositRepository {
             );
             let isekai_purchase =
                 purchase_ready(World::Isekai, isekai_ready, isekai_state, funding);
-            let registration_ready = admitting && worker_ready;
+            let registration_worlds: Vec<World> = [World::Main, World::Isekai]
+                .into_iter()
+                .filter(|world| {
+                    admitting && worker_ready && registrable.iter().any(|id| id == world.as_str())
+                })
+                .collect();
+            let registration_ready = !registration_worlds.is_empty();
             let registration_modes = if registration_ready {
                 vec![
                     auction_domain::consignment::ListingMode::Direct,
@@ -60,8 +77,6 @@ impl DepositRead for DepositRepository {
             } else {
                 Vec::new()
             };
-            let registration_worlds =
-                if registration_ready { vec![World::Main, World::Isekai] } else { Vec::new() };
             let settings = self.settings();
             Ok(DepositStatus {
                 enabled: admitting,

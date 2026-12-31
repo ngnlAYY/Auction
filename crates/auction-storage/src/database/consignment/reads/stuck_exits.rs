@@ -34,6 +34,7 @@ const STUCK_EXIT_CHECKS: &[(&str, &str)] = &[
            ON sc.contract_id = c.contract_id AND sc.closure_kind = 'refund_closed'
          JOIN public.consignment_custody_positions p ON p.id = c.position_id
          LEFT JOIN public.consignment_order_resolutions r ON r.contract_id = c.contract_id
+           AND r.action IN ('refund_returned', 'refund_lost', 'refund_season')
          WHERE l.state = 'sale_pending'
          GROUP BY 1",
     ),

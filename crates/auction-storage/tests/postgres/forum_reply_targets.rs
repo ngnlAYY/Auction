@@ -111,7 +111,8 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
 #[tokio::test]
 async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     use auction_application::forum::{
-        FORUM_IDENTITY_REJECTION_CODE, FORUM_LOT_MISSING_REJECTION_CODE, ForumBidCommandRecord,
+        FORUM_ABANDONED_REJECTION_CODE, FORUM_IDENTITY_REJECTION_CODE,
+        FORUM_LOT_MISSING_REJECTION_CODE, FORUM_PRE_OPEN_REJECTION_CODE, ForumBidCommandRecord,
         NotifySubscription,
     };
     use auction_domain::{UserId, World};
@@ -174,9 +175,12 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     }
 
     let post_id = "9001".to_owned();
-    for (line_number, error_code) in
-        [(101, FORUM_IDENTITY_REJECTION_CODE), (102, FORUM_LOT_MISSING_REJECTION_CODE)]
-    {
+    for (line_number, error_code) in [
+        (101, FORUM_IDENTITY_REJECTION_CODE),
+        (102, FORUM_LOT_MISSING_REJECTION_CODE),
+        (103, FORUM_PRE_OPEN_REJECTION_CODE),
+        (104, FORUM_ABANDONED_REJECTION_CODE),
+    ] {
         let skipped = ForumBidCommandRecord {
             command_id: Uuid::new_v4(),
             auction_id: AuctionId::from_uuid(auction_id),

@@ -192,7 +192,11 @@ async fn register_postgres_once(
                 );
             }
         }
-        _ => MailUserResult { user_id: None, code: MailUserResultCode::IdentityConflict },
+        // 用户名唯一索引与主键保证两行只可能是“预读 UUID 的行已改名、目标名归了他人”，
+        // 与单行分支同属身份变化：不落终态结果，重读后重试。
+        _ => {
+            return Err(storage_error("Users MoogleMail 注册身份已变化，必须重新读取后重试").into());
+        }
     };
     persist_user_mail_result(
         &mut transaction,

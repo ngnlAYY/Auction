@@ -10,6 +10,7 @@ use auction_domain::{CommandId, LotId};
 use auction_time::Duration;
 use uuid::Uuid;
 
+use super::super::purchase::fixture::Fixture as Available;
 use super::fixture::{Fixture, HISTORY, Listing, SELLER};
 use crate::support::query_ext::{FetchExt, RunExt};
 
@@ -35,6 +36,17 @@ async fn postgres_worker_maintenance_port_finds_a_committed_collision() {
         page.candidates[0].evidence,
         AutoCloseEvidence::AuctionLotCreated(LotId::from_uuid(collision))
     );
+}
+
+/// 代管中的 `available` 挂单不归 v1 清退处理：停用后不进候选，避免每轮执行必然失败的命令。
+#[tokio::test]
+async fn postgres_scan_leaves_custody_listings_to_the_deposit_owner() {
+    let fixture = Available::available().await;
+    let disabled = fixture.runtime.sync_admission(false).await.unwrap();
+    assert!(!disabled.admitting);
+    let page = fixture.runtime.scan_consignment_candidates().await.unwrap();
+    assert_eq!(page.scanned, 0);
+    assert!(page.candidates.is_empty());
 }
 
 #[tokio::test]

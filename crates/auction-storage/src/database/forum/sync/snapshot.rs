@@ -54,33 +54,33 @@ pub(super) async fn load_snapshot_postgres(
     if authorized.is_none() {
         return Err(storage_error("论坛同步快照租约已失效"));
     }
-    // REPEATABLE READ 的 CURRENT_TIMESTAMP 固定在事务开始。快照读取可能跨过租约截止，
-    // 必须在提交前用真实墙钟再核对一次，避免把过期 claim 的快照交给后续不可逆论坛写入。
-    let lease_live: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1
-             FROM public.auction_forum_sync AS sync
-             WHERE sync.auction_id = $1
-               AND sync.claim_token = $2
-               AND sync.claim_owner = $3
-               AND sync.claim_fencing = $4
-               AND sync.source_revision = $5
-               AND sync.status = 'publishing'
-               AND sync.lease_expires_at > clock_timestamp()
-         )",
+    let snapshot = read_snapshot(&mut transaction, claim.auction_id).await?;
+    // REPEATABLE READ 的 CURRENT_TIMESTAMP 固定在事务开始。快照读取可能跨过租约截止，读完后、提交前
+    // 必须用真实墙钟再核对一次，避免把过期 claim 的快照交给后续不可逆论坛写入。共享行锁使读取期间
+    // 已提交的接管以序列化失败暴露，之后的接管排在本事务提交之后。
+    let lease_live = sqlx::query(
+        "SELECT 1
+         FROM public.auction_forum_sync AS sync
+         WHERE sync.auction_id = $1
+           AND sync.claim_token = $2
+           AND sync.claim_owner = $3
+           AND sync.claim_fencing = $4
+           AND sync.source_revision = $5
+           AND sync.status = 'publishing'
+           AND sync.lease_expires_at > clock_timestamp()
+         FOR SHARE",
     )
     .bind(claim.auction_id.as_uuid())
     .bind(claim.claim_token)
     .bind(&claim.worker_id)
     .bind(claim.claim_fencing)
     .bind(claim.source_revision)
-    .fetch_one(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await
     .sql_context("复核论坛同步快照租约失败")?;
-    if !lease_live {
+    if lease_live.is_none() {
         return Err(storage_error("论坛同步快照租约在读取期间已失效"));
     }
-    let snapshot = read_snapshot(&mut transaction, claim.auction_id).await?;
     transaction.commit().await.sql_context("提交论坛同步快照事务失败")?;
     if snapshot.auction_id != claim.auction_id
         || snapshot.state_version != claim.source_revision

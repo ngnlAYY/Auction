@@ -174,6 +174,31 @@ async fn postgres_external_recovery_identity_carries_consignment_round_equipment
         scalar(pool, "SELECT status FROM public.deliveries WHERE id = $1", claimed, "投递状态")
             .await;
     assert_eq!(status, "manual_reconcile");
+
+    // 同一 MID 在较早一次扫描里已证明另一条投递：本条不能跳过后仍可派发，按未决阻塞处理。
+    mark_claimed(pool, pending).await;
+    let outcomes = store
+        .quarantine_external_sent_matches(
+            Uuid::new_v4(),
+            "ops".to_owned(),
+            vec![ExternalRecoveryQuarantineMatch {
+                delivery_id: pending,
+                fencing_version: 1,
+                world_id: pending_identity.world_id.clone(),
+                external_mail_id: "900201".to_owned(),
+                sent_at: observed,
+                recipient: pending_identity.recipient.clone(),
+                subject: "Frozen subject".to_owned(),
+                expected_credits: pending_identity.credits,
+                expected_cod: pending_identity.cod,
+                expected_equipment_ids: pending_identity.equipment_ids.clone(),
+                collected: false,
+                observed_at: observed,
+            }],
+        )
+        .await
+        .expect("证据冲突时阻塞");
+    assert_eq!(outcomes[0].status, "blocked", "{outcomes:?}");
 }
 
 #[tokio::test]

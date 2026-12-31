@@ -58,7 +58,8 @@ impl PostgresCompetitionTransaction {
             insert_audit_for_bid(self, bid, occurred_at, request_id.as_deref()).await?;
             insert_realtime_event(self, &mut auction_id, bid).await?;
         }
-        insert_audit_for_proxy_changes(self, plan, command_id, request_id.as_deref()).await?;
+        insert_audit_for_proxy_changes(self, plan, command_id, occurred_at, request_id.as_deref())
+            .await?;
         update_lot(self, plan, occurred_at).await
     }
 

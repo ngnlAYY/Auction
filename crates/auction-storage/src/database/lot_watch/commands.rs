@@ -11,7 +11,7 @@ use auction_domain::{AuctionId, CommandId, LotId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::database::lot_watch::persistence::{audit, invalidate, sql_error};
+use crate::database::lot_watch::persistence::{audit_public_user, invalidate, sql_error};
 use crate::database::{DatabaseStore, PostgresCompetitionTransaction};
 
 impl LotWatchPort for DatabaseStore {
@@ -131,9 +131,11 @@ impl LotWatchTransaction for PostgresCompetitionTransaction {
             return Err(LotWatchError::Conflict);
         }
         let next = version.checked_add(1).ok_or(LotWatchError::Unavailable)?;
-        sqlx::query("INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version)
-            VALUES ($1, $2, $3, 'mm', $4) ON CONFLICT (user_id, lot_id)
-            DO UPDATE SET watched = EXCLUDED.watched, version = EXCLUDED.version, updated_at = clock_timestamp()")
+        // 两个分支都记写入时刻：列默认值是事务开始时刻，等锁期间提交的出价会被自动标记
+        // 当作“标记之后无人改动”而覆盖用户的显式选择。
+        sqlx::query("INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version, updated_at)
+            VALUES ($1, $2, $3, 'mm', $4, clock_timestamp()) ON CONFLICT (user_id, lot_id)
+            DO UPDATE SET watched = EXCLUDED.watched, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at")
             .bind(command.user_id).bind(command.lot_id).bind(command.watched).bind(next)
             .execute(&mut **transaction).await.map_err(sql_error)?;
         if !command.watched {
@@ -145,7 +147,7 @@ impl LotWatchTransaction for PostgresCompetitionTransaction {
             )
             .await?;
         }
-        audit(transaction, UserId::from_uuid(command.user_id), LotId::from_uuid(command.lot_id), "lot_watch.set",
+        audit_public_user(transaction, UserId::from_uuid(command.user_id), LotId::from_uuid(command.lot_id), "lot_watch.set",
             serde_json::json!({"command_id": command.command_id, "watched": command.watched, "version": next})).await?;
         Ok(LotWatch {
             lot_id: command.lot_id,

@@ -136,5 +136,22 @@ async fn postgres_consignment_loss_admin_port_rejects_a_reused_command_id_with_a
         .await
         .expect_err("复用他操作的命令 ID");
     assert_eq!(reused, ConsignmentError::CommandIdConflict);
+    // 案件不存在时同样先经账本仲裁：已入账的命令 ID 判冲突。
+    let mut missing = outcome_command(OUTCOME_1, 1, "fake review note");
+    missing.case_id = uuid(BASIS);
+    missing.request_hash = RequestHash::new([9; 32]);
+    let conflict = runtime.record_loss_case_outcome(missing).await.expect_err("同 ID 换案件");
+    assert_eq!(conflict, ConsignmentError::CommandIdConflict);
+    // 新命令 ID 指向不存在的案件：拒绝入账，同 ID 改指真实案件判冲突。
+    let mut missing = outcome_command(OUTCOME_2, 2, "fake other note");
+    missing.case_id = uuid(BASIS);
+    missing.request_hash = RequestHash::new([9; 32]);
+    let rejected = runtime.record_loss_case_outcome(missing).await.expect_err("案件不存在");
+    assert_eq!(rejected, ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
+    let conflict = runtime
+        .record_loss_case_outcome(outcome_command(OUTCOME_2, 2, "fake other note"))
+        .await
+        .expect_err("拒绝过的命令 ID 不能换请求");
+    assert_eq!(conflict, ConsignmentError::CommandIdConflict);
     assert_eq!(outcome_rows(pool).await, 2);
 }

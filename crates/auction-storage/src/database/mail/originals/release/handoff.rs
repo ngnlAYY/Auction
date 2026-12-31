@@ -1,6 +1,6 @@
 //! 隔离解除后的原 owner 交接：退件案件与恢复流程都在同一顶层事务内交给旧消费者。
 
-use auction_application::consignment::ConsignmentError;
+use auction_application::consignment::DepositBusinessRejection;
 use auction_domain::{EnvelopeObservationId, InboundMailId};
 use auction_time::Timestamp;
 use sqlx::Postgres;
@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::outcome::conflict;
 #[cfg(feature = "test-db")]
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::recovery::scheduler::RecoveryHandoffError;
@@ -23,7 +24,8 @@ pub(crate) async fn handoff_return_case_in_tx(
     now: Timestamp,
 ) -> Result<ReturnCaseHandoff, WriteError> {
     if !observation_matches_inbound(transaction, observation_id, return_mail_id).await? {
-        return Err(WriteError::Application(ConsignmentError::Unavailable));
+        // 证据不符是确定结论，不能报成暂时不可用。
+        return Err(conflict(DepositBusinessRejection::EvidenceUnproven));
     }
     let consumption =
         consume_return_for_mail_in_tx(transaction, return_mail_id.as_uuid(), now).await?;

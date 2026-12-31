@@ -182,7 +182,7 @@ where
             // 外层覆盖连接池排队；取消或超时由调用方尚未确认的 guard 撤销当前 owner。
             tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), run)
                 .await
-                .map_err(|_| repository_error("退款库存证据提交预算已耗尽"))?
+                .map_err(|_| repository_error("履约证据提交预算已耗尽"))?
         } else {
             run.await
         }

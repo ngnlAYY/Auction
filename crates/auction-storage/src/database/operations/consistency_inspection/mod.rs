@@ -60,9 +60,13 @@ pub enum ConsistencyInspectionError {
     DatabaseMismatch,
     #[error("巡检数据库连接不可用")]
     DatabaseUnavailable,
-    #[error("巡检报告追加保存失败")]
-    ReportPersistence,
+    /// 审计追加失败或提交结果未知；携带本轮报告，调用方仍可保留本地证据。
+    #[error("巡检报告追加保存失败或结果未知")]
+    ReportPersistence(Box<ConsistencyInspectionReport>),
 }
+
+/// 审计追加没有确认成功。
+struct AppendFailed;
 
 impl DatabaseStore {
     /// 在同一个 REPEATABLE READ READ ONLY 快照运行六类 SQL，不修复任何业务数据。
@@ -110,8 +114,12 @@ impl DatabaseStore {
             Err(failure_code) => report.failure_code = Some(failure_code),
         }
         report.completed_at = Timestamp::now();
-        append_report(self, &report).await?;
-        Ok(report)
+        match append_report(self, &report).await {
+            Ok(()) => Ok(report),
+            Err(AppendFailed) => {
+                Err(ConsistencyInspectionError::ReportPersistence(Box::new(report)))
+            }
+        }
     }
 }
 
@@ -161,7 +169,7 @@ async fn inspect_snapshot(
 async fn append_report(
     store: &DatabaseStore,
     report: &ConsistencyInspectionReport,
-) -> Result<(), ConsistencyInspectionError> {
+) -> Result<(), AppendFailed> {
     let metadata = serde_json::to_value(report).map_err(unserializable)?;
     let append = async {
         let mut transaction = store.pool().begin().await?;
@@ -207,18 +215,18 @@ fn deadline_exceeded(_: tokio::time::error::Elapsed) -> &'static str {
     "inspection_deadline_exceeded"
 }
 
-fn append_failed(error: sqlx::Error) -> ConsistencyInspectionError {
+fn append_failed(error: sqlx::Error) -> AppendFailed {
     log_failure(&error, "inspection_report_append_failed");
-    ConsistencyInspectionError::ReportPersistence
+    AppendFailed
 }
 
-fn append_timed_out(_: tokio::time::error::Elapsed) -> ConsistencyInspectionError {
-    ConsistencyInspectionError::ReportPersistence
+fn append_timed_out(_: tokio::time::error::Elapsed) -> AppendFailed {
+    AppendFailed
 }
 
 /// serde 错误可能回显报告内容，只归类不记录。
-fn unserializable(_: serde_json::Error) -> ConsistencyInspectionError {
-    ConsistencyInspectionError::ReportPersistence
+fn unserializable(_: serde_json::Error) -> AppendFailed {
+    AppendFailed
 }
 
 fn log_failure(error: &sqlx::Error, code: &'static str) -> &'static str {

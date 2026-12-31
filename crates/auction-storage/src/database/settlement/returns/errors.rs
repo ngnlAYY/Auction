@@ -68,7 +68,17 @@ impl ReturnTransactionError {
             )
             .into(),
             Self::Business(error) => error.into(),
-            Self::Funding(_) => SettlementReturnError::Unavailable.into(),
+            // 确定性资金结论不能报成“依赖暂不可用”，否则调用方会一直原样重试。
+            Self::Funding(FundingError::Invalid) => SettlementReturnError::Invalid.into(),
+            Self::Funding(FundingError::Conflict) => SettlementReturnError::CommandConflict.into(),
+            Self::Funding(FundingError::Unproven | FundingError::Unsupported) => {
+                SettlementReturnError::StoredResultCorrupt.into()
+            }
+            Self::Funding(
+                FundingError::Unavailable
+                | FundingError::SerializationConflict
+                | FundingError::Storage,
+            ) => SettlementReturnError::Unavailable.into(),
             Self::Repository(error) => error.into(),
         }
     }
@@ -130,9 +140,22 @@ mod tests {
         }
     }
 
-    /// 离开存储层：业务与仓储错误保留类型化分类，资金失败只暴露不可用，SQL 失败只暴露安全分类。
+    /// 离开存储层：业务与仓储错误保留类型化分类，资金失败按语义分流，SQL 失败只暴露安全分类。
     #[test]
     fn into_application_keeps_typed_classes_and_hides_funding_and_sql_detail() {
+        for (funding, expected) in [
+            (FundingError::Invalid, SettlementReturnError::Invalid),
+            (FundingError::Conflict, SettlementReturnError::CommandConflict),
+            (FundingError::Unproven, SettlementReturnError::StoredResultCorrupt),
+            (FundingError::Unsupported, SettlementReturnError::StoredResultCorrupt),
+            (FundingError::Unavailable, SettlementReturnError::Unavailable),
+            (FundingError::SerializationConflict, SettlementReturnError::Unavailable),
+        ] {
+            assert!(matches!(
+                ReturnTransactionError::Funding(funding).into_application(),
+                ApplicationError::SettlementReturn(actual) if actual == expected
+            ));
+        }
         assert!(matches!(
             ReturnTransactionError::Business(SettlementReturnError::Stale).into_application(),
             ApplicationError::SettlementReturn(SettlementReturnError::Stale)

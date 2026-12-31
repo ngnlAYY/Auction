@@ -252,7 +252,9 @@ async fn resolve_bidder_once(
         // 或 game_player_id 与用户名不一致、恰好等于该显示名的用户。
         ensure_name_available(&mut transaction, player_name, None).await?;
         let new_user_id = Uuid::new_v4();
-        let placeholder_hash = revoked_key_placeholder_hash(world_id, external_account_id);
+        // 占位哈希只承担唯一性：纳入新用户 ID，Admin 把某论坛账号改判给别的 showuser 后，原账号
+        // 仍能建立新用户，不与遗留行的占位哈希相撞。
+        let placeholder = revoked_key_placeholder_hash(new_user_id, world_id, external_account_id);
         // 论坛证据只建立 revoked 占位 Key；不得自动授予 Public 登录能力。
         sqlx::query(
             "INSERT INTO public.users
@@ -263,7 +265,7 @@ async fn resolve_bidder_once(
         )
         .bind(new_user_id)
         .bind(player_name)
-        .bind(placeholder_hash)
+        .bind(placeholder)
         .bind(external_account_id)
         .execute(&mut *transaction)
         .await
@@ -473,9 +475,14 @@ async fn update_user_identity(
     Ok(())
 }
 
-fn revoked_key_placeholder_hash(world_id: &str, external_account_id: &str) -> Vec<u8> {
+fn revoked_key_placeholder_hash(
+    user_id: Uuid,
+    world_id: &str,
+    external_account_id: &str,
+) -> Vec<u8> {
     let mut hasher = Sha256::new();
     hasher.update(b"auction/forum-revoked-key-placeholder/v1\0");
+    hasher.update(user_id.as_bytes());
     hasher.update(world_id.as_bytes());
     hasher.update(b"\0");
     hasher.update(external_account_id.as_bytes());

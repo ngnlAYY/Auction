@@ -126,11 +126,13 @@ async fn submit(
         return Err(FeedbackError::RateLimited { retry_after_seconds }.into());
     }
     let feedback_id = Uuid::new_v4();
-    // 时间取数据库事务时刻，与额度窗口同一时钟；列值再由表上的 CHECK 失败关闭（不变量 6）。
+    // 受理时刻取语句时刻，与额度窗口同一时钟：列默认的事务时刻早于上面的锁等待，会让这条事实
+    // 提前滑出窗口。列值再由表上的 CHECK 失败关闭（不变量 6）。
     let created_at: Timestamp = sqlx::query_scalar(
         "INSERT INTO public.feedback_submissions
-            (id, command_id, request_digest, submitter_kind, user_id, guest_name, category, body)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (id, command_id, request_digest, submitter_kind, user_id, guest_name, category, body,
+             created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, statement_timestamp())
          RETURNING created_at",
     )
     .bind(feedback_id)

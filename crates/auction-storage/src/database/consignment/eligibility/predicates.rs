@@ -72,6 +72,11 @@ macro_rules! listing_sql {
     (stored_active) => {
         "l.state IN ('resolving', 'displayed', 'awaiting_deposit', 'available')"
     };
+    // 未代管的活动态：v1 强制清退（`auto_close`）只能作用于这三态；代管态（含 `available`）的迁移
+    // 归代管领域，不能进补扫候选，否则每轮都是必然失败的命令。
+    (stored_unmanaged) => {
+        "l.state IN ('resolving', 'displayed', 'awaiting_deposit')"
+    };
     // 已核验发布的持久状态，仅用于目录与公开详情可见性（与写侧实物占用解耦）。
     (stored_published) => {
         "l.state IN ('displayed', 'awaiting_deposit')"

@@ -223,6 +223,9 @@ pub(crate) async fn claim_postgres(
             if remaining > 0 {
                 // 已恢复项只在生成摘要批次时附带；领取即标记，同一恢复项不会同时进入两封摘要。
                 // 批次确定未发出而终结时由 `restore_resolution_notifications` 归还标记。
+                // 选取窗口是两个摘要间隔：摘要至少相隔 24 小时，本封因条数或正文上限放不下的
+                // 恢复项到下一封时已恢复超过 24 小时，窗口只留一个间隔会永久漏掉它们。上界是批次
+                // 建立时刻：归还只认不晚于它的恢复，更晚的恢复留给下一封。
                 resolved_rows = sqlx::query(
                     "SELECT fingerprint, kind, scope, source, state_version, resolved_at
                      FROM public.operations_alert_signals
@@ -230,7 +233,8 @@ pub(crate) async fn claim_postgres(
                        AND resolved_at IS NOT NULL
                        AND resolution_notified_at IS NULL
                        AND kind = ANY($2::text[])
-                       AND resolved_at > $1 - interval '24 hours'
+                       AND resolved_at > $1 - interval '48 hours'
+                       AND resolved_at <= $1
                      ORDER BY resolved_at, fingerprint
                      LIMIT $3
                      FOR UPDATE SKIP LOCKED",

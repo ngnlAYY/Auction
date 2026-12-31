@@ -338,8 +338,11 @@ pub(super) async fn restore_resolution_notifications(
         "UPDATE public.operations_alert_signals AS signal
          SET resolution_notified_at = NULL
          FROM public.operations_alert_batch_items AS item
+         INNER JOIN public.operations_alert_batches AS batch ON batch.id = item.batch_id
          WHERE item.batch_id = $1 AND item.fingerprint = signal.fingerprint
-           AND NOT signal.active AND signal.resolution_notified_at IS NOT NULL",
+           AND NOT signal.active AND signal.resolution_notified_at IS NOT NULL
+           -- 只归还本批次建立时那次恢复的标记：之后再次恢复的标记属于更新的摘要批次。
+           AND signal.resolved_at <= batch.created_at",
     )
     .bind(batch_id)
     .execute(&mut **transaction)

@@ -13,6 +13,7 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_application::mail::{
     MailAuctionIntakeCommand, MailAuctionIntakeLookup, MailAuctionIntakeService, MailAuctionItem,
+    MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin,
     MailPollClaim, MailPollReadJournal, mail_auction_aggregate_id,
 };
 use auction_application::recovery::RecoveryWorkStore;
@@ -513,6 +514,68 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
         .await
         .expect("就绪有效时预读");
     assert_eq!(preflight.session_id, parse_uuid(SESSION), "预读必须引用签收会话");
+}
+
+/// 不变量 4：旧路径已为原信写入退回意图（入站事实尚未提交）时，寄售预读如实报告，首决整体回滚；
+/// 其他原信不受影响。
+#[tokio::test]
+async fn postgres_poll_decision_yields_to_an_existing_intake_return() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
+    seed_readiness(pool, true).await;
+    store
+        .enqueue(MailDeliveryCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v4()),
+            request_hash: RequestHash::new([0x42; 32]),
+            origin: MailDeliveryOrigin::MailIntake,
+            origin_id: "main:20:return".to_owned(),
+            operation: MailDeliveryOperation::Return,
+            world_id: "main".to_owned(),
+            external_mail_id: "20".to_owned(),
+            recipient: "FakeSellerOne".to_owned(),
+            template: None,
+            result_code: None,
+            user_key_user_id: None,
+            credits: 0,
+            cod: 0,
+            attachment_ids: Vec::new(),
+            notification_body: None,
+        })
+        .await
+        .expect("旧路径退回入队");
+
+    let sender = Some("FakeSellerOne".to_owned());
+    for (mid, scheduled) in [("20", true), ("21", false)] {
+        let key = OriginalMailKey::new("12345", World::Main, mid).expect("原信键");
+        let preflight = store
+            .load_envelope_preflight(key, observation(Uuid::new_v4(), mid), sender.clone(), None)
+            .await
+            .expect("锁外预读");
+        assert_eq!(preflight.legacy_disposition, scheduled, "{mid}");
+    }
+
+    let token = Uuid::new_v4();
+    seed_poll_state(pool, "i2b2-legacy-mailbox", token, "10").await;
+    let write = poll_write(
+        OriginalMailKey::new("12345", World::Main, "20").expect("原信键"),
+        observation(Uuid::new_v4(), "20"),
+        claim("i2b2-legacy-mailbox", token, 1, "10"),
+        "20",
+    );
+    let error = store.decide_envelope_in_poll(write).await.expect_err("已有旧退回时不得首决");
+    assert!(matches!(error, ConsignmentError::Unavailable));
+    let rolled_back: (i64, i64, Option<String>) = sqlx::query_as(
+        "SELECT
+            (SELECT count(*) FROM public.mail_initial_decisions WHERE external_mid = '20'),
+            (SELECT count(*) FROM public.mail_poll_pending_reads
+              WHERE mailbox_key = 'i2b2-legacy-mailbox'),
+            (SELECT cursor_value FROM public.mail_poll_state
+              WHERE mailbox_key = 'i2b2-legacy-mailbox')",
+    )
+    .one(pool, "读取让出后的事实")
+    .await;
+    assert_eq!(rolled_back, (0, 1, Some("10".to_owned())), "待读行与游标保持不变");
 }
 
 #[tokio::test]

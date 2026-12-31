@@ -18,10 +18,11 @@ pub(super) fn parse_settlement_policy(
         .ok_or_else(|| invalid("拍卖策略快照缺少 recovery"))?;
     let recovery_policy = RecoveryPolicy {
         version: json_u32(recovery.get("version"), "恢复策略版本")?,
-        mode: match recovery.get("mode").and_then(Value::as_str) {
-            Some("remind_v1") => auction_domain::RecoveryMode::RemindV1,
-            _ => return Err(invalid("恢复策略模式未知")),
-        },
+        mode: recovery
+            .get("mode")
+            .and_then(Value::as_str)
+            .and_then(auction_domain::RecoveryMode::from_name)
+            .ok_or_else(|| invalid("恢复策略模式未知"))?,
         payment_timeout: auction_time::Duration::try_seconds(json_i64(
             recovery.get("payment_timeout_seconds"),
             "恢复付款超时",

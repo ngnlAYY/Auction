@@ -138,6 +138,15 @@ async fn postgres_realtime_admin_lag_views_skip_the_retired_discovery_stream() {
     assert_eq!(discovery.total, 0);
     assert!(discovery.entries.is_empty());
 
+    // 前缀按字面比较：通配符与反斜杠不扩大命中，末尾反斜杠也不是错误。
+    for literal in ["auction%", "auction_", "auction:\\"] {
+        let page = RealtimeAdminPort::list_lag(&store, lag_request(Some(literal)))
+            .await
+            .expect("按字面前缀读取滞后列表");
+        assert_eq!(page.total, 0, "{literal}");
+        assert!(page.entries.is_empty(), "{literal}");
+    }
+
     pool.close().await;
 }
 

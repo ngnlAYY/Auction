@@ -120,6 +120,8 @@ impl PostgresDatabaseRebuildGuard {
                 .execute(&mut connection)
                 .await
             {
+                // ALTER 可能已提交而回包丢失：同样尽力恢复准入，恢复失败会记告警。
+                restore_connections(&mut connection, allow_sql).await;
                 return (
                     connection,
                     Err(PostgresRebuildError::Mutation {

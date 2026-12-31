@@ -204,7 +204,7 @@ async fn can_assign_owner(
 ) -> Result<bool, PostgresDatabaseBootstrapError> {
     sqlx::query_scalar(
         "SELECT current_user = $1
-                OR pg_has_role(current_user, $1, 'MEMBER')",
+                OR pg_has_role(current_user, $1, 'SET')",
     )
     .bind(owner)
     .fetch_one(&mut *connection)

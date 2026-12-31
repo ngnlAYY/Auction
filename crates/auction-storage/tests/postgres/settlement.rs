@@ -653,6 +653,20 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     assert_eq!(unsold.status, LotStatus::Unsold);
     assert_eq!(unsold.winner, None);
     assert_eq!(unsold.leader_held_nanos, 0);
+
+    // 流拍行上残留起拍价哨兵时，报告仍以冻结结算事实的 0 为准。
+    sqlx::query("UPDATE public.lots SET current_price = start_price WHERE id = $1")
+        .bind(seeded.lots[UNSOLD])
+        .run(pool, "写入起拍价哨兵")
+        .await;
+    let report =
+        service.settlement_report(auction_id).await.expect("读取结算报告").expect("场次存在");
+    let unsold = report
+        .lots
+        .iter()
+        .find(|lot| lot.id.as_uuid() == seeded.lots[UNSOLD])
+        .expect("报告包含流拍 lot");
+    assert_eq!(unsold.final_price, 0);
 }
 
 async fn recovery_row(

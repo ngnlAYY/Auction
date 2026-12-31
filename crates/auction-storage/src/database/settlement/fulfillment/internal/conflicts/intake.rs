@@ -76,7 +76,8 @@ pub(super) async fn closed_source_history(
     Ok(closed)
 }
 
-/// 一个 lot 的邮件投稿来源可精确闭合的历史投递：投稿 take 与它之前对同一寄件人的拒收退回。
+/// 一个 lot 的邮件投稿来源可精确闭合的历史投递：投稿 take 与它之前对同一寄件人的整封拒收退回
+/// （装备不合格、夹带其他资产、主题不识别或发件人不可受理，四种决定走同一退回动作）。
 /// `obligation` 为当前标的的目标义务（须属于该 lot，且是三种库存动作之一或调用方已确认放行的买方
 /// 退款）；前场传 `None`，其“已彻底结束”由调用方的候选查询保证。
 async fn closed_lot_history(
@@ -236,7 +237,10 @@ async fn closed_lot_history(
              AND d.completed_at<$3
              AND d.recipient=$4
              AND im.status='rejected'
-             AND im.decision_code='auction_equipment_rejected'
+             AND im.decision_code IN (
+                 'auction_equipment_rejected','auction_assets_rejected',
+                 'unknown_assets_rejected','user_assets_rejected'
+             )
              AND im.sender=d.recipient
              AND im.decision_metadata->'delivery_ids' @> jsonb_build_array(d.id::text)
              AND im.decision_metadata->>'submission_id' IS NULL

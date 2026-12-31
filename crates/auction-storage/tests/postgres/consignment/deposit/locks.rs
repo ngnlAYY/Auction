@@ -221,8 +221,10 @@ async fn postgres_deposit_same_connection_transaction_rolls_back_both_writes() {
         )
         .await
         .expect("提交路径");
-    assert!(test_deposit_marker_exists(&store, committed_marker).await);
-    assert!(test_deposit_marker_exists(&store, committed_business).await);
+    assert!(test_deposit_marker_exists(&store, committed_marker).await.expect("读取寄售账本事实"));
+    assert!(
+        test_deposit_marker_exists(&store, committed_business).await.expect("读取寄售账本事实")
+    );
 
     let rolled_back_marker = Uuid::from_u128(0x7403);
     let rolled_back_business = Uuid::from_u128(0x7406);
@@ -236,11 +238,11 @@ async fn postgres_deposit_same_connection_transaction_rolls_back_both_writes() {
         .await
         .expect_err("强制回滚");
     assert!(
-        !test_deposit_marker_exists(&store, rolled_back_marker).await,
+        !test_deposit_marker_exists(&store, rolled_back_marker).await.expect("读取寄售账本事实"),
         "同一顶层事务回滚后，旧原语与业务写入都不能留下"
     );
     assert!(
-        !test_deposit_marker_exists(&store, rolled_back_business).await,
+        !test_deposit_marker_exists(&store, rolled_back_business).await.expect("读取寄售账本事实"),
         "同一顶层事务回滚后，业务写入也不能留下"
     );
 }
@@ -266,7 +268,7 @@ async fn postgres_deposit_multi_listing_command_is_atomic() {
         ("deposit_accepted".into(), 3)
     );
     assert_eq!(test_deposit_event_count(&store, success).await.expect("事件数"), 2);
-    assert!(test_deposit_command_exists(&store, success).await);
+    assert!(test_deposit_command_exists(&store, success).await.expect("读取寄售账本事实"));
     let events = sqlx::query(
         "SELECT listing_id, state_version, to_state
          FROM public.consignment_events WHERE command_id = $1 ORDER BY listing_id",
@@ -310,7 +312,7 @@ async fn postgres_deposit_multi_listing_command_is_atomic() {
         ("deposit_accepted".into(), 3)
     );
     assert_eq!(test_deposit_event_count(&store, conflict).await.expect("事件数"), 0);
-    assert!(!test_deposit_command_exists(&store, conflict).await);
+    assert!(!test_deposit_command_exists(&store, conflict).await.expect("读取寄售账本事实"));
 }
 
 /// 事务内的 `pg_backend_pid()` 必须就是持有命令、用户、实物与 K 锁的会话。

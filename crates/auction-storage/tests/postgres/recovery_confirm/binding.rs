@@ -329,6 +329,20 @@ async fn postgres_voiding_confirmation_rejects_unattributable_sends_before_the_c
         )
         .await;
         assert_confirmed(&store, &unsent, action).await;
+
+        // 反例：退件之后又起写过一次，即使明确未写出也不按计数归属；数据库约束函数同一口径，应用侧
+        // 单独放宽会在提交时被约束拒绝。
+        let retried = voidable_sale(&store, world, base + 7).await;
+        let at = created_at(pool, retried.recovery_id).await;
+        insert_attempt(pool, retried.payment_delivery, 1, at + Duration::minutes(5)).await;
+        freeze_current_attempt(pool, retried.payment_delivery, 2, at + Duration::minutes(40)).await;
+        fail_current_send(
+            pool,
+            retried.payment_delivery,
+            json!({"operation": "send", "write_started": false, "outcome_unknown": false}),
+        )
+        .await;
+        assert_rejected(&store, &retried, action).await;
     }
 
     store.postgres_pool().close().await;

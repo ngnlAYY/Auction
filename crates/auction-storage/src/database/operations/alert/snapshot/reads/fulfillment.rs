@@ -125,7 +125,7 @@ pub(in crate::database::operations::alert::snapshot) const FULFILLMENT_SNAPSHOT:
                (business_state = 'ready' AND sent_send
                 AND NOT waiting_payment AND NOT waiting_prerequisite
                 AND NOT recovery_returned) AS awaiting_collection,
-               (business_state = 'ready' AND sent_send AND recovery_returned) AS recovery_owned
+               (business_state = 'ready' AND recovery_returned) AS recovery_owned
         FROM classified
      ), overdue AS (
         SELECT grouped.id, grouped.obligation_kind, grouped.auction_id, grouped.lot_id,

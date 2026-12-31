@@ -876,3 +876,33 @@ async fn postgres_return_arriving_during_reconcile_failed_is_recorded_after_it()
     assert_eq!(recorded.recovery_id.as_uuid(), case.recovery_id);
     assert_eq!(recorded.stage, RecoveryStage::Reclaiming);
 }
+
+/// 维护重排次数是跨尝试预算：人工重试替换结果元数据时保留它。
+#[tokio::test]
+async fn postgres_admin_retry_keeps_the_sweep_retry_budget() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let delivery_id = insert_manual_send(pool, "Sample", 0).await;
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET status = 'failed', fencing_version = 1, attempt_count = 1,
+             claimed_at = clock_timestamp(), sending_at = clock_timestamp(),
+             completed_at = clock_timestamp(), updated_at = clock_timestamp(),
+             failure_code = 'verified_not_sent',
+             result_metadata = '{\"sweep_retries\":2}'::jsonb
+         WHERE id = $1",
+    )
+    .bind(delivery_id)
+    .run(pool, "投递改为维护重排过的失败")
+    .await;
+
+    let status =
+        execute(&store, delivery_id, DeliveryAdminAction::RetryFailed).await.expect("人工重试");
+    assert_eq!(status, DeliveryStatus::Pending);
+    let metadata: Value =
+        sqlx::query_scalar("SELECT result_metadata FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .one(pool, "读取结果元数据")
+            .await;
+    assert_eq!(metadata, json!({"sweep_retries": 2}));
+}

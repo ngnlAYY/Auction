@@ -9,7 +9,7 @@ use sqlx::postgres::{PgRow, Postgres};
 use sqlx::{Decode, Row, Type};
 use uuid::Uuid;
 
-use super::errors::{command_corrupt, command_failed, command_sql_failed};
+use super::errors::{command_corrupt, command_sql_failed};
 
 /// 按列名解码；失败归为 `Failed` 并带固定上下文（不能用 `RowField`：错误变体不同）。
 fn column<'r, T>(row: &'r PgRow, name: &str, context: &'static str) -> Result<T, ApplicationError>
@@ -23,8 +23,9 @@ pub(super) fn map_command_row(row: PgRow) -> Result<AdminRuntimeStoredCommand, A
     let command_id: Uuid = column(&row, "command_id", "runtime 命令标识读取失败")?;
     let digest_version: i16 = column(&row, "digest_version", "runtime 命令摘要版本读取失败")?;
     let request_digest: Vec<u8> = column(&row, "request_digest", "runtime 命令摘要读取失败")?;
-    let request_digest: [u8; 32] =
-        request_digest.try_into().map_err(|_| command_failed("runtime 命令摘要长度无效"))?;
+    let request_digest: [u8; 32] = request_digest
+        .try_into()
+        .map_err(|_| command_corrupt("runtime 命令摘要长度无效".to_owned()))?;
     let candidate_bytes: Vec<u8> = column(&row, "candidate_document", "runtime 候选文档读取失败")?;
     let candidate_document: AdminRuntimeDocument = serde_json::from_slice(&candidate_bytes)
         .map_err(|_| command_corrupt("runtime 候选文档不是有效 JSON".to_owned()))?;

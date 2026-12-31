@@ -5,8 +5,12 @@ use auction_domain::{CommandId, deterministic_uuid, legacy_natural_key_uuid};
 use jiff::civil;
 use uuid::Uuid;
 
+/// 按字符数截断。截断点落在空白后时一并去掉尾随空白：落库列要求文本等于其 `btrim`。
 pub(crate) fn bounded_text(value: String, max_chars: usize) -> String {
-    value.chars().take(max_chars).collect()
+    match value.char_indices().nth(max_chars) {
+        Some((end, _)) => value[..end].trim_end().to_owned(),
+        None => value,
+    }
 }
 
 /// 轮次在 world 内的身份片段：早鸟场次用时段键，常规周沿用 `YYYY-MM-DD`。
@@ -60,4 +64,16 @@ pub(crate) fn phase_from_completion(
 
 pub(crate) fn map_storage_error(error: sqlx::Error) -> auction_application::core::RepositoryError {
     crate::database::storage_failure(&error, "Worker 调度记录不存在", "Worker 调度数据库操作失败")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bounded_text;
+
+    #[test]
+    fn truncation_never_leaves_trailing_whitespace() {
+        assert_eq!(bounded_text("失败 原因".to_owned(), 3), "失败");
+        assert_eq!(bounded_text("失败 原因".to_owned(), 4), "失败 原");
+        assert_eq!(bounded_text("失败".to_owned(), 512), "失败");
+    }
 }

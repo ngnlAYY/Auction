@@ -125,7 +125,7 @@ async fn postgres_deposit_rejections_persist_audit_and_replay_without_business_e
             .await
             .expect_err("同 ID 异请求必须冲突");
         assert_eq!(error, ConsignmentError::CommandIdConflict, "{code} 异请求冲突");
-        assert!(test_deposit_command_exists(&store, command_id).await);
+        assert!(test_deposit_command_exists(&store, command_id).await.expect("读取寄售账本事实"));
         assert_eq!(
             test_deposit_audit_count(&store, command_id).await.expect("审计数"),
             1,

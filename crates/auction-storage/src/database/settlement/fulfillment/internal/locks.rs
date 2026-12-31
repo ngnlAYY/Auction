@@ -185,6 +185,12 @@ static LOCK_DELIVERIES: LazyLock<String> = LazyLock::new(|| {
                   )
                   AND NOT EXISTS(
                       SELECT 1
+                      FROM public.settlement_return_takes t
+                      WHERE t.take_delivery_id=d.id
+                         OR t.original_delivery_id=d.id
+                  )
+                  AND NOT EXISTS(
+                      SELECT 1
                       FROM public.settlement_legacy_self_reconciliations r
                       WHERE /* trusted_legacy_self */
                   )

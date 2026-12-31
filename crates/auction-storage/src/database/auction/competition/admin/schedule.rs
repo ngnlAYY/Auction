@@ -117,7 +117,7 @@ async fn load_admin_auction_schedule_inner(
              FROM public.auctions AS a
              INNER JOIN target_auction ON target_auction.id = a.id
              INNER JOIN locked_world ON locked_world.id = a.world_id
-             INNER JOIN locked_round ON TRUE
+             LEFT JOIN locked_round ON TRUE
              FOR UPDATE OF a"#
     ))
     .bind(auction_id.as_uuid())
@@ -126,6 +126,10 @@ async fn load_admin_auction_schedule_inner(
     .map_err(map_sql_error)?;
     let Some(row) = row else {
         return Ok(None);
+    };
+    // 场次存在但没有 active 轮次（例如取消后轮次已置为 missed）是状态问题，不能报成场次不存在。
+    let Some(round_id) = row.try_get::<Option<Uuid>, _>("round_id").map_err(map_sql_error)? else {
+        return Err(CompetitionTransactionError::InvalidState);
     };
     let policy_scheduled_end_at: Timestamp =
         row.try_get("policy_scheduled_end_at").map_err(map_sql_error)?;
@@ -140,7 +144,7 @@ async fn load_admin_auction_schedule_inner(
         schedule_source,
         summary,
         policy_scheduled_end_at,
-        round_id: row.try_get("round_id").map_err(map_sql_error)?,
+        round_id,
         round_state_version: row.try_get("round_state_version").map_err(map_sql_error)?,
         round_preview_due_at: row.try_get("round_preview_due_at").map_err(map_sql_error)?,
         round_open_due_at: row.try_get("round_open_due_at").map_err(map_sql_error)?,
@@ -175,25 +179,24 @@ async fn update_admin_auction_schedule_inner(
                    policy_snapshot = jsonb_set(
                        policy_snapshot,
                        '{scheduled_end_at}',
-                       to_jsonb($10::text),
+                       to_jsonb($9::text),
                        false
                    ),
                    state_version = state_version + 1,
-                   updated_at = $5
+                   updated_at = $4
                WHERE id = $1
-                 AND state_version = $6
+                 AND state_version = $5
                  AND status IN ('draft', 'preview')
                  AND scheduled_end_at IS NULL
                  AND effective_end_at IS NULL
-                 AND preview_scheduled_at = $7
-                 AND scheduled_open_at = $8
-                 AND (policy_snapshot ->> 'scheduled_end_at')::timestamptz = $9
+                 AND preview_scheduled_at = $6
+                 AND scheduled_open_at = $7
+                 AND (policy_snapshot ->> 'scheduled_end_at')::timestamptz = $8
                RETURNING state_version, updated_at"#,
     )
     .bind(command.auction_id.as_uuid())
     .bind(command.preview_scheduled_at)
     .bind(command.scheduled_open_at)
-    .bind(command.scheduled_end_at)
     .bind(updated_at)
     .bind(previous_state_version)
     .bind(previous_preview_scheduled_at)

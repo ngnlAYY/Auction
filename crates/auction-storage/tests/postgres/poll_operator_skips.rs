@@ -159,3 +159,34 @@ async fn postgres_mail_operator_skips_are_append_only_for_runtime_and_owner() {
         );
     }
 }
+
+/// 时钟回拨后启动对齐以 last_poll_at 为下界，不违反表约束。
+#[tokio::test]
+async fn postgres_poll_state_alignment_survives_a_clock_rollback() {
+    let database = support::TestDatabase::create().await.unwrap();
+    let store = database.store().await.unwrap();
+    let now = Timestamp::now();
+    let ensure = || {
+        store.ensure_state(
+            MAILBOX.to_owned(),
+            now,
+            now + auction_time::Duration::minutes(1),
+            std::time::Duration::from_secs(3600),
+        )
+    };
+    ensure().await.expect("初始化邮箱状态");
+    sqlx::query(
+        "UPDATE public.mail_poll_state
+         SET last_poll_at = $2, next_poll_at = $3
+         WHERE mailbox_key = $1",
+    )
+    .bind(MAILBOX)
+    .bind(now + auction_time::Duration::hours(1))
+    .bind(now + auction_time::Duration::hours(2))
+    .execute(store.postgres_pool())
+    .await
+    .expect("布置回拨前写下的水位");
+
+    let state = ensure().await.expect("回拨后仍能对齐");
+    assert_eq!(state.next_poll_at, state.last_poll_at);
+}

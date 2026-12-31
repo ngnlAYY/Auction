@@ -334,16 +334,20 @@ impl DatabaseStore {
         };
         match append_audit(self.pool(), &report, request.operator_identity.as_ref()).await {
             Ok(audit_id) => report.audit_id = Some(audit_id),
-            Err(error) => {
-                // 审计追加失败不得静默：回执标记失败，日志只记阶段与 SQLSTATE 等安全投影。
-                log_purge_failure(&error, "保留清理审计追加失败");
-                report.outcome = RetentionPurgeOutcome::Failed;
-                report.failure_code = Some("audit_append_failed");
-            }
+            Err(error) => mark_audit_failure(&mut report, &error),
         }
         report.finished_at = Timestamp::now();
         Ok(report)
     }
+}
+
+/// 审计追加失败不得静默：回执标记失败，日志只记阶段与 SQLSTATE 等安全投影。已有的首个失败码保留，
+/// 审计缺失另记备注，不掩盖此前的删除失败原因。
+fn mark_audit_failure(report: &mut RetentionPurgeReport, error: &RetentionPurgeError) {
+    log_purge_failure(error, "保留清理审计追加失败");
+    report.outcome = RetentionPurgeOutcome::Failed;
+    report.failure_code.get_or_insert("audit_append_failed");
+    report.notes.push("最终审计追加失败（audit_append_failed）".to_owned());
 }
 
 #[cfg(test)]

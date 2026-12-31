@@ -1,7 +1,9 @@
 //! 损失处置快照；资格判定由领域 `EquipmentLossAdmission` 完成，原始快照仅供事实表留档。
 
 use auction_application::settlement::{EquipmentLossPreview, FundingError};
-use auction_domain::{DeliveryId, EquipmentLossAdmission, FundingSplit, LotId};
+use auction_domain::{
+    DeliveryId, EquipmentLossAdmission, EquipmentLossBlocker, FundingSplit, LotId,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Postgres;
@@ -89,6 +91,13 @@ pub(super) async fn load(
         preview.blockers.push("missing_settled_equipment_cod_graph".into());
         return Ok(Snapshot { data: Value::Null, admission: None, preview });
     };
+    // 寄售付款投递的载荷没有版本号，不是本处置认识的原 COD 形状：给出阻断项而不是解码失败。
+    if data["delivery"]["payload"]["schema_version"].is_null() {
+        preview
+            .blockers
+            .push(EquipmentLossBlocker::OriginalDeliveryPayloadMismatch.as_str().to_owned());
+        return Ok(Snapshot { data, admission: None, preview });
+    }
     let admission = EquipmentLossAdmission::deserialize(&data)?;
     preview.expected_recovery_version =
         u64::try_from(admission.recovery.state_version).unwrap_or(0);

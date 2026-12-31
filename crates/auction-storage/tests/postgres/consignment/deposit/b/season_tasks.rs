@@ -77,6 +77,18 @@ async fn seed_accepted_in_season(pool: &PgPool, season: &SeasonFixture) {
     transaction.commit().await.expect("提交季内已接受夹具");
 }
 
+/// 季窗冻结后不可改；测试以维护账号停用触发器挪动季末。
+async fn set_season_end(pool: &PgPool, window: Uuid, end_sql: &str) {
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "ALTER TABLE public.consignment_season_windows DISABLE TRIGGER USER;
+         UPDATE public.consignment_season_windows SET end_utc = {end_sql} WHERE id = '{window}';
+         ALTER TABLE public.consignment_season_windows ENABLE TRIGGER USER;"
+    )))
+    .execute(pool)
+    .await
+    .expect("挪动季末");
+}
+
 fn seller() -> auction_domain::UserId {
     auction_domain::UserId::from_uuid(parse_uuid(USER_1))
 }
@@ -144,6 +156,16 @@ async fn postgres_consignment_season_notice_send_is_idempotent() {
     );
     let pending = repository.season_notice_deliveries(&fixture.season).await.expect("读取待建投递");
     assert_eq!(pending.len(), 1, "同一通知只应建立一份投递");
+    // 反例：季末已过仍未建投递的通知不再取出；复原季界后照常建立。
+    set_season_end(pool, fixture.id, "clock_timestamp() - interval '1 second'").await;
+    assert!(
+        repository
+            .season_notice_deliveries(&fixture.season)
+            .await
+            .expect("读取过季待建投递")
+            .is_empty()
+    );
+    set_season_end(pool, fixture.id, "clock_timestamp() + interval '10 days'").await;
     let command = season_notice_delivery_command(
         &fixture.season,
         pending[0].notice_id,

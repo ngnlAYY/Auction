@@ -30,7 +30,7 @@ use super::contracts::fixture::{WINDOW, seed_isekai_custody};
 use super::deposit::envelopes::repository;
 use super::deposit::support::{LISTING, USER_1, USER_2, succeeds};
 use super::ledger136::fixture::available_sql;
-use super::purchase::fixture::{Fixture, SECOND_LISTING, second_listing_sql};
+use super::purchase::fixture::{Fixture, SECOND_LISTING, USER_3, second_listing_sql};
 use crate::support::TestDatabase;
 use crate::support::doubles::{FakeContent, ReadyPreflight};
 use crate::support::query_ext::FetchExt;
@@ -245,6 +245,23 @@ async fn postgres_consignment_season_close_cancels_pending_offers_of_closed_list
     );
     assert_eq!(offer_row(pool, second_offer).await, pending);
 
+    // 第二件上另有一条已过期、尚未落库的待决砍价：关闭时记为 expired，而不是系统取消。
+    let lapsed = Uuid::from_u128(0x0c1e_0ff0);
+    succeeds(
+        pool,
+        &format!(
+            "INSERT INTO public.users (id, username, public_key_hash)
+             VALUES ('{USER_3}', 'FakeBuyerThree', decode(repeat('13', 32), 'hex'));
+             INSERT INTO public.consignment_offers
+                (id, listing_id, buyer_user_id, seller_user_id, offered_price, state,
+                 create_command_id, expires_at, created_at, updated_at)
+             VALUES ('{lapsed}', '{second}', '{USER_3}', '{USER_1}', 79, 'pending',
+                 gen_random_uuid(), clock_timestamp() - interval '1 day',
+                 clock_timestamp() - interval '4 days', clock_timestamp() - interval '4 days');"
+        ),
+    )
+    .await;
+
     // 残留遍把第二件关闭，同事务取消它的砍价。
     let digest =
         deposit.season_close_residual(&season).await.expect("残留摘要").expect("残留集合应非空");
@@ -256,6 +273,8 @@ async fn postgres_consignment_season_close_cancels_pending_offers_of_closed_list
     );
     let (state, reason, _) = offer_row(pool, second_offer).await;
     assert_eq!((state.as_str(), reason.as_deref()), ("cancelled", Some("listing_inactive")));
+    let (state, reason, _) = offer_row(pool, lapsed).await;
+    assert_eq!((state.as_str(), reason), ("expired", None));
 }
 
 fn with_global_notifications(fixture: &Fixture) -> PurchaseRepository {
