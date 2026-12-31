@@ -218,6 +218,10 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 | `000177` 寄售退件接管的同 MID 约束 | breaking | 只把 `consignment_return_intakes` 的 CHECK `c6_intake_mail_distinct_ck` 换成方向相反的 `c6_intake_mail_same_ck`（`NOT VALID`，不校验也不改写存量行；替换时短暂持有该表的排他锁），不建表、不动数据；旧程序按“两个 MID 不同”放行的接管写入被库拒绝 | 升级前执行[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点；恢复升级前备份之前按该节“寄售退件的人工解除接管”末尾的说明保存“接管后跟踪”清点的全部输出 |
 | `000178` 资金分录来源索引 | compatible | 只新增部分索引 `settlement_funding_entries_source_idx`；建索引期间阻止该表写入，在停机门禁下无影响 | 无 |
 | `000179` 韩语预置规则补全 | compatible | 只更正从未在 Admin 发布过的韩语规则文档，不改结构 | 韩语规则由运营者发布过的库不受影响，须在 Admin“规则内容”页自行补上“最终阶段进入后不会恢复 Slow” |
+| `000180` 撤回寄还件的确领证明 | breaking | 只替换触发器函数 `c6_guard_handoff_proof` 的判定，放行撤回合同的寄还义务；不改表、不动数据 | 升级后 Worker 读到卖家已领取的存量寄还件会自动收口（挂单关闭、释放占用，不可撤销）；升级前执行[收件、履约与派发存量的升级前清点](#收件履约与派发存量的升级前清点)的清点 S |
+| `000181` 在售代管件重新上架 | breaking | 重建 `consignment_events` 的事件边 CHECK，只多放行 `available` 起态的 `relisted`；重建时持有该表的排他锁并校验既有事件行 | 无 |
+| `000182` runtime 配置命令的未生效分类 | breaking | 重建 `runtime_config_admin_commands` 的一条 CHECK 与唯一未决索引，不改历史行 | 升级前执行同一节的清点 Q |
+| `000183` 删除重复的实时事件索引 | breaking | 删除 `realtime_events_stream_idx`，读取改走列序相同的唯一约束索引 | 无 |
 
 同一版本另有不随迁移、升级后由 Worker 自动执行的存量处理（付款提醒的收口、带阻断记录的付款实收、已完成恢复记录的自愈、同一装备再次成交时资产冲突检查的放行、结果未知的恢复收回 Take 的系统证明、COD 退回队列不再被队头堵住、收回 Take 完成后不再被失败过的付款提醒重新阻断、未开户库的内部留存、主题不是全小写 `consign` 的寄售处置（其中 Return 会把资产寄还发件人）），升级前按三个小节清点：[结算恢复存量的升级前清点](#结算恢复存量的升级前清点)、[未开户库内部留存的升级前清点](#未开户库内部留存的升级前清点)、[寄售市场的停用与恢复](#寄售市场的停用与恢复)中的升级前三项清点（有寄售存量时）。
 
@@ -563,7 +567,7 @@ ROLLBACK;
 
 ### 收件、履约与派发存量的升级前清点
 
-含迁移 `000178`、`000179` 的版本有一批修复会让 Worker 在升级后自动推进存量：整封拒收退回不再只认一种决定码、超大来信与读取失败的寄售工作不再卡死、Sent 证明容忍收件人大小写与截断标题。它们都不重发外部写入（结果未知的一律只读对账），但会让此前停住的收口与后续履约继续。升级前在只读事务里执行下面的清点并保存输出；非空的行按各条注释处理后再升级。两条迁移本身不需要清点。
+含迁移 `000178`、`000179` 的版本有一批修复会让 Worker 在升级后自动推进存量：整封拒收退回不再只认一种决定码、超大来信与读取失败的寄售工作不再卡死、Sent 证明容忍收件人大小写与截断标题。它们都不重发外部写入（结果未知的一律只读对账），但会让此前停住的收口与后续履约继续。升级前在只读事务里执行下面的清点并保存输出；非空的行按各条注释处理后再升级。两条迁移本身不需要清点。迁移 `000180`–`000183` 可以与它们同批发布，也可以随之后的版本单独发布；四个都是 `breaking`，升级后不能就地换回旧程序，回退只能恢复升级前的停机备份（见[程序回退](deploy/RECOVERY.md#程序回退)），升级前另看清点 Q 与 S。
 
 ```sql
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -652,11 +656,29 @@ SELECT count(*) AS stalled, min(occurred_at) AS oldest, max(attempts) AS max_att
 -- P. 收件人已改名的待补寄义务。升级后按 `recipient_unavailable` 退避，改回原名后自动寄出，不会寄给新名字。
 SELECT f.obligation_id, f.dispatch_no, f.last_error_code, d.recipient AS frozen_recipient, COALESCE(u.username, o.recipient_game_identity) AS current_recipient FROM public.settlement_obligation_fulfillments AS f JOIN public.settlement_obligations AS o ON o.id = f.obligation_id LEFT JOIN public.users AS u ON u.id = o.recipient_user_id JOIN LATERAL (SELECT c.delivery_id FROM public.settlement_return_cases AS c WHERE c.obligation_id = f.obligation_id AND c.resend_dispatch_no = f.dispatch_no UNION ALL SELECT s.delivery_id FROM public.settlement_unsent_releases AS s WHERE s.obligation_id = f.obligation_id AND s.released_dispatch_no = f.dispatch_no) AS origin ON true JOIN public.deliveries AS d ON d.id = origin.delivery_id WHERE f.execution_state = 'pending' AND f.dispatch_no > 1 AND d.recipient <> COALESCE(u.username, o.recipient_game_identity);
 
--- Q. 未完成的 runtime 配置命令。预期 0 行；有行时先按 ops/deploy/RECOVERY.md 处理，否则 Admin 可能拒绝启动。
+-- Q. 未完成的 runtime 配置命令。预期 0 行；有 pending 行时先在旧版本上重启 Admin 收口，收不了口且怀疑写过文件的先按
+--    ops/deploy/RECOVERY.md 核对再升级：升级到含迁移 000182 的版本后，pending 且参数通不过校验的自动记为未生效。
+--    unknown 的仍须人工处理，否则 Admin 可能拒绝启动。
 SELECT command_id, state, unknown_category, actor_id, occurred_at FROM public.runtime_config_admin_commands WHERE state IN ('pending', 'unknown');
 
 -- R. 寄售相关存量。从未启用寄售的库四项都是 0。
 SELECT (SELECT count(*) FROM public.consignment_listings WHERE state = 'available') AS available_listings, (SELECT count(*) FROM public.consignment_offers AS o JOIN public.consignment_listings AS l ON l.id = o.listing_id WHERE l.mode = 'direct' AND l.state = 'displayed' AND o.state = 'accepted') AS accepted_direct_offers, (SELECT count(*) FROM public.mail_quarantine_rechecks WHERE state IN ('queued', 'leased')) AS open_rechecks, (SELECT count(*) FROM public.mail_evidence_envelopes) AS evidence_envelopes;
+
+-- S. 撤回寄还件。升级到含迁移 000180 的版本后，withdrawal_pending、投递 succeeded、returned 为假且卖家已领取的会自动
+--    收口，不可撤销；credential_version 与当前邮件会话不同的不会自动收口。从未启用寄售的库是 0 行。
+SELECT c.world_id, l.state AS listing_state, p.state AS position_state, f.execution_state, d.status AS delivery_status,
+       a.expectation -> 'credential' ->> 'credential_version' AS credential_version,
+       EXISTS (SELECT 1 FROM public.consignment_return_intakes i WHERE i.contract_id = c.contract_id) AS returned,
+       count(*)
+FROM public.consignment_contracts c
+JOIN public.settlement_obligations o ON o.contract_id = c.contract_id
+JOIN public.settlement_obligation_fulfillments f ON f.obligation_id = o.id
+JOIN public.consignment_listings l ON l.id = c.listing_id
+JOIN public.consignment_custody_positions p ON p.id = c.position_id
+LEFT JOIN public.deliveries d ON d.id = f.delivery_id
+LEFT JOIN public.delivery_send_attempts a ON a.delivery_id = d.id AND a.fencing_version = d.fencing_version
+WHERE c.kind = 'withdrawal' AND o.obligation_kind = 'withdrawn_return'
+GROUP BY 1, 2, 3, 4, 5, 6, 7;
 
 COMMIT;
 ```
@@ -1234,6 +1256,8 @@ ORDER BY void.fence;
 | `quarantine_recheck_unconfirmed` | 重检没有给出确认的 active 隔离，按 `recheck` 分组。`retrying`：重检已被领取 7 次以上仍未得到结论（退避已到 300 秒上限），原因不在清单里区分；`cancelled`：停在初始版本、没有排队或执行中的重检，且最近一次重检被取消 | `cancelled`：在隔离详情页重新发起重检；重排后仍被取消即停止重试，对照隔离详情页的观察人工核对（发件人不在白名单、解析器版本已变更等情形重排多少次都会再被取消；取消原因目前不写入日志）。`retrying`：先查 Worker 日志与该世界的邮件 Cookie / 读取状态（会话失效、限流、账号忙、未配置网关、原信已不在收件列表都会让重检一直重试）；只有日志出现“隔离重检的重读未被采信”（warn，`code=evidence_conflict`）时才是原信的清单或认证身份与已存观察不一致，系统不解除，核对原信后由维护者在游戏内人工处理或等它恢复一致；日志为“隔离自动交接失败，保留隔离并退避”时是交还旧 owner 一直失败，登记给维护者，不要在游戏内处理——这条日志是 debug 级，默认日志级别下看不到，须临时调高 Worker 日志级别确认 |
 
 `quarantine_recheck_unconfirmed` 的补充说明：长期重试的重检每封每 300 秒重读一轮，每轮包含收件列表、详情页与认证身份读取（多个只读请求），并占用该世界的邮件会话；这类隔离积累较多时会挤占收件与派发的会话时间，系统目前不设重试次数上限。读不出收件人、或同名换了 UID 的来信每次重读都必然不一致，属于确定会长期重试的一类。维护者在游戏内人工处理原信之后，隔离仍是 active、重检仍按 300 秒重试，该项计数不会归零（隔离的人工结案状态尚未提供，留给维护者决定），不代表处理没有生效。隔离已被解除而仍有排队重检时，重检在重读成功且读到未曾入账的内容时收口为取消；原信已从收件列表消失的，重检会一直按暂时不可用重试，且因隔离已不是 active 而不出现在本清单里；重读到已入账内容的以完成收口，个别在交还旧 owner 一步持续失败的同样长期重试。这两类残留只能从 Worker 日志与 `mail_quarantine_rechecks` 表看到。变更寄售解析器版本常量之前须先处理隔离追加观察命令的请求摘要，否则已重读过的隔离此后的重检全部被取消、初始版本的隔离无法解除。
+
+撤回寄还件由 Worker 在卖家领取后自动收口（挂单 `closed / withdrawn_delivered`），没有人工确认入口。观察要求当前邮件会话与寄出时是同一凭据的同一版本：寄出后换过 Cookie 的寄还件、以及游戏内已读不到 Sent 详情的寄还件会一直停在 `withdrawal_pending`；isekai 季末前未及读到领取结果的随季末收口关闭，订单仍显示撤回中。
 
 季末关闭在到达冻结季末后按残留集合反复执行，直到残留为空（规则见[寄售市场](../docs/business-rules.md#寄售市场)的“季末残留收口”）。Worker 日志 `season_close_residual`（warn，同一季窗限频）表示一轮季末关闭没有让残留集合发生任何变化：同一残留不再重复执行，直到集合变化或 Worker 重启。此时按残留集合排查：旧季仍未终态的挂单、仍停在代管类状态的 position、未起写的 Take，以及 position 已季末终结而未付款的 `sale_pending` 挂单，对照 Worker 同期的“寄售季末关闭失败”日志核对哪一行没有被关闭。已起写而结果未证的 Take 与已收款未退款的成交不在残留集合内，**不会**触发该告警，没有告警不代表没有这两类存量：它们只能用滞留清单查看（`manual_reconcile_disposition_work` 中 `write_started` 为 `true` 的 Take、`funded_sale_past_season`），前者按原 attempt 核对后经订单或隔离复核收口，后者按滞留清单 `funded_sale_past_season` 一行处理：原件腿查得清的由 Admin 执行季末退款，查不清的 `refund_season` 会被拒，逐案登记。
 
