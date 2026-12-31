@@ -643,10 +643,25 @@ SELECT auction_id, thread_id, catalog_post_id, system_log_post_id, updated_at FR
 -- M. 带阻断动作而父记录指针为空的未完成恢复。代码修复不改写存量，须人工处理。
 SELECT r.id, r.stage, r.blocking_code, a.kind, a.delivery_id FROM public.settlement_recoveries AS r JOIN public.settlement_recovery_actions AS a ON a.recovery_id = r.id WHERE r.stage <> 'completed' AND r.resolution IS NULL AND r.manual_reconcile_delivery_id IS NULL AND a.execution_state = 'manual_reconcile' AND NOT (a.kind = 'payment_reminder' AND r.stage <> 'payment_overdue');
 
+-- N. 仍在自动重试、已连续失败 10 次的恢复动作。升级后会计入 `recovery_failed` 紧急告警；先按 last_error_code 排除原因。
+SELECT a.recovery_id, a.kind, a.execution_state, a.retry_count, a.last_error_code, r.stage FROM public.settlement_recovery_actions AS a JOIN public.settlement_recoveries AS r ON r.id = a.recovery_id WHERE a.execution_state IN ('pending', 'prepared', 'enqueued') AND r.stage <> 'completed' AND r.blocking_code IS NULL AND a.retry_count >= 10 AND a.last_error_code NOT IN ('recovery_evidence_not_observed', 'recovery_recipient_ineligible') AND NOT (a.kind = 'payment_reminder' AND a.execution_state = 'pending' AND r.stage <> 'payment_overdue') AND NOT (a.kind = 'payment_recall' AND a.execution_state <> 'enqueued' AND (r.stage <> 'payment_overdue' OR r.return_mail_id IS NOT NULL));
+
+-- O. 停滞的出价关注事件。预期 0 行；有行时升级后计入投递失败告警。
+SELECT count(*) AS stalled, min(occurred_at) AS oldest, max(attempts) AS max_attempts FROM public.lot_watch_events WHERE event_kind = 'bid_accepted' AND status <> 'done' AND (attempts >= 10 OR occurred_at <= now() - interval '15 minutes');
+
+-- P. 收件人已改名的待补寄义务。升级后按 `recipient_unavailable` 退避，改回原名后自动寄出，不会寄给新名字。
+SELECT f.obligation_id, f.dispatch_no, f.last_error_code, d.recipient AS frozen_recipient, COALESCE(u.username, o.recipient_game_identity) AS current_recipient FROM public.settlement_obligation_fulfillments AS f JOIN public.settlement_obligations AS o ON o.id = f.obligation_id LEFT JOIN public.users AS u ON u.id = o.recipient_user_id JOIN LATERAL (SELECT c.delivery_id FROM public.settlement_return_cases AS c WHERE c.obligation_id = f.obligation_id AND c.resend_dispatch_no = f.dispatch_no UNION ALL SELECT s.delivery_id FROM public.settlement_unsent_releases AS s WHERE s.obligation_id = f.obligation_id AND s.released_dispatch_no = f.dispatch_no) AS origin ON true JOIN public.deliveries AS d ON d.id = origin.delivery_id WHERE f.execution_state = 'pending' AND f.dispatch_no > 1 AND d.recipient <> COALESCE(u.username, o.recipient_game_identity);
+
+-- Q. 未完成的 runtime 配置命令。预期 0 行；有行时先按 ops/deploy/RECOVERY.md 处理，否则 Admin 可能拒绝启动。
+SELECT command_id, state, unknown_category, actor_id, occurred_at FROM public.runtime_config_admin_commands WHERE state IN ('pending', 'unknown');
+
+-- R. 寄售相关存量。从未启用寄售的库四项都是 0。
+SELECT (SELECT count(*) FROM public.consignment_listings WHERE state = 'available') AS available_listings, (SELECT count(*) FROM public.consignment_offers AS o JOIN public.consignment_listings AS l ON l.id = o.listing_id WHERE l.mode = 'direct' AND l.state = 'displayed' AND o.state = 'accepted') AS accepted_direct_offers, (SELECT count(*) FROM public.mail_quarantine_rechecks WHERE state IN ('queued', 'leased')) AS open_rechecks, (SELECT count(*) FROM public.mail_evidence_envelopes) AS evidence_envelopes;
+
 COMMIT;
 ```
 
-**配置与部署侧**：升级前用新版本的 `auction-cli config check --strict` 检查三个角色的配置；下列情况现在会在停机前或启动时被拒绝：Public 配置的 credential 密钥环与 Admin、Worker 不一致，`[database_pool].max_connections` 在 Public 小于 3 或 Admin 小于 2（默认 16 不受影响），systemd unit 里的 `AUCTION_CONFIG_FILE` 不是绝对路径。迁移演练回执的迁移起止时间必须落在它登记的停机时间线之内；不满足的旧回执按[迁移演练](deploy/MIGRATION-DRILL.md)重做。
+**配置与部署侧**：升级前用新版本的 `auction-cli config check --strict` 检查三个角色的配置；下列情况现在会在停机前或启动时被拒绝：Public 配置的 credential 密钥环与 Admin、Worker 不一致，`[database_pool].max_connections` 在 Public 小于 3 或 Admin 小于 2（默认 16 不受影响），systemd unit 里的 `AUCTION_CONFIG_FILE` 不是绝对路径，敏感 TOML 配了 `admin_otlp_headers` 而 runtime 的 tracing 地址与 `admin.toml` 的 `[tracing].endpoint` 不同（只写在 runtime 的，先把同一地址补进 `admin.toml`）。迁移演练回执的迁移起止时间必须落在它登记的停机时间线之内；不满足的旧回执按[迁移演练](deploy/MIGRATION-DRILL.md)重做。
 
 ## 反向代理
 
